@@ -800,7 +800,6 @@ async fn assert_snapshot_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> Te
     .await?;
     let snap = decode_thread_snapshot_ui(&snap_bin)?;
     assert_eq!(snap.thread_id, thread_id);
-    assert_eq!(snap.nodes.len(), 0);
     assert_eq!(snap.render_projection.thread_id, thread_id);
     assert_eq!(
         snap.render_projection

@@ -188,8 +188,8 @@ fn size_check_enforces_budgets_fails_on_oversized_artifacts() -> Result<(), Stri
         SizeStatus, TargetPlatform, desktop_budgets, evaluate_size, run_size_check,
     };
 
-    assert_eq!(DESKTOP_DAEMON_BUDGET_BYTES, 6_144 * 1024);
-    assert_eq!(DESKTOP_DAEMON_HARD_FAIL_BYTES, 6_656 * 1024);
+    assert_eq!(DESKTOP_DAEMON_BUDGET_BYTES, 5_888 * 1024);
+    assert_eq!(DESKTOP_DAEMON_HARD_FAIL_BYTES, 6_144 * 1024);
     assert_eq!(DESKTOP_FFI_BUDGET_BYTES, 2_048 * 1024);
     assert_eq!(DESKTOP_FFI_HARD_FAIL_BYTES, 2_560 * 1024);
     assert_eq!(DESKTOP_APP_SO_BUDGET_BYTES, 8_192 * 1024);

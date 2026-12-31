@@ -50,6 +50,7 @@ mod thread_nodes_repo;
 mod thread_queries;
 mod thread_repo;
 mod thread_snapshot;
+mod thread_snapshot_query;
 mod todo_repo;
 mod tool_commit;
 mod tool_intents;

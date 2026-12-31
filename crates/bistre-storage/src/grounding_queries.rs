@@ -100,12 +100,21 @@ pub(crate) fn list_grounding_candidate_nodes_on(
                 )?,
             ))
         })?;
+    load_grounding_candidates_from_hits_on(conn, thread_id, &hits)
+}
+
+/// Resolves full grounding candidate nodes from pre-fetched `(rowid, role)` hits in `rowid ASC` order.
+pub(crate) fn load_grounding_candidates_from_hits_on(
+    conn: &Connection,
+    thread_id: &str,
+    hits: &[(i64, NodeRole)],
+) -> BistreResult<Vec<NodeRecord>> {
     if hits.is_empty() {
         return Ok(Vec::new());
     }
 
     let mut spans = Vec::new();
-    for &(rowid, role) in &hits {
+    for &(rowid, role) in hits {
         if role != NodeRole::Tool
             || spans
                 .last()

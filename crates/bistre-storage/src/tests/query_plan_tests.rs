@@ -624,6 +624,135 @@ fn load_thread_snapshot_single_tx_reads_metadata_optional_panels() -> TestResult
 }
 
 #[test]
+fn load_thread_snapshot_batched_single_query_and_plan() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("thread_snap_plan.sqlite"))?;
+    let t = storage.create_thread(None, "Batched Thread", ThreadMode::Act, None, None)?;
+    let mut parent = None;
+    for i in 0..16_usize {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let meta = (i == 4).then(|| {
+            r#"{"attachments":[{"id":"a1","blake3_hex":"aaaa1111","blob_rel_path":"attachments/aaaa1111.txt"}]}"#.to_owned()
+        });
+        let n = storage.append_node(t.id.clone(), parent, role, format!("Turn {i}"), meta)?;
+        parent = Some(n.id);
+    }
+    storage.save_draft(t.id.clone(), "draft body".to_owned())?;
+    storage.set_kv_meta(
+        format!("thread_reply_prefill:{}", t.id),
+        "Reply:".to_owned(),
+    )?;
+    storage.set_kv_meta(format!("thread_spend_limit:{}", t.id), "50000".to_owned())?;
+    storage.set_kv_meta(format!("thread_persistent:{}", t.id), "true".to_owned())?;
+    storage.enqueue_steering_message(
+        t.id.clone(),
+        None,
+        "steer 1",
+        "[]".to_owned(),
+        bistre_protocol::SteeringLane::Steer,
+    )?;
+    storage.save_workspace_checkpoint(
+        t.id.clone(),
+        None,
+        None,
+        "src/lib.rs".to_owned(),
+        "before".to_owned(),
+        "after".to_owned(),
+        vec![1, 2, 3, 4],
+    )?;
+    storage.create_todo(CreateTodoInput {
+        thread_id: t.id.clone(),
+        title: "Verify batch".to_owned(),
+        details: String::new(),
+        status: TodoStatus::Pending,
+        priority: 1,
+        position: Some(0),
+        created_at_node_id: None,
+        completed_at_node_id: None,
+        proof_links: Vec::new(),
+    })?;
+    storage.upsert_background_task(bistre_protocol::BackgroundTaskRecord {
+        id: "bg-1".to_owned(),
+        thread_id: t.id.clone(),
+        run_id: None,
+        label: "build".to_owned(),
+        command: "cargo check".to_owned(),
+        status: bistre_protocol::BackgroundTaskStatus::Completed,
+        is_daemon: false,
+        exit_code: Some(0),
+        output_tail: "ok".to_owned(),
+        output_overflow_path: None,
+        started_at_ms: 1_700_000_000_000,
+        finished_at_ms: Some(1_700_000_001_000),
+    })?;
+
+    let req = bistre_protocol::ThreadSnapshotRequest {
+        thread_id: t.id.clone(),
+        node_window_limit: 24,
+        ..Default::default()
+    };
+    let (snap, queries) = query_util::capture_sql_queries(|| storage.load_thread_snapshot(&req));
+    let snap = snap?;
+    assert_eq!(
+        queries.len(),
+        1,
+        "common-case load_thread_snapshot must execute 1 batched SQL query, got {}: {:?}",
+        queries.len(),
+        queries
+    );
+    assert_eq!(snap.nodes.len(), 16);
+    assert!(!snap.has_earlier_nodes);
+    assert!(snap.history_rev >= 16);
+    assert_eq!(snap.draft.as_deref(), Some("draft body"));
+    assert_eq!(snap.reply_prefill.as_deref(), Some("Reply:"));
+    assert_eq!(snap.spend_limit_micros, Some(50_000));
+    assert_eq!(snap.persistent_override, Some(true));
+    assert_eq!(snap.pending_steering.len(), 1);
+    assert_eq!(snap.checkpoints.len(), 1);
+    assert_eq!(snap.todos.len(), 1);
+    assert_eq!(snap.chat_file_nodes.len(), 1);
+    assert_eq!(snap.background_tasks.len(), 1);
+
+    let conn = storage.open_reader()?;
+    let args = params![&t.id, 25_i64, 50_i64, 500_i64, 50_i64];
+    let plan = explain_plan(
+        &conn,
+        thread_snapshot_query::BATCHED_THREAD_SNAPSHOT_SQL,
+        args,
+    )?;
+    for table in [
+        "nodes",
+        "threads",
+        "kv_meta",
+        "drafts",
+        "steering_queue",
+        "workspace_checkpoints",
+        "todo_items",
+        "background_tasks",
+    ] {
+        assert!(
+            !has_full_table_scan(&plan, table),
+            "batched thread snapshot scanned {table}: {plan:?}"
+        );
+    }
+    let mut stmt = conn.prepare_cached(thread_snapshot_query::BATCHED_THREAD_SNAPSHOT_SQL)?;
+    assert!(stmt.query_map(args, |r| r.get::<_, i64>(0))?.count() >= 20);
+    assert_eq!(stmt.get_status(StatementStatus::Sort), 0);
+    assert_eq!(stmt.get_status(StatementStatus::FullscanStep), 0);
+    assert_eq!(stmt.get_status(StatementStatus::RePrepare), 0);
+    drop(stmt);
+    let mut cached_stmt =
+        conn.prepare_cached(thread_snapshot_query::BATCHED_THREAD_SNAPSHOT_SQL)?;
+    assert!(cached_stmt.query_map(args, |r| r.get::<_, i64>(0))?.count() >= 20);
+    assert_eq!(cached_stmt.get_status(StatementStatus::RePrepare), 0);
+    Ok(())
+}
+
+#[test]
 fn data_dir_relocation_preserves_kv_paths() -> TestResult {
     let dir_a = tempdir()?;
     let dir_b = tempdir()?;

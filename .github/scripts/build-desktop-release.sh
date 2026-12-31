@@ -31,7 +31,8 @@ check_daemon_symbols() {
   for spec in \
     "serde::__private::de::Content|serde(_core)?::__private::de::.*Content|ContentDeserializer|ContentVisitor" \
     "serde_json::read::SliceRead Deserializer|Deserializer<serde_json::read::SliceRead>|SliceRead> as serde" \
-    "derived deserialize_struct|deserialize_struct"; do
+    "derived deserialize_struct|deserialize_struct" \
+    "backtrace_rs/gimli/addr2line/rustc_demangle|backtrace_rs|gimli|addr2line|rustc_demangle"; do
     label="${spec%%|*}"
     pattern="${spec#*|}"
     hits="$(nm -C "$bin" | grep -E "$pattern" || true)"

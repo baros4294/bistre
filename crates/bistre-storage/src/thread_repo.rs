@@ -8,9 +8,7 @@ use super::{
     map_thread_row, normalize_topic, now_unix_ms, params,
 };
 use crate::durability::{err_detail, not_found};
-pub(crate) use crate::thread_nodes_repo::{
-    list_nodes_with_files_on, map_node_row, thread_history_rev_on,
-};
+pub(crate) use crate::thread_nodes_repo::map_node_row;
 
 macro_rules! thread_select_sql {
     ($suffix:literal) => {
