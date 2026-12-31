@@ -225,3 +225,147 @@ async fn delayed_killed_finalization_after_kill_thread_tasks_does_not()
     assert!(persisted.is_some_and(|r| r.status == BackgroundTaskStatus::Killed));
     Ok(())
 }
+
+#[tokio::test]
+async fn followup_wakes_waiting_for_tasks_without_task_exit()
+-> Result<(), Box<dyn std::error::Error>> {
+    use bistre_protocol::{RunStatus, SteeringLane, UnattendedPolicy};
+    use bistre_storage::{AgentRunUpdate, CreateAgentRunParams};
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let storage = engine.storage();
+    let thread = storage.create_thread(None, "followup-wake", ThreadMode::Act, None, None)?;
+    let user = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "start job".to_owned(),
+        None,
+    )?;
+    let reply = storage.append_node(
+        thread.id.clone(),
+        Some(user.id),
+        NodeRole::Assistant,
+        "waiting for job".to_owned(),
+        None,
+    )?;
+    let run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: Some(reply.id.clone()),
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    storage.update_agent_run(
+        run.id.clone(),
+        AgentRunUpdate {
+            status: Some(RunStatus::WaitingForTasks),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+
+    let wake = Arc::new(tokio::sync::Notify::new());
+    let (cancel_flag, _done_tx) =
+        engine
+            .run_registry
+            .register(&thread.id, run.id.clone(), Arc::clone(&wake));
+    let services = engine.stream_services(&wake)?;
+    let _active_task =
+        services
+            .bg_tasks
+            .register_test_supervisor("task_running", &thread.id, &run.id, false);
+    let (events_tx, _rx) = broadcast::channel::<crate::BroadcastEvent>(16);
+
+    let (st_task, tid_task, rid_task, parent_task) = (
+        Arc::clone(&storage),
+        thread.id.clone(),
+        run.id.clone(),
+        reply.id.clone(),
+    );
+    let (out_tx, out_rx) = tokio::sync::oneshot::channel();
+    let wait_handle = crate::task_spawn::spawn_erased(async move {
+        let mut step_index = 1;
+        let mut reactive_wakeups = 0;
+        let res = super::resolve_turn_continuation(
+            &st_task,
+            &services,
+            &events_tx,
+            &cancel_flag,
+            &tid_task,
+            &rid_task,
+            parent_task,
+            &mut step_index,
+            bistre_protocol::MoneyMicros::ZERO,
+            &mut reactive_wakeups,
+            false,
+            false,
+            false,
+            None,
+        )
+        .await;
+        drop(out_tx.send(res));
+    });
+
+    tokio::task::yield_now().await;
+    engine
+        .enqueue_steering_inner(
+            thread.id.clone(),
+            "check this followup now".to_owned(),
+            SteeringLane::FollowUp,
+            Vec::new(),
+            Vec::new(),
+        )
+        .await?;
+
+    let (steering, interrupted, waited) =
+        tokio::time::timeout(Duration::from_secs(2), out_rx).await??;
+    wait_handle.await?;
+    assert!(!interrupted);
+    assert!(waited);
+    assert!(matches!(
+        steering,
+        crate::turn_context::Steering::Continue { .. }
+    ));
+
+    // BackoffWait and WaitingApproval must remain unaffected by FollowUp messages.
+    for untouched_status in [RunStatus::BackoffWait, RunStatus::WaitingApproval] {
+        storage.update_agent_run(
+            run.id.clone(),
+            AgentRunUpdate {
+                status: Some(RunStatus::Running),
+                ..AgentRunUpdate::default()
+            },
+        )?;
+        storage.update_agent_run(
+            run.id.clone(),
+            AgentRunUpdate {
+                status: Some(untouched_status),
+                ..AgentRunUpdate::default()
+            },
+        )?;
+        let notified = wake.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        engine
+            .enqueue_steering_inner(
+                thread.id.clone(),
+                format!("followup during {}", untouched_status.as_str()),
+                SteeringLane::FollowUp,
+                Vec::new(),
+                Vec::new(),
+            )
+            .await?;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), notified)
+                .await
+                .is_err(),
+            "FollowUp must not wake {untouched_status:?}"
+        );
+    }
+    Ok(())
+}

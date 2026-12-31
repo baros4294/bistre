@@ -145,11 +145,17 @@ async fn host_action_broker_delivers_response_keeps_screenshots_transient() -> T
         "screenshots must never persist as attachments"
     );
 
-    let shots = broker.take_transient_screenshots("run1");
+    let shots = broker.peek_transient_screenshots("run1");
     assert_eq!(shots, vec!["iVBORw0KGgo=".to_owned()]);
+    assert_eq!(
+        broker.peek_transient_screenshots("run1"),
+        vec!["iVBORw0KGgo=".to_owned()],
+        "peek must preserve queued screenshots for stream retries"
+    );
+    broker.clear_run("run1");
     assert!(
-        broker.take_transient_screenshots("run1").is_empty(),
-        "transient screenshot must be cleared after single consumption"
+        broker.peek_transient_screenshots("run1").is_empty(),
+        "transient screenshot must be cleared after clear_run"
     );
     Ok(())
 }
@@ -193,7 +199,7 @@ async fn host_action_broker_rejects_oversized_invalid_screenshots_fail() -> Test
         ))
     );
     assert_eq!(
-        broker.take_transient_screenshots("run_over"),
+        broker.peek_transient_screenshots("run_over"),
         Vec::<String>::new()
     );
 
