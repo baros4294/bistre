@@ -27,7 +27,6 @@ desktop-host = [
     "tokio/net",
     "tokio/io-util",
     "bistre-crypto/minisign",
-    "bistre-crypto/cap-fs",
     "dep:cap-std",
 ]
 failpoints = ["bistre-storage/failpoints"]

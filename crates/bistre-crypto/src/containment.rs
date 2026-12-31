@@ -82,30 +82,52 @@ pub fn kill_process_group(pgid: u32) -> bool {
     matches!(libc::pid_t::try_from(pgid), Ok(g) if g > 1 && unsafe { libc::kill(-g, libc::SIGKILL) == 0 })
 }
 
-/// Opens a non-blocking Linux `pidfd` for `pid` when the kernel supports `pidfd_open(2)`.
-#[cfg(target_os = "linux")]
+/// Observes whether direct Unix child `pid` has exited without reaping it (`waitid` + `WNOWAIT`).
+///
+/// When `blocking` is `false`, passes `WNOHANG` and returns `Ok(false)` while the child is still
+/// running. When `blocking` is `true`, blocks until the child exits (retrying on `EINTR`).
+/// Returns `Ok(true)` once the child has exited (or is already reaped, `ECHILD`), leaving the
+/// unreaped zombie pinning its PGID until the caller terminates the process group and reaps it.
+#[cfg(unix)]
 #[expect(
     unsafe_code,
-    reason = "Audited Linux SYS_pidfd_open syscall wrapped immediately in OwnedFd."
+    reason = "Audited POSIX waitid(P_PID, WEXITED | WNOWAIT) non-consuming child exit observation (ADR-0010)."
 )]
-pub(crate) fn try_open_pidfd(pid: u32) -> Option<std::os::fd::OwnedFd> {
-    use std::os::fd::FromRawFd;
-    let Ok(raw_pid) = libc::pid_t::try_from(pid) else {
-        return None;
-    };
-    if raw_pid <= 1 {
-        return None;
+pub fn observe_unix_child_exited(pid: u32, blocking: bool) -> std::io::Result<bool> {
+    let invalid_pid =
+        || std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid unix child pid");
+    let signed_pid = libc::pid_t::try_from(pid).map_err(|_| invalid_pid())?;
+    if signed_pid <= 1 {
+        return Err(invalid_pid());
     }
-    // SAFETY: `SYS_pidfd_open` takes `(pid_t, unsigned int)` and returns a new fd or -1.
-    let raw_fd = unsafe { libc::syscall(libc::SYS_pidfd_open, raw_pid, libc::PIDFD_NONBLOCK) };
-    let Ok(non_neg) = u32::try_from(raw_fd) else {
-        return None;
+    let raw_pid = libc::id_t::try_from(signed_pid).map_err(|_| invalid_pid())?;
+    let flags = if blocking {
+        libc::WEXITED | libc::WNOWAIT
+    } else {
+        libc::WEXITED | libc::WNOHANG | libc::WNOWAIT
     };
-    let Ok(fd) = libc::c_int::try_from(non_neg) else {
-        return None;
-    };
-    // SAFETY: `fd` is a freshly allocated valid non-negative file descriptor owned exclusively here.
-    Some(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+    loop {
+        // SAFETY: `siginfo_t` is a plain C struct zero-initialized before `waitid` populates it.
+        let mut info: libc::siginfo_t = unsafe { core::mem::zeroed() };
+        // SAFETY: `P_PID` with `raw_pid` and `WNOWAIT` observes child exit without reaping.
+        let rc = unsafe { libc::waitid(libc::P_PID, raw_pid, &raw mut info, flags) };
+        if rc == 0 {
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            // SAFETY: `info` was zero-initialized and populated by `waitid(P_PID, ..., WEXITED)`.
+            let exited_pid = unsafe { info.si_pid() };
+            #[cfg(not(any(target_os = "linux", target_os = "android")))]
+            let exited_pid = info.si_pid;
+            return Ok(exited_pid != 0);
+        }
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::EINTR) {
+            continue;
+        }
+        if err.raw_os_error() == Some(libc::ECHILD) {
+            return Ok(true);
+        }
+        return Err(err);
+    }
 }
 
 #[cfg(all(test, unix))]
