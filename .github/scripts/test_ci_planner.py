@@ -21,6 +21,7 @@ class CiPlannerTests(unittest.TestCase):
     def test_pr_routing_keeps_windows_off_prs(self) -> None:
         core = ci_planner.plan_changes(["crates/bistre-core/src/lib.rs"], is_main=False)
         self.assertTrue(core["rust"])
+        self.assertFalse(core["bistre_tool"])
         self.assertTrue(core["flutter"])
         self.assertTrue(core["android_clippy"])
         self.assertFalse(core["android_apk"])
@@ -71,12 +72,25 @@ class CiPlannerTests(unittest.TestCase):
     def test_main_push_routing(self) -> None:
         main_ui = ci_planner.plan_changes(["apps/bistre_app/lib/app.dart"], is_main=True)
         self.assertTrue(main_ui["flutter"])
+        self.assertFalse(main_ui["bistre_tool"])
         self.assertTrue(main_ui["windows_desktop"])
         self.assertFalse(main_ui["windows_rust"])
         self.assertFalse(main_ui["nightly_audit"])
 
+        main_tool = ci_planner.plan_changes(["tools/bistre-tool/src/main.rs"], is_main=True)
+        self.assertTrue(main_tool["rust"])
+        self.assertTrue(main_tool["bistre_tool"])
+        self.assertTrue(main_tool["windows_rust"])
+        self.assertFalse(main_tool["flutter"])
+
+        main_cfg = ci_planner.plan_changes([".config/nextest.toml"], is_main=True)
+        self.assertTrue(main_cfg["rust"])
+        self.assertTrue(main_cfg["bistre_tool"])
+        self.assertTrue(main_cfg["windows_rust"])
+
         main_cargo = ci_planner.plan_changes(["Cargo.lock"], is_main=True)
         self.assertTrue(main_cargo["rust"])
+        self.assertTrue(main_cargo["bistre_tool"])
         self.assertTrue(main_cargo["windows_rust"])
         self.assertTrue(main_cargo["windows_desktop"])
         self.assertTrue(main_cargo["android_apk"])
@@ -100,6 +114,7 @@ class CiPlannerTests(unittest.TestCase):
             pr_written = dict(ln.split("=", 1) for ln in out_pr.read_text(encoding="utf-8").splitlines() if "=" in ln)
             self.assertEqual(pr_written, json.loads(proc_pr.stdout)["outputs"])
             self.assertEqual(pr_written["rust"], "true")
+            self.assertEqual(pr_written["bistre_tool"], "true")
             self.assertEqual(pr_written["packaging"], "true")
             self.assertEqual(pr_written["windows_rust"], "false")
             self.assertEqual(pr_written["windows_desktop"], "false")
@@ -111,6 +126,7 @@ class CiPlannerTests(unittest.TestCase):
                 cwd=REPO_ROOT, capture_output=True, text=True, check=True,
             )
             sched_written = dict(ln.split("=", 1) for ln in out_sched.read_text(encoding="utf-8").splitlines() if "=" in ln)
+            self.assertEqual(sched_written["bistre_tool"], "true")
             self.assertEqual(sched_written["windows_rust"], "true")
             self.assertEqual(sched_written["windows_desktop"], "true")
             self.assertEqual(sched_written["nightly_audit"], "true")

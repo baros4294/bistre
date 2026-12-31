@@ -6,14 +6,161 @@ use bistre_protocol::{
 };
 
 #[test]
-fn housekeeping_waits_within_its_bounds() {
-    let hr = Duration::from_hours(1);
-    assert_eq!(housekeeping_wait(Duration::ZERO, false), MIN_SCHEDULE_SLEEP);
-    assert_eq!(housekeeping_wait(hr, false), MAX_SCHEDULE_SLEEP);
+fn scheduler_clamps_cron_poll_bounds() {
+    let t0 = tokio::time::Instant::now();
+    let mut scheduler = HousekeepingScheduler::new(t0);
+    assert_eq!(scheduler.next_deadline(), t0);
     assert_eq!(
-        housekeeping_wait(hr, true),
-        MAX_SCHEDULE_SLEEP.min(IDLE_EXIT_GRACE)
+        scheduler.due_actions(t0),
+        DueActions {
+            poll_cron: true,
+            reclaim_memory: true,
+            check_idle_shutdown: false,
+        }
     );
+
+    // Past-due cron job is clamped to MIN_SCHEDULE_SLEEP (1s) so the loop never spins.
+    scheduler.record_cron_poll(t0, 10_000, Some(9_000));
+    assert_eq!(scheduler.cron_poll_at, t0 + MIN_SCHEDULE_SLEEP);
+
+    // Far-future cron job is clamped to MAX_SCHEDULE_SLEEP (5m).
+    scheduler.record_cron_poll(t0, 10_000, Some(10_000 + 3_600_000));
+    assert_eq!(scheduler.cron_poll_at, t0 + MAX_SCHEDULE_SLEEP);
+
+    // Missing next_due_ms defaults to MAX_SCHEDULE_SLEEP (5m).
+    scheduler.record_cron_poll(t0, 10_000, None);
+    assert_eq!(scheduler.cron_poll_at, t0 + MAX_SCHEDULE_SLEEP);
+    scheduler.record_reclaim(0);
+    assert_eq!(scheduler.next_deadline(), t0 + MAX_SCHEDULE_SLEEP);
+}
+
+#[test]
+fn scheduler_reclaim_settles_without_zero_second_reclaim() {
+    let t0 = tokio::time::Instant::now();
+    let mut scheduler = HousekeepingScheduler::new(t0);
+    scheduler.record_cron_poll(t0, 1_000, None);
+    scheduler.record_reclaim(100);
+    assert_eq!(scheduler.reclaim_at, None);
+
+    // Lifecycle wake arms reclaim_at for 3s and does not trigger reclaim at 0s.
+    let t1 = t0 + Duration::from_secs(1);
+    scheduler.on_lifecycle(t1);
+    assert_eq!(scheduler.reclaim_at, Some(t1 + POST_ACTIVITY_RECLAIM_DELAY));
+    assert!(!scheduler.is_reclaim_due(t1));
+    assert!(!scheduler.is_reclaim_due(t1 + Duration::from_secs(2)));
+
+    // Trailing lifecycle event coalesces by pushing reclaim_at forward.
+    let t2 = t1 + Duration::from_secs(1);
+    scheduler.on_lifecycle(t2);
+    assert_eq!(scheduler.reclaim_at, Some(t2 + POST_ACTIVITY_RECLAIM_DELAY));
+    assert!(!scheduler.is_reclaim_due(t1 + POST_ACTIVITY_RECLAIM_DELAY));
+
+    // Reclaim becomes due once the 3s settling window elapses and clears cleanly.
+    let settle_at = t2 + POST_ACTIVITY_RECLAIM_DELAY;
+    assert!(scheduler.is_reclaim_due(settle_at));
+    scheduler.record_reclaim(200);
+    assert_eq!(scheduler.reclaim_at, None);
+    assert!(!scheduler.is_reclaim_due(settle_at));
+
+    // New app activity arms reclaim_at for 3s without triggering at 0s.
+    let t3 = settle_at + Duration::from_secs(1);
+    scheduler.observe_activity(t3, 300);
+    assert_eq!(scheduler.reclaim_at, Some(t3 + POST_ACTIVITY_RECLAIM_DELAY));
+    assert!(!scheduler.is_reclaim_due(t3));
+    assert!(scheduler.is_reclaim_due(t3 + POST_ACTIVITY_RECLAIM_DELAY));
+}
+
+#[test]
+fn scheduler_preserves_idle_grace_across_reclaim_and_cancels_on_reconnect() {
+    let t0 = tokio::time::Instant::now();
+    let mut scheduler = HousekeepingScheduler::new(t0);
+    scheduler.record_cron_poll(t0, 1_000, None);
+    scheduler.record_reclaim(0);
+
+    // App detaches at t1: lifecycle arms 3s reclaim, idle arms 10s shutdown.
+    let t1 = t0 + Duration::from_secs(1);
+    scheduler.on_lifecycle(t1);
+    scheduler.sync_idle(t1, true);
+    assert_eq!(scheduler.reclaim_at, Some(t1 + POST_ACTIVITY_RECLAIM_DELAY));
+    assert_eq!(scheduler.idle_shutdown_at, Some(t1 + IDLE_EXIT_GRACE));
+    assert_eq!(scheduler.next_deadline(), t1 + POST_ACTIVITY_RECLAIM_DELAY);
+
+    // At 3s, only reclaim is due; idle shutdown is NOT due and stays anchored at t1 + 10s.
+    let at_reclaim = t1 + POST_ACTIVITY_RECLAIM_DELAY;
+    assert_eq!(
+        scheduler.due_actions(at_reclaim),
+        DueActions {
+            poll_cron: false,
+            reclaim_memory: true,
+            check_idle_shutdown: false,
+        }
+    );
+    scheduler.record_reclaim(0);
+    scheduler.sync_idle(at_reclaim, true);
+    assert_eq!(scheduler.reclaim_at, None);
+    assert_eq!(scheduler.idle_shutdown_at, Some(t1 + IDLE_EXIT_GRACE));
+    assert_eq!(scheduler.next_deadline(), t1 + IDLE_EXIT_GRACE);
+
+    // Reconnecting at 6s cancels idle shutdown immediately.
+    let at_reconnect = t1 + Duration::from_secs(6);
+    scheduler.on_lifecycle(at_reconnect);
+    scheduler.sync_idle(at_reconnect, false);
+    assert_eq!(scheduler.idle_shutdown_at, None);
+    assert!(!scheduler.is_idle_shutdown_due(t1 + IDLE_EXIT_GRACE));
+
+    // Detaching again starts a fresh 10s grace window.
+    let t2 = t1 + Duration::from_secs(8);
+    scheduler.sync_idle(t2, true);
+    assert_eq!(scheduler.idle_shutdown_at, Some(t2 + IDLE_EXIT_GRACE));
+    assert!(!scheduler.is_idle_shutdown_due(t2 + Duration::from_secs(9)));
+    assert!(scheduler.is_idle_shutdown_due(t2 + IDLE_EXIT_GRACE));
+}
+
+#[test]
+fn scheduler_dispatches_due_cron_before_idle_shutdown() {
+    let t0 = tokio::time::Instant::now();
+    let mut scheduler = HousekeepingScheduler::new(t0);
+    // Schedule next cron job 4s from t0 (inside the 10s idle grace window).
+    scheduler.record_cron_poll(t0, 1_000, Some(5_000));
+    scheduler.record_reclaim(0);
+    scheduler.sync_idle(t0, true);
+    assert_eq!(scheduler.cron_poll_at, t0 + Duration::from_secs(4));
+    assert_eq!(scheduler.idle_shutdown_at, Some(t0 + IDLE_EXIT_GRACE));
+    assert_eq!(scheduler.next_deadline(), t0 + Duration::from_secs(4));
+
+    // At 4s, cron poll is due while idle shutdown is still 6s away.
+    let at_cron = t0 + Duration::from_secs(4);
+    assert_eq!(
+        scheduler.due_actions(at_cron),
+        DueActions {
+            poll_cron: true,
+            reclaim_memory: false,
+            check_idle_shutdown: false,
+        }
+    );
+    // If cron starts no work, idle_shutdown_at stays at t0 + 10s.
+    scheduler.record_cron_poll(at_cron, 5_000, Some(11_000));
+    scheduler.record_reclaim(0);
+    scheduler.sync_idle(at_cron, true);
+    assert_eq!(scheduler.cron_poll_at, t0 + IDLE_EXIT_GRACE);
+    assert_eq!(scheduler.idle_shutdown_at, Some(t0 + IDLE_EXIT_GRACE));
+
+    // At 10s, both cron and idle shutdown are due; polling cron first and starting work
+    // clears idle_shutdown_at before shutdown can fire.
+    let at_grace = t0 + IDLE_EXIT_GRACE;
+    assert_eq!(
+        scheduler.due_actions(at_grace),
+        DueActions {
+            poll_cron: true,
+            reclaim_memory: false,
+            check_idle_shutdown: true,
+        }
+    );
+    scheduler.record_cron_poll(at_grace, 11_000, None);
+    scheduler.defer_reclaim_while_active();
+    scheduler.sync_idle(at_grace, false);
+    assert_eq!(scheduler.idle_shutdown_at, None);
+    assert!(!scheduler.is_idle_shutdown_due(at_grace));
 }
 
 #[test]
@@ -617,7 +764,7 @@ async fn lifecycle_wake_reclaims_idle_memory_without_app_activity()
         cron_epoch: || 0,
         initial_delay: Duration::ZERO,
         idle_wait_override: None,
-        post_activity_reclaim_override: None,
+        post_activity_reclaim_override: Some(Duration::from_millis(40)),
         reclaim_count: Some(Arc::clone(&reclaim_count)),
     }));
     flush_housekeeping_event_bus(&tx).await?;
@@ -635,6 +782,11 @@ async fn lifecycle_wake_reclaims_idle_memory_without_app_activity()
         failed: false,
     })?;
     flush_housekeeping_event_bus(&tx).await?;
+    assert_eq!(
+        reclaim_count.load(Ordering::SeqCst),
+        1,
+        "Wake::Lifecycle must wait for the settle delay instead of reclaiming at 0s"
+    );
 
     let mut reclaimed = false;
     for _ in 0..200 {
@@ -698,22 +850,18 @@ async fn attached_app_post_run_activity_reclaims_after_settle_delay()
         failed: false,
     })?;
     flush_housekeeping_event_bus(&tx).await?;
-    let mut after_finish = false;
-    for _ in 0..200 {
-        if reclaim_count.load(Ordering::SeqCst) >= 2 {
-            after_finish = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    assert!(after_finish);
+    assert_eq!(
+        reclaim_count.load(Ordering::SeqCst),
+        1,
+        "RunFinished must arm the settling window rather than reclaiming immediately at 0s"
+    );
     // Simulate trailing refreshAfterRun RPC activity right after RunFinished.
     tokio::time::sleep(Duration::from_millis(10)).await;
     apps.touch_activity();
 
     let mut settled = false;
     for _ in 0..200 {
-        if reclaim_count.load(Ordering::SeqCst) >= 3 {
+        if reclaim_count.load(Ordering::SeqCst) >= 2 {
             settled = true;
             break;
         }
@@ -721,10 +869,76 @@ async fn attached_app_post_run_activity_reclaims_after_settle_delay()
     }
     assert!(
         settled,
-        "housekeeping must run a trailing quiescence reclaim after post-run app RPCs settle"
+        "housekeeping must coalesce post-run app RPCs into a single quiescence reclaim after settle delay"
+    );
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    assert_eq!(
+        reclaim_count.load(Ordering::SeqCst),
+        2,
+        "settled reclaim must clear its deadline and not re-fire without new activity"
     );
 
     drop(tx);
+    handle.await?;
+    engine.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn idle_daemon_reclaims_without_premature_exit_and_respects_grace()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = tempfile::tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
+    let apps = Arc::new(AttachedApps::default());
+    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+    let (_tray_tx, tray_rx) = watch::channel(false);
+    let (tx, rx) = tokio::sync::broadcast::channel::<EngineEvent>(16);
+    let reclaim_count = Arc::new(AtomicUsize::new(0));
+
+    let handle = bistre_core::task_spawn::spawn_erased(run_housekeeping_loop(HousekeepingLoop {
+        engine: Arc::clone(&engine),
+        data_dir: dir.path().to_path_buf(),
+        shutdown: Arc::new(shutdown_tx),
+        apps: Arc::clone(&apps),
+        active_scoped: true,
+        tray_active: tray_rx,
+        events: bistre_core::EngineEventReceiver::from_plain(rx),
+        cron_wake: Arc::new(Notify::new()),
+        cron_epoch: || 0,
+        initial_delay: Duration::ZERO,
+        idle_wait_override: Some(Duration::from_millis(220)),
+        post_activity_reclaim_override: Some(Duration::from_millis(40)),
+        reclaim_count: Some(Arc::clone(&reclaim_count)),
+    }));
+    flush_housekeeping_event_bus(&tx).await?;
+    assert_eq!(reclaim_count.load(Ordering::SeqCst), 1);
+
+    // Trigger Wake::Lifecycle while idle; reclaim should fire at 40ms without exiting early.
+    tx.send(EngineEvent::RunFinished {
+        thread_id: "t-idle-grace".to_owned(),
+        node_id: "n-idle-grace".to_owned(),
+        cancelled: false,
+        failed: false,
+    })?;
+    flush_housekeeping_event_bus(&tx).await?;
+    let mut reclaimed = false;
+    for _ in 0..80 {
+        if reclaim_count.load(Ordering::SeqCst) >= 2 {
+            reclaimed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(reclaimed, "post-activity reclaim must run at 40ms");
+    assert!(
+        !*shutdown_rx.borrow(),
+        "reclaim deadline at 40ms must not truncate the 220ms idle shutdown grace"
+    );
+
+    // Daemon must still shut down once the full idle grace elapses.
+    tokio::time::timeout(Duration::from_secs(2), shutdown_rx.wait_for(|v| *v)).await??;
     handle.await?;
     engine.shutdown().await?;
     Ok(())
