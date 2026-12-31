@@ -258,4 +258,101 @@ void main() {
     expect(bridge.debugActiveMicCallableCount, 0);
     expect(alloc.live, isEmpty);
   });
+
+  test('subscribeEvents unsubscribes only active generation and closes callables cleanly', () async {
+    final alloc = _TrackedAllocator();
+    final eventCallbacks =
+        <void Function(int kind, Pointer<Uint8> ptr, int len)>[];
+    var unsubscribeCalls = 0;
+
+    final bridge = BistreNativeBridge.forTesting(
+      alloc: alloc.alloc,
+      free: alloc.free,
+      subscribeEventsFn: (cb) {
+        eventCallbacks.add(
+          cb.asFunction<void Function(int, Pointer<Uint8>, int)>(),
+        );
+      },
+      unsubscribeEventsFn: (reqId, cb) {
+        unsubscribeCalls++;
+        cb.asFunction<void Function(int, int, Pointer<Uint8>, int)>()(
+          reqId,
+          0,
+          nullptr,
+          0,
+        );
+      },
+    );
+
+    final s1Events = <EventFrame>[];
+    final s2Events = <EventFrame>[];
+    final sub1 = bridge.subscribeEvents().listen(s1Events.add);
+    final sub2 = bridge.subscribeEvents().listen(s2Events.add);
+    expect(eventCallbacks, hasLength(2));
+
+    // Cancelling the superseded stream must not unsubscribe the active one.
+    await sub1.cancel();
+    expect(unsubscribeCalls, 0);
+
+    // Closing the superseded native callback keeps stream 2 alive.
+    eventCallbacks[0](255, nullptr, 0);
+    eventCallbacks[1](3, nullptr, 0);
+    await Future<void>.delayed(Duration.zero);
+    expect(s1Events, isEmpty);
+    expect(s2Events, hasLength(1));
+    expect(s2Events.single.kind, 3);
+    expect(unsubscribeCalls, 0);
+
+    // Cancelling the active stream unsubscribes exactly once.
+    await sub2.cancel();
+    expect(unsubscribeCalls, 1);
+
+    eventCallbacks[1](255, nullptr, 0);
+    await Future<void>.delayed(Duration.zero);
+    expect(unsubscribeCalls, 1);
+    expect(alloc.live, isEmpty);
+  });
+
+  test('null-returning allocator throws StateError in _copyBytes and synthesizeSpeech without leaks', () {
+    final alloc = _TrackedAllocator();
+    final nullBridge = BistreNativeBridge.forTesting(
+      alloc: (_) => nullptr,
+      free: alloc.free,
+    );
+
+    expect(() => nullBridge.projectDisplayFrameBin('hello'), throwsStateError);
+    expect(alloc.live, isEmpty);
+
+    for (var failOnCall = 1; failOnCall <= 4; failOnCall++) {
+      var calls = 0;
+      var nativeInvoked = false;
+      final bridge = BistreNativeBridge.forTesting(
+        alloc: (len) {
+          calls++;
+          if (calls == failOnCall) return nullptr;
+          return alloc.alloc(len);
+        },
+        free: alloc.free,
+        synthesizeSpeechFn: (_, _, _, _, _, _, _, _, _, _) {
+          nativeInvoked = true;
+        },
+      );
+
+      expect(
+        () => bridge.synthesizeSpeech(
+          providerId: 'openai',
+          modelId: 'tts-1',
+          text: 'hello world',
+          voice: 'alloy',
+        ),
+        throwsStateError,
+      );
+      expect(nativeInvoked, isFalse);
+      expect(
+        alloc.live,
+        isEmpty,
+        reason: 'prior buffers must be freed when allocation $failOnCall fails',
+      );
+    }
+  });
 }

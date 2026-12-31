@@ -1,5 +1,6 @@
 import 'dart:typed_data' show Uint8List;
 
+import 'package:bistre_app/bridge/bin_reader.dart' show BinWriter;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/bridge/display_frame.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
@@ -395,4 +396,90 @@ void main() {
       );
     },
   );
+
+  test('MarkdownFrameCache stages compact owned displayFrameBin buffers', () {
+    final stagedDecoded = <Uint8List>[];
+    MarkdownFrameCache.debugDecodeOverride = (bytes) {
+      stagedDecoded.add(bytes);
+      return _stubFrame('decoded-${bytes.length}');
+    };
+
+    final payload = Uint8List.fromList(<int>[10, 20, 30, 40, 50, 60, 70, 80]);
+    final w = BinWriter()
+      ..writeU8(2) // render wire version
+      ..writeU32(1) // schema_version
+      ..writeString('t-owned')
+      ..writeU32(1) // 1 row
+      ..writeString('row:node:n1')
+      ..writeU8(1) // assistant_turn
+      ..writeOptString('n1')
+      ..writeOptString(null)
+      ..writeOptU32(0)
+      ..writeStrings(const <String>['n1'])
+      ..writeU8(1) // assistant
+      ..writeI64(1700000000000)
+      ..writeOptString(null)
+      ..writeString('Decoded snapshot body')
+      ..writeU32(0) // context_chips
+      ..writeU32(0) // attachments
+      ..writeOptString(null) // provider_meta_json
+      ..writeU32(0) // actions
+      ..writeU8(0) // style
+      ..writeU8(1 << 5) // flags: displayFrameBin
+      ..writeBytes(payload)
+      ..writeU64(0x1234) // content_hash
+      ..writeU32(1) // visible_node_count
+      ..writeU32(1) // nav_turn_count
+      ..writeStrings(const <String>[])
+      ..writeU32(0) // trailing_live_steps
+      ..writeU64(0)
+      ..writeBool(false)
+      ..writeBool(false)
+      ..writeOptString(null);
+
+    final projBytes = w.takeBytes();
+    final largeSnapshot = Uint8List(64 * 1024);
+    largeSnapshot.setRange(128, 128 + projBytes.length, projBytes);
+    final projView = Uint8List.sublistView(
+      largeSnapshot,
+      128,
+      128 + projBytes.length,
+    );
+
+    final proj = EngineRenderProjection.fromBin(projView);
+    final decodedRaw = proj.rows.single.displayFrameBin!;
+    expect(decodedRaw.buffer.lengthInBytes, decodedRaw.lengthInBytes);
+    expect(decodedRaw, payload);
+
+    MarkdownFrameCache.hydrateFromProjection(proj);
+    MarkdownFrameCache.resolve('Decoded snapshot body');
+    expect(stagedDecoded, hasLength(1));
+    expect(
+      stagedDecoded.single.buffer.lengthInBytes,
+      stagedDecoded.single.lengthInBytes,
+    );
+
+    // Direct sublistView passed on a row is also copied on hydrate.
+    final directView = Uint8List.sublistView(largeSnapshot, 0, 12);
+    expect(directView.buffer.lengthInBytes, greaterThan(directView.length));
+    MarkdownFrameCache.hydrateFromProjection(
+      EngineRenderProjection(
+        threadId: 't-view',
+        rows: <EngineRenderRow>[
+          EngineRenderRow(
+            key: 'row-view',
+            kind: 'assistant_turn',
+            body: 'Direct view body',
+            displayFrameBin: directView,
+          ),
+        ],
+      ),
+    );
+    MarkdownFrameCache.resolve('Direct view body');
+    expect(stagedDecoded, hasLength(2));
+    expect(
+      stagedDecoded.last.buffer.lengthInBytes,
+      stagedDecoded.last.lengthInBytes,
+    );
+  });
 }
