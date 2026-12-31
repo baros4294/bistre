@@ -70,7 +70,7 @@ def _full_plan(*, include_windows: bool, nightly_audit: bool) -> Dict[str, bool]
     return {
         "rust": True,
         "workflow_checks": True,
-        "packaging": include_windows,
+        "packaging": True,
         "flutter": True,
         "android_clippy": True,
         "android_apk": True,
@@ -131,7 +131,6 @@ def plan_changes(files: Sequence[str], *, is_main: bool = False) -> Dict[str, bo
         plan["windows_rust"] = plan["windows_rust"] or plan["rust"]
         plan["windows_desktop"] = plan["windows_desktop"] or plan["flutter"]
     else:
-        plan["packaging"] = False
         plan["windows_rust"] = False
         plan["windows_desktop"] = False
     return plan

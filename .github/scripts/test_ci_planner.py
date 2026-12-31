@@ -62,6 +62,12 @@ class CiPlannerTests(unittest.TestCase):
         self.assertTrue(ci_doc["workflow_checks"])
         self.assertFalse(ci_doc["rust"])
 
+        pkg_pr = ci_planner.plan_changes(["packaging/linux/build-packages.sh"], is_main=False)
+        self.assertTrue(pkg_pr["packaging"])
+        self.assertTrue(pkg_pr["flutter"])
+        self.assertFalse(pkg_pr["windows_rust"])
+        self.assertFalse(pkg_pr["windows_desktop"])
+
     def test_main_push_routing(self) -> None:
         main_ui = ci_planner.plan_changes(["apps/bistre_app/lib/app.dart"], is_main=True)
         self.assertTrue(main_ui["flutter"])
@@ -94,6 +100,7 @@ class CiPlannerTests(unittest.TestCase):
             pr_written = dict(ln.split("=", 1) for ln in out_pr.read_text(encoding="utf-8").splitlines() if "=" in ln)
             self.assertEqual(pr_written, json.loads(proc_pr.stdout)["outputs"])
             self.assertEqual(pr_written["rust"], "true")
+            self.assertEqual(pr_written["packaging"], "true")
             self.assertEqual(pr_written["windows_rust"], "false")
             self.assertEqual(pr_written["windows_desktop"], "false")
             self.assertEqual(pr_written["nightly_audit"], "false")

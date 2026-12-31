@@ -415,7 +415,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tools/bistre_lints/.dart_tool/bistre_lints
-          key: bistre-lints-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_lints/**', 'pubspec.lock') }}
+          key: bistre-lints-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_lints/bin/**', 'tools/bistre_lints/lib/**', 'tools/bistre_lints/pubspec.yaml', 'pubspec.lock') }}
       - name: Restore cached Dart analyzer driver
         id: dart-analyzer-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -446,12 +446,13 @@ jobs:
           key: bistre-desktop-rust-bin-linux-v1-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
       - name: Restore cached bistre-tool binary (read-only)
         id: bistre-tool-bin-cache
+        if: needs.plan.outputs.nightly_audit == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')))
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/release/bistre-tool
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
       - name: Setup Rust toolchain for CI fast-release build (fallback)
-        if: needs.plan.outputs.nightly_audit != 'true' && (steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' || steps.bistre-tool-bin-cache.outputs.cache-hit != 'true')
+        if: needs.plan.outputs.nightly_audit != 'true' && (steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' || ((github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')))) && steps.bistre-tool-bin-cache.outputs.cache-hit != 'true'))
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           cache-shared-key: rust-linux-ci-release-v1-ubuntu-24.04
@@ -470,6 +471,7 @@ jobs:
         shell: bash
         env:
           NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
+          NEED_BISTRE_TOOL: ${{ needs.plan.outputs.nightly_audit == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true'))) }}
           DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}
           LINTS_BIN_CACHE_HIT: ${{ steps.lints-bin-cache.outputs.cache-hit }}
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre -C link-arg=-fuse-ld=lld
@@ -487,7 +489,7 @@ jobs:
             fi
             chmod 0755 "$lints_bin"
             dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints >"${par_dir}/fmt.log" 2>&1 & pid_fmt=$!
-            "./${lints_bin}" apps/bistre_app >"${par_dir}/lints.log" 2>&1 & pid_bl=$!
+            "./${lints_bin}" apps/bistre_app tools/bistre_lints >"${par_dir}/lints.log" 2>&1 & pid_bl=$!
             dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints >"${par_dir}/analyze.log" 2>&1 & pid_an=$!
             dart test tools/bistre_lints >"${par_dir}/ltest.log" 2>&1 & pid_lt=$!
             rc=0
@@ -507,7 +509,7 @@ jobs:
               env -u RUSTFLAGS CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" \
                 bash .github/scripts/build-desktop-release.sh rust --platform linux --ci-fast >"${par_dir}/rust-bin.log" 2>&1 & pids+=($!)
             fi
-            if [ ! -f target/release/bistre-tool ]; then
+            if [ "${NEED_BISTRE_TOOL:-false}" = "true" ] && [ ! -f target/release/bistre-tool ]; then
               mkdir -p target/release
               (
                 set -euo pipefail
@@ -519,7 +521,10 @@ jobs:
             rc=0
             for pid in "${pids[@]}"; do wait "$pid" || rc=$?; done
             [ "$rc" -eq 0 ] || exit "$rc"
-            chmod 0755 target/release/bistre-daemon target/release/bistre-tool
+            chmod 0755 target/release/bistre-daemon
+            if [ "${NEED_BISTRE_TOOL:-false}" = "true" ]; then
+              chmod 0755 target/release/bistre-tool
+            fi
           ) >"${par_dir}/rust.log" 2>&1 & pid_rust=$!
 
           rc_dart=0; wait "$pid_dart" || rc_dart=$?
@@ -593,7 +598,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tools/bistre_lints/.dart_tool/bistre_lints
-          key: bistre-lints-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_lints/**', 'pubspec.lock') }}
+          key: bistre-lints-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_lints/bin/**', 'tools/bistre_lints/lib/**', 'tools/bistre_lints/pubspec.yaml', 'pubspec.lock') }}
       - name: Save cached Dart analyzer driver on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.dart-analyzer-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -763,10 +768,13 @@ jobs:
           import sys, zipfile
           forbidden = {"assets/flutter_assets/NOTICES.Z", "assets/flutter_assets/shaders/ink_sparkle.frag", "assets/flutter_assets/shaders/stretch_effect.frag"}
           with zipfile.ZipFile(sys.argv[1]) as zf:
-              bad = sorted(forbidden.intersection(zf.namelist()))
+              names = set(zf.namelist())
+              if "lib/arm64-v8a/libbistre_ffi.so" not in names:
+                  raise SystemExit("ERROR: release APK missing lib/arm64-v8a/libbistre_ffi.so")
+              bad = sorted(forbidden.intersection(names))
               if bad:
                   raise SystemExit(f"ERROR: release APK must strip {bad}")
-          print("OK: Android CI-fast APK 16 KiB ELF, zipalign, permissions, and stripped assets passed.")
+          print("OK: Android CI-fast APK libbistre_ffi.so, 16 KiB ELF, zipalign, permissions, and stripped assets passed.")
           PY
           fi
       - name: Upload Android Dart debug symbols

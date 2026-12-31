@@ -112,7 +112,7 @@ jobs:
           set -euo pipefail
           par_dir="${RUNNER_TEMP}/bistre-tools-build"
           rm -rf "$par_dir"; mkdir -p "$par_dir" release-tools
-          cargo build --locked -p bistre-core --bin ota_manifest >"${par_dir}/ota.log" 2>&1 & pid_ota=$!
+          cargo build --locked -p bistre-core --no-default-features --features desktop-host --bin ota_manifest >"${par_dir}/ota.log" 2>&1 & pid_ota=$!
           CARGO_TARGET_DIR=target-tool CARGO_PROFILE_RELEASE_LTO=off cargo build --locked --release -p bistre-tool >"${par_dir}/tool.log" 2>&1 & pid_tool=$!
           rc_ota=0; wait "$pid_ota" || rc_ota=$?
           rc_tool=0; wait "$pid_tool" || rc_tool=$?
