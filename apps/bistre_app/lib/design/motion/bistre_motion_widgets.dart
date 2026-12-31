@@ -219,12 +219,7 @@ class FolioFadeSlide extends StatefulWidget {
 
 class _FolioFadeSlideState extends State<FolioFadeSlide>
     with SingleTickerProviderStateMixin {
-  late final _driver = CriticallyDampedMotionDriver(
-    vsync: this,
-    onSettled: (_) {
-      if (mounted) setState(() {});
-    },
-  );
+  late final _driver = CriticallyDampedMotionDriver(vsync: this);
   late final _slide = _unitTween(
     _driver.animation,
     widget.beginOffset,
@@ -278,7 +273,7 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
 
   @override
   Widget build(BuildContext context) {
-    if (_reduce || (!_driver.isAnimating && _driver.value >= 1.0)) {
+    if (_reduce || widget.duration == Duration.zero) {
       return widget.child;
     }
     return _wrapMotionLayer(
@@ -425,9 +420,6 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
     vsync: this,
     initialValue: 1.0,
     openSpring: BistreMotion.hoverLiftSpring,
-    onSettled: (_) {
-      if (mounted) setState(() {});
-    },
   );
   late var _slide = _unitTween(
     _driver.animation,
@@ -465,7 +457,7 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
 
   @override
   Widget build(BuildContext context) {
-    if (_reduce || (!_driver.isAnimating && _driver.value >= 1.0)) {
+    if (_reduce || widget.duration == Duration.zero) {
       return widget.child;
     }
     return _wrapMotionLayer(

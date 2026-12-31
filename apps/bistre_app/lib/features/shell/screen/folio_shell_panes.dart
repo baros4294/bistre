@@ -191,7 +191,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
               open: open,
               reduceMotionOverride: ctrl.reduceMotionOverride,
               minDockedContentWidth: 560.0,
-              onDismissOverlay: ctrl.toggleSidebar,
+              onDismissOverlay: ctrl.dismissSidebarOverlay,
               sidebarBuilder: (_) =>
                   cachedSidebar ??= _buildDesktopSidebar(l10n, ctrl),
               child: child!,

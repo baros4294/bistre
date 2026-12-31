@@ -24,11 +24,11 @@ mixin SettingsNavigationMixin
     folio.notify(mask);
   }
 
-  void toggleSidebar() {
-    final nextOpen = !prefs.sidebarOpen;
+  void _setSidebarOpen(bool nextOpen, {required bool dismissSettings}) {
+    if (prefs.sidebarOpen == nextOpen) return;
     prefs.sidebarOpen = folio.sidebarOpenNotifier.value = nextOpen;
     if (session.bootState != BootState.ready) return;
-    closeSettings();
+    if (dismissSettings) closeSettings();
     unawaited(
       applySettingMutation(
         EngineSettingMutation.boolValue('sidebar_open', nextOpen),
@@ -42,6 +42,12 @@ mixin SettingsNavigationMixin
       }),
     );
   }
+
+  void toggleSidebar() =>
+      _setSidebarOpen(!prefs.sidebarOpen, dismissSettings: true);
+
+  void dismissSidebarOverlay() =>
+      _setSidebarOpen(false, dismissSettings: false);
 
   void _ensureAllThreadsIf(bool cond) {
     if (cond && folio.hasMoreThreads) {

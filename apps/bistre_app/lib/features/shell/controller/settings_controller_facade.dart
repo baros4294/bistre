@@ -85,6 +85,7 @@ mixin SettingsControllerFacade on FolioControllerBase {
       _settings.syncPrivacyWindowTitle(appTitle: appTitle);
   Listenable get sidebarList => _settings.sidebarList;
   void toggleSidebar() => _settings.toggleSidebar();
+  void dismissSidebarOverlay() => _settings.dismissSidebarOverlay();
   void setSidebarTab(SidebarTab tab) => _settings.setSidebarTab(tab);
   SidebarThreadScope get sidebarThreadScope => _settings.sidebarThreadScope;
   void setSidebarThreadScope(SidebarThreadScope scope) =>
