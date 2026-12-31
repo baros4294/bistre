@@ -310,11 +310,18 @@ class MediaVoiceStore extends ChangeNotifier {
     }
   }
 
-  void removeAttachmentFor(String? threadId, String id) {
+  void removeAttachmentFor(String? threadId, String id) =>
+      removeAttachmentsByIds(threadId, <String>[id]);
+
+  void removeAttachmentsByIds(String? threadId, Iterable<String> ids) {
+    final idSet = ids is Set<String> ? ids : ids.toSet();
+    if (idSet.isEmpty) return;
     final key = _keyOf(threadId);
     final current = attachmentsByThread[key];
     if (current == null) return;
-    final next = current.where((a) => a.id != id).toList(growable: false);
+    final next = current
+        .where((a) => !idSet.contains(a.id))
+        .toList(growable: false);
     if (next.isEmpty) {
       attachmentsByThread.remove(key);
     } else {

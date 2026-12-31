@@ -244,7 +244,11 @@ class ComposerInputSession {
     focusNode.requestFocus();
   }
 
-  void applyTriggerOption(String token, BistreLocalizationController l10n) {
+  void applyTriggerOption(
+    String token,
+    BistreLocalizationController l10n, {
+    int? cursorOffset,
+  }) {
     final active = triggerState.value;
     final route = active.prefix == '@'
         ? ActionTriggerRoute(
@@ -280,6 +284,7 @@ class ComposerInputSession {
         token,
         cursorUtf16: _caretOffset(textController.value),
         route: route,
+        cursorOffsetInReplacement: cursorOffset,
       );
       _setTextAtCaret(replaced.text, replaced.cursorOffset);
     }
@@ -393,7 +398,12 @@ class ComposerInputSession {
     final resolved = items ?? buildTriggerResult(l10n).items;
     if (resolved.isEmpty) return false;
     final idx = triggerSelectedIndex.value.clamp(0, resolved.length - 1);
-    applyTriggerOption(resolved[idx].token, l10n);
+    final selected = resolved[idx];
+    applyTriggerOption(
+      selected.token,
+      l10n,
+      cursorOffset: selected.cursorOffset,
+    );
     return true;
   }
 
@@ -402,6 +412,7 @@ class ComposerInputSession {
     bool fromSendButton = false,
     String? steeringLane,
   }) async {
+    if (controller.composerDraftController.isSubmitting) return;
     final lane =
         steeringLane ??
         (fromSendButton && controller.isStreaming ? 'follow_up' : 'steer');
@@ -414,14 +425,16 @@ class ComposerInputSession {
       }
     }
     final text = textController.text;
-    final handled = await runComposerArgumentCommand(
-      text: text,
-      ctrl: controller,
-      textController: textController,
-      l10n: l10n,
-      clearSentText: (s) => clearSentText(s, armStaleGuard: flushed),
-      isMounted: isMounted,
-    );
+    final handled =
+        text.trimLeft().startsWith('/') &&
+        await runComposerArgumentCommand(
+          text: text,
+          ctrl: controller,
+          textController: textController,
+          l10n: l10n,
+          clearSentText: (s) => clearSentText(s, armStaleGuard: flushed),
+          isMounted: isMounted,
+        );
     if (!handled &&
         await controller.submitPassage(text, lane: lane) &&
         isMounted()) {

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/layout/plain_preview.dart';
 import '../../chat/composer/composer_context_mentions.dart';
@@ -19,6 +21,17 @@ class ComposerDraftController {
   ComposerDraftController(this._folio);
 
   final FolioController _folio;
+  final ValueNotifier<bool> _submitting = ValueNotifier<bool>(false);
+  bool _disposed = false;
+
+  ValueListenable<bool> get submittingListenable => _submitting;
+  bool get isSubmitting => _submitting.value;
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _submitting.dispose();
+  }
 
   BistreEngineGateway get _gw => _folio.gateway;
   ThreadStore get _ts => _folio.threadStore;
@@ -124,41 +137,65 @@ class ComposerDraftController {
   }
 
   Future<bool> submitPassage(String rawText, {String lane = 'steer'}) async {
+    if (_submitting.value || _disposed || _ses.disposed) return false;
     final body = rawText.trim();
     final active = _ts.activeThread;
     if (active == null) return false;
     _folio.wakeContextUsage();
-    final threadAttachments = _med.attachmentsFor(active.id);
+    final threadAttachments = List<ComposerAttachment>.of(
+      _med.attachmentsFor(active.id),
+    );
     if (body.isEmpty && threadAttachments.isEmpty) return false;
     if (_folio.isSwitchingThread) return false;
+    final sentAttachmentIds = <String>{for (final a in threadAttachments) a.id};
     final generation = _folio.threadEpoch;
-    final draft = await _packageDraft(
-      active.id,
-      generation,
-      body,
-      threadAttachments,
-    );
-    if (draft == null) return false;
-
-    _ses.clearDiagnosticFor(active.id);
-    if (draft.failedMentions.isNotEmpty) {
-      _ses.setDiagnosticFor(
+    _submitting.value = true;
+    try {
+      final draft = await _packageDraft(
         active.id,
-        'diag.context.mention_failed',
-        reason: formatFailedContextMentionsNotice(draft.failedMentions),
+        generation,
+        body,
+        threadAttachments,
       );
-    }
+      if (draft == null) return false;
 
-    if (_folio.isThreadStreaming(active.id)) {
-      return _submitToActiveStream(active.id, generation, draft, lane: lane);
+      _ses.clearDiagnosticFor(active.id);
+      if (draft.failedMentions.isNotEmpty) {
+        _ses.setDiagnosticFor(
+          active.id,
+          'diag.context.mention_failed',
+          reason: formatFailedContextMentionsNotice(draft.failedMentions),
+        );
+      }
+
+      if (_folio.isThreadStreaming(active.id)) {
+        return await _submitToActiveStream(
+          active.id,
+          generation,
+          draft,
+          sentAttachmentIds,
+          lane: lane,
+        );
+      }
+      return await _sendAndCommitPassage(
+        active,
+        generation,
+        body,
+        draft,
+        sentAttachmentIds,
+      );
+    } finally {
+      if (!_disposed && !_ses.disposed) {
+        _submitting.value = false;
+      }
     }
-    return _sendAndCommitPassage(active, generation, body, draft);
   }
 
   Future<bool> _submitToActiveStream(
     String threadId,
     int generation,
-    _PackagedDraft draft, {
+    _PackagedDraft draft,
+    Set<String> sentAttachmentIds, {
     required String lane,
   }) async {
     final queued = await _folio.sessionOpsController.enqueueSteeringMessage(
@@ -169,7 +206,7 @@ class ComposerDraftController {
     );
     if (_ses.disposed) return false;
     if (queued) {
-      _med.clearAttachmentsFor(threadId);
+      _med.removeAttachmentsByIds(threadId, sentAttachmentIds);
       if (_folio.threadActivationController.isStillOn(threadId, generation)) {
         _ts.quotedExcerpt = null;
         _folio.draftSavedState.value = false;
@@ -188,6 +225,7 @@ class ComposerDraftController {
     int generation,
     String body,
     _PackagedDraft draft,
+    Set<String> sentAttachmentIds,
   ) async {
     final startGen = _ses.beginPendingRunStart(active.id, _folio.now());
     final visible = _folio.visibleBranchNodes;
@@ -214,7 +252,7 @@ class ComposerDraftController {
             )
           : null;
       if (_ses.disposed) return false;
-      _med.clearAttachmentsFor(active.id);
+      _med.removeAttachmentsByIds(active.id, sentAttachmentIds);
       _ts.bumpThreadRevision(active.id);
       if (_folio.threadActivationController.isStillOn(active.id, generation)) {
         _ts.appendOptimisticNode(committed);

@@ -22,6 +22,8 @@ extension _FolioComposerBars on _FolioComposerState {
         builder: (context, _, _) => ComposerDesktopTrailingActions(
           textController: _session.textController,
           hasTextListenable: _session.hasNonEmptyText,
+          submittingListenable:
+              ctrl.composerDraftController.submittingListenable,
           hasAttachments: ctrl.attachments.isNotEmpty,
           pendingQueueCount: pendingCount,
           streaming: ctrl.isStreaming,
