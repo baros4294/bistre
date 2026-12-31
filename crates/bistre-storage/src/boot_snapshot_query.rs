@@ -12,7 +12,7 @@ use rusqlite::{Connection, Row, params};
 
 use crate::boot_snapshot::{BOOT_THREADS_PAGE_SIZE, KV_DEFAULT_MODELS_KEY};
 use crate::durability::map_sqlite_err;
-use crate::thread_snapshot::{ThreadKvExtras, decode_pinned_ids};
+use crate::thread_snapshot::{ThreadKvExtras, apply_thread_kv_entry};
 use crate::{KV_APP_SETTINGS_KEY, StorageHealth, opt_i64_to_u32};
 
 const MAX_BOOT_NODE_WINDOW_LIMIT: usize = 10_000;
@@ -210,14 +210,6 @@ fn map_batched_node(row: &Row<'_>, active_tid: &str) -> rusqlite::Result<NodeRec
     })
 }
 
-fn parse_persistent_override(raw: &str) -> Option<bool> {
-    match raw.trim() {
-        "1" | "true" => Some(true),
-        "0" | "false" => Some(false),
-        _ => None,
-    }
-}
-
 fn apply_kv_entry(
     key: &str,
     value: String,
@@ -242,26 +234,8 @@ fn apply_kv_entry(
         }
         _ => {}
     }
-    let Some(tid) = active_tid else {
-        return;
-    };
-    if let Some(rest) = key.strip_suffix(tid) {
-        match rest {
-            "thread_context_start:" => active_kv.context_start_pin = Some(value),
-            "thread_pinned_nodes:" => active_kv.pinned_node_ids = decode_pinned_ids(&value),
-            "thread_spend_limit:" => {
-                if let Ok(limit) = value.trim().parse::<i64>() {
-                    active_kv.spend_limit_micros = Some(limit);
-                }
-            }
-            "thread_reply_prefill:" => active_kv.reply_prefill = Some(value),
-            "thread_excluded:" => active_kv.excluded_json = Some(value),
-            "thread_goal:" => active_kv.goal_json = Some(value),
-            "thread_persistent:" => {
-                active_kv.persistent_override = parse_persistent_override(&value);
-            }
-            _ => {}
-        }
+    if let Some(tid) = active_tid {
+        apply_thread_kv_entry(key, value, tid, active_kv);
     }
 }
 

@@ -104,7 +104,6 @@ pub struct ChatFile {
 #[derive(Debug, Clone)]
 pub struct ThreadSnapshot {
     pub thread_id: String,
-    pub nodes: Vec<NodeRecord>,
     pub has_earlier_nodes: bool,
     pub thread_spend_micros: Option<i64>,
     pub history_rev: i64,

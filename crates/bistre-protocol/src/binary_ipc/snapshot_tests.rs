@@ -275,7 +275,6 @@ fn sample_thread_snapshot() -> ThreadSnapshot {
     let render = sample_render_projection(&nodes);
     ThreadSnapshot {
         thread_id: "t-1".into(),
-        nodes: nodes.clone(),
         has_earlier_nodes: false,
         thread_spend_micros: Some(9_999),
         history_rev: 11,
@@ -424,7 +423,6 @@ fn thread_snapshot_binary_roundtrip_framing() -> Result<(), Box<dyn std::error::
 
     let decoded = decode_thread_snapshot_ui(&bytes)?;
     assert_eq!(decoded.thread_id, "t-1");
-    assert_eq!(decoded.nodes.len(), 0);
     assert_eq!(decoded.pinned_nodes.len(), 1);
     assert_eq!(decoded.goal, snap.goal);
     assert_eq!(decoded.persistent_override, Some(false));
