@@ -196,8 +196,8 @@ class _AppearanceFontPickerListState extends State<_AppearanceFontPickerList> {
           4,
         ).pad(InkText.caption(text, color: color));
     Widget tile(String label, bool sel, VoidCallback onTap) =>
-        TapTargetExpander(
-          minSize: minTapTarget,
+        AdaptiveTapTarget(
+          compact: true,
           child: buildSettingsOptionTile(
             context,
             label: label,

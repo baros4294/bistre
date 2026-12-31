@@ -87,9 +87,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
             ? widget.active
             : null);
 
-    // Taps up to the minimum target land on this button without changing layout (DESIGN §7).
-    // Keeping `SizedBox.square` outside the hover/press wrappers makes the fixed button a
-    // relayout boundary so sibling layout changes never re-lay out its subtree.
+    final visualDimension = widget.dimension * iconScaleOf(context);
     final body = HoverHint(
       message: widget.tooltip ?? widget.semanticsLabel,
       shortcut: widget.shortcut,
@@ -139,25 +137,27 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                     ? theme.borderControl
                     : theme.borderHairline)
               : null;
-          return EaseDecoration(
-            snap: pressed,
-            decoration: bistreBox(
-              color: bg,
-              borderColor: borderColor,
-              radius: widget.borderRadius,
-              boxShadow: focused ? calibratedFocusRingShadows(theme) : null,
+          return Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: SizedBox.square(
+              dimension: visualDimension,
+              child: EaseDecoration(
+                snap: pressed,
+                decoration: bistreBox(
+                  color: bg,
+                  borderColor: borderColor,
+                  radius: widget.borderRadius,
+                  boxShadow: focused ? calibratedFocusRingShadows(theme) : null,
+                ),
+                child: _buildGlyph(fg),
+              ),
             ),
-            child: _buildGlyph(fg),
           );
         },
       ),
     );
-    return AdaptiveTapTarget(
-      child: SizedBox.square(
-        dimension: widget.dimension * iconScaleOf(context),
-        child: body,
-      ),
-    );
+    return AdaptiveTapTarget(compact: widget.dimension <= 34, child: body);
   }
 }
 

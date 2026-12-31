@@ -61,6 +61,7 @@ class ComposerCircleAction extends StatelessWidget {
         ? theme.inkMuted
         : theme.inkPrimary;
     return AdaptiveTapTarget(
+      compact: true,
       child: HoverHint(
         message: semanticsLabel,
         child: BistreInteractive(
@@ -118,18 +119,22 @@ class ComposerCircleAction extends StatelessWidget {
                   ? calibratedFocusRingShadows(theme)
                   : null,
             );
-            return SizedBox.square(
-              dimension: size,
-              child: _composerSurface(
-                context,
-                decoration,
-                BistreMorphIcon(
-                  icon,
-                  size: iconSize,
-                  color: fg,
+            return Center(
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: SizedBox.square(
+                dimension: size,
+                child: _composerSurface(
+                  context,
+                  decoration,
+                  BistreMorphIcon(
+                    icon,
+                    size: iconSize,
+                    color: fg,
+                    reduceMotionOverride: reduceMotionOverride,
+                  ).centered,
                   reduceMotionOverride: reduceMotionOverride,
-                ).centered,
-                reduceMotionOverride: reduceMotionOverride,
+                ),
               ),
             );
           },

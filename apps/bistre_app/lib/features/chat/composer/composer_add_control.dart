@@ -101,6 +101,7 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
             : theme.borderHairline;
         const dim = 32.0;
         return AdaptiveTapTarget(
+          compact: true,
           child: HoverHint(
             message: semanticsLabel,
             child: BistreInteractive(
@@ -112,37 +113,41 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
               pressScale: 0.96,
               hoverScale: 1.012,
               focusBorderRadius: BistreRadius.r6,
-              builder: (_, hovered, _) => Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  SizedBox.square(
-                    dimension: dim,
-                    child: buildComposerInteractivePill(
-                      theme,
-                      open: isOpen,
-                      hovered: hovered,
-                      reducedMotion: reducedMotion,
-                      accent: theme.accentBrass,
-                      restFill: restFill,
-                      restBorder: outline,
-                      hoverBorder: theme.borderControl,
-                      child: BistreUiIcon.plus
-                          .glyph(
-                            15,
-                            isOpen ? theme.accentBrass : theme.inkSecondary,
-                          )
-                          .centered,
-                    ),
-                  ),
-                  if (marked && !isOpen)
-                    PositionedDirectional(
-                      top: 3,
-                      end: 3,
-                      child: IgnorePointer(
-                        child: bistreDot(theme.accentBrass, 5),
+              builder: (_, hovered, _) => Center(
+                widthFactor: 1.0,
+                heightFactor: 1.0,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    SizedBox.square(
+                      dimension: dim,
+                      child: buildComposerInteractivePill(
+                        theme,
+                        open: isOpen,
+                        hovered: hovered,
+                        reducedMotion: reducedMotion,
+                        accent: theme.accentBrass,
+                        restFill: restFill,
+                        restBorder: outline,
+                        hoverBorder: theme.borderControl,
+                        child: BistreUiIcon.plus
+                            .glyph(
+                              15,
+                              isOpen ? theme.accentBrass : theme.inkSecondary,
+                            )
+                            .centered,
                       ),
                     ),
-                ],
+                    if (marked && !isOpen)
+                      PositionedDirectional(
+                        top: 3,
+                        end: 3,
+                        child: IgnorePointer(
+                          child: bistreDot(theme.accentBrass, 5),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
