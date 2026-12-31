@@ -15,6 +15,7 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
+import 'studio_selection_state.dart';
 import 'studio_telemetry_widgets.dart';
 
 /// Width threshold where Baseline and Candidate comparison panes sit side by side.
@@ -26,14 +27,16 @@ class StudioRunComparisonLedger extends StatefulWidget {
     super.key,
     required this.runs,
     required this.controller,
-    this.initialBaselineId,
-    this.initialCandidateId,
+    this.baselineId,
+    this.candidateId,
+    this.onPairChanged,
     this.reduceMotionOverride = false,
   });
 
   final List<EngineAgentRun> runs;
   final FolioController controller;
-  final String? initialBaselineId, initialCandidateId;
+  final String? baselineId, candidateId;
+  final void Function(String baselineId, String candidateId)? onPairChanged;
   final bool reduceMotionOverride;
 
   @override
@@ -43,7 +46,6 @@ class StudioRunComparisonLedger extends StatefulWidget {
 
 class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
     with SingleTickerProviderStateMixin {
-  late String _baselineId, _candidateId;
   late final AnimationController _swapCtrl = AnimationController(
     vsync: this,
     duration: BistreMotion.arriving,
@@ -52,15 +54,25 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
   bool _copiedTelemetry = false;
   Timer? _copiedResetTimer;
 
+  ({String baselineId, String candidateId}) get _resolvedPair =>
+      resolveStudioComparePair(
+        [for (final r in widget.runs) r.id],
+        baselineId: widget.baselineId,
+        candidateId: widget.candidateId,
+      );
+
   void _onSessionChanged() {
     if (mounted) setState(() {});
   }
 
   void _hydrateSelectedRuns() {
+    final pair = _resolvedPair;
     final ctrl = widget.controller.toolApprovalController;
-    if (_baselineId.isNotEmpty) unawaited(ctrl.hydrateRunSteps(_baselineId));
-    if (_candidateId.isNotEmpty && _candidateId != _baselineId) {
-      unawaited(ctrl.hydrateRunSteps(_candidateId));
+    if (pair.baselineId.isNotEmpty) {
+      unawaited(ctrl.hydrateRunSteps(pair.baselineId));
+    }
+    if (pair.candidateId.isNotEmpty && pair.candidateId != pair.baselineId) {
+      unawaited(ctrl.hydrateRunSteps(pair.candidateId));
     }
   }
 
@@ -68,7 +80,6 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
   void initState() {
     super.initState();
     widget.controller.session.addListener(_onSessionChanged);
-    _syncIds(initial: true);
     _hydrateSelectedRuns();
   }
 
@@ -79,7 +90,6 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
       oldWidget.controller.session.removeListener(_onSessionChanged);
       widget.controller.session.addListener(_onSessionChanged);
     }
-    _syncIds(initial: false);
     _hydrateSelectedRuns();
   }
 
@@ -91,37 +101,23 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
     super.dispose();
   }
 
-  void _syncIds({required bool initial}) {
-    final ids = [for (final r in widget.runs) r.id];
-    if (ids.isEmpty) {
-      _baselineId = _candidateId = '';
-      return;
-    }
-    String pick(String? preferred, String fallback) =>
-        preferred != null && ids.contains(preferred) ? preferred : fallback;
-    if (initial || !ids.contains(_baselineId)) {
-      _baselineId = pick(widget.initialBaselineId, ids.first);
-    }
-    if (initial || !ids.contains(_candidateId)) {
-      final other = ids.firstWhere(
-        (id) => id != _baselineId,
-        orElse: () => ids.first,
-      );
-      _candidateId = pick(widget.initialCandidateId, other);
+  void _selectPair(String baselineId, String candidateId) {
+    widget.onPairChanged?.call(baselineId, candidateId);
+    final ctrl = widget.controller.toolApprovalController;
+    if (baselineId.isNotEmpty) unawaited(ctrl.hydrateRunSteps(baselineId));
+    if (candidateId.isNotEmpty && candidateId != baselineId) {
+      unawaited(ctrl.hydrateRunSteps(candidateId));
     }
   }
 
   void _swapRuns() {
+    final pair = _resolvedPair;
     final reduced = BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
     );
-    setState(() {
-      final prev = _baselineId;
-      _baselineId = _candidateId;
-      _candidateId = prev;
-      _swapTurns++;
-    });
+    setState(() => _swapTurns++);
+    _selectPair(pair.candidateId, pair.baselineId);
     if (reduced) {
       _swapCtrl.value = 1.0;
     } else {
@@ -185,6 +181,7 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
     BistreLocalizationController l10n,
     List<BistreDropdownOption<String>> options,
     bool sideBySide,
+    ({String baselineId, String candidateId}) pair,
   ) {
     Widget picker(
       String prefix,
@@ -208,20 +205,14 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
     final base = picker(
       'baseline',
       L10nKey.studioCompareBaseline,
-      _baselineId,
-      (id) {
-        setState(() => _baselineId = id);
-        _hydrateSelectedRuns();
-      },
+      pair.baselineId,
+      (id) => _selectPair(id, pair.candidateId),
     );
     final cand = picker(
       'candidate',
       L10nKey.studioCompareCandidate,
-      _candidateId,
-      (id) {
-        setState(() => _candidateId = id);
-        _hydrateSelectedRuns();
-      },
+      pair.candidateId,
+      (id) => _selectPair(pair.baselineId, id),
     );
     final swap = BistreIconButton(
       key: const ValueKey<String>('studio_compare_swap'),
@@ -339,13 +330,14 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
     if (widget.runs.length < 2) return const SizedBox.shrink();
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
+    final pair = _resolvedPair;
     final snaps = [for (final r in widget.runs) _snapshotFor(theme, l10n, r)];
     final baseSnap = snaps.firstWhere(
-      (s) => s.run.id == _baselineId,
+      (s) => s.run.id == pair.baselineId,
       orElse: () => snaps.first,
     );
     final candSnap = snaps.firstWhere(
-      (s) => s.run.id == _candidateId,
+      (s) => s.run.id == pair.candidateId,
       orElse: () => snaps.last,
     );
     final options = <BistreDropdownOption<String>>[
@@ -427,7 +419,7 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
           );
           return bistreColumn(
             [
-              _buildPickerStrip(l10n, options, sideBySide),
+              _buildPickerStrip(l10n, options, sideBySide, pair),
               const FolioDivider(),
               panesBody,
               const FolioDivider(),
