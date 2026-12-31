@@ -124,6 +124,100 @@ mixin SettingsControllerListenerMixin<T extends StatefulWidget> on State<T> {
   }
 }
 
+/// Manages dirty state, IME composition guards, focus blur commits, and
+/// teardown-safe `deactivate()` flushes for Settings forms.
+mixin SettingsDraftLifecycleMixin<T extends StatefulWidget> on State<T> {
+  Iterable<TextEditingController> get draftControllers;
+  Iterable<FocusNode> get draftFocusNodes;
+
+  /// Persists valid draft edits on focus blur or `deactivate()`.
+  /// Implementations must skip `setState` when [fromDeactivate] is true.
+  void onCommitDraft({required bool fromDeactivate});
+
+  final Map<FocusNode, VoidCallback> _draftFocusListeners =
+      <FocusNode, VoidCallback>{};
+  bool _draftDirty = false;
+  bool _draftDeactivating = false;
+
+  bool get isDraftDirty => _draftDirty;
+  bool get isDraftDeactivating => _draftDeactivating;
+  bool get hasDraftFocus => draftFocusNodes.any((node) => node.hasFocus);
+  bool get isDraftImeComposing =>
+      draftControllers.any((ctrl) => isImeComposing(ctrl.value));
+  bool get canSyncDraftFromExternal =>
+      !_draftDirty && !hasDraftFocus && !isDraftImeComposing;
+
+  void markDraftDirty() => _draftDirty = true;
+  void clearDraftDirty() => _draftDirty = false;
+
+  void _syncDraftFocusListeners() {
+    final nextNodes = draftFocusNodes.toSet();
+    final stale = <FocusNode>[
+      for (final node in _draftFocusListeners.keys)
+        if (!nextNodes.contains(node)) node,
+    ];
+    for (final node in stale) {
+      final listener = _draftFocusListeners.remove(node);
+      if (listener != null) node.removeListener(listener);
+    }
+    for (final node in nextNodes) {
+      if (_draftFocusListeners.containsKey(node)) continue;
+      void listener() {
+        if (!mounted ||
+            _draftDeactivating ||
+            node.hasFocus ||
+            isDraftImeComposing) {
+          return;
+        }
+        onCommitDraft(fromDeactivate: false);
+      }
+
+      _draftFocusListeners[node] = listener;
+      node.addListener(listener);
+    }
+  }
+
+  void _detachDraftFocusListeners() {
+    _draftFocusListeners.forEach((node, listener) {
+      node.removeListener(listener);
+    });
+    _draftFocusListeners.clear();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _syncDraftFocusListeners();
+  }
+
+  @override
+  void didUpdateWidget(covariant T oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncDraftFocusListeners();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _draftDeactivating = false;
+  }
+
+  @override
+  void deactivate() {
+    _draftDeactivating = true;
+    if (!isDraftImeComposing) {
+      onCommitDraft(fromDeactivate: true);
+    }
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _detachDraftFocusListeners();
+    super.dispose();
+  }
+}
+
 /// Returns [child] directly when [embedded], or wrapped in a `720 dp`-railed [ScrollEdgeFade] page.
 Widget settingsScrollPage(
   BuildContext context, {

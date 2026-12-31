@@ -356,16 +356,22 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   void _saveModelOverride(
     EngineProvider selected,
     String modelId,
-    ModelConfigOverride ov,
-  ) {
+    ModelConfigOverride ov, {
+    bool closeSubpage = true,
+    bool fromDeactivate = false,
+  }) {
     if (!_advLoaded) return;
     final nextCfg = _advConfig.copyWith(
       modelOverrides: {..._advConfig.modelOverrides, modelId: ov},
     );
-    setState(() {
+    if (fromDeactivate) {
       _advConfig = nextCfg;
-      _subpage = _ProviderSubpage.main;
-    });
+    } else {
+      setState(() {
+        _advConfig = nextCfg;
+        if (closeSubpage) _subpage = _ProviderSubpage.main;
+      });
+    }
     unawaited(
       widget.controller.providerCatalogController.saveProviderAdvanced(
         selected.id,
@@ -458,6 +464,14 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
           onBack: backToMain,
           onSaveOverride: (ov) =>
               _saveModelOverride(selected, _editingModelId!, ov),
+          onAutoSaveOverride: (ov, {fromDeactivate = false}) =>
+              _saveModelOverride(
+                selected,
+                _editingModelId!,
+                ov,
+                closeSubpage: false,
+                fromDeactivate: fromDeactivate,
+              ),
         ),
       _ProviderSubpage.main || _ProviderSubpage.model => ProviderDetailPanel(
         key: ValueKey<String>(selected.id),

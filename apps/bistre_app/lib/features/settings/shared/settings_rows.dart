@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'settings_helpers.dart' show SettingsDraftLifecycleMixin;
 
 export 'settings_layout_surface.dart' show SettingsNoticeBox;
 export 'settings_master_detail.dart'
@@ -417,4 +418,71 @@ class SettingsInputRow extends StatelessWidget {
           : bistreColumn([input, bottomExtra!], spacing: BistreSpacing.s8),
     );
   }
+}
+
+/// Binds blur commits, `deactivate()` flushes, IME composition guards, and
+/// external value sync for a single-field Settings input.
+class AutoCommitSettingsField extends StatefulWidget {
+  const AutoCommitSettingsField({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.syncedValue,
+    required this.onCommit,
+    required this.builder,
+    this.autoSync = true,
+    this.commitEnabled = true,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String syncedValue;
+
+  /// Returns true when the draft is valid and committed (clearing dirty state).
+  /// Must skip `setState` when [fromDeactivate] is true.
+  final bool Function({required bool fromDeactivate}) onCommit;
+  final Widget Function(BuildContext context, VoidCallback markDirty) builder;
+  final bool autoSync;
+  final bool commitEnabled;
+
+  @override
+  State<AutoCommitSettingsField> createState() =>
+      _AutoCommitSettingsFieldState();
+}
+
+class _AutoCommitSettingsFieldState extends State<AutoCommitSettingsField>
+    with SettingsDraftLifecycleMixin<AutoCommitSettingsField> {
+  late String _lastSyncedValue = widget.syncedValue;
+
+  @override
+  Iterable<TextEditingController> get draftControllers => [widget.controller];
+
+  @override
+  Iterable<FocusNode> get draftFocusNodes => [widget.focusNode];
+
+  @override
+  void didUpdateWidget(covariant AutoCommitSettingsField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.syncedValue == _lastSyncedValue) return;
+    if (widget.autoSync && canSyncDraftFromExternal) {
+      _lastSyncedValue = widget.syncedValue;
+      if (widget.controller.text != widget.syncedValue) {
+        widget.controller.text = widget.syncedValue;
+      }
+    } else if (widget.controller.text == widget.syncedValue) {
+      _lastSyncedValue = widget.syncedValue;
+      clearDraftDirty();
+    }
+  }
+
+  @override
+  void onCommitDraft({required bool fromDeactivate}) {
+    if (!widget.commitEnabled || !isDraftDirty) return;
+    if (widget.onCommit(fromDeactivate: fromDeactivate)) {
+      clearDraftDirty();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, markDraftDirty);
 }
