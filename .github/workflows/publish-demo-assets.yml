@@ -60,11 +60,13 @@ jobs:
           WATCHED_PREFIXES = (
               "apps/bistre_app/lib/",
               "apps/bistre_app/test/support/",
+              "apps/bistre_app/test/demo_capture",
               "l10n/",
               "docs/tokens/",
           )
           WATCHED_FILES = frozenset({
-              "apps/bistre_app/test/demo_capture.dart",
+              "apps/bistre_app/test/demo_capture_desktop_test.dart",
+              "apps/bistre_app/test/demo_capture_mobile_test.dart",
               "tools/assemble_demo_mp4.py",
               "tools/_demo_mp4_audit.py",
           })
@@ -197,8 +199,10 @@ jobs:
         id: ffi-lib-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/debug/libbistre_ffi.so
-          key: bistre-ffi-debug-v2-${{ runner.os }}-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
+          path: |
+            target/release/bistre-daemon
+            target/release/libbistre_ffi.so
+          key: bistre-desktop-rust-bin-linux-v1-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
       - name: Restore cached mold linker packages on FFI cache miss
         id: mold-cache
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
@@ -218,18 +222,22 @@ jobs:
         env:
           RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}
         with:
-          cache-shared-key: rust-fortress-v5-ubuntu-24.04
+          cache-shared-key: rust-linux-ci-release-v1-ubuntu-24.04
           cache-workspace-crates: "false"
           cache-save-if: "false"
       - name: Build libbistre_ffi library on cache miss
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         shell: bash
-        run: cargo build --locked -p bistre-ffi
+        run: |
+          set -euo pipefail
+          cargo build --locked --profile release-ci -p bistre-ffi
+          mkdir -p target/release
+          cp -f target/release-ci/libbistre_ffi.so target/release/libbistre_ffi.so
       - name: Upload libbistre_ffi artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: bistre-ffi-debug-linux
-          path: target/debug/libbistre_ffi.so
+          name: bistre-ffi-release-linux
+          path: target/release/libbistre_ffi.so
           if-no-files-found: error
           retention-days: 1
 
@@ -273,39 +281,29 @@ jobs:
         with:
           path: ~/.cache/bistre-demo-ffmpeg-debs
           key: demo-ffmpeg-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Setup Flutter SDK
+      - name: Setup pruned Linux Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout on verified refs/heads/main
         with:
           flutter-version: ${{ needs.prepare-ffi.outputs.flutter_version }}
+          target: linux
       - name: Download libbistre_ffi artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: bistre-ffi-debug-linux
-          path: target/debug
-      - name: Restore cached Arabic fallback font
-        id: arabic-font-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
-          key: noto-arabic-font-ubuntu-24.04-v1
-      - name: Provision Arabic fallback font on cache miss
-        if: steps.arabic-font-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: bash .github/scripts/ci-helpers.sh arabic-font
-      - name: Capture, assemble, audit, and stage demo preset
+          name: bistre-ffi-release-linux
+          path: target/release
+      - name: Capture, encode via RGBA pipe, audit, and stage demo preset
         shell: bash
         env:
           DEMO_PRESET: ${{ matrix.preset }}
         run: |
           set -euo pipefail
           case "$DEMO_PRESET" in
-            desktop) test_name="demo: deterministic 60 fps end-to-end Bistre showcase"; mp4="bistre-demo-60fps.mp4"; png="bistre-demo-desktop.png" ;;
-            mobile) test_name="demo: deterministic 60 fps mobile Bistre showcase"; mp4="bistre-demo-mobile-60fps.mp4"; png="bistre-demo-mobile.png" ;;
+            desktop) test_file="test/demo_capture_desktop_test.dart"; mp4="bistre-demo-60fps.mp4"; png="bistre-demo-desktop.png" ;;
+            mobile) test_file="test/demo_capture_mobile_test.dart"; mp4="bistre-demo-mobile-60fps.mp4"; png="bistre-demo-mobile.png" ;;
             *) echo "ERROR: unsupported demo preset: ${DEMO_PRESET}" >&2; exit 1 ;;
           esac
-          export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
-          (cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none --plain-name "$test_name" test/demo_capture.dart)
-          python3 tools/assemble_demo_mp4.py --preset "$DEMO_PRESET"
+          (cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none "$test_file")
+          python3 tools/assemble_demo_mp4.py --preset "$DEMO_PRESET" --audit-only
           stage_dir="${RUNNER_TEMP}/demo-assets-preset"
           rm -rf "$stage_dir"; mkdir -p "$stage_dir"
           cp "apps/bistre_app/build/demo_mp4/${mp4}" "${stage_dir}/${mp4}"

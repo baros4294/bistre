@@ -151,6 +151,8 @@ jobs:
           apt-get update -qq
           apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip jq file zstd \
             clang lld cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rpm dpkg-dev binutils appstream
+          # Configure git safe.directory before flutter-action so the container root UID trusts the cached SDK.
+          git config --system --add safe.directory '*'
           mkdir -p /opt/hostedtoolcache /home/runner/.flutter /home/runner/.pub-cache
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -162,17 +164,18 @@ jobs:
         run: bash .github/scripts/install-rust.sh --component rust-src
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- container-scoped glibc 2.31 dependency cache; read-only on tags, --locked build
-          shared-key: release-linux-glibc231-v3
+          shared-key: release-linux-glibc231-v4
           cache-workspace-crates: false
           cache-all-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped Flutter SDK and pub caches with exact host paths; pubspec.lock enforced
+        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped pruned Linux Flutter SDK and pub caches with exact host paths; pubspec.lock enforced
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-          cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64
+          cache-key: "flutter-v2-linux-:os:-:channel:-:version:-:arch:-:hash:"
+          cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64-linux
           pub-cache: true
           pub-cache-path: /home/runner/.pub-cache
       - name: Trust checkout and Flutter SDK and pin SOURCE_DATE_EPOCH
@@ -292,8 +295,8 @@ jobs:
         shell: bash
         run: bash .github/scripts/install-rust.sh --component rust-src
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-desktop-release-v3-windows-2025 cache; --locked build
-          shared-key: rust-desktop-release-v3-windows-2025
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-desktop-release-v4-windows-2025 cache; --locked build
+          shared-key: rust-desktop-release-v4-windows-2025
           cache-workspace-crates: false
           cache-all-crates: true
           save-if: false
@@ -307,10 +310,11 @@ jobs:
         shell: bash
         run: bash .github/scripts/ensure-windows-unzip.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped Flutter SDK and pub caches; pubspec.lock enforced
+        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped pruned Windows Flutter SDK and pub caches; pubspec.lock enforced
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+          cache-key: "flutter-v2-windows-:os:-:channel:-:version:-:arch:-:hash:"
           pub-cache: true
       - name: Pin archive and package timestamps (SOURCE_DATE_EPOCH)
         shell: bash
@@ -442,9 +446,9 @@ jobs:
             !~/.gradle/wrapper/dists/**/*.zip
             !~/.gradle/wrapper/dists/**/*.lck
             !~/.gradle/wrapper/dists/**/*.part
-          key: setup-java-${{ runner.os }}-x64-gradle-v3-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          key: gradle-v4-${{ runner.os }}-x64-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
-            setup-java-${{ runner.os }}-x64-gradle-v3-
+            gradle-v4-${{ runner.os }}-x64-
       - name: Install Gradle Maven Central mirror init script
         shell: bash
         run: |
@@ -455,8 +459,8 @@ jobs:
         shell: bash
         run: bash .github/scripts/install-rust.sh --component rust-src --target aarch64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64-v3 cache; --locked build
-          shared-key: android-arm64-v3
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64-v4 cache; --locked build
+          shared-key: android-arm64-v4
           cache-workspace-crates: false
           cache-all-crates: true
           save-if: false
@@ -467,11 +471,12 @@ jobs:
           path: target/release/bistre-tool
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped Flutter SDK and pub caches; pubspec.lock enforced
+        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped pruned Android Flutter SDK and pub caches; pubspec.lock enforced
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-          cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64
+          cache-key: "flutter-v2-android-:os:-:channel:-:version:-:arch:-:hash:"
+          cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64-android
           pub-cache: true
       - name: Prepare writable Android SDK cache directories
         shell: bash

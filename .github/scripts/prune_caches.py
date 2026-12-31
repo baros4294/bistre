@@ -17,7 +17,7 @@ HASH_SUFFIX_RE = re.compile(
     r"(?:-\d+\.\d+\.\d+)?(?:(?:-[0-9a-f]{8}){2,}|-[0-9a-f]{16,})$",
     re.IGNORECASE,
 )
-SDK_PREFIXES = ("flutter-linux-", "flutter-windows-", "flutter-macos-", "setup-java-", "android-sdk-")
+SDK_PREFIXES = ("flutter-v2-", "flutter-pub-", "gradle-v4-", "android-sdk-")
 TOOL_PREFIXES = (
     "mold-valgrind-debs-v1-",
     "mold-debs-v1-",
@@ -25,19 +25,21 @@ TOOL_PREFIXES = (
     "demo-ffmpeg-debs-v1-",
     "bistre-tool-bin-v1-",
     "bistre-tool-win-bin-v1-",
+    "bistre-lints-bin-v1-",
     "mingw-debs-v1-",
     "ci-security-tools-v1-",
 )
 PROTECTED_PREFIXES = SDK_PREFIXES + TOOL_PREFIXES
 DEFAULT_WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / "workflows"
-_KEY_LINE_RE = re.compile(r"^\s*key:\s*(.+?)\s*$")
+_KEY_LINE_RE = re.compile(r"^\s*(?:cache-)?key:\s*(.+?)\s*$")
 _RUST_KEY_LINE_RE = re.compile(r"^\s*(?:cache-)?shared-key:\s*(.+?)\s*$")
 _FLUTTER_ACTION_RE = re.compile(r"(?:subosito/flutter-action|\./\.github/actions/setup-flutter)\b")
 
 
 def _static_key_prefix(raw_value: str) -> str:
     cleaned = re.sub(r"\s+#.*$", "", raw_value).strip().strip("'\"")
-    return cleaned.split("${{", 1)[0].strip().lower()
+    cleaned = cleaned.split("${{", 1)[0].split(":", 1)[0].strip().lower()
+    return cleaned
 
 
 def load_active_prefixes(workflows_dir: Path = DEFAULT_WORKFLOWS_DIR) -> tuple[str, ...]:
@@ -50,7 +52,8 @@ def load_active_prefixes(workflows_dir: Path = DEFAULT_WORKFLOWS_DIR) -> tuple[s
     for wf in workflow_files:
         text = wf.read_text(encoding="utf-8")
         if _FLUTTER_ACTION_RE.search(text):
-            prefixes.add("flutter-")
+            prefixes.add("flutter-v2-")
+            prefixes.add("flutter-pub-")
         for line in text.splitlines():
             if line.lstrip().startswith("#"):
                 continue

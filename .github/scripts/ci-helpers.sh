@@ -2,7 +2,6 @@
 # Shared CI runner helper commands for Linux jobs.
 # Usage:
 #   ci-helpers.sh apt-cached <cache-dir> <pkg> [pkg...]
-#   ci-helpers.sh arabic-font
 set -euo pipefail
 
 cmd="${1:-}"
@@ -35,25 +34,10 @@ apt_cached() {
   echo "::endgroup::"
 }
 
-provision_arabic_font() {
-  local font_dir="${HOME}/.local/share/bistre-ci-fonts"
-  local dest="${font_dir}/NotoSansArabic-Regular.ttf"
-  if [ -f "$dest" ]; then
-    return 0
-  fi
-  echo "::group::Install fonts-noto-core via apt-get"
-  sudo apt-get update -qq
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends fonts-noto-core
-  mkdir -p "$font_dir"
-  cp /usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf "$dest"
-  echo "::endgroup::"
-}
-
 case "$cmd" in
   apt-cached) apt_cached "$@" ;;
-  arabic-font) provision_arabic_font ;;
   *)
-    echo "Usage: $0 <apt-cached <cache-dir> <pkg...> | arabic-font>" >&2
+    echo "Usage: $0 apt-cached <cache-dir> <pkg...>" >&2
     exit 2
     ;;
 esac

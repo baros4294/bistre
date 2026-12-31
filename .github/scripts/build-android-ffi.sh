@@ -2,10 +2,22 @@
 # Cross-compile `bistre-ffi` (`in-process-engine`) for Android using the pinned NDK toolchain,
 # applying 16 KiB ELF LOAD alignment and SQLite size flags, and stage `libbistre_ffi.so` into
 # `apps/bistre_app/android/app/src/main/jniLibs/<abi>/`.
-# Usage: build-android-ffi.sh <arm64-v8a|x86_64>
+# Usage: build-android-ffi.sh <arm64-v8a|x86_64> [--ci-fast]
 set -euo pipefail
 
-abi="${1:-}"
+abi=""
+ci_fast=false
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    arm64-v8a|x86_64) abi="$1"; shift ;;
+    --ci-fast) ci_fast=true; shift ;;
+    *)
+      echo "Usage: $0 <arm64-v8a|x86_64> [--ci-fast]" >&2
+      exit 2
+      ;;
+  esac
+done
+
 case "$abi" in
   arm64-v8a)
     rust_target="aarch64-linux-android"
@@ -20,7 +32,7 @@ case "$abi" in
     target_lower="x86_64_linux_android"
     ;;
   *)
-    echo "Usage: $0 <arm64-v8a|x86_64>" >&2
+    echo "Usage: $0 <arm64-v8a|x86_64> [--ci-fast]" >&2
     exit 2
     ;;
 esac
@@ -78,125 +90,145 @@ if [ ! -x "$ar_bin" ]; then
   exit 1
 fi
 
-# Mirrors `.cargo/config.toml` [target.aarch64-linux-android] rustflags for 16 KiB ELF alignment
-# and binary size slimming, plus release-only size flags and path remapping.
-android_rustflags=(
-  "-C" "force-unwind-tables=no"
-  "-Z" "location-detail=none"
-  "-Z" "fmt-debug=none"
-  "-Z" "merge-functions=aliases"
-  "-C" "llvm-args=-inlinehint-threshold=5"
-  "-C" "link-arg=-Wl,--gc-sections"
-  "-C" "link-arg=-Wl,--icf=all"
-  "-C" "link-arg=-Wl,--no-eh-frame-hdr"
-  "-C" "link-arg=-Wl,--exclude-libs,ALL"
-  "-C" "link-arg=-Wl,-Bsymbolic"
-  "-C" "link-arg=-Wl,--as-needed"
-  "-C" "link-arg=-Wl,--pack-dyn-relocs=relr"
-  "-C" "link-arg=-Wl,-O2"
-  "-C" "link-arg=-Wl,-soname,libbistre_ffi.so"
-  "-C" "link-arg=-Wl,-z,max-page-size=16384"
-)
-if [ "$abi" = "arm64-v8a" ]; then
-  android_rustflags+=(
-    "-C" "llvm-args=-enable-machine-outliner=always"
-    "-C" "llvm-args=-machine-outliner-reruns=2"
-  )
-fi
-if [[ "$repo_root" != *" "* ]]; then
-  android_rustflags+=("--remap-path-prefix=${repo_root}=/bistre")
-fi
-
-# Size-focused C flags for the bundled SQLite amalgamation on Android.
-android_sqlite_cflags=(
-  "-Oz"
-  "-fomit-frame-pointer"
-  "-ffunction-sections"
-  "-fdata-sections"
-  "-fvisibility=hidden"
-  "-fno-unwind-tables"
-  "-fno-asynchronous-unwind-tables"
-  "-DSQLITE_OMIT_LOAD_EXTENSION"
-  "-DSQLITE_OMIT_DEPRECATED"
-  "-DSQLITE_OMIT_UTF16"
-  "-DSQLITE_OMIT_TRACE"
-  "-DSQLITE_OMIT_PROGRESS_CALLBACK"
-  "-DSQLITE_OMIT_TCL_VARIABLE"
-  "-USQLITE_ENABLE_FTS3"
-  "-USQLITE_ENABLE_FTS3_PARENTHESIS"
-  "-USQLITE_ENABLE_RTREE"
-  "-USQLITE_ENABLE_DBSTAT_VTAB"
-  "-USQLITE_ENABLE_STAT4"
-  "-USQLITE_SOUNDEX"
-  "-USQLITE_ENABLE_JSON1"
-  "-USQLITE_ENABLE_COLUMN_METADATA"
-  "-DSQLITE_OMIT_JSON"
-  "-DSQLITE_OMIT_COMPLETE"
-  "-DSQLITE_OMIT_GET_TABLE"
-  "-DSQLITE_OMIT_SHARED_CACHE"
-  "-DSQLITE_OMIT_DESERIALIZE"
-  "-DSQLITE_OMIT_AUTHORIZATION"
-  "-DSQLITE_OMIT_COMPILEOPTION_DIAGS"
-  "-DSQLITE_OMIT_DECLTYPE"
-  "-DSQLITE_OMIT_GENERATED_COLUMNS"
-  "-DSQLITE_OMIT_AUTOVACUUM"
-  "-DSQLITE_OMIT_BUILTIN_TEST"
-  "-DSQLITE_OMIT_LOCALTIME"
-  "-DSQLITE_OMIT_EXPLAIN"
-  "-DSQLITE_MAX_MMAP_SIZE=0"
-  "-DSQLITE_DEFAULT_MEMSTATUS=0"
-  "-DSQLITE_OMIT_INTROSPECTION_PRAGMAS"
-  "-DSQLITE_OMIT_SCHEMA_PRAGMAS"
-  "-DSQLITE_OMIT_LOOKASIDE"
-  "-DSQLITE_OMIT_XFER_OPT"
-  "-DSQLITE_OMIT_QUICKBALANCE"
-  "-DSQLITE_OMIT_TRUNCATE_OPTIMIZATION"
-  "-DSQLITE_OMIT_BTREECOUNT"
-  "-DSQLITE_OMIT_LIKE_OPTIMIZATION"
-  "-DSQLITE_OMIT_OR_OPTIMIZATION"
-  "-DSQLITE_OMIT_BETWEEN_OPTIMIZATION"
-  "-DSQLITE_OMIT_CASE_SENSITIVE_LIKE_PRAGMA"
-  "-DSQLITE_OMIT_HEX_INTEGER"
-  "-DSQLITE_OMIT_BLOB_LITERAL"
-  "-DSQLITE_UNTESTABLE"
-  "-DSQLITE_LIKE_DOESNT_MATCH_BLOBS"
-)
-
 target_dir="${CARGO_TARGET_DIR:-${repo_root}/target}"
 export ANDROID_NDK_HOME="$ndk_home"
 export CARGO_TARGET_DIR="$target_dir"
-# Size-focused release profile overrides so shipping arm64-v8a libbistre_ffi.so stays under the
-# 4.0 MiB budget. `panic=immediate-abort` with `-Z build-std=std,panic_abort` and
-# `optimize_for_size` eliminates `std::backtrace_rs::symbolize::gimli` (~132 KiB) and panic
-# formatting machinery from the Android cdylib. Emulator-only x86_64 builds use ThinLTO and 16
-# codegen units to parallelize across CI vCPUs while keeping `-Oz` and stripped symbols.
-export RUSTC_BOOTSTRAP="1"
-export CARGO_PROFILE_RELEASE_OPT_LEVEL="z"
-if [ "$abi" = "x86_64" ]; then
-  export CARGO_PROFILE_RELEASE_LTO="thin"
-  export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16"
-else
-  export CARGO_PROFILE_RELEASE_LTO="fat"
-  export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1"
-fi
-export CARGO_PROFILE_RELEASE_PANIC="immediate-abort"
-export CARGO_PROFILE_RELEASE_STRIP="symbols"
-
 export "CARGO_TARGET_${target_upper}_LINKER=${clang_bin}"
-export "CARGO_TARGET_${target_upper}_RUSTFLAGS=${android_rustflags[*]}"
 export "CC_${target_lower}=${clang_bin}"
 export "AR_${target_lower}=${ar_bin}"
-export "CFLAGS_${target_lower}=${android_sqlite_cflags[*]}"
 
-(
-  cd "$repo_root"
-  cargo build --locked --release --target "$rust_target" \
-    -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort \
-    -Z build-std-features=optimize_for_size \
-    -p bistre-ffi --features in-process-engine
-)
+if [ "$ci_fast" = true ]; then
+  # Fast CI Android build: prebuilt target std, opt-level=2, lto=off, cgu=16, keeping 16 KiB ELF alignment.
+  fast_rustflags=(
+    "-C" "link-arg=-Wl,--gc-sections"
+    "-C" "link-arg=-Wl,--as-needed"
+    "-C" "link-arg=-Wl,--exclude-libs,ALL"
+    "-C" "link-arg=-Wl,-Bsymbolic"
+    "-C" "link-arg=-Wl,--pack-dyn-relocs=relr"
+    "-C" "link-arg=-Wl,-soname,libbistre_ffi.so"
+    "-C" "link-arg=-Wl,-z,max-page-size=16384"
+  )
+  export "CARGO_TARGET_${target_upper}_RUSTFLAGS=${fast_rustflags[*]}"
+  export CARGO_PROFILE_RELEASE_CI_STRIP="symbols"
+  (
+    cd "$repo_root"
+    cargo rustc --locked --profile release-ci --target "$rust_target" \
+      -p bistre-ffi --features in-process-engine --lib --crate-type cdylib
+  )
+  built_so="${target_dir}/${rust_target}/release-ci/libbistre_ffi.so"
+else
+  # Mirrors `.cargo/config.toml` [target.aarch64-linux-android] rustflags for 16 KiB ELF alignment
+  # and binary size slimming, plus release-only size flags and path remapping.
+  android_rustflags=(
+    "-C" "force-unwind-tables=no"
+    "-Z" "location-detail=none"
+    "-Z" "fmt-debug=none"
+    "-Z" "merge-functions=aliases"
+    "-C" "llvm-args=-inlinehint-threshold=5"
+    "-C" "link-arg=-Wl,--gc-sections"
+    "-C" "link-arg=-Wl,--icf=all"
+    "-C" "link-arg=-Wl,--no-eh-frame-hdr"
+    "-C" "link-arg=-Wl,--exclude-libs,ALL"
+    "-C" "link-arg=-Wl,-Bsymbolic"
+    "-C" "link-arg=-Wl,--as-needed"
+    "-C" "link-arg=-Wl,--pack-dyn-relocs=relr"
+    "-C" "link-arg=-Wl,-O2"
+    "-C" "link-arg=-Wl,-soname,libbistre_ffi.so"
+    "-C" "link-arg=-Wl,-z,max-page-size=16384"
+  )
+  if [ "$abi" = "arm64-v8a" ]; then
+    android_rustflags+=(
+      "-C" "llvm-args=-enable-machine-outliner=always"
+      "-C" "llvm-args=-machine-outliner-reruns=2"
+    )
+  fi
+  if [[ "$repo_root" != *" "* ]]; then
+    android_rustflags+=("--remap-path-prefix=${repo_root}=/bistre")
+  fi
 
-built_so="${target_dir}/${rust_target}/release/libbistre_ffi.so"
+  # Size-focused C flags for the bundled SQLite amalgamation on Android.
+  android_sqlite_cflags=(
+    "-Oz"
+    "-fomit-frame-pointer"
+    "-ffunction-sections"
+    "-fdata-sections"
+    "-fvisibility=hidden"
+    "-fno-unwind-tables"
+    "-fno-asynchronous-unwind-tables"
+    "-DSQLITE_OMIT_LOAD_EXTENSION"
+    "-DSQLITE_OMIT_DEPRECATED"
+    "-DSQLITE_OMIT_UTF16"
+    "-DSQLITE_OMIT_TRACE"
+    "-DSQLITE_OMIT_PROGRESS_CALLBACK"
+    "-DSQLITE_OMIT_TCL_VARIABLE"
+    "-USQLITE_ENABLE_FTS3"
+    "-USQLITE_ENABLE_FTS3_PARENTHESIS"
+    "-USQLITE_ENABLE_RTREE"
+    "-USQLITE_ENABLE_DBSTAT_VTAB"
+    "-USQLITE_ENABLE_STAT4"
+    "-USQLITE_SOUNDEX"
+    "-USQLITE_ENABLE_JSON1"
+    "-USQLITE_ENABLE_COLUMN_METADATA"
+    "-DSQLITE_OMIT_JSON"
+    "-DSQLITE_OMIT_COMPLETE"
+    "-DSQLITE_OMIT_GET_TABLE"
+    "-DSQLITE_OMIT_SHARED_CACHE"
+    "-DSQLITE_OMIT_DESERIALIZE"
+    "-DSQLITE_OMIT_AUTHORIZATION"
+    "-DSQLITE_OMIT_COMPILEOPTION_DIAGS"
+    "-DSQLITE_OMIT_DECLTYPE"
+    "-DSQLITE_OMIT_GENERATED_COLUMNS"
+    "-DSQLITE_OMIT_AUTOVACUUM"
+    "-DSQLITE_OMIT_BUILTIN_TEST"
+    "-DSQLITE_OMIT_LOCALTIME"
+    "-DSQLITE_OMIT_EXPLAIN"
+    "-DSQLITE_MAX_MMAP_SIZE=0"
+    "-DSQLITE_DEFAULT_MEMSTATUS=0"
+    "-DSQLITE_OMIT_INTROSPECTION_PRAGMAS"
+    "-DSQLITE_OMIT_SCHEMA_PRAGMAS"
+    "-DSQLITE_OMIT_LOOKASIDE"
+    "-DSQLITE_OMIT_XFER_OPT"
+    "-DSQLITE_OMIT_QUICKBALANCE"
+    "-DSQLITE_OMIT_TRUNCATE_OPTIMIZATION"
+    "-DSQLITE_OMIT_BTREECOUNT"
+    "-DSQLITE_OMIT_LIKE_OPTIMIZATION"
+    "-DSQLITE_OMIT_OR_OPTIMIZATION"
+    "-DSQLITE_OMIT_BETWEEN_OPTIMIZATION"
+    "-DSQLITE_OMIT_CASE_SENSITIVE_LIKE_PRAGMA"
+    "-DSQLITE_OMIT_HEX_INTEGER"
+    "-DSQLITE_OMIT_BLOB_LITERAL"
+    "-DSQLITE_UNTESTABLE"
+    "-DSQLITE_LIKE_DOESNT_MATCH_BLOBS"
+  )
+
+  # Size-focused release profile overrides so shipping arm64-v8a libbistre_ffi.so stays under the
+  # 4.0 MiB budget. `panic=immediate-abort` with `-Z build-std=std,panic_abort` and
+  # `optimize_for_size` eliminates `std::backtrace_rs::symbolize::gimli` (~132 KiB) and panic
+  # formatting machinery from the Android cdylib.
+  export RUSTC_BOOTSTRAP="1"
+  export CARGO_PROFILE_RELEASE_OPT_LEVEL="z"
+  if [ "$abi" = "x86_64" ]; then
+    export CARGO_PROFILE_RELEASE_LTO="thin"
+    export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16"
+  else
+    export CARGO_PROFILE_RELEASE_LTO="fat"
+    export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1"
+  fi
+  export CARGO_PROFILE_RELEASE_PANIC="immediate-abort"
+  export CARGO_PROFILE_RELEASE_STRIP="symbols"
+  export "CARGO_TARGET_${target_upper}_RUSTFLAGS=${android_rustflags[*]}"
+  export "CFLAGS_${target_lower}=${android_sqlite_cflags[*]}"
+
+  (
+    cd "$repo_root"
+    cargo rustc --locked --release --target "$rust_target" \
+      -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort \
+      -Z build-std-features=optimize_for_size \
+      -p bistre-ffi --features in-process-engine --lib --crate-type cdylib
+  )
+  built_so="${target_dir}/${rust_target}/release/libbistre_ffi.so"
+fi
+
 if [ ! -f "$built_so" ]; then
   echo "ERROR: expected compiled library at ${built_so}" >&2
   exit 1
