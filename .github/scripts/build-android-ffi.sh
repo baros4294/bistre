@@ -146,7 +146,16 @@ else
     android_rustflags+=("--remap-path-prefix=${repo_root}=/bistre")
   fi
 
-  # Size-focused C flags for the bundled SQLite amalgamation on Android.
+  # Derive shared SQLite omit flags from `.cargo/config.toml` and append Android-specific size flags.
+  cargo_config="${repo_root}/.cargo/config.toml"
+  base_sqlite_flags="${LIBSQLITE3_FLAGS:-}"
+  if [ -z "$base_sqlite_flags" ] && [ -f "$cargo_config" ]; then
+    base_sqlite_flags="$(sed -nE 's/^[[:space:]]*LIBSQLITE3_FLAGS[[:space:]]*=[[:space:]]*"([^"]*)"/\1/p' "$cargo_config" | head -n 1 || true)"
+  fi
+  if [ -z "$base_sqlite_flags" ]; then
+    echo "ERROR: failed to read LIBSQLITE3_FLAGS from ${cargo_config}" >&2
+    exit 1
+  fi
   android_sqlite_cflags=(
     "-Oz"
     "-fomit-frame-pointer"
@@ -155,51 +164,9 @@ else
     "-fvisibility=hidden"
     "-fno-unwind-tables"
     "-fno-asynchronous-unwind-tables"
-    "-DSQLITE_OMIT_LOAD_EXTENSION"
-    "-DSQLITE_OMIT_DEPRECATED"
-    "-DSQLITE_OMIT_UTF16"
-    "-DSQLITE_OMIT_TRACE"
-    "-DSQLITE_OMIT_PROGRESS_CALLBACK"
-    "-DSQLITE_OMIT_TCL_VARIABLE"
-    "-USQLITE_ENABLE_FTS3"
-    "-USQLITE_ENABLE_FTS3_PARENTHESIS"
-    "-USQLITE_ENABLE_RTREE"
-    "-USQLITE_ENABLE_DBSTAT_VTAB"
-    "-USQLITE_ENABLE_STAT4"
-    "-USQLITE_SOUNDEX"
-    "-USQLITE_ENABLE_JSON1"
-    "-USQLITE_ENABLE_COLUMN_METADATA"
-    "-DSQLITE_OMIT_JSON"
-    "-DSQLITE_OMIT_COMPLETE"
-    "-DSQLITE_OMIT_GET_TABLE"
-    "-DSQLITE_OMIT_SHARED_CACHE"
-    "-DSQLITE_OMIT_DESERIALIZE"
-    "-DSQLITE_OMIT_AUTHORIZATION"
-    "-DSQLITE_OMIT_COMPILEOPTION_DIAGS"
-    "-DSQLITE_OMIT_DECLTYPE"
-    "-DSQLITE_OMIT_GENERATED_COLUMNS"
-    "-DSQLITE_OMIT_AUTOVACUUM"
-    "-DSQLITE_OMIT_BUILTIN_TEST"
-    "-DSQLITE_OMIT_LOCALTIME"
     "-DSQLITE_OMIT_EXPLAIN"
-    "-DSQLITE_MAX_MMAP_SIZE=0"
-    "-DSQLITE_DEFAULT_MEMSTATUS=0"
-    "-DSQLITE_OMIT_INTROSPECTION_PRAGMAS"
-    "-DSQLITE_OMIT_SCHEMA_PRAGMAS"
-    "-DSQLITE_OMIT_LOOKASIDE"
-    "-DSQLITE_OMIT_XFER_OPT"
-    "-DSQLITE_OMIT_QUICKBALANCE"
-    "-DSQLITE_OMIT_TRUNCATE_OPTIMIZATION"
-    "-DSQLITE_OMIT_BTREECOUNT"
-    "-DSQLITE_OMIT_LIKE_OPTIMIZATION"
-    "-DSQLITE_OMIT_OR_OPTIMIZATION"
-    "-DSQLITE_OMIT_BETWEEN_OPTIMIZATION"
-    "-DSQLITE_OMIT_CASE_SENSITIVE_LIKE_PRAGMA"
-    "-DSQLITE_OMIT_HEX_INTEGER"
-    "-DSQLITE_OMIT_BLOB_LITERAL"
-    "-DSQLITE_UNTESTABLE"
-    "-DSQLITE_LIKE_DOESNT_MATCH_BLOBS"
   )
+  android_cflags_str="${android_sqlite_cflags[*]} ${base_sqlite_flags}"
 
   # Size-focused release profile overrides so shipping arm64-v8a libbistre_ffi.so stays under the
   # 4.0 MiB budget. `panic=immediate-abort` with `-Z build-std=std,panic_abort` and
@@ -217,7 +184,7 @@ else
   export CARGO_PROFILE_RELEASE_PANIC="immediate-abort"
   export CARGO_PROFILE_RELEASE_STRIP="symbols"
   export "CARGO_TARGET_${target_upper}_RUSTFLAGS=${android_rustflags[*]}"
-  export "CFLAGS_${target_lower}=${android_sqlite_cflags[*]}"
+  export "CFLAGS_${target_lower}=${android_cflags_str}"
 
   (
     cd "$repo_root"

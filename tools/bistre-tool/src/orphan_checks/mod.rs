@@ -8,8 +8,7 @@ use std::path::Path;
 use syn::visit::{self, Visit};
 
 use crate::Finding;
-use crate::checks;
-use crate::workspace::WorkspaceIndex;
+use crate::workspace::{self, ExternalModDecls, WorkspaceIndex};
 
 pub use c_abi::check_dead_c_abi_exports;
 
@@ -88,7 +87,7 @@ fn check_crate_src(
     }
 }
 
-fn is_crate_root(src_rel: &str, rel: &str) -> bool {
+pub(crate) fn is_crate_root(src_rel: &str, rel: &str) -> bool {
     let Some(sub) = rel.strip_prefix(&format!("{src_rel}/")) else {
         return false;
     };
@@ -102,15 +101,19 @@ fn is_crate_root(src_rel: &str, rel: &str) -> bool {
     false
 }
 
-pub(crate) fn collect_referenced_files(
-    src_rel: &str,
+pub(crate) fn is_crate_root_path(rel: &str) -> bool {
+    crate_src_root(rel).is_some_and(|src_rel| is_crate_root(&src_rel, rel))
+}
+
+pub(crate) fn collect_referenced_files_with_mods(
     parent_rel: &str,
+    mod_decls: &ExternalModDecls,
     ast: &syn::File,
 ) -> Vec<String> {
-    let mut out = Vec::new();
-    let is_root = is_crate_root(src_rel, parent_rel);
-    let mut inline_dirs = Vec::new();
-    collect_mod_refs(parent_rel, is_root, &ast.items, &mut inline_dirs, &mut out);
+    let mut out: Vec<String> = mod_decls
+        .iter()
+        .flat_map(|(_, targets)| targets.iter().cloned())
+        .collect();
 
     let parent_dir = parent_rel.rsplit_once('/').map_or("", |(d, _)| d);
     let mut include_visitor = IncludeMacroVisitor {
@@ -119,84 +122,6 @@ pub(crate) fn collect_referenced_files(
     };
     include_visitor.visit_file(ast);
     out
-}
-
-fn collect_mod_refs(
-    parent_rel: &str,
-    is_root: bool,
-    items: &[syn::Item],
-    inline_dirs: &mut Vec<String>,
-    out: &mut Vec<String>,
-) {
-    for item in items {
-        let syn::Item::Mod(item_mod) = item else {
-            continue;
-        };
-        if let Some((_, inner_items)) = &item_mod.content {
-            let segment = checks::extract_path_attr(&item_mod.attrs)
-                .unwrap_or_else(|| item_mod.ident.to_string());
-            inline_dirs.push(segment);
-            collect_mod_refs(parent_rel, is_root, inner_items, inline_dirs, out);
-            inline_dirs.pop();
-            continue;
-        }
-        out.extend(resolve_mod_targets(
-            parent_rel,
-            is_root,
-            inline_dirs,
-            item_mod,
-        ));
-    }
-}
-
-fn resolve_mod_targets(
-    parent_rel: &str,
-    is_root: bool,
-    inline_dirs: &[String],
-    item_mod: &syn::ItemMod,
-) -> Vec<String> {
-    let (parent_dir, parent_name) = match parent_rel.rsplit_once('/') {
-        Some((dir, name)) => (dir, name),
-        None => ("", parent_rel),
-    };
-    let mut base = if is_root || parent_name == "mod.rs" {
-        parent_dir.to_owned()
-    } else {
-        let stem = parent_name.strip_suffix(".rs").unwrap_or(parent_name);
-        join_posix(parent_dir, stem)
-    };
-    for seg in inline_dirs {
-        base = join_posix(&base, seg);
-    }
-
-    if let Some(explicit) = checks::extract_path_attr(&item_mod.attrs) {
-        let mut targets = Vec::new();
-        if inline_dirs.is_empty() {
-            targets.push(crate::normalize_posix_rel(&join_posix(
-                parent_dir, &explicit,
-            )));
-        } else {
-            targets.push(crate::normalize_posix_rel(&join_posix(&base, &explicit)));
-            targets.push(crate::normalize_posix_rel(&join_posix(
-                parent_dir, &explicit,
-            )));
-        }
-        return targets;
-    }
-
-    let mod_name = item_mod.ident.to_string();
-    vec![
-        crate::normalize_posix_rel(&join_posix(&base, &format!("{mod_name}.rs"))),
-        crate::normalize_posix_rel(&join_posix(&base, &format!("{mod_name}/mod.rs"))),
-    ]
-}
-
-fn join_posix(base: &str, sub: &str) -> String {
-    if base.is_empty() {
-        sub.to_owned()
-    } else {
-        format!("{base}/{sub}")
-    }
 }
 
 struct IncludeMacroVisitor<'a> {
@@ -209,10 +134,11 @@ impl<'ast> Visit<'ast> for IncludeMacroVisitor<'_> {
         if mac.path.is_ident("include")
             && let Ok(lit) = syn::parse2::<syn::LitStr>(mac.tokens.clone())
         {
-            self.targets.push(crate::normalize_posix_rel(&join_posix(
-                self.parent_dir,
-                &lit.value(),
-            )));
+            self.targets
+                .push(crate::normalize_posix_rel(&workspace::join_posix(
+                    self.parent_dir,
+                    &lit.value(),
+                )));
         }
         visit::visit_macro(self, mac);
     }
