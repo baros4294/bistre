@@ -364,7 +364,10 @@ fn backup_rejects_corrupt_temp_file() -> Result<(), Box<dyn std::error::Error>> 
         classify_storage_error(&corrupt_err),
         StorageErrorKind::StorageCorrupt
     );
-    assert_eq!(std::fs::read(&dest)?, b"original-good-dest");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&dest, 16 * 1024 * 1024)?,
+        b"original-good-dest"
+    );
 
     // 2. Zero wall-clock budget returns StorageBusy immediately instead of looping unboundedly.
     let reader = storage.open_reader()?;
@@ -519,7 +522,7 @@ fn failed_stage_backup_leaves_no_temp_or_sqlite_sidecar_files()
     // 3. Integrity check failure on a corrupted payload page.
     let corrupt_backup = src_dir.path().join("corrupt.sqlite3");
     storage.backup_database(&corrupt_backup)?;
-    let mut bytes = std::fs::read(&corrupt_backup)?;
+    let mut bytes = bistre_protocol::read_bounded_bytes(&corrupt_backup, 16 * 1024 * 1024)?;
     for byte in bytes.iter_mut().skip(4096).take(256) {
         *byte ^= 0xFF;
     }

@@ -155,6 +155,10 @@ fn collect_so_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Verifies a `.so`, a directory of `.so` files, or every `lib/arm64-v8a/*.so` inside an APK/ZIP.
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "bistre-tool is a standalone developer CLI verifying local ELF build artifacts."
+)]
 pub fn verify_elf_path(path: &Path) -> Vec<ElfAlignmentResult> {
     let display = path.display().to_string();
     if path_is_dir(path) {

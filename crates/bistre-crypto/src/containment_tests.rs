@@ -135,7 +135,7 @@ fn spawn_detached_daemon_detaches_pgroup_redirects_stdio_reaps() -> std::io::Res
 
     let deadline = Instant::now() + Duration::from_secs(5);
     let child_pid: libc::pid_t = loop {
-        match std::fs::read_to_string(&ready_path) {
+        match bistre_protocol::read_bounded_to_string(&ready_path, 16 * 1024 * 1024) {
             Ok(text) => {
                 break text.trim().parse::<libc::pid_t>().map_err(|err| {
                     std::io::Error::new(std::io::ErrorKind::InvalidData, err.to_string())

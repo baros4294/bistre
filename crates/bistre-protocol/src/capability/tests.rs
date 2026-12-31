@@ -823,7 +823,7 @@ fn capability_production_submodules_stay_within_sloc_budget()
         if !is_rs || name_str == "tests.rs" || name_str.ends_with("_tests.rs") {
             continue;
         }
-        let source = std::fs::read_to_string(entry.path())?;
+        let source = crate::read_bounded_to_string(&entry.path(), 4 * 1024 * 1024)?;
         let sloc = count_prod_sloc(&source);
         checked += 1;
         if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {

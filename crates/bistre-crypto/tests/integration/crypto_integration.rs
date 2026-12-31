@@ -359,7 +359,7 @@ fn rename_noreplace_in_dir_confines_moves_blocks_symlinks() -> TestResult {
         Some(ErrorKind::AlreadyExists)
     );
     assert_eq!(
-        std::fs::read_to_string(ws.path().join("existing.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.path().join("existing.txt"), 16 * 1024 * 1024)?,
         "keep"
     );
 
@@ -389,7 +389,7 @@ fn rename_noreplace_in_dir_confines_moves_blocks_symlinks() -> TestResult {
     rename_noreplace_in_dir(&dir, Path::new("src.txt"), Path::new("moved.txt"))?;
     assert!(std::fs::symlink_metadata(ws.path().join("src.txt")).is_err());
     assert_eq!(
-        std::fs::read_to_string(ws.path().join("moved.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.path().join("moved.txt"), 16 * 1024 * 1024)?,
         "payload"
     );
     Ok(())

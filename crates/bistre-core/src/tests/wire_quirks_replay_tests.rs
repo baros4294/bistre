@@ -32,7 +32,8 @@ fn read_fixture(
         .join("sse")
         .join(dialect.as_str())
         .join(format!("{name}.sse"));
-    std::fs::read(&path).map_err(|e| format!("failed to read {}: {e}", path.display()).into())
+    bistre_protocol::read_bounded_bytes(&path, 16 * 1024 * 1024)
+        .map_err(|e| format!("failed to read {}: {e}", path.display()).into())
 }
 
 fn replay_raw_bytes(

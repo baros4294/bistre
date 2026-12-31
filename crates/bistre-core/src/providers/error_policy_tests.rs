@@ -498,9 +498,10 @@ fn parses_live_models_payloads_without_hardcoding() {
 
 #[test]
 fn user_visible_heal_codes_match_flutter_composer_notice() -> std::io::Result<()> {
-    let composer_notice = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    let composer_notice = bistre_protocol::read_bounded_to_string(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../apps/bistre_app/lib/features/chat/composer/composer_notice.dart"),
+        16 * 1024 * 1024,
     )?;
 
     let all_heals = [

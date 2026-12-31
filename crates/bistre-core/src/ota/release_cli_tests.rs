@@ -92,7 +92,8 @@ fn cli_build_writes_valid_manifest_with_notes() -> TestResult {
     ]));
     assert_eq!(rc, ExitCode::SUCCESS);
 
-    let bytes = std::fs::read(dir.path().join("manifest.json"))?;
+    let bytes =
+        bistre_protocol::read_bounded_bytes(&dir.path().join("manifest.json"), 16 * 1024 * 1024)?;
     let parsed = OtaManifestV2::parse(&bytes)?;
     assert_eq!(parsed.semver, crate::CORE_VERSION);
     assert_eq!(parsed.release_notes, "Release notes body.\n");
@@ -272,7 +273,10 @@ fn render_notes_curated_precedence_prerelease_cli_output() -> TestResult {
         out_file.to_str().ok_or("utf-8 out")?,
     ]));
     assert_eq!(rc, ExitCode::SUCCESS);
-    assert!(std::fs::read_to_string(&out_file)?.contains("# Bistre v2.8.0"));
+    assert!(
+        bistre_protocol::read_bounded_to_string(&out_file, 16 * 1024 * 1024)?
+            .contains("# Bistre v2.8.0")
+    );
     Ok(())
 }
 

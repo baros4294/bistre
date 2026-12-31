@@ -116,6 +116,10 @@ pub(super) fn capture_daemon_memory(
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "bistre-tool reads small kernel /proc/<pid>/cmdline entries for local perf telemetry."
+)]
 fn capture_daemon_memory_by_pid(pid: u32, platform: TargetPlatform) -> Option<ProcessMemory> {
     match platform {
         TargetPlatform::Linux => {
@@ -142,6 +146,10 @@ fn capture_daemon_memory_by_pid(pid: u32, platform: TargetPlatform) -> Option<Pr
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "bistre-tool reads small kernel /proc/<pid>/cmdline entries for local perf telemetry."
+)]
 fn scan_linux_proc_for_daemon(candidates: &[String]) -> Option<ProcessMemory> {
     let needles: Vec<String> = candidates
         .iter()

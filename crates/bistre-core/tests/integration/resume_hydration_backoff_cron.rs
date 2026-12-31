@@ -342,7 +342,8 @@ async fn replay_indeterminate_retry_executes_authorized_tool_before_model() -> T
         reqs.first()
             .is_some_and(|r| r.history.iter().any(|n| n.role == NodeRole::Tool))
     );
-    let updated = std::fs::read_to_string(ws.path().join("target.txt"))?;
+    let updated =
+        bistre_protocol::read_bounded_to_string(&ws.path().join("target.txt"), 16 * 1024 * 1024)?;
     assert_eq!(updated, "after-retry");
     engine.shutdown().await?;
     Ok(())
@@ -717,11 +718,17 @@ async fn hydrated_replay_tool_batch_enforces_worktree_sandbox_isolation() -> Tes
     assert!(!cancelled && !failed);
 
     assert_eq!(
-        std::fs::read_to_string(worktree.path().join("target.txt"))?,
+        bistre_protocol::read_bounded_to_string(
+            &worktree.path().join("target.txt"),
+            16 * 1024 * 1024
+        )?,
         "sandbox-replay-edit"
     );
     assert_eq!(
-        std::fs::read_to_string(live_ws.path().join("target.txt"))?,
+        bistre_protocol::read_bounded_to_string(
+            &live_ws.path().join("target.txt"),
+            16 * 1024 * 1024
+        )?,
         "original"
     );
     engine.shutdown().await?;

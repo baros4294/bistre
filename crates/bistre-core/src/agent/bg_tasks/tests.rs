@@ -411,7 +411,7 @@ fn bg_tasks_prod_submodules_stay_within_450_sloc_budget() -> TestResult {
         if !is_rs || name == "tests.rs" || name.ends_with("_tests.rs") {
             continue;
         }
-        let src = std::fs::read_to_string(&path)?;
+        let src = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
         let sloc = count_prod_sloc(&src);
         checked += 1;
         if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {

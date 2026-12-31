@@ -858,7 +858,7 @@ async fn confined_move_blocks_symlinked_ancestor_escape() -> TestResult {
     );
     assert!(std::fs::symlink_metadata(outer.join("pwned.txt")).is_err());
     assert_eq!(
-        std::fs::read_to_string(outer.join("canary.txt"))?,
+        bistre_protocol::read_bounded_to_string(&outer.join("canary.txt"), 16 * 1024 * 1024)?,
         CANARY_TOKEN
     );
     assert!(std::fs::symlink_metadata(ws.join("safe.txt")).is_ok());

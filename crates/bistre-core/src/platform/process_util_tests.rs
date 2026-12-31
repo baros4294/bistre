@@ -207,7 +207,9 @@ async fn timeout_kills_grandchildren_before_they_outlive_the_shell()
     };
     let timed_out = run_bounded(shell_command(shell, &script, scratch.path()), timeout).await;
     assert!(timed_out.is_err());
-    let grandchild_pid: u32 = std::fs::read_to_string(&pid_file)?.trim().parse()?;
+    let grandchild_pid: u32 = bistre_protocol::read_bounded_to_string(&pid_file, 16 * 1024 * 1024)?
+        .trim()
+        .parse()?;
     assert!(
         crate::tests::test_support::wait_for_process_exit(grandchild_pid, Duration::from_secs(2))
             .await,

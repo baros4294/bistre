@@ -9,7 +9,6 @@ use super::{AstLinter, HINT_STORE};
 use crate::checks::{
     has_literal_store_true, is_bare_wildcard_pat, is_direct_critical_call, path_to_string,
 };
-use crate::fs_read_checks::check_unbounded_fs_read_call;
 use crate::json_dom_checks::{
     check_hot_path_json_dom_call, check_hot_path_json_dom_local, check_prod_serde_json_value_path,
 };
@@ -21,7 +20,7 @@ impl AstLinter<'_> {
     pub(super) fn check_stmt(&mut self, node: &Stmt) {
         if let Stmt::Local(local) = node {
             if local.init.is_some() && is_bare_wildcard_pat(&local.pat) {
-                self.push(
+                self.push_always(
                     local.span().start().line,
                     "error-silencing",
                     "Error silencing: `let _ = ...` discards a value without handling or logging it.",
@@ -29,14 +28,14 @@ impl AstLinter<'_> {
                 );
             }
             if self.is_prod() {
-                check_hot_path_json_dom_local(self.rel, local, self.findings);
+                check_hot_path_json_dom_local(self.rel, local, self.prod_only_findings);
             }
         }
     }
 
     pub(super) fn check_expr_assign(&mut self, node: &syn::ExprAssign) {
         if let Expr::Infer(_) = &*node.left {
-            self.push(
+            self.push_always(
                 node.span().start().line,
                 "error-silencing",
                 "Error silencing: `_ = ...` discards a value without handling or logging it.",
@@ -47,7 +46,7 @@ impl AstLinter<'_> {
 
     pub(super) fn check_expr_path(&mut self, node: &syn::ExprPath) {
         if self.is_prod() {
-            check_prod_serde_json_value_path(self.rel, node, self.findings);
+            check_prod_serde_json_value_path(self.rel, node, self.prod_only_findings);
         }
     }
 
@@ -55,9 +54,7 @@ impl AstLinter<'_> {
         if let Expr::Path(ep) = &*node.func {
             let callee = path_to_string(&ep.path);
             if self.is_prod() {
-                let line = ep.span().start().line;
-                check_unbounded_fs_read_call(self.rel, &callee, line, self.findings);
-                check_hot_path_json_dom_call(self.rel, ep, &callee, self.findings);
+                check_hot_path_json_dom_call(self.rel, ep, &callee, self.prod_only_findings);
             }
         }
         visit::visit_expr_call(self, node);
@@ -67,7 +64,7 @@ impl AstLinter<'_> {
         let method = node.method.to_string();
 
         if self.is_prod() && self.rel.starts_with(SHELL_ALLOWLIST_PREFIX) && method == "file_name" {
-            self.push(
+            self.push_prod(
                 node.method.span().start().line,
                 "rust-shell-allowlist-filename",
                 "Shell allowlist spoofing risk: `.file_name()` strips directory paths when matching shell executables.",
@@ -76,7 +73,7 @@ impl AstLinter<'_> {
         }
 
         if self.is_prod() && matches!(method.as_str(), "unwrap" | "expect") {
-            self.push(
+            self.push_prod(
                 node.method.span().start().line,
                 "rust-prod-unwrap-expect",
                 format!(
@@ -90,7 +87,7 @@ impl AstLinter<'_> {
             && matches!(method.as_str(), "unwrap_or" | "unwrap_or_else")
             && is_direct_critical_call(&node.receiver)
         {
-            self.push(
+            self.push_prod(
                 node.method.span().start().line,
                 "error-silencing",
                 format!(
@@ -110,7 +107,7 @@ impl AstLinter<'_> {
             && node.else_branch.is_none()
             && is_direct_critical_call(&expr_let.expr)
         {
-            self.push(
+            self.push_prod(
                 expr_let.span().start().line,
                 "error-silencing",
                 "Error silencing: `if let Ok(...)` without an `else` branch drops a storage, vault, or policy error.",
@@ -124,7 +121,7 @@ impl AstLinter<'_> {
         if self.is_prod() && (self.file_hints & HINT_STORE) != 0 {
             let tokens = node.mac.tokens.to_string();
             if has_literal_store_true(&tokens) {
-                self.push(
+                self.push_prod(
                     node.mac.span().start().line,
                     "rust-literal-store-true",
                     "Prompt retention hazard: literal `\"store\": true` in production macro payload enables provider-side prompt retention.",
@@ -136,7 +133,7 @@ impl AstLinter<'_> {
 
     pub(super) fn check_lit_str(&mut self, node: &syn::LitStr) {
         if self.is_prod() {
-            check_prod_lit_str(self.rel, node, self.findings);
+            check_prod_lit_str(self.rel, node, self.prod_only_findings);
         }
     }
 }

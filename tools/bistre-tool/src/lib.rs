@@ -13,7 +13,6 @@ mod attr_checks;
 mod checks;
 pub mod doc_checks;
 pub mod elf;
-mod fs_read_checks;
 pub mod host_guards;
 mod host_guards_dart;
 mod host_guards_native;
@@ -142,10 +141,15 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
         idx.crate_test_modules = stage.meta.crate_test_modules;
         idx.orphan_refs = stage.meta.orphan_refs;
         idx.crate_rust_idents = stage.meta.crate_rust_idents;
+        idx.app_settings_fields = stage.meta.app_settings_fields;
+        idx.settings_ui_anchors = stage.meta.settings_ui_anchors;
+        idx.c_abi_exports = stage.meta.c_abi_exports;
 
         if !staged {
             orphan_checks::check_orphaned_rust_files(&idx, &mut findings);
+            orphan_checks::check_dead_c_abi_exports(&idx, &mut findings);
             settings_checks::check_dead_app_settings_fields(&idx, &mut findings);
+            settings_checks::check_settings_ui_parity(&idx, &mut findings);
         }
         findings.extend(stage.repo_findings);
         findings.extend(stage.i18n_findings);
@@ -166,6 +170,9 @@ struct ParallelRustMeta {
     crate_test_modules: BTreeSet<String>,
     orphan_refs: BTreeMap<String, Vec<String>>,
     crate_rust_idents: BTreeMap<String, BTreeSet<String>>,
+    app_settings_fields: Vec<settings_checks::AppSettingFieldMeta>,
+    settings_ui_anchors: BTreeSet<String>,
+    c_abi_exports: BTreeMap<String, Vec<orphan_checks::c_abi::CAbiExport>>,
 }
 
 struct ParallelScanStage {
@@ -219,8 +226,6 @@ fn run_fast_repo_checks(idx: &WorkspaceIndex) -> Vec<Finding> {
     doc_checks::check_doc_refs(idx, &mut findings);
     workflow_checks::run_all_workflow_checks(idx, &mut findings);
     asset_checks::check_flutter_assets(idx, &mut findings);
-    orphan_checks::check_dead_c_abi_exports(idx, &mut findings);
-    settings_checks::check_settings_ui_parity(idx, &mut findings);
     host_guards::check_host_channel_method_parity(idx, &mut findings);
     findings
 }
@@ -232,6 +237,9 @@ struct ChunkScanResult {
     mod_decls: Vec<(String, workspace::ExternalModDecls)>,
     orphan_refs: Vec<(String, Vec<String>)>,
     crate_rust_idents: Vec<(String, BTreeSet<String>)>,
+    app_settings_fields: Option<Vec<settings_checks::AppSettingFieldMeta>>,
+    settings_ui_anchors: BTreeSet<String>,
+    c_abi_exports: Vec<(String, Vec<orphan_checks::c_abi::CAbiExport>)>,
 }
 
 fn scan_chunk_entry(rel: &str, text: &str, out: &mut ChunkScanResult) {
@@ -256,12 +264,23 @@ fn scan_chunk_entry(rel: &str, text: &str, out: &mut ChunkScanResult) {
                 if let Some(idents) = settings_checks::extract_crate_idents(rel, &ast) {
                     out.crate_rust_idents.push((rel.to_owned(), idents));
                 }
+                if let Some(fields) = settings_checks::extract_app_settings_meta(rel, &ast) {
+                    out.app_settings_fields = Some(fields);
+                }
+                if let Some(anchors) = settings_checks::extract_settings_ui_anchors(rel, &ast) {
+                    out.settings_ui_anchors.extend(anchors);
+                }
+                if let Some(exports) = orphan_checks::c_abi::extract_c_abi_exports(rel, &ast) {
+                    out.c_abi_exports.push((rel.to_owned(), exports));
+                }
                 if workspace::is_integration_test_path(rel) {
                     visitor::lint_file(rel, text, &ast, true, &mut out.findings);
                 } else {
-                    let mut prod_hits = Vec::new();
-                    visitor::lint_file(rel, text, &ast, false, &mut prod_hits);
-                    out.optimistic_prod.push((rel.to_owned(), prod_hits));
+                    let split = visitor::lint_file_split(rel, text, &ast);
+                    out.findings.extend(split.always);
+                    if !split.prod_only.is_empty() {
+                        out.optimistic_prod.push((rel.to_owned(), split.prod_only));
+                    }
                 }
             }
         }
@@ -295,6 +314,9 @@ fn scan_workspace_parallel(
     let mut mod_decls = BTreeMap::new();
     let mut orphan_refs = BTreeMap::new();
     let mut crate_rust_idents = BTreeMap::new();
+    let mut app_settings_fields = Vec::new();
+    let mut settings_ui_anchors = BTreeSet::new();
+    let mut c_abi_exports = BTreeMap::new();
 
     if !entries.is_empty() {
         std::thread::scope(|scope| -> Result<(), String> {
@@ -320,6 +342,11 @@ fn scan_workspace_parallel(
                 mod_decls.extend(part.mod_decls);
                 orphan_refs.extend(part.orphan_refs);
                 crate_rust_idents.extend(part.crate_rust_idents);
+                if let Some(fields) = part.app_settings_fields {
+                    app_settings_fields = fields;
+                }
+                settings_ui_anchors.extend(part.settings_ui_anchors);
+                c_abi_exports.extend(part.c_abi_exports);
             }
             Ok(())
         })?;
@@ -331,54 +358,16 @@ fn scan_workspace_parallel(
             findings.extend(prod_hits);
         }
     }
-    findings.extend(lint_cfg_test_files_parallel(idx, &crate_test_modules)?);
 
     let meta = ParallelRustMeta {
         crate_test_modules,
         orphan_refs,
         crate_rust_idents,
+        app_settings_fields,
+        settings_ui_anchors,
+        c_abi_exports,
     };
     Ok((findings, meta))
-}
-
-fn lint_cfg_test_files_parallel(
-    idx: &WorkspaceIndex,
-    crate_test_modules: &BTreeSet<String>,
-) -> Result<Vec<Finding>, String> {
-    let targets: Vec<(&str, &str)> = crate_test_modules
-        .iter()
-        .filter_map(|rel| idx.get(rel).map(|src| (rel.as_str(), src)))
-        .collect();
-    if targets.is_empty() {
-        return Ok(Vec::new());
-    }
-    let workers = workspace::worker_count(targets.len());
-    let chunk_size = targets.len().div_ceil(workers);
-    let mut findings = Vec::new();
-    std::thread::scope(|scope| -> Result<(), String> {
-        let handles: Vec<_> = targets
-            .chunks(chunk_size)
-            .map(|chunk| {
-                scope.spawn(move || {
-                    let mut local = Vec::new();
-                    for &(rel, text) in chunk {
-                        if let Ok(ast) = syn::parse_file(text) {
-                            visitor::lint_file(rel, text, &ast, true, &mut local);
-                        }
-                    }
-                    local
-                })
-            })
-            .collect();
-        for handle in handles {
-            let part = handle
-                .join()
-                .map_err(|_| "cfg(test) lint worker thread panicked".to_owned())?;
-            findings.extend(part);
-        }
-        Ok(())
-    })?;
-    Ok(findings)
 }
 
 fn run_formatting_check(repo_root: &Path) -> Vec<Finding> {

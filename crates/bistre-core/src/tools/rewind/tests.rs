@@ -185,9 +185,12 @@ fn executes_multi_turn_rewind_captures_undoable_safety_snapshots() -> TestResult
     )?;
     assert_eq!(res.restored_files.len(), 3);
     assert_eq!(res.safety_checkpoint_ids.len(), 3);
-    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/del.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        "v0\nkeep\n"
+    );
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/del.txt"), 16 * 1024 * 1024)?,
         "remove me\n"
     );
     assert!(std::fs::symlink_metadata(ws.join("src/moved.txt")).is_err());
@@ -204,7 +207,10 @@ fn executes_multi_turn_rewind_captures_undoable_safety_snapshots() -> TestResult
         rewind_single_checkpoint(&storage, std::slice::from_ref(&ws), &a_safety)?,
         "src/a.txt"
     );
-    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v2\nkeep\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        "v2\nkeep\n"
+    );
     Ok(())
 }
 
@@ -235,7 +241,7 @@ fn detects_external_conflicts_honors_skip_or_explicit_overwrite() -> TestResult 
         Some(DiagnosticKey::ToolStaleRead)
     );
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "external-edit\nkeep\n"
     );
 
@@ -243,13 +249,16 @@ fn detects_external_conflicts_honors_skip_or_explicit_overwrite() -> TestResult 
     let skipped = execute_workspace_rewind(&storage, ws_roots, &tid, &target, &empty, &skip_set)?;
     assert_eq!(skipped.skipped_files, vec!["src/a.txt".to_owned()]);
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "external-edit\nkeep\n"
     );
 
     let forced = execute_workspace_rewind(&storage, ws_roots, &tid, &target, &skip_set, &empty)?;
     assert_eq!(forced.restored_files, vec!["src/a.txt".to_owned()]);
-    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        "v0\nkeep\n"
+    );
     Ok(())
 }
 
@@ -309,13 +318,19 @@ async fn engine_execute_rewind_blocks_active_run_invalidates_ledger() -> TestRes
     let code_only = exec(RewindMode::CodeOnly).await?;
     assert_eq!(code_only.restored_files, vec!["f.txt".to_owned()]);
     assert!(!code_only.conversation_rewound && !engine.read_ledger.has_read(&thread.id, "f.txt"));
-    assert_eq!(std::fs::read_to_string(ws.join("f.txt"))?, "before\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("f.txt"), 16 * 1024 * 1024)?,
+        "before\n"
+    );
     assert_eq!(engine.storage.list_nodes(&thread.id)?.len(), 2);
 
     bistre_protocol::atomic_write_bytes(&ws.join("f.txt"), b"untouched\n")?;
     let conv_only = exec(RewindMode::ConversationOnly).await?;
     assert!(conv_only.restored_files.is_empty() && conv_only.conversation_rewound);
-    assert_eq!(std::fs::read_to_string(ws.join("f.txt"))?, "untouched\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("f.txt"), 16 * 1024 * 1024)?,
+        "untouched\n"
+    );
     assert_eq!(engine.storage.list_nodes(&thread.id)?.len(), 0);
     Ok(())
 }
@@ -344,7 +359,7 @@ async fn checkpoint_diff_returns_forward_patch_readonly() -> TestResult {
         .ok_or("missing checkpoint diff")?;
     assert!(diff.contains("-beta") && diff.contains("+gamma") && diff.contains("+delta"));
     assert_eq!(
-        std::fs::read_to_string(ws.join("note.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("note.txt"), 16 * 1024 * 1024)?,
         "alpha\ngamma\ndelta\n"
     );
     Ok(())
@@ -382,9 +397,12 @@ fn preflight_conflict_aborts_before_disk_writes() -> TestResult {
         &empty,
     );
     assert_eq!(err.err().map(|e| e.key), Some(DiagnosticKey::ToolStaleRead));
-    assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "b1\n");
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/b.txt"), 16 * 1024 * 1024)?,
+        "b1\n"
+    );
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "external-a\nkeep\n"
     );
     assert_eq!(
@@ -431,8 +449,14 @@ fn preflight_missing_blob_leaves_files_untouched() -> TestResult {
         err.err().map(|e| e.key),
         Some(DiagnosticKey::StorageNotFound)
     );
-    assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "b1\n");
-    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v1\nkeep\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/b.txt"), 16 * 1024 * 1024)?,
+        "b1\n"
+    );
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        "v1\nkeep\n"
+    );
     assert_eq!(
         storage.list_checkpoints_metadata(&tid, 50)?.len(),
         cp_count_before
@@ -448,7 +472,7 @@ fn apply_failure_rolls_back_reverse_order() -> TestResult {
     // src/moved.txt (present -> delete), src/a.txt (present -> restore, fails on 3rd apply).
     assert!(std::fs::symlink_metadata(ws.join("src/del.txt")).is_err());
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/moved.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/moved.txt"), 16 * 1024 * 1024)?,
         "created\n"
     );
 
@@ -470,10 +494,13 @@ fn apply_failure_rolls_back_reverse_order() -> TestResult {
     assert_eq!(err.err().map(|e| e.key), Some(DiagnosticKey::InternalError));
     assert!(std::fs::symlink_metadata(ws.join("src/del.txt")).is_err());
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/moved.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/moved.txt"), 16 * 1024 * 1024)?,
         "created\n"
     );
-    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v2\nkeep\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        "v2\nkeep\n"
+    );
     assert_eq!(
         storage.list_checkpoints_metadata(&tid, 50)?.len(),
         cp_count_before
@@ -488,9 +515,12 @@ fn apply_failure_rolls_back_reverse_order() -> TestResult {
         &empty,
     )?;
     assert_eq!(retried.restored_files.len(), 3);
-    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/del.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        "v0\nkeep\n"
+    );
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/del.txt"), 16 * 1024 * 1024)?,
         "remove me\n"
     );
     assert!(std::fs::symlink_metadata(ws.join("src/moved.txt")).is_err());
@@ -525,7 +555,10 @@ fn turn_rewind_excludes_earlier_turn_safety_checkpoints() -> TestResult {
         rewind_single_checkpoint(&storage, ws_roots, &cp_a)?,
         "src/a.txt"
     );
-    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        "v0\nkeep\n"
+    );
 
     let turn2_target = RewindTarget::Turn { node_id: u2_id };
     let preview = preview_workspace_rewind(&storage, ws_roots, &tid, &turn2_target, false)?;
@@ -539,8 +572,14 @@ fn turn_rewind_excludes_earlier_turn_safety_checkpoints() -> TestResult {
     let empty = HashSet::new();
     let res = execute_workspace_rewind(&storage, ws_roots, &tid, &turn2_target, &empty, &empty)?;
     assert_eq!(res.restored_files, vec!["src/b.txt".to_owned()]);
-    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
-    assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "b0\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        "v0\nkeep\n"
+    );
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/b.txt"), 16 * 1024 * 1024)?,
+        "b0\n"
+    );
     Ok(())
 }
 
@@ -600,11 +639,17 @@ async fn engine_rewind_failure_invalidates_read_ledger() -> TestResult {
     };
     assert_eq!(err.err().map(|e| e.key), Some(DiagnosticKey::InternalError));
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/engine_rb_first.txt"))?,
+        bistre_protocol::read_bounded_to_string(
+            &ws.join("src/engine_rb_first.txt"),
+            16 * 1024 * 1024
+        )?,
         "b1\n"
     );
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/engine_rb_fail.txt"))?,
+        bistre_protocol::read_bounded_to_string(
+            &ws.join("src/engine_rb_fail.txt"),
+            16 * 1024 * 1024
+        )?,
         "a1\n"
     );
     assert!(
@@ -708,24 +753,24 @@ fn multi_root_secondary_edit_create_delete_rewind_leaves_primary() -> TestResult
     )?;
     assert_eq!(res.restored_files.len(), 3);
     assert_eq!(
-        std::fs::read_to_string(lib.join("Cargo.toml"))?,
+        bistre_protocol::read_bounded_to_string(&lib.join("Cargo.toml"), 16 * 1024 * 1024)?,
         "name = \"lib\"\n"
     );
     assert!(std::fs::symlink_metadata(lib.join("src/helper.rs")).is_err());
     assert_eq!(
-        std::fs::read_to_string(lib.join("src/del.rs"))?,
+        bistre_protocol::read_bounded_to_string(&lib.join("src/del.rs"), 16 * 1024 * 1024)?,
         "pub fn lib_del() {}\n"
     );
     assert_eq!(
-        std::fs::read_to_string(app.join("Cargo.toml"))?,
+        bistre_protocol::read_bounded_to_string(&app.join("Cargo.toml"), 16 * 1024 * 1024)?,
         "name = \"app\"\n"
     );
     assert_eq!(
-        std::fs::read_to_string(app.join("src/helper.rs"))?,
+        bistre_protocol::read_bounded_to_string(&app.join("src/helper.rs"), 16 * 1024 * 1024)?,
         "pub fn app_helper() {}\n"
     );
     assert_eq!(
-        std::fs::read_to_string(app.join("src/del.rs"))?,
+        bistre_protocol::read_bounded_to_string(&app.join("src/del.rs"), 16 * 1024 * 1024)?,
         "pub fn keep_app() {}\n"
     );
     Ok(())
@@ -778,11 +823,11 @@ fn multi_root_same_filename_edits_one_turn_plan_restore() -> TestResult {
     let res =
         execute_workspace_rewind(&storage, &roots, &tid, &target, &overwrite, &HashSet::new())?;
     assert_eq!(
-        std::fs::read_to_string(app.join("Cargo.toml"))?,
+        bistre_protocol::read_bounded_to_string(&app.join("Cargo.toml"), 16 * 1024 * 1024)?,
         "name = \"app\"\n"
     );
     assert_eq!(
-        std::fs::read_to_string(lib.join("Cargo.toml"))?,
+        bistre_protocol::read_bounded_to_string(&lib.join("Cargo.toml"), 16 * 1024 * 1024)?,
         "name = \"lib\"\n"
     );
 
@@ -798,11 +843,11 @@ fn multi_root_same_filename_edits_one_turn_plan_restore() -> TestResult {
         "lib/Cargo.toml"
     );
     assert_eq!(
-        std::fs::read_to_string(lib.join("Cargo.toml"))?,
+        bistre_protocol::read_bounded_to_string(&lib.join("Cargo.toml"), 16 * 1024 * 1024)?,
         "name = \"lib-ext\"\n"
     );
     assert_eq!(
-        std::fs::read_to_string(app.join("Cargo.toml"))?,
+        bistre_protocol::read_bounded_to_string(&app.join("Cargo.toml"), 16 * 1024 * 1024)?,
         "name = \"app\"\n"
     );
     Ok(())
@@ -871,11 +916,11 @@ async fn engine_multi_root_rewind_invalidates_secondary_read_ledger_diffs() -> T
     assert_eq!(res.restored_files, vec!["lib/Cargo.toml".to_owned()]);
     assert!(!engine.read_ledger.has_read(&thread.id, "lib/Cargo.toml"));
     assert_eq!(
-        std::fs::read_to_string(lib.join("Cargo.toml"))?,
+        bistre_protocol::read_bounded_to_string(&lib.join("Cargo.toml"), 16 * 1024 * 1024)?,
         "name = \"lib\"\n"
     );
     assert_eq!(
-        std::fs::read_to_string(app.join("Cargo.toml"))?,
+        bistre_protocol::read_bounded_to_string(&app.join("Cargo.toml"), 16 * 1024 * 1024)?,
         "name = \"app\"\n"
     );
 
@@ -893,7 +938,7 @@ async fn engine_multi_root_rewind_invalidates_secondary_read_ledger_diffs() -> T
     assert_eq!(rewound_path, "lib/Cargo.toml");
     assert!(!engine.read_ledger.has_read(&thread.id, "lib/Cargo.toml"));
     assert_eq!(
-        std::fs::read_to_string(lib.join("Cargo.toml"))?,
+        bistre_protocol::read_bounded_to_string(&lib.join("Cargo.toml"), 16 * 1024 * 1024)?,
         "name = \"lib-v2\"\n"
     );
     Ok(())
@@ -996,11 +1041,11 @@ fn case_folded_multi_root_keys_preserve_display_paths_match() -> TestResult {
     assert_eq!(res.restored_files, vec!["lib/Cargo.toml".to_owned()]);
     assert_eq!(touched, vec!["lib/Cargo.toml".to_owned()]);
     assert_eq!(
-        std::fs::read_to_string(lib.join("Cargo.toml"))?,
+        bistre_protocol::read_bounded_to_string(&lib.join("Cargo.toml"), 16 * 1024 * 1024)?,
         "name = \"lib\"\n"
     );
     assert_eq!(
-        std::fs::read_to_string(app.join("Cargo.toml"))?,
+        bistre_protocol::read_bounded_to_string(&app.join("Cargo.toml"), 16 * 1024 * 1024)?,
         "name = \"app-v2\"\n"
     );
     Ok(())
@@ -1043,8 +1088,14 @@ fn preflight_blocks_symlinked_target_without_mutating_sibling_files() -> TestRes
         err.err().map(|e| e.key),
         Some(DiagnosticKey::ToolTierBlocked)
     );
-    assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "b1\n");
-    assert_eq!(std::fs::read_to_string(&outside)?, "secret-outside\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/b.txt"), 16 * 1024 * 1024)?,
+        "b1\n"
+    );
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&outside, 16 * 1024 * 1024)?,
+        "secret-outside\n"
+    );
     Ok(())
 }
 
@@ -1081,7 +1132,10 @@ fn preflight_rejects_corrupted_checkpoint_blob_without_mutating() -> TestResult 
             Some("rewind_blob_corrupted".to_owned())
         ))
     );
-    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        "v0\nkeep\n"
+    );
     Ok(())
 }
 
@@ -1116,7 +1170,10 @@ fn partial_rollback_failure_still_recovers_remaining_files() -> TestResult {
         std::fs::symlink_metadata(ws.join("src/del.txt")).is_err(),
         "earlier applied file must still roll back even when a sibling rollback fails"
     );
-    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v2\nkeep\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        "v2\nkeep\n"
+    );
     Ok(())
 }
 
@@ -1139,9 +1196,12 @@ fn safety_checkpoint_persistence_failure_rolls_back_all_applied() -> TestResult 
         )
     };
     assert_eq!(err.err().map(|e| e.key), Some(DiagnosticKey::InternalError));
-    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v2\nkeep\n");
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/moved.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        "v2\nkeep\n"
+    );
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/moved.txt"), 16 * 1024 * 1024)?,
         "created\n"
     );
     assert!(std::fs::symlink_metadata(ws.join("src/del.txt")).is_err());

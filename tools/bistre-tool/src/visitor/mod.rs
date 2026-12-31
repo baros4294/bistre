@@ -12,13 +12,18 @@ use crate::Finding;
 use crate::async_rpc_checks::check_async_rpc_macro;
 use crate::attr_checks::{check_attribute, check_enum_item, check_struct_item};
 use crate::checks::has_cfg_test;
-use crate::fs_read_checks::check_unbounded_fs_read_use;
 use crate::json_dom_checks::{check_prod_serde_json_json_macro, check_prod_serde_json_value_use};
 use crate::rust_boundary_checks::{
     check_debug_assert_ffi, check_ffi_catch_unwind, check_protocol_silent_parse,
 };
 
 const HINT_STORE: u8 = 1 << 0;
+
+#[derive(Default)]
+pub(crate) struct SplitFindings {
+    pub(crate) always: Vec<Finding>,
+    pub(crate) prod_only: Vec<Finding>,
+}
 
 pub(crate) fn lint_file(
     rel: &str,
@@ -27,20 +32,48 @@ pub(crate) fn lint_file(
     is_test_file: bool,
     findings: &mut Vec<Finding>,
 ) {
+    if is_test_file {
+        let mut prod_ignored = Vec::new();
+        run_visitor(rel, src, ast, ScopeKind::Test, findings, &mut prod_ignored);
+    } else {
+        let split = lint_file_split(rel, src, ast);
+        findings.extend(split.always);
+        findings.extend(split.prod_only);
+    }
+}
+
+pub(crate) fn lint_file_split(rel: &str, src: &str, ast: &syn::File) -> SplitFindings {
+    let mut split = SplitFindings::default();
+    run_visitor(
+        rel,
+        src,
+        ast,
+        ScopeKind::Prod,
+        &mut split.always,
+        &mut split.prod_only,
+    );
+    split
+}
+
+fn run_visitor(
+    rel: &str,
+    src: &str,
+    ast: &syn::File,
+    scope: ScopeKind,
+    always_findings: &mut Vec<Finding>,
+    prod_only_findings: &mut Vec<Finding>,
+) {
     let mut file_hints = 0_u8;
     if src.contains("store") {
         file_hints |= HINT_STORE;
     }
     let mut visitor = AstLinter {
         rel,
-        scope: if is_test_file {
-            ScopeKind::Test
-        } else {
-            ScopeKind::Prod
-        },
+        scope,
         file_hints,
         current_impl_ty: None,
-        findings,
+        always_findings,
+        prod_only_findings,
     };
     visitor.visit_file(ast);
 }
@@ -56,7 +89,8 @@ struct AstLinter<'a> {
     scope: ScopeKind,
     file_hints: u8,
     current_impl_ty: Option<String>,
-    findings: &'a mut Vec<Finding>,
+    always_findings: &'a mut Vec<Finding>,
+    prod_only_findings: &'a mut Vec<Finding>,
 }
 
 impl AstLinter<'_> {
@@ -64,29 +98,41 @@ impl AstLinter<'_> {
         self.scope == ScopeKind::Prod
     }
 
-    fn push(
+    fn push_always(
         &mut self,
         line: usize,
         rule: &str,
         message: impl Into<String>,
         fix_hint: impl Into<String>,
     ) {
-        self.findings
+        self.always_findings
+            .push(Finding::error(self.rel, line, rule, message, fix_hint));
+    }
+
+    fn push_prod(
+        &mut self,
+        line: usize,
+        rule: &str,
+        message: impl Into<String>,
+        fix_hint: impl Into<String>,
+    ) {
+        self.prod_only_findings
             .push(Finding::error(self.rel, line, rule, message, fix_hint));
     }
 
     fn check_macro_common(&mut self, mac: &syn::Macro) {
-        check_debug_assert_ffi(self.rel, mac, self.findings);
+        check_debug_assert_ffi(self.rel, mac, self.always_findings);
         if self.is_prod() {
-            check_prod_serde_json_json_macro(self.rel, mac, self.findings);
-            check_async_rpc_macro(self.rel, mac, self.findings);
+            check_prod_serde_json_json_macro(self.rel, mac, self.prod_only_findings);
+            check_async_rpc_macro(self.rel, mac, self.prod_only_findings);
         }
     }
 }
 
 impl<'ast> Visit<'ast> for AstLinter<'_> {
     fn visit_attribute(&mut self, node: &'ast Attribute) {
-        check_attribute(self.rel, node, self.is_prod(), self.findings);
+        let prod = self.is_prod().then_some(&mut *self.prod_only_findings);
+        check_attribute(self.rel, node, prod, self.always_findings);
         if !node.path().is_ident("doc") {
             visit::visit_attribute(self, node);
         }
@@ -98,8 +144,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
             self.scope = ScopeKind::Test;
         }
         if self.is_prod() {
-            check_unbounded_fs_read_use(self.rel, &node.tree, self.findings);
-            check_prod_serde_json_value_use(self.rel, &node.tree, self.findings);
+            check_prod_serde_json_value_use(self.rel, &node.tree, self.prod_only_findings);
         }
         visit::visit_item_use(self, node);
         self.scope = prev_scope;
@@ -111,7 +156,8 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
             self.scope = ScopeKind::Test;
         }
         for attr in &node.attrs {
-            check_attribute(self.rel, attr, self.is_prod(), self.findings);
+            let prod = self.is_prod().then_some(&mut *self.prod_only_findings);
+            check_attribute(self.rel, attr, prod, self.always_findings);
         }
         if let Some((_, items)) = &node.content {
             for item in items {
@@ -127,7 +173,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
             self.scope = ScopeKind::Test;
         }
         if self.is_prod() {
-            check_struct_item(self.rel, node, self.findings);
+            check_struct_item(self.rel, node, self.prod_only_findings);
         }
         visit::visit_item_struct(self, node);
         self.scope = prev_scope;
@@ -139,7 +185,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
             self.scope = ScopeKind::Test;
         }
         if self.is_prod() {
-            check_enum_item(self.rel, node, self.findings);
+            check_enum_item(self.rel, node, self.prod_only_findings);
         }
         visit::visit_item_enum(self, node);
         self.scope = prev_scope;
@@ -187,8 +233,8 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
             self.scope = ScopeKind::Test;
         }
         if self.is_prod() {
-            check_protocol_silent_parse(self.rel, None, &node.sig, self.findings);
-            check_ffi_catch_unwind(self.rel, node, self.findings);
+            check_protocol_silent_parse(self.rel, None, &node.sig, self.prod_only_findings);
+            check_ffi_catch_unwind(self.rel, node, self.prod_only_findings);
         }
         visit::visit_item_fn(self, node);
         self.scope = prev_scope;
@@ -258,7 +304,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                 self.rel,
                 self.current_impl_ty.as_deref(),
                 &node.sig,
-                self.findings,
+                self.prod_only_findings,
             );
         }
         visit::visit_impl_item_fn(self, node);

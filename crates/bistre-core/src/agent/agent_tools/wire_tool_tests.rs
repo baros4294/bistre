@@ -278,7 +278,10 @@ fn wire_tool_argument_decoding_fails_closed_with_structured_errors() -> BistreRe
 #[test]
 fn wire_tool_prod_file_stays_within_450_sloc_budget() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let src = std::fs::read_to_string(manifest.join("src/agent/agent_tools/wire_tool.rs"))?;
+    let src = bistre_protocol::read_bounded_to_string(
+        &manifest.join("src/agent/agent_tools/wire_tool.rs"),
+        16 * 1024 * 1024,
+    )?;
     let sloc = src
         .lines()
         .filter(|l| {

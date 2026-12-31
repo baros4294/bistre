@@ -6,7 +6,7 @@ use std::path::Path;
 
 fn read_src(rel: &str) -> Result<String, std::io::Error> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(rel);
-    std::fs::read_to_string(&path)
+    bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)
 }
 
 fn assert_preceded_by_desktop_host_cfg(file_rel: &str, needle: &str) -> Result<(), std::io::Error> {

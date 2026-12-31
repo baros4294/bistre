@@ -190,7 +190,7 @@ fn cancelled_run_is_not_reconciled_or_resumed_after_wake() -> TestResult {
 fn runner_prod_files_stay_within_450_sloc_budget() -> TestResult {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     for rel in ["src/agent/runner.rs", "src/agent/runner/policy.rs"] {
-        let src = std::fs::read_to_string(manifest.join(rel))?;
+        let src = bistre_protocol::read_bounded_to_string(&manifest.join(rel), 16 * 1024 * 1024)?;
         let sloc = count_prod_sloc(&src);
         assert!(
             (30..=450).contains(&sloc),
