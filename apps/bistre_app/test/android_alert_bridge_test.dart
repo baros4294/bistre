@@ -141,16 +141,22 @@ void main() {
     final first = calls[0].arguments as Map<Object?, Object?>;
     expect(first['urgency'], 'normal');
     expect(first['threadId'], 'thread-7');
-    expect(first['body'], 'Secret Plan: Reply ready');
+    expect(first['body'], '${bidiIsolateAuto('Secret Plan')}: Reply ready');
 
     final second = calls[1].arguments as Map<Object?, Object?>;
     expect(second['urgency'], 'critical');
     expect(second['threadId'], 'thread-9');
-    expect(second['body'], 'Secret Plan: Run shell');
+    expect(
+      second['body'],
+      '${bidiIsolateAuto('Secret Plan')}: ${bidiIsolateAuto('Run shell')}',
+    );
 
     final third = calls[2].arguments as Map<Object?, Object?>;
     expect(third['urgency'], 'critical');
-    expect(third['body'], 'Bistre: Action waiting for approval');
+    expect(
+      third['body'],
+      '${bidiIsolateAuto('Bistre')}: Action waiting for approval',
+    );
   });
 
   test('Android alert delegate deduplicates failures until cleared', () async {

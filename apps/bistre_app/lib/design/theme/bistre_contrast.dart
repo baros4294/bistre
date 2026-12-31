@@ -270,7 +270,7 @@ abstract final class BistreContrast {
     return best;
   }
 
-  /// Solves ink, accent, status, hairline, and control-border ARGB tokens across 4 surfaces.
+  /// Solves ink, accent, status, hairline, control-border, selection, hover, and scrim ARGB tokens.
   static BistreSolvedThemeTokens solveThemeTokens({
     required bool isDark,
     required bool highContrast,
@@ -280,6 +280,7 @@ abstract final class BistreContrast {
     required int bgSurface,
     required int bgElevated,
     required int baseHoverTint,
+    required int baseScrim,
     required int inkPrimary,
     required int inkSecondary,
     required int inkMuted,
@@ -305,11 +306,23 @@ abstract final class BistreContrast {
       pri = capDarkHalation(pri, bgCanvas, baseSurfaces);
     }
     final hover = highContrast
-        ? (((isDark ? 0x24 : 0x1C) << 24) | (pri & 0x00FFFFFF))
+        ? alphaBlend(
+            ((isDark ? 0x24 : 0x1C) << 24) | (pri & 0x00FFFFFF),
+            bgSurface,
+          )
         : (hasCustomSurface
               ? ((0x14 << 24) | (pri & 0x00FFFFFF))
               : baseHoverTint);
     final surfaces = <int>[...baseSurfaces, alphaBlend(hover, bgSurface)];
+    if (highContrast) {
+      pri = ensureContrast(
+        pri,
+        surfaces,
+        towardArgb: toward,
+        minRatio: 7.5,
+        minApcaLc: 75.0,
+      );
+    }
     int solve(int c, {double? minRatio, double minApcaLc = 0.0}) =>
         ensureContrast(
           c,
@@ -322,12 +335,24 @@ abstract final class BistreContrast {
     final brass = isCustomAccent
         ? deriveSecondaryAccent(wax, surfaces, isDark: isDark, minRatio: minInk)
         : solve(accentBrass, minApcaLc: 60.0);
+    final selectionFill = highContrast
+        ? alphaBlend(
+            ((isDark ? 0x38 : 0x42) << 24) | (brass & 0x00FFFFFF),
+            isDark ? bgCanvas : bgSurface,
+          )
+        : (((isDark ? 0x3D : 0x38) << 24) | (brass & 0x00FFFFFF));
+    final scrim = highContrast
+        ? (isDark ? 0xFF000000 : (pri | 0xFF000000))
+        : (hasCustomSurface
+              ? (isDark ? 0x990A0908 : ((0x52 << 24) | (pri & 0x00FFFFFF)))
+              : baseScrim);
+    final borderSurfaces = highContrast ? surfaces : baseSurfaces;
     final solvedHairline = highContrast
-        ? ensureBorderContrast(borderHairline, baseSurfaces, isDark: isDark)
+        ? ensureBorderContrast(borderHairline, borderSurfaces, isDark: isDark)
         : borderHairline;
     final solvedControl = ensureBorderContrast(
       borderControl,
-      baseSurfaces,
+      borderSurfaces,
       isDark: isDark,
       minRatio: highContrast ? 7.0 : 3.0,
     );
@@ -347,17 +372,31 @@ abstract final class BistreContrast {
       statusErr: solve(statusErr, minApcaLc: 60.0),
       borderHairline: solvedHairline,
       borderControl: solvedControl,
+      selectionFill: selectionFill,
       hoverTint: hover,
+      scrim: scrim,
     );
   }
 
+  /// Resolves an interactive control hover/press border ARGB color, staying fully
+  /// opaque (`alpha == 0xFF`) with high contrast when [reducedEffects] is enabled.
+  static int resolveHoverBorder({
+    required int inkPrimary,
+    required int inkSecondary,
+    required bool isDark,
+    required bool reducedEffects,
+  }) => reducedEffects
+      ? (inkPrimary | 0xFF000000)
+      : (((isDark ? 0x8C : 0x73) << 24) | (inkSecondary & 0x00FFFFFF));
+
   /// Derives a distinct secondary accent (`accentBrass`) from a custom user hex accent
-  /// in OKLCH space and guarantees WCAG 2.2 AA readability across [surfaces].
+  /// in OKLCH space and guarantees WCAG 2.2 AA and APCA readability across [surfaces].
   static int deriveSecondaryAccent(
     int primaryArgb,
     List<int> surfaces, {
     required bool isDark,
     double minRatio = 4.5,
+    double minApcaLc = 60.0,
   }) {
     final base = BistreOklch.fromArgb(primaryArgb);
     final nextHue = (base.h + 22.0) % 360.0;
@@ -371,6 +410,7 @@ abstract final class BistreContrast {
       surfaces,
       towardArgb: isDark ? 0xFFFFFFFF : 0xFF000000,
       minRatio: minRatio,
+      minApcaLc: minApcaLc,
     );
   }
 

@@ -73,6 +73,7 @@ BistreSolvedThemeTokens? _solveThemeIfNeeded(
     bgSurface: bg.$2.toARGB32(),
     bgElevated: bg.$3.toARGB32(),
     baseHoverTint: base.hoverTint.toARGB32(),
+    baseScrim: base.scrim.toARGB32(),
     inkPrimary: pick(ct.inkPrimary, base.inkPrimary, fb.inkPrimary),
     inkSecondary: pick(ct.inkSecondary, base.inkSecondary, fb.inkSecondary),
     inkMuted: pick(ct.inkMuted, base.inkMuted, fb.inkMuted),
@@ -197,21 +198,21 @@ BistreThemeData resolveBistreThemeData({
     statusErr: pickTok(solved?.statusErr, ct.statusErr, base.statusErr),
     borderHairline: tok(solved?.borderHairline, rawHairline),
     borderControl: tok(solved?.borderControl, rawControl),
-    selectionFill: accentBrass.withValues(
-      alpha: highContrast
-          ? (effectiveDark ? 0.32 : 0.26)
-          : (effectiveDark ? 0.24 : 0.22),
-    ),
+    selectionFill: highContrast && solved != null
+        ? Color(solved.selectionFill)
+        : accentBrass.withValues(alpha: effectiveDark ? 0.24 : 0.22),
     hoverTint: solved != null
         ? Color(solved.hoverTint)
         : (hasCustomSurface
               ? inkPrimary.withValues(alpha: 0.08)
               : base.hoverTint),
-    scrim: customCanvas != null
-        ? (effectiveDark
-              ? const Color(0x990A0908)
-              : inkPrimary.withValues(alpha: 0.32))
-        : base.scrim,
+    scrim: highContrast && solved != null
+        ? Color(solved.scrim)
+        : (customCanvas != null
+              ? (effectiveDark
+                    ? const Color(0x990A0908)
+                    : inkPrimary.withValues(alpha: 0.32))
+              : base.scrim),
     windowBorder: customCanvas != null
         ? Color.lerp(bgCanvas, inkPrimary, effectiveDark ? 0.16 : 0.18)!
         : base.windowBorder,

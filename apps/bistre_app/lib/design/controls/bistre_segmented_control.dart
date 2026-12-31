@@ -350,11 +350,16 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
         _measureContentWidth(opt, style, scaler, dir),
     ];
     final totalContentW = contentW.fold<double>(0.0, (a, b) => a + b);
+    final lineH = scaler.scale(style.fontSize ?? 12.0) * (style.height ?? 1.35);
+    final intrinsicH = math.max(33.0, lineH.ceilToDouble() + 15.0);
     return Semantics(
       container: true,
       label: widget.semanticsLabel,
       child: BistreIntrinsicHintBox(
-        intrinsicSize: Size(totalContentW + _chromeFor(_kTilePadH, 4.0), 33.0),
+        intrinsicSize: Size(
+          totalContentW + _chromeFor(_kTilePadH, 4.0),
+          intrinsicH,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) => bistrePanel(
             theme.reducedEffects

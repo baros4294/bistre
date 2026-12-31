@@ -244,7 +244,9 @@ Widget buildPassageBranchPager(
           compact: true,
           child: BistreInteractive(
             key: const ValueKey<String>('passage_branch_counter'),
-            semanticsLabel: '$indicator, ${l10n.t(L10nKey.chatBranchesTitle)}',
+            semanticsLabel: l10n.t(L10nKey.chatBranchCounterSemantics, {
+              'indicator': bidiIsolateAuto(indicator),
+            }),
             expanded: navigatorOpen,
             onTap: onOpenNavigator,
             builder: (_, hov, foc) => Center(

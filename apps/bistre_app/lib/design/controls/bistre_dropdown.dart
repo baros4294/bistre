@@ -284,8 +284,13 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             hovered: hovered,
             pressed: pressed,
           );
-    final hoverBorder = theme.inkSecondary.withValues(
-      alpha: theme.isDark ? 0.55 : 0.45,
+    final hoverBorder = Color(
+      BistreContrast.resolveHoverBorder(
+        inkPrimary: theme.inkPrimary.toARGB32(),
+        inkSecondary: theme.inkSecondary.toARGB32(),
+        isDark: theme.isDark,
+        reducedEffects: theme.reducedEffects,
+      ),
     );
     final restBorder = widget.active
         ? (isQuiet && !theme.reducedEffects
@@ -308,7 +313,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       color: widget.active ? theme.accentBrass : theme.inkSecondary,
       reduceMotionOverride: widget.reduceMotionOverride,
     );
-    final fillWidth = widget.expand || widget.minTriggerWidth != null;
+    final fillWidth = widget.expand;
     final pad = isForm
         ? BistreSpacing.steb(BistreSpacing.s12, 7, BistreSpacing.s4, 7)
         : BistreSpacing.xy(
@@ -358,7 +363,10 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         ? box.constrain(minHeight: 40)
         : (isQuiet ? box : box.constrain(minHeight: 32));
     return switch (widget.minTriggerWidth) {
-      final minW? when !widget.expand => SizedBox(width: minW, child: sized),
+      final minW? when !widget.expand => ConstrainedBox(
+        constraints: BoxConstraints(minWidth: minW),
+        child: sized,
+      ),
       _ => sized,
     };
   }
