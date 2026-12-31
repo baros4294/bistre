@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
+import '../l10n/l10n_keys.g.dart';
 import 'host_bridge.dart';
 import 'host_channel.dart';
 import 'host_handoff_models.dart';
@@ -21,6 +23,7 @@ class AndroidHostContract {
   // Host-to-Dart callbacks emitted on `bistre/desktop_host`.
   static const callbackFlutterUiDisplayed = 'onFlutterUiDisplayed',
       callbackSharedText = 'onSharedText',
+      callbackOpenThread = 'onOpenThread',
       callbackWorkspaceSyncResult = 'onWorkspaceSyncResult',
       callbackPendingPickerResult = 'onPendingPickerResult',
       callbackFilesDropped = 'onFilesDropped',
@@ -31,6 +34,7 @@ class AndroidHostContract {
   static const androidDesktopHostCallbacks = <String>{
     callbackFlutterUiDisplayed,
     callbackSharedText,
+    callbackOpenThread,
     callbackWorkspaceSyncResult,
     callbackPendingPickerResult,
     callbackFilesDropped,
@@ -153,6 +157,7 @@ class BistreAndroidHostCallbacks {
   static AndroidBootstrapPrewarm? _bootstrapPrewarm;
   static final _flutterUiDisplayed = <VoidCallback>{};
   static final _sharedText = <void Function(String)>{};
+  static final _openThread = <void Function(HostHandoff)>{};
   static final _workspaceSync =
       <void Function(List<AndroidWorkspaceSyncReport>)>{};
   static final _pendingPicker = <void Function(AndroidPendingPickerResult)>{};
@@ -186,6 +191,17 @@ class BistreAndroidHostCallbacks {
         if (call.arguments case final String t when t.trim().isNotEmpty) {
           _notify(_sharedText, t);
         }
+      case _C.callbackOpenThread:
+        if (call.arguments case final Map<Object?, Object?> raw) {
+          final threadId = _str(raw, _C.handoffPayloadKeyThreadId);
+          if (threadId.isNotEmpty) {
+            final id = _str(raw, _C.handoffKeyId);
+            _notify(_openThread, HostHandoff.openThread(threadId, id: id));
+          }
+        } else if (call.arguments case final String rawId
+            when rawId.trim().isNotEmpty) {
+          _notify(_openThread, HostHandoff.openThread(rawId.trim()));
+        }
       case _C.callbackWorkspaceSyncResult:
         final reports = AndroidWorkspaceSyncReport.parseList(call.arguments);
         if (reports.isNotEmpty) _notify(_workspaceSync, reports);
@@ -206,6 +222,7 @@ class BistreAndroidHostCallbacks {
   static VoidCallback attachAll({
     VoidCallback? onFlutterUiDisplayed,
     void Function(String)? onSharedText,
+    void Function(HostHandoff)? onOpenThread,
     void Function(List<AndroidWorkspaceSyncReport>)? onWorkspaceSync,
     void Function(AndroidPendingPickerResult)? onPendingPicker,
     VoidCallback? ensureHandler,
@@ -214,9 +231,11 @@ class BistreAndroidHostCallbacks {
       _flutterUiDisplayed.add(onFlutterUiDisplayed);
     }
     if (onSharedText != null) _sharedText.add(onSharedText);
+    if (onOpenThread != null) _openThread.add(onOpenThread);
     if (onWorkspaceSync != null) _workspaceSync.add(onWorkspaceSync);
     if (onPendingPicker != null) _pendingPicker.add(onPendingPicker);
     if (onFlutterUiDisplayed != null ||
+        onOpenThread != null ||
         (onSharedText ?? onWorkspaceSync ?? onPendingPicker) != null) {
       BistreHostBridge.registerExtraHostCallHandler(_dispatchHostCall);
       (ensureHandler ?? BistreHostBridge.ensureChannelHandler)();
@@ -224,6 +243,7 @@ class BistreAndroidHostCallbacks {
     return () {
       _flutterUiDisplayed.remove(onFlutterUiDisplayed);
       _sharedText.remove(onSharedText);
+      _openThread.remove(onOpenThread);
       _workspaceSync.remove(onWorkspaceSync);
       _pendingPicker.remove(onPendingPicker);
     };
@@ -286,5 +306,61 @@ class BistreAndroidHostCallbacks {
       _C.methodWaitForDeferredMaintenance,
       true,
     ).timeout(timeout, onTimeout: () => true).then((_) {});
+  }
+}
+
+/// Wires the lightweight Android alert delegate into [BistreHostBridge.alerts]
+/// without importing `desktop_host.dart`.
+void registerAndroidAlertHooks() {
+  BistreHostBridge.alerts = const _AndroidHostAlertDelegate();
+}
+
+class _AndroidHostAlertDelegate implements HostAlertDelegate {
+  const _AndroidHostAlertDelegate();
+
+  @override
+  bool claimFailureAlert(String threadId, String key) =>
+      HostAlertBridge.claimFailureAlert(threadId, key);
+
+  @override
+  void clearFailureAlertForThread(String threadId) =>
+      HostAlertBridge.clearFailureAlertForThread(threadId);
+
+  @override
+  String formatDesktopAlertBody({
+    required String kind,
+    required String threadTitle,
+    required bool masked,
+    String? detail,
+    String Function(L10nKey key)? translateKey,
+  }) => HostAlertBridge.formatAlertBody(
+    kind: kind,
+    threadTitle: threadTitle,
+    masked: masked,
+    detail: detail,
+    translateKey: translateKey,
+  );
+
+  @override
+  Future<void> notifyIfUnfocused({
+    required String body,
+    bool playSound = false,
+    NotificationCue cue = NotificationCue.complete,
+    String urgency = 'normal',
+    String? threadId,
+    bool Function()? shouldSkip,
+  }) async {
+    if (shouldSkip?.call() == true) return;
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      return;
+    }
+    final level = urgency == 'critical' ? 'critical' : 'normal';
+    await BistreHostBridge.invokeBool('showNotification', <String, Object?>{
+      'title': 'Bistre',
+      'body': body,
+      'playSound': playSound,
+      'urgency': level,
+      if (threadId != null && threadId.isNotEmpty) 'threadId': threadId,
+    });
   }
 }

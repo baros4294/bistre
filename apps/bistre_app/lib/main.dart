@@ -24,6 +24,7 @@ export 'app/bistre_app_bootstrap.dart' show resolveBistreDataDir;
 Future<void> main(List<String> args) async {
   if (kTargetIsAndroid) {
     registerAndroidVaultKeyHooks();
+    registerAndroidAlertHooks();
     IdleMemoryManager.instance.registerAndroidMaintenanceWaiter(
       BistreAndroidHostCallbacks.waitForDeferredMaintenance,
     );
@@ -96,7 +97,7 @@ VoidCallback scheduleBootstrapAfterFirstFrame({
     detach = BistreAndroidHostCallbacks.attachAll(
       onFlutterUiDisplayed: runOnce,
       ensureHandler:
-          ensureChannelHandler ?? BistreDesktopHost.ensureChannelHandler,
+          ensureChannelHandler ?? BistreHostBridge.ensureChannelHandler,
     );
   }
 
@@ -149,11 +150,17 @@ class BistreApp extends StatelessWidget {
       final detachDesktop = DesktopHostBootstrap.attachHostListeners(ctrl);
       final detachAndroid = BistreAndroidHostCallbacks.attachAll(
         onSharedText: (t) => ctrl.hostHandoffController.handleSharedText(t),
+        onOpenThread: (h) => ctrl.hostHandoffController.handleOpenThread(
+          h.threadId,
+          handoffId: h.id.isEmpty ? null : h.id,
+        ),
         onWorkspaceSync: (r) =>
             ctrl.hostHandoffController.handleWorkspaceSyncResult(r),
         onPendingPicker: (r) =>
             ctrl.hostHandoffController.handlePendingPickerResult(r),
-        ensureHandler: BistreDesktopHost.ensureChannelHandler,
+        ensureHandler: kTargetIsAndroid
+            ? BistreHostBridge.ensureChannelHandler
+            : BistreDesktopHost.ensureChannelHandler,
       );
       return () {
         detachDesktop();

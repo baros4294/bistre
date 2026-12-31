@@ -22,6 +22,7 @@ import 'platform/vault_key_host.dart';
 Future<void> main(List<String> args) async {
   final bootClock = initBistreFlutterBinding();
   registerAndroidVaultKeyHooks();
+  registerAndroidAlertHooks();
 
   assertNativeBridgeNotInitialized(
     'BistreNativeBridge must not initialize before runApp',
@@ -216,6 +217,10 @@ class BistreAndroidApp extends StatelessWidget {
     syncAndroidSystemUi: true,
     onAttachPlatformListeners: (ctrl) => BistreAndroidHostCallbacks.attachAll(
       onSharedText: (t) => ctrl.hostHandoffController.handleSharedText(t),
+      onOpenThread: (h) => ctrl.hostHandoffController.handleOpenThread(
+        h.threadId,
+        handoffId: h.id.isEmpty ? null : h.id,
+      ),
       onWorkspaceSync: (r) =>
           ctrl.hostHandoffController.handleWorkspaceSyncResult(r),
       onPendingPicker: (r) =>

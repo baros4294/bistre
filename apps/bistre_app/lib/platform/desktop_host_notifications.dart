@@ -8,20 +8,11 @@ import '../l10n/l10n_keys.g.dart';
 import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'host_bridge.dart';
-import 'host_memory.dart' show BoundedByteLruCache;
 import 'target_platform.dart';
 
 /// Desktop alert formatting, quiet-hours checks, and notification dispatch.
 class DesktopHostNotifications {
   DesktopHostNotifications._();
-
-  static final BoundedByteLruCache<String, String> _lastFailureAlertKey =
-      BoundedByteLruCache<String, String>(
-        name: 'desktop_failure_alert_key',
-        maxEntries: 128,
-        maxBytes: 16 * 1024,
-        evictOnIdle: false,
-      );
 
   static Future<bool> Function()? debugIsSystemQuietOverride;
 
@@ -29,21 +20,11 @@ class DesktopHostNotifications {
     '[bistre] non-fatal $tag: ${CrashRecorder.redactSecrets('$error')}',
   );
 
-  static bool claimFailureAlert(String threadId, String key) {
-    if (threadId.isEmpty) return false;
-    final token = key.isEmpty ? 'error' : key;
-    if (_lastFailureAlertKey.get(threadId) == token) return false;
-    _lastFailureAlertKey.put(
-      threadId,
-      token,
-      bytes: (threadId.length + token.length) * 2 + 32,
-    );
-    return true;
-  }
+  static bool claimFailureAlert(String threadId, String key) =>
+      HostAlertBridge.claimFailureAlert(threadId, key);
 
-  static void clearFailureAlertForThread(String threadId) {
-    _lastFailureAlertKey.removeWhere((k) => k == threadId);
-  }
+  static void clearFailureAlertForThread(String threadId) =>
+      HostAlertBridge.clearFailureAlertForThread(threadId);
 
   static String formatDesktopAlertBody({
     required String kind,
@@ -51,23 +32,13 @@ class DesktopHostNotifications {
     required bool masked,
     String? detail,
     String Function(L10nKey key)? translateKey,
-  }) {
-    final safeTitle = masked || threadTitle.trim().isEmpty
-        ? 'Bistre'
-        : threadTitle.trim();
-    String label(L10nKey key, String fallback) =>
-        translateKey?.call(key) ?? fallback;
-    if (kind == 'complete') {
-      return '$safeTitle: ${label(L10nKey.desktopAlertReplyReady, 'Reply ready')}';
-    }
-    if (kind == 'approval') {
-      final cleanDetail = detail?.trim() ?? '';
-      return masked || cleanDetail.isEmpty
-          ? '$safeTitle: ${label(L10nKey.desktopAlertApprovalWaiting, 'Action waiting for approval')}'
-          : '$safeTitle: $cleanDetail';
-    }
-    return '$safeTitle: ${label(L10nKey.desktopAlertActionNeeded, 'Action needed')}';
-  }
+  }) => HostAlertBridge.formatAlertBody(
+    kind: kind,
+    threadTitle: threadTitle,
+    masked: masked,
+    detail: detail,
+    translateKey: translateKey,
+  );
 
   /// Whether the OS currently suppresses notification audio (Windows Focus
   /// Assist / Quiet Hours / Presentation Mode, or Linux Do Not Disturb).

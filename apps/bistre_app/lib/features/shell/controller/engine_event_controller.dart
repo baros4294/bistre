@@ -180,7 +180,7 @@ class EngineEventController {
   void _onRunStarted(RunStartedEvent event) {
     _folio.lifecycleController.cancelPostStreamIdleCompaction();
     _ses.clearBackoffFor(event.threadId);
-    BistreHostBridge.desktop?.clearFailureAlertForThread(event.threadId);
+    BistreHostBridge.alerts?.clearFailureAlertForThread(event.threadId);
     _folio.agentRunController.onRunStarted(event.threadId, event.nodeId);
     if (!_ts.threads.any((t) => t.id == event.threadId)) {
       unawaited(

@@ -128,6 +128,15 @@ class HostHandoffController {
     }
   }
 
+  void handleOpenThread(String threadId, {String? handoffId}) {
+    final clean = threadId.trim();
+    if (clean.isNotEmpty) {
+      enqueueHostHandoff(
+        HostHandoff.openThread(clean, id: handoffId ?? _nextLocalHandoffId()),
+      );
+    }
+  }
+
   void handlePendingPickerResult(AndroidPendingPickerResult result) =>
       enqueueHostHandoff(
         HostHandoff.pickerResult(

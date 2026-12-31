@@ -173,7 +173,13 @@ internal class AndroidPowerBridge(
             .isSuccess
     }
 
-    fun showCompletionNotification(title: String, body: String, playSound: Boolean): Boolean {
+    fun showCompletionNotification(
+        title: String,
+        body: String,
+        playSound: Boolean,
+        urgency: String = "normal",
+        threadId: String? = null,
+    ): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 activity,
@@ -184,12 +190,18 @@ internal class AndroidPowerBridge(
         val nm = NotificationManagerCompat.from(activity)
         if (!nm.areNotificationsEnabled()) return false
         BistreAgentService.ensureCompletionChannel(activity)
+        val cleanThreadId = threadId?.trim()?.ifEmpty { null }
+        val requestCode = notificationRequestCode(cleanThreadId)
+        val isCritical = urgency.equals("critical", ignoreCase = true)
         val openIntent = Intent(activity, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (cleanThreadId != null) {
+                putExtra(AndroidHostContract.EXTRA_OPEN_THREAD_ID, cleanThreadId)
+            }
         }
         val contentPending = PendingIntent.getActivity(
             activity,
-            BistreAgentService.COMPLETION_NOTIFICATION_ID,
+            requestCode,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -197,16 +209,25 @@ internal class AndroidPowerBridge(
             .setSmallIcon(R.drawable.ic_stat_bistre)
             .setContentTitle(title)
             .setContentText(body)
+            .setPriority(
+                if (isCritical) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT,
+            )
             .setAutoCancel(true)
             .setSilent(!playSound)
             .setContentIntent(contentPending)
         return runCatching {
-            nm.notify(BistreAgentService.COMPLETION_NOTIFICATION_ID, builder.build())
+            nm.notify(requestCode, builder.build())
             true
         }.getOrElse { err ->
             Log.w("Bistre", "Completion notification failed: ${err.message}. Check notification settings.")
             false
         }
+    }
+
+    internal fun notificationRequestCode(threadId: String?): Int {
+        val clean = threadId?.trim()?.ifEmpty { null }
+            ?: return BistreAgentService.COMPLETION_NOTIFICATION_ID
+        return BistreAgentService.COMPLETION_NOTIFICATION_ID + 1 + (clean.hashCode() and 0x7FFF)
     }
 
     fun destroy() {

@@ -15,6 +15,7 @@ object AndroidHostContract {
     // Host-to-Dart callbacks emitted on `bistre/desktop_host`.
     const val CALLBACK_FLUTTER_UI_DISPLAYED = "onFlutterUiDisplayed"
     const val CALLBACK_SHARED_TEXT = "onSharedText"
+    const val CALLBACK_OPEN_THREAD = "onOpenThread"
     const val CALLBACK_WORKSPACE_SYNC_RESULT = "onWorkspaceSyncResult"
     const val CALLBACK_PENDING_PICKER_RESULT = "onPendingPickerResult"
     const val CALLBACK_FILES_DROPPED = "onFilesDropped"
@@ -25,6 +26,7 @@ object AndroidHostContract {
     val DESKTOP_HOST_CALLBACKS: Set<String> = setOf(
         CALLBACK_FLUTTER_UI_DISPLAYED,
         CALLBACK_SHARED_TEXT,
+        CALLBACK_OPEN_THREAD,
         CALLBACK_WORKSPACE_SYNC_RESULT,
         CALLBACK_PENDING_PICKER_RESULT,
         CALLBACK_FILES_DROPPED,
@@ -64,6 +66,7 @@ object AndroidHostContract {
     const val HANDOFF_KIND_OPEN_THREAD = "openThread"
     const val HANDOFF_PAYLOAD_KEY_TEXT = "text"
     const val HANDOFF_PAYLOAD_KEY_THREAD_ID = "threadId"
+    const val EXTRA_OPEN_THREAD_ID = "dev.bistre.bistre_app.EXTRA_OPEN_THREAD_ID"
     const val MAX_PENDING_HANDOFFS = 16
 
     val HANDOFF_KEYS: Set<String> = setOf(
