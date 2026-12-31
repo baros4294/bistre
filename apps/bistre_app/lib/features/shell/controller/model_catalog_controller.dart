@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../bridge/wire_map_helpers.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'folio_controller.dart';
 import 'kv_persistence_helper.dart';
@@ -113,6 +114,44 @@ class ModelCatalogController {
     if (loaded && !_ses.disposed) _folio.notify(StoreMask.catalog);
   }
 
+  static EngineModelCatalogInfo _parseCachedCatalogInfo(
+    Map<String, Object?> m,
+  ) {
+    final rawDur = m['durations_s'];
+    return EngineModelCatalogInfo(
+      contextWindow: wireOptInt(m['context_window']),
+      maxOutputTokens: wireOptInt(m['max_output_tokens']),
+      inputPerMtokMicros: wireOptInt(m['input_per_mtok_micros']),
+      outputPerMtokMicros: wireOptInt(m['output_per_mtok_micros']),
+      cachedInputPerMtokMicros: wireOptInt(m['cached_input_per_mtok_micros']),
+      cacheWritePerMtokMicros: wireOptInt(m['cache_write_per_mtok_micros']),
+      cacheWrite1hPerMtokMicros: wireOptInt(
+        m['cache_write_1h_per_mtok_micros'],
+      ),
+      reasoningPerMtokMicros: wireOptInt(m['reasoning_per_mtok_micros']),
+      reasoning: wireOptBool(m['reasoning']),
+      supportsTools: wireOptBool(m['supports_tools']),
+      effortLevels: wireStrList(m['effort_levels']),
+      writesText: wireBool(m['writes_text'], true),
+      writesImages: wireBool(m['writes_images']),
+      writesVideo: wireBool(m['writes_video']),
+      writesAudio: wireBool(m['writes_audio']),
+      writesEmbeddings: wireBool(m['writes_embeddings']),
+      defaultVoice: m['default_voice'] as String?,
+      aspectRatios: wireStrList(m['aspect_ratios']),
+      resolutions: wireStrList(m['resolutions']),
+      durationsS: [
+        if (rawDur is List<Object?>)
+          for (final n in rawDur)
+            if (n is num) n.toInt(),
+      ],
+      readsImages: wireOptBool(m['reads_images']),
+      readsAudio: wireOptBool(m['reads_audio']),
+      readsVideo: wireOptBool(m['reads_video']),
+      readsPdf: wireOptBool(m['reads_pdf']),
+    );
+  }
+
   Future<void> ensureCachedModelsLoaded(String providerId) async {
     if (await _loadCachedModelsEntry(providerId) && !_ses.disposed) {
       _folio.notify(StoreMask.catalog);
@@ -141,8 +180,9 @@ class ModelCatalogController {
                   _ => id,
                 },
                 catalog: switch (item['catalog']) {
-                  final Map<Object?, Object?> cat =>
-                    EngineModelCatalogInfo.fromWireMap(cat.cast()),
+                  final Map<Object?, Object?> cat => _parseCachedCatalogInfo(
+                    cat.cast(),
+                  ),
                   _ => null,
                 },
               ),

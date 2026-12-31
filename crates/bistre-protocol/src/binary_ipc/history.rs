@@ -268,6 +268,18 @@ pub fn decode_tree_outline(bytes: &[u8]) -> BistreResult<Vec<TreeOutlineNode>> {
     nodes.map_err(|_| decode_err())
 }
 
+pub(crate) fn write_projected_attachments(
+    w: &mut BinWriter<'_>,
+    items: &[crate::StoredAttachment],
+) -> WireResult<()> {
+    w.slice(items, |w, att| {
+        w.str(&att.name)?;
+        w.str(&att.mime_type)?;
+        w.write_u64(att.size_bytes);
+        w.str(&att.blob_rel_path)
+    })
+}
+
 fn write_projected_node(w: &mut BinWriter<'_>, node: &NodeRecord) -> WireResult<()> {
     let meta = project_node_meta_single_pass(node.provider_meta_json.as_deref());
     w.str(&node.id)?;
@@ -278,12 +290,7 @@ fn write_projected_node(w: &mut BinWriter<'_>, node: &NodeRecord) -> WireResult<
     w.opt_str(meta.slim_meta_json.as_deref())?;
     w.write_i64(node.created_at_ms);
 
-    w.slice(&meta.attachments, |w, att| {
-        w.str(&att.name)?;
-        w.str(&att.mime_type)?;
-        w.write_u64(att.size_bytes);
-        w.str(&att.blob_rel_path)
-    })?;
+    write_projected_attachments(w, &meta.attachments)?;
 
     w.slice(&meta.context_chips, |w, chip| {
         w.write_u8(encode_mention_kind(chip.kind));

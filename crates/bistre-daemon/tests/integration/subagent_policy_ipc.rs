@@ -198,9 +198,13 @@ async fn setup_daemon_repo(
         repo_dir.to_string_lossy().into_owned(),
     )
     .await?;
-    let mut settings = app.load_settings().await?;
-    settings.trust_preset = TrustPreset::UnchainedSandbox;
-    app.save_settings(settings).await?;
+    app.apply_setting_mutation(bistre_protocol::SettingMutation {
+        id: bistre_protocol::SettingId::TrustPreset,
+        value: bistre_protocol::SettingValue::Text(
+            TrustPreset::UnchainedSandbox.as_str().to_owned(),
+        ),
+    })
+    .await?;
     app.set_kv_meta(
         "agent.tool_permissions".to_owned(),
         r#"{"agent_delegate":"allow"}"#.to_owned(),

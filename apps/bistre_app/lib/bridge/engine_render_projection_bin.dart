@@ -46,24 +46,6 @@ const List<String> _kStepKinds = <String>['thought', 'tool_call'];
 
 String _readRowAction(BinReader r) => r.readTagOr(_kRowActions, 'unknown');
 
-EngineNodeAttachment _readRenderAttachment(BinReader r) {
-  r.readString(); // id
-  final name = r.readString();
-  final mimeType = r.readString();
-  final blobRelPath = r.readString();
-  final sizeBytes = r.readU64();
-  r.readString(); // blake3_hex
-  return EngineNodeAttachment(
-    name: name,
-    mimeType: mimeType,
-    sizeBytes: sizeBytes,
-    blobRelPath: blobRelPath,
-  );
-}
-
-List<EngineNodeAttachment> _readAttachments(BinReader r) =>
-    r.readList(_readRenderAttachment);
-
 EngineRenderStep _readStep(BinReader r) => EngineRenderStep(
   id: r.readString(),
   kind: r.readTagOr(_kStepKinds, 'unknown'),
@@ -78,7 +60,7 @@ EngineRenderStep _readStep(BinReader r) => EngineRenderStep(
   checkpointId: r.readOptString(),
   durationMs: r.readU64(),
   hasSignature: r.readBool(),
-  attachments: _readAttachments(r),
+  attachments: readProjectedAttachments(r),
 );
 
 List<EngineRenderStep> _readSteps(BinReader r) => r.readList(_readStep);
@@ -142,7 +124,7 @@ EngineRenderRow _readRow(BinReader r) {
   final title = r.readOptString();
   final body = r.readString();
   final contextChips = readContextChipsBin(r);
-  final attachments = _readAttachments(r);
+  final attachments = readProjectedAttachments(r);
   final providerMetaJson = r.readOptString();
   final actions = r.readList(_readRowAction);
   final style = _readStyle(r.readU8());

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
+import '../l10n/l10n_icu_runtime.dart' show bidiIsolateAuto;
 import '../l10n/l10n_keys.g.dart';
 import 'calm_chime.dart' show NotificationCue;
 import 'crash_recorder.dart';
@@ -47,7 +48,7 @@ abstract interface class HostAlertDelegate {
     required String threadTitle,
     required bool masked,
     String? detail,
-    String Function(L10nKey key)? translateKey,
+    String Function(L10nKey key, [Map<String, Object?> args])? translateKey,
   });
   Future<void> notifyIfUnfocused({
     required String body,
@@ -92,23 +93,35 @@ class HostAlertBridge {
     required String threadTitle,
     required bool masked,
     String? detail,
-    String Function(L10nKey key)? translateKey,
+    String Function(L10nKey key, [Map<String, Object?> args])? translateKey,
   }) {
     final safeTitle = masked || threadTitle.trim().isEmpty
         ? 'Bistre'
         : threadTitle.trim();
-    String label(L10nKey key, String fallback) =>
-        translateKey?.call(key) ?? fallback;
+    final isolatedTitle = bidiIsolateAuto(safeTitle);
+    String format(L10nKey key, Map<String, Object?> args, String fallback) =>
+        translateKey?.call(key, args) ?? fallback;
     if (kind == 'complete') {
-      return '$safeTitle: ${label(L10nKey.desktopAlertReplyReady, 'Reply ready')}';
+      return format(L10nKey.desktopAlertReplyReady, <String, Object?>{
+        'title': isolatedTitle,
+      }, '$isolatedTitle: Reply ready');
     }
     if (kind == 'approval') {
       final cleanDetail = detail?.trim() ?? '';
-      return masked || cleanDetail.isEmpty
-          ? '$safeTitle: ${label(L10nKey.desktopAlertApprovalWaiting, 'Action waiting for approval')}'
-          : '$safeTitle: $cleanDetail';
+      if (masked || cleanDetail.isEmpty) {
+        return format(L10nKey.desktopAlertApprovalWaiting, <String, Object?>{
+          'title': isolatedTitle,
+        }, '$isolatedTitle: Action waiting for approval');
+      }
+      final isolatedDetail = bidiIsolateAuto(cleanDetail);
+      return format(L10nKey.desktopAlertApprovalDetail, <String, Object?>{
+        'title': isolatedTitle,
+        'detail': isolatedDetail,
+      }, '$isolatedTitle: $isolatedDetail');
     }
-    return '$safeTitle: ${label(L10nKey.desktopAlertActionNeeded, 'Action needed')}';
+    return format(L10nKey.desktopAlertActionNeeded, <String, Object?>{
+      'title': isolatedTitle,
+    }, '$isolatedTitle: Action needed');
   }
 }
 

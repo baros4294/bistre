@@ -2,14 +2,13 @@
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::{
-    AppSettings, BistreError, BistreResult, DiagnosticKey, DraftRecord, EngineEvent, NodeRecord,
-    NodeRole, ProviderDialect, ProviderPatch, ProviderProfile, RunStatus, ThreadPatch,
-    ThreadSummary,
+    BistreError, BistreResult, DiagnosticKey, DraftRecord, EngineEvent, NodeRecord, NodeRole,
+    ProviderDialect, ProviderPatch, ProviderProfile, RunStatus, ThreadPatch, ThreadSummary,
 };
 use bistre_storage::StorageHandle;
 
 use crate::{
-    InProcessEngine, PowerLeasePolicy, credentials,
+    InProcessEngine, credentials,
     engine::execution_target::{hydrate_provider_with_vault, load_key_ring_from_vault},
     events::{emit, emit_diag},
     off_worker::off_worker,
@@ -239,20 +238,6 @@ impl InProcessEngine {
             Ok(hydrate_provider_with_vault(&vault, profile))
         })
         .await
-    }
-
-    pub(crate) async fn save_settings_inner(
-        &self,
-        settings: AppSettings,
-    ) -> BistreResult<AppSettings> {
-        let saved = off_worker(&self.storage, move |s| s.save_settings(settings)).await?;
-        self.revoke_approvals();
-        let status = self.power.update_policy(PowerLeasePolicy {
-            keep_awake_while_running: saved.keep_awake_while_running,
-            windows_keep_awake_on_battery: saved.windows_keep_awake_on_battery,
-        });
-        emit(&self.events_tx, EngineEvent::PowerStatusChanged { status });
-        Ok(saved)
     }
 
     pub(crate) async fn update_thread_inner(

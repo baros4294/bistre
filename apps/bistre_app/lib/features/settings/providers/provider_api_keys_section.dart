@@ -255,7 +255,9 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     return BistreSettingsSection(
       title: storedKeys.length > 1
-          ? '${l10n.t(L10nKey.providerFieldApiKey)} (${storedKeys.length})'
+          ? l10n.t(L10nKey.providerFieldApiKeyCount, {
+              'count': bidiIsolateLtr('${storedKeys.length}'),
+            })
           : l10n.t(L10nKey.providerFieldApiKey),
       subtitle: l10n.t(L10nKey.providerMultiKeyHint),
       children: [

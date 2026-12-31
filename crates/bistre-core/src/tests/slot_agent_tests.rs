@@ -185,7 +185,7 @@ pub(crate) async fn title_generation_disables_reasoning_uses_1024_tokens_rejects
     let mut settings = engine.load_settings().await?;
     settings.active_provider_id = p_other.id;
     settings.active_model_id = "other-m".to_owned();
-    engine.save_settings(settings).await?;
+    engine.storage().save_settings(settings)?;
 
     let thread = engine
         .create_thread(None, "New chat".to_owned(), ThreadMode::Act, None, None)

@@ -46,8 +46,8 @@ type EngineFuture<'a, T> = BoxFuture<'a, BistreResult<T>>;
 
 /// Calls `$callback!` with every `EngineClient` method the daemon answers:
 /// `Wait Mutability Wire fn name(arg: Type, ...) -> Return;`, where `Wire` is:
-/// - `Bin`: 54 core typed binary RPCs dispatched exclusively via `bin_rpc`.
-/// - `BinExtra`: 39 secondary DTO binary RPCs dispatched via `bin_rpc_extra`
+/// - `Bin`: 52 core typed binary RPCs dispatched exclusively via `bin_rpc`.
+/// - `BinExtra`: 42 secondary DTO binary RPCs dispatched via `bin_rpc_extra`
 ///   (`BinaryRpcPayload::RpcBytes`), excluded from JSON dispatch in shipped
 ///   non-`desktop-ipc` builds (`bistre-daemon`, Android `libbistre_ffi.so`) and
 ///   kept in JSON dispatch only when `feature = "desktop-ipc"` is enabled for
@@ -103,7 +103,6 @@ macro_rules! with_engine_rpc_table {
             Work Mutating Bin fn edit_user_node_and_stream(thread_id: String, node_id: String, new_content: String) -> NodeRecord;
             Reply Mutating Json fn delete_node(thread_id: String, node_id: String) -> ();
             Work Mutating Bin fn fork_thread(thread_id: String, node_id: String) -> ThreadSummary;
-            Work Mutating Json fn delete_from_node(thread_id: String, node_id: String) -> ();
             Reply Mutating Json fn set_node_excluded(thread_id: String, node_id: String, excluded: bool) -> Vec<String>;
             Reply Idempotent Json fn list_excluded_nodes(thread_id: String) -> Vec<String>;
             Work Mutating Bin fn edit_reply(thread_id: String, node_id: String, content: String) -> NodeRecord;
@@ -146,9 +145,7 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating Json fn retry_run_now(thread_id: String) -> bool;
             Reply Idempotent Bin fn list_nodes(thread_id: String) -> Vec<NodeRecord>;
             Reply Mutating Json fn save_draft(thread_id: String, text: String) -> DraftRecord;
-            Reply Idempotent BinExtra fn load_draft(thread_id: String) -> Option<DraftRecord>;
             Reply Idempotent Bin fn load_settings() -> AppSettings;
-            Reply Mutating Bin fn save_settings(settings: AppSettings) -> AppSettings;
             Reply Idempotent BinExtra fn search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit>;
             Reply Idempotent BinExtra fn search_nodes_filtered(query: String, thread_id: Option<String>, limit: u32, filter: SearchNodesFilter) -> Vec<SearchHit>;
             Reply Idempotent Bin fn list_agent_runs(thread_id: Option<String>, only_active: bool, limit: u32) -> Vec<AgentRunRecord>;
@@ -178,7 +175,6 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating Json fn respond_host_action(request_id: String, ok: bool, output_text: String, image_base64: Option<String>) -> bool;
             Reply Idempotent Bin fn list_checkpoints(thread_id: String, limit: u32) -> Vec<CheckpointMetadata>;
             Reply Mutating Json fn set_context_start_pin(thread_id: String, node_id: Option<String>) -> Option<String>;
-            Reply Idempotent Json fn get_context_start_pin(thread_id: String) -> Option<String>;
             Work Idempotent BinExtra fn discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport;
             Work Mutating Json fn set_mcp_token(server_id: String, token: String) -> ();
             Work Idempotent Json fn has_mcp_token(server_id: String) -> bool;

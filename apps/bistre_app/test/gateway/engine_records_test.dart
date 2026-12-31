@@ -232,8 +232,7 @@ void main() {
         ..boolVal(false)
         ..boolVal(true)
         ..optI64(1500)
-        ..optU32(60)
-        ..boolVal(true);
+        ..optU32(60);
       final breakdown = decodeContextBreakdownBin(wBreakdown.takeBytes());
       expect(
         (
@@ -266,7 +265,7 @@ void main() {
         ..str('t1')
         ..str('Title')
         ..str('w1')
-        ..str('user')
+        ..u8(1)
         ..str('hello world')
         ..u32(1)
         ..u32(0)
@@ -278,13 +277,13 @@ void main() {
   );
 
   test('binary decoders parse harness, rewind, power, restore records', () {
-    final cfg = EngineMcpServerConfig.fromWireMap({
-      'id': 's1',
-      'name': 'GitHub',
-      'transport': 'http',
-      'url': 'https://mcp.example.com',
-      'env': {'TOKEN': 'secret'},
-    });
+    const cfg = EngineMcpServerConfig(
+      id: 's1',
+      name: 'GitHub',
+      transport: 'http',
+      url: 'https://mcp.example.com',
+      env: {'TOKEN': 'secret'},
+    );
     expect(cfg.withoutPlaintextEnv().envSecretKeys, ['TOKEN']);
 
     final wPower = _BinWriter()

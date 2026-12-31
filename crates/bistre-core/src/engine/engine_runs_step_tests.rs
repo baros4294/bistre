@@ -874,12 +874,10 @@ async fn update_thread_mode_change_revokes_inflight_act_tokens()
             ws.to_string_lossy().into_owned(),
         )
         .await?;
-    engine
-        .save_settings(AppSettings {
-            trust_preset: TrustPreset::GuidedCraft,
-            ..AppSettings::default()
-        })
-        .await?;
+    engine.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::GuidedCraft,
+        ..AppSettings::default()
+    })?;
     let thread = engine
         .create_thread(None, "mode-revoke".to_owned(), ThreadMode::Act, None, None)
         .await?;

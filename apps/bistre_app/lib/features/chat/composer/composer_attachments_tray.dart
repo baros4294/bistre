@@ -248,8 +248,14 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
       key: const Key('composer_att_drawer_toggle'),
       onTap: () => setState(() => _expanded = !_expanded),
       expanded: _expanded,
-      semanticsLabel:
-          '${l10n.t(L10nKey.composerAttachFile)}: $count${totalSize.isEmpty ? '' : ' ($totalSize)'}',
+      semanticsLabel: totalSize.isEmpty
+          ? l10n.t(L10nKey.composerAttachmentsSummary, {
+              'count': bidiIsolateLtr('$count'),
+            })
+          : l10n.t(L10nKey.composerAttachmentsSummarySized, {
+              'count': bidiIsolateLtr('$count'),
+              'size': bidiIsolateLtr(totalSize),
+            }),
       builder: (_, hovered, _) => ColoredBox(
         color: hovered ? theme.hoverTint : const Color(0x00000000),
         child: BistreSpacing.steb(14, 6, 10, 6).pad(

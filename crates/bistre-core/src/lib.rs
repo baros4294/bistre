@@ -163,7 +163,7 @@ use bistre_protocol::{
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use credentials::KeyRing;
-use power::{NoopPowerGuardBackend, PowerCoordinator, PowerGuardBackend, PowerLeasePolicy};
+use power::{NoopPowerGuardBackend, PowerCoordinator, PowerGuardBackend};
 use tokio::sync::{Notify, broadcast};
 use uuid::Uuid;
 

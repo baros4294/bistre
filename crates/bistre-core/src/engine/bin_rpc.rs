@@ -359,7 +359,6 @@ const BINARY_RPC_HANDLERS: &[(&str, BinRpcHandler)] = &[
     bin_entry!(unfold_branch(req: UnfoldBranchRequest) => enc_unfold),
     bin_entry!(health() => enc_health),
     bin_entry!(load_settings() => enc_settings),
-    bin_entry!(save_settings(s: AppSettings) => enc_settings),
     bin_entry!(import_settings_json(raw: String, allow: bool) => enc_settings),
     bin_entry!(reset_user_settings() => enc_settings),
     ("get_default_models", dispatch_get_default_models),

@@ -54,7 +54,6 @@ fn is_work_rpc(method: &str) -> bool {
             | "regenerate_reply"
             | "edit_user_node_and_stream"
             | "fork_thread"
-            | "delete_from_node"
             | "edit_reply"
             | "ask_side_question"
             | "regenerate_reply_guided"
@@ -134,7 +133,6 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "check_for_updates",
     "pending_update_version",
     "list_nodes",
-    "load_draft",
     "load_settings",
     "get_settings_projection",
     "get_thread_render_projection",
@@ -156,7 +154,6 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "preview_rewind",
     "get_checkpoint_diff",
     "get_checkpoint_blob",
-    "get_context_start_pin",
     "discover_mcp_server",
     "has_mcp_token",
     "get_kv_meta",

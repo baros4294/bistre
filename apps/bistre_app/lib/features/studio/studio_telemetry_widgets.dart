@@ -296,8 +296,9 @@ class StudioComparisonPane extends StatelessWidget {
               size: 8,
             ),
             Semantics(
-              label:
-                  '${l10n.t(L10nKey.studioTelemetryStatus)}: ${snap.statusLabel}',
+              label: l10n.t(L10nKey.studioTelemetryStatus, {
+                'status': bidiIsolateAuto(snap.statusLabel),
+              }),
               child: InkText.caption(
                 snap.statusLabel,
                 color: snap.statusColor,

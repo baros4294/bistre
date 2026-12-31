@@ -136,8 +136,9 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard> {
 
   void _handleSpeedSelected(double speed, BistreLocalizationController l10n) {
     setState(() {
-      _announcement =
-          '${l10n.t(L10nKey.audioSpeedLabel)} ${formatPlaybackSpeed(speed)}';
+      _announcement = l10n.t(L10nKey.audioSpeedAnnouncement, {
+        'speed': bidiIsolateLtr(formatPlaybackSpeed(speed)),
+      });
     });
     widget.onSpeedChanged?.call(speed);
   }

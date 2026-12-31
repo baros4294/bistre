@@ -473,8 +473,8 @@ void main() {
               child: StudioRunComparisonLedger(
                 runs: <EngineAgentRun>[runA, runB],
                 controller: ctrl,
-                initialBaselineId: 'run-a',
-                initialCandidateId: 'run-b',
+                baselineId: 'run-a',
+                candidateId: 'run-b',
               ),
             ),
           ),

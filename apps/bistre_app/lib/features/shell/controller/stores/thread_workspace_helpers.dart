@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../../../bridge/bistre_engine.dart';
+import '../../../../bridge/wire_map_helpers.dart';
 import '../../../../l10n/l10n_keys.g.dart';
 import '../../../../platform/host_bridge.dart';
 import '../../../chat/timeline/tool_timeline_view.dart';
@@ -143,6 +144,20 @@ Future<void> persistToolPermission(
 
 const _kShellAllowlistKey = 'agent.shell_prefix_allowlist';
 
+EngineMcpServerConfig _parseMcpServerConfig(Map<String, Object?> m) =>
+    EngineMcpServerConfig(
+      id: wireStr(m['id']),
+      name: wireStr(m['name']),
+      transport: wireStr(m['transport'], 'http'),
+      command: wireStr(m['command']),
+      args: wireStrList(m['args']),
+      url: wireStr(m['url']),
+      enabled: wireBool(m['enabled'], true),
+      env: wireStrMap(m['env']),
+      envSecretKeys: wireStrList(m['env_secret_keys']),
+      authMode: wireStr(m['auth_mode'], 'bearer'),
+    );
+
 /// Loads agent workspace KV config (root, search endpoint, permissions, shell allowlist, MCP servers).
 Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) =>
     ctrl.nonFatalVoid('agent_workspace_config_load', () async {
@@ -170,7 +185,7 @@ Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) =>
       if (decodeKvJson(mcp) case final List<Object?> s) {
         ctrl.catalog.mcpServers = [
           for (final x in s.whereType<Map<String, Object?>>())
-            EngineMcpServerConfig.fromWireMap(x),
+            _parseMcpServerConfig(x),
         ];
         ctrl.catalog.mcpCachedTools = await loadCachedMcpToolsForServers(
           ctrl,

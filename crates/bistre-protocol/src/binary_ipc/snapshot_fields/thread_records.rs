@@ -375,15 +375,7 @@ pub(crate) fn read_opt_thread_summary(
     }
 }
 
-pub(crate) fn write_opt_search_hits(
-    w: &mut BinWriter<'_>,
-    opt: Option<&[SearchHit]>,
-) -> WireResult<()> {
-    let Some(hits) = opt else {
-        w.write_u8(0);
-        return Ok(());
-    };
-    w.write_u8(1);
+fn write_search_hits_wire(w: &mut BinWriter<'_>, hits: &[SearchHit]) -> WireResult<()> {
     w.slice(hits, |w, h| {
         w.str(&h.node_id)?;
         w.str(&h.thread_id)?;
@@ -399,6 +391,23 @@ pub(crate) fn write_opt_search_hits(
         w.write_i64(h.created_at_ms);
         Ok(())
     })
+}
+
+/// Encodes a slice of [`SearchHit`] records into `w` using the canonical `u8`-tagged wire layout.
+pub fn write_search_hits(w: &mut BinWriter<'_>, hits: &[SearchHit]) -> BistreResult<()> {
+    write_search_hits_wire(w, hits).map_err(|_| frame_len_err())
+}
+
+pub(crate) fn write_opt_search_hits(
+    w: &mut BinWriter<'_>,
+    opt: Option<&[SearchHit]>,
+) -> WireResult<()> {
+    let Some(hits) = opt else {
+        w.write_u8(0);
+        return Ok(());
+    };
+    w.write_u8(1);
+    write_search_hits_wire(w, hits)
 }
 
 pub(crate) fn read_opt_search_hits(r: &mut BinReader<'_>) -> WireResult<Option<Vec<SearchHit>>> {

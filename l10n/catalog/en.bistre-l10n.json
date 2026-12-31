@@ -206,6 +206,18 @@
         }
       }
     },
+    "audio.speed_announcement": {
+      "message": "Playback speed {speed}",
+      "context": "Screen reader announcement when audio playback speed changes",
+      "tone": "diagnostic",
+      "max_chars": 40,
+      "placeholders": {
+        "speed": {
+          "type": "string",
+          "example": "1.25x"
+        }
+      }
+    },
     "audio.speed_label": {
       "message": "Playback speed",
       "context": "Accessible label for the vertical playback speed selector",
@@ -1095,6 +1107,22 @@
         }
       }
     },
+    "chat.branch.compare_sibling_named": {
+      "message": "Branch {index}: {label}",
+      "context": "Named sibling branch entry in the command palette",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {
+        "index": {
+          "type": "int",
+          "example": "2"
+        },
+        "label": {
+          "type": "string",
+          "example": "Draft"
+        }
+      }
+    },
     "chat.branch.compare_swap": {
       "message": "Swap branches",
       "context": "Button to swap the Base and Compared branches in branch comparison",
@@ -1121,12 +1149,40 @@
         }
       }
     },
+    "chat.branch.counter_semantics": {
+      "message": "{indicator}, Branches",
+      "context": "Screen reader label for the branch counter button on a forked message",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "indicator": {
+          "type": "string",
+          "example": "2 / 3"
+        }
+      }
+    },
     "chat.branch.fold_title": {
       "message": "Folded branch",
       "context": "Title on a collapsed branch fold card in the conversation feed",
       "tone": "calm_editorial",
       "max_chars": 32,
       "placeholders": {}
+    },
+    "chat.branch.row_semantics": {
+      "message": "{label}, {count, plural, one{1 turn} other{{count} turns}}",
+      "context": "Screen reader label for a branch row in the sidebar branch tree",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {
+        "label": {
+          "type": "string",
+          "example": "Branch 2"
+        },
+        "count": {
+          "type": "plural",
+          "example": "3"
+        }
+      }
     },
     "chat.branch_fold.count": {
       "message": "{count, plural, =1{1 folded turn} other{{count} folded turns}}",
@@ -3848,6 +3904,34 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "composer.attachments.summary": {
+      "message": "Attach file: {count}",
+      "context": "Screen reader label for the staged attachments drawer toggle without total size",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "string",
+          "example": "2"
+        }
+      }
+    },
+    "composer.attachments.summary_sized": {
+      "message": "Attach file: {count} ({size})",
+      "context": "Screen reader label for the staged attachments drawer toggle with total size",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {
+        "count": {
+          "type": "string",
+          "example": "2"
+        },
+        "size": {
+          "type": "string",
+          "example": "4.2 MB"
+        }
+      }
+    },
     "composer.draft_discard": {
       "message": "Discard",
       "context": "One-tap action in composer draft recovery banner to clear a resumed draft",
@@ -4130,6 +4214,22 @@
         }
       }
     },
+    "composer.tools.with_mode": {
+      "message": "{label} ({mode})",
+      "context": "Tooltip and screen reader label for the composer tools trigger when Plan mode is active",
+      "tone": "concise_action",
+      "max_chars": 56,
+      "placeholders": {
+        "label": {
+          "type": "string",
+          "example": "Show tools"
+        },
+        "mode": {
+          "type": "string",
+          "example": "Plan"
+        }
+      }
+    },
     "composer.tools_hide": {
       "message": "Fewer options",
       "context": "Phone composer button that closes the tray of composer options",
@@ -4159,25 +4259,56 @@
       "placeholders": {}
     },
     "desktop.alert.action_needed": {
-      "message": "Action needed",
+      "message": "{title}: Action needed",
       "context": "Fallback desktop OS notification body when a background run needs attention",
       "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
+      "max_chars": 80,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Bistre"
+        }
+      }
+    },
+    "desktop.alert.approval_detail": {
+      "message": "{title}: {detail}",
+      "context": "Desktop OS notification body with specific approval detail when unmasked",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Bistre"
+        },
+        "detail": {
+          "type": "string",
+          "example": "Run shell command"
+        }
+      }
     },
     "desktop.alert.approval_waiting": {
-      "message": "Action waiting for approval",
+      "message": "{title}: Action waiting for approval",
       "context": "Desktop OS notification body when a tool call is waiting for user approval",
       "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
+      "max_chars": 88,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Bistre"
+        }
+      }
     },
     "desktop.alert.reply_ready": {
-      "message": "Reply ready",
+      "message": "{title}: Reply ready",
       "context": "Desktop OS notification body when an assistant reply finishes in an unfocused window",
       "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
+      "max_chars": 80,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Bistre"
+        }
+      }
     },
     "diag.attachment.not_sent": {
       "message": "An attached file could not be sent, so the model did not see it.",
@@ -5261,6 +5392,18 @@
       "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}
+    },
+    "provider.field.api_key_count": {
+      "message": "API key ({count})",
+      "context": "Section title for provider API keys when multiple keys are stored",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "string",
+          "example": "2"
+        }
+      }
     },
     "provider.field.api_key_placeholder": {
       "message": "Paste your API key...",
@@ -11587,6 +11730,18 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "studio.prompt.tool_count": {
+      "message": "{count, plural, one{1 tool} other{{count} tools}}",
+      "context": "Tool count metric in the Studio prompt inspector payload summary",
+      "tone": "diagnostic",
+      "max_chars": 32,
+      "placeholders": {
+        "count": {
+          "type": "plural",
+          "example": "3"
+        }
+      }
+    },
     "studio.retry_step": {
       "message": "Retry step",
       "context": "Action retrying indeterminate halted step",
@@ -11747,11 +11902,16 @@
       "placeholders": {}
     },
     "studio.telemetry.status": {
-      "message": "Status",
-      "context": "Telemetry row label for agent run status in Studio",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
+      "message": "Status: {status}",
+      "context": "Screen reader label pairing the status heading with the run status value",
+      "tone": "diagnostic",
+      "max_chars": 48,
+      "placeholders": {
+        "status": {
+          "type": "string",
+          "example": "Done"
+        }
+      }
     },
     "studio.telemetry.steps": {
       "message": "Steps",
@@ -11796,11 +11956,16 @@
       "placeholders": {}
     },
     "subagent.status.awaiting_approval": {
-      "message": "Awaiting approval",
-      "context": "Subagent lifecycle status: waiting for user tool approval",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
+      "message": "Awaiting approval: {label}",
+      "context": "Live region announcement when a named tool or subagent action awaits approval",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {
+        "label": {
+          "type": "string",
+          "example": "Write file"
+        }
+      }
     },
     "subagent.status.conflict_preserved": {
       "message": "Conflict preserved",
