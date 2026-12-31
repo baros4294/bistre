@@ -309,6 +309,9 @@ jobs:
       - name: Ensure unzip shim on Windows runners
         shell: bash
         run: bash .github/scripts/ensure-windows-unzip.sh
+      - name: Prefer native Windows bsdtar for cache restore
+        shell: bash
+        run: bash .github/scripts/prefer-windows-bsdtar.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: # zizmor: ignore[cache-poisoning] -- restores main-scoped pruned Windows Flutter SDK and pub caches; pubspec.lock enforced
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -320,6 +323,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          rm -f cache.tar
           epoch="$(git log -1 --format=%ct)"
           [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "ERROR: could not read commit timestamp" >&2; exit 1; }
           echo "SOURCE_DATE_EPOCH=${epoch}" >> "$GITHUB_ENV"

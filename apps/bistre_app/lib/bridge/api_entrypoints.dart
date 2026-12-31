@@ -155,8 +155,11 @@ void streamProjectorResetIfAvailable(int handle) =>
 void streamProjectorDestroyIfAvailable(int handle) =>
     BistreNativeBridge.tryInstance()?.streamProjectorDestroy(handle);
 
-Uint8List? parseActionTriggerBinOrNull(String rawInput) =>
-    BistreNativeBridge.tryInstance()?.parseActionTriggerBin(rawInput);
+Uint8List? parseActionTriggerBinOrNull(String rawInput, {int? cursorUtf16}) =>
+    BistreNativeBridge.tryInstance()?.parseActionTriggerBin(
+      rawInput,
+      cursorUtf16: cursorUtf16,
+    );
 
 Uint8List? queryActionStreamBinOrNull(Uint8List requestBytes) =>
     BistreNativeBridge.tryInstance()?.queryActionStreamBin(requestBytes);

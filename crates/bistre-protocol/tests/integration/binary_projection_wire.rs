@@ -173,9 +173,11 @@ fn settings_projection_mutation_binary_roundtrip() -> Result<(), Box<dyn std::er
 
 #[test]
 fn action_stream_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
-    let route = parse_action_trigger("check @file:src/lib.rs");
+    let route = parse_action_trigger("check @file:báo_cáo.rs trailing", Some(22));
     let decoded_route = decode_action_trigger_route(&encode_action_trigger_route(&route)?)?;
     assert_eq!(decoded_route, route);
+    assert_eq!(decoded_route.replace_start, 6);
+    assert_eq!(decoded_route.replace_end, 22);
 
     let req = ActionQueryRequest {
         trigger: ActionTriggerKind::Slash,
@@ -298,7 +300,7 @@ fn branch_compare_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 fn action_stream_branch_compare_malformed_inputs_fail_closed()
 -> Result<(), Box<dyn std::error::Error>> {
-    let route_bytes = encode_action_trigger_route(&parse_action_trigger("/comp"))?;
+    let route_bytes = encode_action_trigger_route(&parse_action_trigger("/comp", None))?;
     let mut route_trailing = route_bytes.clone();
     route_trailing.push(0);
     let route_trunc = route_bytes

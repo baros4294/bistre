@@ -38,9 +38,9 @@ pub(crate) struct LocalSttRuntimeSpec {
 /// Relative storage root under Bistre's app data directory for local STT models.
 pub(crate) const MODELS_STT_REL_ROOT: &str = "models/stt";
 
-/// Relative storage directory under Bistre's app data directory for optional local STT binaries.
+/// Relative storage directory under Bistre's app data directory for immutable versioned STT runtimes.
 #[cfg(all(not(target_os = "android"), feature = "desktop-host"))]
-pub(crate) const MODELS_STT_BIN_REL_DIR: &str = "models/stt/bin";
+pub(crate) const MODELS_STT_RUNTIMES_REL_DIR: &str = "models/stt/runtimes";
 
 /// Official `ggml-org/whisper.cpp` `b5907` prebuilt runtime archives for Windows and Linux desktop.
 pub(crate) const CURATED_RUNTIMES: &[LocalSttRuntimeSpec] = &[

@@ -29,6 +29,7 @@ abstract interface class EngineSessionGateway implements EngineVaultGateway {
     bool onlyActive = false,
     int limit = 50,
   });
+  Future<List<EngineRunStep>> listRunSteps(String runId);
   Future<List<EngineUnreadDoneEntry>> listUnreadDoneSummary();
   Future<EngineAgentRun> resolveIndeterminateRun({
     required String runId,

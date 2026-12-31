@@ -745,3 +745,204 @@ fn multi_request_turn_aggregates_and_round_trips_all_16_usage_fields() -> crate:
     );
     Ok(())
 }
+
+fn sample_full_wire_row() -> super::RenderRow {
+    super::RenderRow {
+        key: "row:n-1".to_owned(),
+        kind: RenderRowKind::AssistantTurn,
+        node_id: Some("n-1".to_owned()),
+        parent_id: Some("n-0".to_owned()),
+        node_index: Some(1),
+        covered_node_ids: vec!["n-1".to_owned()],
+        role: super::RenderRowRole::Assistant,
+        created_at_ms: 1_700_000_000_000,
+        title: Some("Title".to_owned()),
+        body: "Body".to_owned(),
+        badges: Vec::new(),
+        context_chips: vec![crate::ContextAttachmentChip {
+            kind: crate::ContextMentionKind::File,
+            target: "src/lib.rs".to_owned(),
+            label: "lib.rs".to_owned(),
+            truncated: false,
+        }],
+        attachments: vec![crate::StoredAttachment {
+            id: "att-1".to_owned(),
+            name: "note.txt".to_owned(),
+            mime_type: "text/plain".to_owned(),
+            blob_rel_path: "blobs/note.txt".to_owned(),
+            size_bytes: 12,
+            blake3_hex: "abcd".to_owned(),
+        }],
+        provider_meta_json: Some("{\"model\":\"test\"}".to_owned()),
+        actions: vec![RenderRowAction::Copy, RenderRowAction::Edit],
+        style: super::RenderRowStyle {
+            can_act: true,
+            ..super::RenderRowStyle::default()
+        },
+        branch_pager: Some(super::RenderBranchPager {
+            parent_key: "n-0".to_owned(),
+            index: 0,
+            total: 2,
+            sibling_ids: vec!["n-1".to_owned(), "n-2".to_owned()],
+        }),
+        turn: Some(super::RenderTurnPayload {
+            steps: vec![super::RenderTimelineStep {
+                id: "step-1".to_owned(),
+                kind: RenderStepKind::Thought,
+                index: 0,
+                tool_name: String::new(),
+                summary: "Thinking".to_owned(),
+                status: "completed".to_owned(),
+                text: "Reasoning".to_owned(),
+                arguments_json: String::new(),
+                risk_tier: "tier0_read_only".to_owned(),
+                diff_text: None,
+                checkpoint_id: None,
+                duration_ms: 100,
+                has_signature: false,
+                attachments: Vec::new(),
+            }],
+            total_duration_ms: 100,
+            tool_count: 0,
+            has_signature: false,
+            usage: None,
+        }),
+        ask_user: Some(super::RenderAskUserPayload {
+            question: "Proceed?".to_owned(),
+            options: vec!["Yes".to_owned(), "No".to_owned()],
+        }),
+        plan_approval: Some(super::RenderPlanApprovalPayload {
+            title: Some("Plan A".to_owned()),
+            summary: "Step 1".to_owned(),
+        }),
+        branch_fold: Some(super::RenderBranchFoldPayload {
+            folded_branch_head: Some("n-fold".to_owned()),
+            folded_count: 2,
+            summary: "Folded".to_owned(),
+        }),
+        display_frame_bin: Some(vec![1, 2, 3]),
+    }
+}
+
+#[test]
+fn row_content_hash_is_deterministic_and_excludes_non_wire_badges() -> crate::BistreResult<()> {
+    let base = sample_full_wire_row();
+    let h1 = super::binary::encode_row_content_hash(&base)?;
+    let h2 = super::binary::encode_row_content_hash(&base.clone())?;
+    assert_ne!(h1, 0);
+    assert_eq!(h1, h2);
+
+    let mut with_badges = base;
+    with_badges.badges.push(super::RenderRowBadge {
+        kind: RenderBadgeKind::Model,
+        label: "local".to_owned(),
+        tone: super::RenderTone::Accent,
+    });
+    assert_eq!(super::binary::encode_row_content_hash(&with_badges)?, h1);
+    Ok(())
+}
+
+#[test]
+fn row_content_hash_changes_when_any_wire_field_mutates() -> crate::BistreResult<()> {
+    type RowMutator = (&'static str, fn(&mut super::RenderRow));
+    let base = sample_full_wire_row();
+    let base_hash = super::binary::encode_row_content_hash(&base)?;
+
+    let mutations: [RowMutator; 21] = [
+        ("key", |r| r.key.push_str(":v2")),
+        ("kind", |r| r.kind = RenderRowKind::UserMessage),
+        ("node_id", |r| r.node_id = Some("n-9".to_owned())),
+        ("parent_id", |r| r.parent_id = None),
+        ("node_index", |r| r.node_index = Some(2)),
+        ("covered_node_ids", |r| {
+            r.covered_node_ids.push("n-2".to_owned());
+        }),
+        ("role", |r| r.role = super::RenderRowRole::User),
+        ("created_at_ms", |r| r.created_at_ms += 1),
+        ("title", |r| r.title = Some("Updated".to_owned())),
+        ("body", |r| r.body.push('!')),
+        ("context_chips", |r| r.context_chips.clear()),
+        ("attachments", |r| r.attachments.clear()),
+        ("provider_meta_json", |r| r.provider_meta_json = None),
+        ("actions", |r| r.actions.push(RenderRowAction::Delete)),
+        ("style", |r| r.style.is_excluded = true),
+        ("branch_pager", |r| {
+            if let Some(p) = r.branch_pager.as_mut() {
+                p.index = 1;
+            }
+        }),
+        ("turn", |r| {
+            if let Some(t) = r.turn.as_mut() {
+                t.total_duration_ms = 250;
+            }
+        }),
+        ("ask_user", |r| {
+            if let Some(a) = r.ask_user.as_mut() {
+                a.question = "Updated?".to_owned();
+            }
+        }),
+        ("plan_approval", |r| {
+            if let Some(p) = r.plan_approval.as_mut() {
+                p.summary = "Step 2".to_owned();
+            }
+        }),
+        ("branch_fold", |r| {
+            if let Some(f) = r.branch_fold.as_mut() {
+                f.folded_count = 3;
+            }
+        }),
+        ("display_frame_bin", |r| {
+            r.display_frame_bin = Some(vec![1, 2, 4]);
+        }),
+    ];
+
+    for (field, mutate) in mutations {
+        let mut mutated = base.clone();
+        mutate(&mut mutated);
+        let next_hash = super::binary::encode_row_content_hash(&mutated)?;
+        assert_ne!(next_hash, 0, "hash must be nonzero for {field}");
+        assert_ne!(
+            next_hash, base_hash,
+            "hash must change when {field} mutates"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn render_binary_codecs_use_wire_version_2_and_reject_v1() -> crate::BistreResult<()> {
+    let u = make_node("u1", None, NodeRole::User, "Hi", None);
+    let req = default_request(false);
+    let proj = project_thread_render_rows(&RenderProjectionInput {
+        request: &req,
+        nodes: std::slice::from_ref(&u),
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    });
+    let proj_bytes = super::encode_render_projection(&proj)?;
+    assert_eq!(proj_bytes.first().copied(), Some(2));
+    let mut v1_proj = proj_bytes;
+    if let Some(ver) = v1_proj.first_mut() {
+        *ver = 1;
+    }
+    assert!(super::decode_render_projection(&v1_proj).is_err());
+
+    let unfold = super::UnfoldBranchResponse {
+        thread_id: "t1".to_owned(),
+        folded_branch_head: "u1".to_owned(),
+        fold_node_id: None,
+        nodes: vec![u],
+        rows: proj.rows,
+    };
+    let unfold_bytes = super::encode_unfold_branch_response(&unfold)?;
+    assert_eq!(unfold_bytes.first().copied(), Some(2));
+    let mut v1_unfold = unfold_bytes;
+    if let Some(ver) = v1_unfold.first_mut() {
+        *ver = 1;
+    }
+    assert!(super::decode_unfold_branch_response(&v1_unfold).is_err());
+    Ok(())
+}

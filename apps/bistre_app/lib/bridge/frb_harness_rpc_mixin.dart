@@ -84,6 +84,14 @@ mixin FrbHarnessRpcMixin {
     limit,
   ]);
 
+  Future<List<EngineRunStep>> listRunSteps(String runId) async {
+    final raw = await frbRpcJson('list_run_steps', [runId]);
+    if (raw is! List<Object?>) {
+      throw const FormatException('list_run_steps: expected list');
+    }
+    return decodeEngineRunSteps(raw);
+  }
+
   Future<EnginePowerGuardStatus> powerGuardStatus() =>
       frbRpcBin('power_guard_status', decodePowerGuardStatusBin);
 

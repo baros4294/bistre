@@ -91,6 +91,10 @@ class BistreNativeBridge {
       .lookupFunction<_SyncBuf1UsizeNative, _SyncBuf1UsizeDart>(
         'bistre_try_take_prewarmed_boot_snapshot_bin',
       );
+  late final _SyncBuf1UsizeDart _parseActionTriggerBin = _lib
+      .lookupFunction<_SyncBuf1UsizeNative, _SyncBuf1UsizeDart>(
+        'bistre_parse_action_trigger_bin',
+      );
   late final _Async4Dart _synthesizeSpeech = _lib
       .lookupFunction<_Async4Native, _Async4Dart>('bistre_synthesize_speech');
   late final _SubscribeDart _subscribeEvents = _lib
@@ -291,8 +295,12 @@ class BistreNativeBridge {
   void streamProjectorDestroy(int handle) =>
       _syncVoidU64('bistre_stream_projector_destroy')(handle);
 
-  Uint8List parseActionTriggerBin(String rawInput) =>
-      _syncBytes1('bistre_parse_action_trigger_bin', utf8.encode(rawInput));
+  Uint8List parseActionTriggerBin(String rawInput, {int? cursorUtf16}) =>
+      _withUtf8(
+        rawInput,
+        (p, l) =>
+            _takeBufBytes(_parseActionTriggerBin(p, l, cursorUtf16 ?? -1)),
+      );
   Uint8List queryActionStreamBin(Uint8List requestBytes) =>
       _syncBytes1('bistre_query_action_stream_bin', requestBytes);
   Uint8List projectBranchCompareBin(Uint8List requestBytes) =>

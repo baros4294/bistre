@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _minimalRenderProjectionBin(String threadId) {
   final w = BinWriter()
-    ..writeU8(1)
+    ..writeU8(2)
     ..writeU32(1)
     ..writeString(threadId)
     ..writeU32(0) // rows

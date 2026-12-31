@@ -287,17 +287,4 @@ class BistreAndroidHostCallbacks {
       true,
     ).timeout(timeout, onTimeout: () => true).then((_) {});
   }
-
-  static Future<List<HostHandoff>> consumePendingHandoffs({
-    MethodChannel channel = const MethodChannel(_C.desktopHostChannel),
-    bool? isSupportedOverride,
-  }) async => !(isSupportedOverride ?? (kTargetIsAndroid || kTargetIsLinux))
-      ? const <HostHandoff>[]
-      : HostHandoff.parseList(
-          await invokeHostChannel<Object?>(
-            channel,
-            _C.methodConsumePendingHandoffs,
-            null,
-          ),
-        );
 }

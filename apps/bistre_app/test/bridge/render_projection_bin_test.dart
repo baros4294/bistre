@@ -65,7 +65,9 @@ final class _BinWriter {
   Uint8List takeBytes() => _buf.takeBytes();
 }
 
-void _writeSampleRow(_BinWriter w) {
+const int _kSampleRowHash = 0x123456789ABCDEF0;
+
+void _writeSampleRow(_BinWriter w, {int contentHash = _kSampleRowHash}) {
   w
     ..str('row:node:n-1')
     ..u8(4) // branch_fold_banner
@@ -86,12 +88,32 @@ void _writeSampleRow(_BinWriter w) {
     ..u8(1 << 4) // flags: branch_fold
     ..optStr('n-head')
     ..u32(3)
-    ..str('3 turns folded');
+    ..str('3 turns folded')
+    ..u64(contentHash);
 }
 
-Uint8List _sampleUnfoldBin() {
+Uint8List _sampleProjectionBin({int contentHash = _kSampleRowHash}) {
   final w = _BinWriter()
-    ..u8(1) // version
+    ..u8(2) // version
+    ..u32(1) // schema_version
+    ..str('t-1')
+    ..u32(1); // 1 row
+  _writeSampleRow(w, contentHash: contentHash);
+  w
+    ..u32(1) // visible_node_count
+    ..u32(1) // nav_turn_count
+    ..u32(0) // committed_tool_call_ids
+    ..u32(0) // trailing_live_steps
+    ..u64(0) // trailing_duration_ms
+    ..flag(false) // trailing_has_signature
+    ..flag(false) // has_earlier
+    ..optStr(null); // oldest_node_id
+  return w.takeBytes();
+}
+
+Uint8List _sampleUnfoldBin({int contentHash = _kSampleRowHash}) {
+  final w = _BinWriter()
+    ..u8(2) // version
     ..str('t-1')
     ..str('n-head')
     ..optStr('fold-1')
@@ -108,11 +130,26 @@ Uint8List _sampleUnfoldBin() {
     ..flag(false) // interrupted
     ..flag(false) // truncated
     ..u32(1); // 1 row
-  _writeSampleRow(w);
+  _writeSampleRow(w, contentHash: contentHash);
   return w.takeBytes();
 }
 
 void main() {
+  test('EngineRenderProjection.fromBin decodes v2 rows with contentHash', () {
+    final proj = EngineRenderProjection.fromBin(_sampleProjectionBin());
+    expect(proj.threadId, 't-1');
+    expect(proj.rows, hasLength(1));
+    final row = proj.rows.single;
+    expect(row.key, 'row:node:n-1');
+    expect(row.contentHash, _kSampleRowHash);
+    expect(row.branchFold?.foldedCount, 3);
+  });
+
+  test('EngineRenderProjection.fromBin rejects v1 frames', () {
+    final v1 = Uint8List.fromList(_sampleProjectionBin())..[0] = 1;
+    expect(() => EngineRenderProjection.fromBin(v1), throwsFormatException);
+  });
+
   test('EngineUnfoldBranchResult.fromBin decodes nodes, render rows', () {
     final res = EngineUnfoldBranchResult.fromBin(_sampleUnfoldBin());
     expect(res.threadId, 't-1');
@@ -128,6 +165,7 @@ void main() {
     expect(row.branchFold?.foldedBranchHead, 'n-head');
     expect(row.branchFold?.foldedCount, 3);
     expect(row.branchFold?.summary, '3 turns folded');
+    expect(row.contentHash, _kSampleRowHash);
   });
 
   test('EngineUnfoldBranchResult.fromBin fails closed on malformed bytes', () {
@@ -223,7 +261,7 @@ void main() {
     'EngineRenderProjection.fromBin decodes all 16 RenderTurnUsage fields',
     () {
       final w = _BinWriter()
-        ..u8(1) // render wire version
+        ..u8(2) // render wire version
         ..u32(1) // schema_version
         ..str('t-usage')
         ..u32(1) // 1 row
@@ -264,6 +302,7 @@ void main() {
         ..u64(20) // total_output_chunks
         ..u64(180) // first_token_ms
         ..u64(420) // first_visible_ms
+        ..u64(_kSampleRowHash) // content_hash
         ..u32(4) // visible_node_count
         ..u32(1) // nav_turn_count
         ..strings(const <String>[]) // committed_tool_call_ids

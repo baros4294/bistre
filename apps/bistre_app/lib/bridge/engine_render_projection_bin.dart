@@ -174,6 +174,7 @@ EngineRenderRow _readRow(BinReader r) {
         )
       : null;
   final displayFrameBin = (flags & (1 << 5)) != 0 ? r.readBytes() : null;
+  final contentHash = r.readU64();
   return EngineRenderRow(
     key: key,
     kind: kind,
@@ -198,6 +199,7 @@ EngineRenderRow _readRow(BinReader r) {
     planSummary: planSummary,
     branchFold: branchFold,
     displayFrameBin: displayFrameBin,
+    contentHash: contentHash,
   );
 }
 
