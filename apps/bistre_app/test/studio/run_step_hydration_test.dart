@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_model.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
@@ -482,6 +483,73 @@ void main() {
 
         expect(find.text('200 ms (2)'), findsOneWidget);
         expect(find.text('500 ms (1)'), findsOneWidget);
+
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'renders and expands spawn_subagent output inline in ToolTimelineRow on desktop and mobile',
+      (tester) async {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final thread = gw.seedThread(title: 'Subagent tool card thread');
+        gw.agentRuns.add(_run(id: 'run-sub-tool', threadId: thread.id));
+        gw.on<List<EngineRunStep>>(
+          'listRunSteps',
+          (c) => c.arg(0) == 'run-sub-tool'
+              ? <EngineRunStep>[
+                  _step(
+                    id: 'sub-1',
+                    runId: 'run-sub-tool',
+                    toolName: 'spawn_subagent',
+                    inputJson: '{"task":"Summarize WAL durability guarantees","role":"Explore"}',
+                    outputJson: '{"summary":"WAL uses FULL sync with 1000-page autocheckpoint.","ok":true}',
+                    durationMs: 420,
+                  ),
+                ]
+              : const <EngineRunStep>[],
+        );
+        final ctrl = await _bootController(gw);
+        addTearDown(ctrl.dispose);
+
+        final entries = await ctrl.toolApprovalController.hydrateRunSteps(
+          'run-sub-tool',
+        );
+        expect(entries, hasLength(1));
+        final entry = entries.single;
+        expect(entry.toolName, 'spawn_subagent');
+
+        for (final width in <double>[720, 360]) {
+          await pumpFresh(
+            tester,
+            Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: width,
+                child: ToolTimelineRow(
+                  entry: entry,
+                  reduceMotionOverride: true,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('Explore'), findsOneWidget);
+          expect(
+            find.text('Summarize WAL durability guarantees'),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.text('Explore'));
+          await tester.pumpAndSettle();
+
+          expect(
+            find.textContaining('WAL uses FULL sync with 1000-page'),
+            findsOneWidget,
+          );
+        }
 
         await tester.runAsync(() => Future<void>.delayed(Duration.zero));
         await tester.pump();

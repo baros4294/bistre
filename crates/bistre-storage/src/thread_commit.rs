@@ -54,7 +54,6 @@ pub(crate) fn append_thread_node(
         role: node.role,
         content: node.content.clone(),
         provider_meta_json: node.provider_meta_json.clone(),
-        sub_run_id: None,
         legacy_node_id: Some(node.id.clone()),
     };
     let dag_node = bistre_protocol::DagNode::new(

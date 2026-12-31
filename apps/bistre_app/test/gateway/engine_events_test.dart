@@ -385,40 +385,6 @@ void main() {
       isA<EventStreamRestoredEvent>(),
     );
 
-    final subTx = BistreEvent.fromFrame(
-      _binFrame(
-        19,
-        (w) => w
-          ..str('t1')
-          ..str('r0')
-          ..str('r1')
-          ..str('assistant')
-          ..str('hello')
-          ..u32(3),
-      ),
-    ) as SubagentTranscriptUpdatedEvent;
-    expect(
-      (subTx.parentRunId, subTx.subRunId, subTx.stepIndex),
-      ('r0', 'r1', 3),
-    );
-
-    final mailbox = BistreEvent.fromFrame(
-      _binFrame(
-        20,
-        (w) => w
-          ..str('t1')
-          ..str('r1')
-          ..i64(7)
-          ..str('user')
-          ..str('interrupt')
-          ..boolVal(true),
-      ),
-    ) as SubagentMailboxUpdatedEvent;
-    expect(
-      (mailbox.seq, mailbox.deliveryMode, mailbox.consumed),
-      (7, 'interrupt', true),
-    );
-
     final inv = BistreEvent.fromFrame(
       _binFrame(
         8,
@@ -474,45 +440,41 @@ void main() {
     },
   );
 
-  test('decodeEngineEventBin isolates envelope event_seq from', () {
-    frb.EventFrame mailboxFrame(
-      String subRunId,
-      int mailboxSeq,
+  test('decodeEngineEventBin isolates envelope event_seq from payload', () {
+    frb.EventFrame steeringFrame(
+      String threadId,
+      int pendingCount,
       int eventSeq,
       int epoch,
     ) => _binFrame(
-      20,
+      7,
       (w) => w
-        ..str('t1')
-        ..str(subRunId)
-        ..i64(mailboxSeq)
-        ..str('parent')
-        ..str('queued')
-        ..boolVal(false),
+        ..str(threadId)
+        ..u32(pendingCount),
       seq: eventSeq,
       epoch: epoch,
     );
 
-    final subA = BistreEvent.fromFrame(
-      mailboxFrame('sub-a', 10, 101, 5),
-    ) as SubagentMailboxUpdatedEvent;
-    final subB = BistreEvent.fromFrame(
-      mailboxFrame('sub-b', 1, 102, 5),
-    ) as SubagentMailboxUpdatedEvent;
-    final dupSubA = BistreEvent.fromFrame(
-      mailboxFrame('sub-a', 10, 101, 5),
-    ) as SubagentMailboxUpdatedEvent;
+    final evA = BistreEvent.fromFrame(
+      steeringFrame('t1', 10, 101, 5),
+    ) as SteeringQueueChangedEvent;
+    final evB = BistreEvent.fromFrame(
+      steeringFrame('t2', 1, 102, 5),
+    ) as SteeringQueueChangedEvent;
+    final dupEvA = BistreEvent.fromFrame(
+      steeringFrame('t1', 10, 101, 5),
+    ) as SteeringQueueChangedEvent;
     final nextEpoch = BistreEvent.fromFrame(
-      mailboxFrame('sub-c', 1, 1, 6),
-    ) as SubagentMailboxUpdatedEvent;
+      steeringFrame('t3', 1, 1, 6),
+    ) as SteeringQueueChangedEvent;
 
-    expect((subA.seq, subA.eventSeq, subA.daemonEpoch), (10, 101, 5));
-    expect((subB.seq, subB.eventSeq, subB.daemonEpoch), (1, 102, 5));
+    expect((evA.pendingCount, evA.eventSeq, evA.daemonEpoch), (10, 101, 5));
+    expect((evB.pendingCount, evB.eventSeq, evB.daemonEpoch), (1, 102, 5));
 
     final store = SessionStore(shouldPace: () => false);
-    expect(store.acceptEventWatermark(subA), isTrue);
-    expect(store.acceptEventWatermark(subB), isTrue);
-    expect(store.acceptEventWatermark(dupSubA), isFalse);
+    expect(store.acceptEventWatermark(evA), isTrue);
+    expect(store.acceptEventWatermark(evB), isTrue);
+    expect(store.acceptEventWatermark(dupEvA), isFalse);
     expect(store.acceptEventWatermark(nextEpoch), isTrue);
     store.dispose();
   });

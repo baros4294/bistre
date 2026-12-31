@@ -287,35 +287,6 @@ final class GoalUpdatedEvent extends BistreEvent {
   final int checkCount, maxChecks;
 }
 
-final class SubagentTranscriptUpdatedEvent extends BistreEvent {
-  const SubagentTranscriptUpdatedEvent({
-    required this.threadId,
-    required this.parentRunId,
-    required this.subRunId,
-    required this.role,
-    required this.content,
-    required this.stepIndex,
-    super.envelope,
-  });
-  final String threadId, parentRunId, subRunId, role, content;
-  final int stepIndex;
-}
-
-final class SubagentMailboxUpdatedEvent extends BistreEvent {
-  const SubagentMailboxUpdatedEvent({
-    required this.threadId,
-    required this.subRunId,
-    required this.seq,
-    required this.sender,
-    required this.deliveryMode,
-    required this.consumed,
-    super.envelope,
-  });
-  final String threadId, subRunId, sender, deliveryMode;
-  final int seq;
-  final bool consumed;
-}
-
 final class ContextStateInvalidatedEvent extends BistreEvent {
   const ContextStateInvalidatedEvent({
     this.threadId,

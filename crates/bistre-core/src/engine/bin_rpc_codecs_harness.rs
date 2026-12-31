@@ -1,22 +1,14 @@
-//! Compact little-endian binary encoders for harness/subagent/MCP/memory/cron RPC DTOs.
+//! Compact little-endian binary encoders for harness/MCP/memory/cron RPC DTOs.
 
 use bistre_protocol::{
     BinWriter, BistreResult, CronJobRecord, DraftRecord, EngineEvent, MemoryEntryRecord,
-    NodeGrounding, PowerGuardStatus, SkillStateEntry, SubagentControlResult, SubagentInspectMode,
-    SubagentTranscriptSlice,
+    NodeGrounding, PowerGuardStatus, SkillStateEntry,
 };
 
 use crate::agent::hooks::{HookEventKind, WorkspaceHooksStatus};
 use crate::mcp::mcp_registry::McpRegistryPage;
 use crate::mcp::{McpDiscoveryReport, McpServerConfig};
 use crate::tools::skills::SkillIndexEntry;
-
-fn inspect_mode_str(m: SubagentInspectMode) -> &'static str {
-    match m {
-        SubagentInspectMode::Slice => "slice",
-        SubagentInspectMode::Index => "index",
-    }
-}
 
 fn hook_event_str(e: HookEventKind) -> &'static str {
     match e {
@@ -25,53 +17,6 @@ fn hook_event_str(e: HookEventKind) -> &'static str {
         HookEventKind::RunFinished => "run_finished",
         HookEventKind::RunFailed => "run_failed",
     }
-}
-
-pub(super) fn write_subagent_transcript_slice(
-    w: &mut BinWriter<'_>,
-    s: &SubagentTranscriptSlice,
-) -> BistreResult<()> {
-    w.write_str(&s.sub_run_id)?;
-    w.write_str(inspect_mode_str(s.mode))?;
-    w.write_u32(s.total_entries);
-    w.write_opt_u32(s.next_cursor);
-    w.write_len(s.index_rows.len())?;
-    for r in &s.index_rows {
-        w.write_u32(r.step);
-        w.write_str(&r.event_type)?;
-        w.write_opt_str(r.tool_name.as_deref())?;
-        w.write_str(&r.status)?;
-        w.write_u32(r.char_len);
-        w.write_bool(r.error_flag);
-        w.write_opt_str(r.target_summary.as_deref())?;
-    }
-    w.write_len(s.entries.len())?;
-    for e in &s.entries {
-        w.write_str(&e.id)?;
-        w.write_u32(e.step);
-        w.write_str(e.role.as_str())?;
-        w.write_str(&e.content)?;
-        w.write_opt_str(e.tool_name.as_deref())?;
-        w.write_str(&e.status)?;
-        w.write_i64(e.created_at_ms);
-        w.write_bool(e.truncated);
-    }
-    Ok(())
-}
-
-pub(super) fn write_subagent_control_result(
-    w: &mut BinWriter<'_>,
-    r: &SubagentControlResult,
-) -> BistreResult<()> {
-    w.write_str(&r.sub_run_id)?;
-    w.write_str(r.action.as_str())?;
-    w.write_bool(r.ok);
-    w.write_str(r.status.as_str())?;
-    w.write_opt_str(r.held_by.as_deref())?;
-    w.write_opt_str(r.stop_reason.as_deref())?;
-    w.write_opt_i64(r.mailbox_seq);
-    w.write_str(&r.message)?;
-    w.write_opt(r.inspect.as_ref(), write_subagent_transcript_slice)
 }
 
 pub(super) fn write_skill_state_entry(

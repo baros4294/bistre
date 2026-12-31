@@ -243,7 +243,6 @@ class EngineAgentRun {
     this.partialTextBuffer = '',
     this.partialThinkingBuffer = '',
     this.spawnDepth = 0,
-    this.subRunId,
     this.worktreeOwner,
     this.heldBy,
     this.stopReason,
@@ -254,7 +253,7 @@ class EngineAgentRun {
   final String id, threadId, mode, unattendedPolicy;
   final EngineRunStatus status;
   final String? parentRunId, rootNodeId, worktreePath, errorKey;
-  final String? subRunId, worktreeOwner, heldBy, stopReason;
+  final String? worktreeOwner, heldBy, stopReason;
   final String partialTextBuffer, partialThinkingBuffer;
   final int stepIndex, maxSteps, lastHeartbeatMs, costMicros, spawnDepth;
   final int createdAtMs, updatedAtMs;

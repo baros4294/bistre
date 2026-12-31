@@ -216,8 +216,7 @@ mixin SettingsNavigationMixin
       ..studioFilesFilter = 'edited'
       ..studioFilesRevealVersion += 1
       ..workbenchOpen = true
-      ..workbenchTab = WorkbenchTab.files
-      ..inspectedSubagentRun = null;
+      ..workbenchTab = WorkbenchTab.files;
     unawaited(folio.refreshCheckpoints());
     unawaited(folio.refreshThreadSummary());
     folio.notify(StoreMask.panel);
@@ -234,24 +233,6 @@ mixin SettingsNavigationMixin
 
   bool get workbenchOpen => prefs.workbenchOpen;
   WorkbenchTab get workbenchTab => prefs.workbenchTab;
-  EngineAgentRun? get inspectedSubagentRun => prefs.inspectedSubagentRun;
-
-  void openSubagentDrawer(EngineAgentRun run) => _setBoolFlag(
-    prefs.inspectedSubagentRun?.id != run.id ||
-        prefs.workbenchOpen ||
-        prefs.settingsOpen,
-    () {
-      prefs.inspectedSubagentRun = run;
-      prefs.workbenchOpen = false;
-    },
-    StoreMask.panel | dismissSettingsForChatMask(),
-  );
-
-  void closeSubagentDrawer() => _setBoolFlag(
-    prefs.inspectedSubagentRun != null,
-    () => prefs.inspectedSubagentRun = null,
-    StoreMask.panel,
-  );
 
   void _refreshForWorkbenchTab(WorkbenchTab tab) {
     if (tab == WorkbenchTab.work) {
@@ -305,7 +286,6 @@ mixin SettingsNavigationMixin
           folio.composerDraftController.clearQuote,
         ),
         (prefs.searchPanelOpen, toggleSearchPanel),
-        (prefs.inspectedSubagentRun != null, closeSubagentDrawer),
         (prefs.workbenchOpen, closeWorkbench),
       ],
     ]) {

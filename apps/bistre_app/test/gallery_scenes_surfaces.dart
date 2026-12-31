@@ -1,5 +1,5 @@
-/// Interactive UI surface gallery scenes covering Document mode, subagent
-/// drawers, rewind/session-tree/search/tab-switcher overlays, composer
+/// Interactive UI surface gallery scenes covering Document mode,
+/// rewind/session-tree/search/tab-switcher overlays, composer
 /// trigger menus, QuickAskScreen, toast banners, and split view.
 library;
 
@@ -26,19 +26,6 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
       await s.ctrl.refreshTodos();
       await s.tester.pumpAndSettle();
       await s.tap(find.byKey(const Key('shared_todo_ledger_toggle')));
-    },
-  );
-  await g.shoot(
-    'surface-subagent-live-drawer',
-    size: GallerySize.wide,
-    theme: 'night',
-    settle: false,
-    fixtures: _seedSubagentRunsAndTranscript,
-    prepare: (s) async {
-      await s.ctrl.refreshAgentRuns();
-      await s.tester.pump(const Duration(milliseconds: 250));
-      await s.tester.tap(find.text(s.t(L10nKey.subagentActionInspect)).first);
-      await s.tester.pump(const Duration(milliseconds: 350));
     },
   );
   await g.shoot(
@@ -286,118 +273,6 @@ void seedGallerySearchHits(GalleryGateway gw) {
       ),
     ],
   );
-}
-
-/// Seeds active and conflict-preserved subagents for gallery Runs Dock and drawers.
-void seedSubagentRuns(GalleryGateway gw) {
-  final now = galleryClock().millisecondsSinceEpoch;
-  final runs = <EngineAgentRun>[
-    EngineAgentRun(
-      id: 'sub-worker-1',
-      threadId: 't-1',
-      parentRunId: 'run-main',
-      subRunId: 'sub-worker-1',
-      mode: 'worker',
-      status: EngineRunStatus.running,
-      stepIndex: 3,
-      maxSteps: 10,
-      unattendedPolicy: 'ask',
-      lastHeartbeatMs: now - 2000,
-      costMicros: 420000,
-      spawnDepth: 1,
-      heldBy: 'orchestrator',
-      createdAtMs: now - 42000,
-      updatedAtMs: now - 2000,
-    ),
-    EngineAgentRun(
-      id: 'sub-verify-2',
-      threadId: 't-1',
-      parentRunId: 'sub-worker-1',
-      subRunId: 'sub-verify-2',
-      mode: 'verifier',
-      status: EngineRunStatus.conflictPreserved,
-      stepIndex: 4,
-      maxSteps: 8,
-      unattendedPolicy: 'ask',
-      worktreePath: '/tmp/bistre-wt-verify',
-      lastHeartbeatMs: now - 5000,
-      costMicros: 180000,
-      spawnDepth: 2,
-      heldBy: 'user',
-      createdAtMs: now - 30000,
-      updatedAtMs: now - 5000,
-    ),
-  ];
-  gw.on<List<EngineAgentRun>>('listAgentRuns', (c) {
-    final onlyActive = c.named['onlyActive'] == true;
-    return onlyActive ? runs.where((r) => r.isActive).toList() : runs;
-  });
-}
-
-void _seedSubagentRunsAndTranscript(GalleryGateway gw) {
-  seedSubagentRuns(gw);
-  final now = galleryClock().millisecondsSinceEpoch;
-  const conflictDiff =
-      '--- a/crates/bistre-storage/src/wal.rs\n'
-      '+++ b/crates/bistre-storage/src/wal.rs\n'
-      '@@ -41,6 +41,7 @@\n'
-      ' pub fn configure_wal(conn: &Connection) -> Result<()> {\n'
-      '-    conn.pragma_update(None, "synchronous", "NORMAL")?;\n'
-      '+    conn.pragma_update(None, "synchronous", "FULL")?;\n'
-      '+    conn.pragma_update(None, "wal_autocheckpoint", 1000)?;\n'
-      '     Ok(())\n'
-      ' }';
-  gw.on<EngineSubagentTranscriptSlice>('listSubagentTranscript', (c) {
-    final subRunId = (c.named['subRunId'] as String?) ?? 'sub-worker-1';
-    final mode = (c.named['mode'] as String?) ?? 'slice';
-    return EngineSubagentTranscriptSlice(
-      subRunId: subRunId,
-      mode: mode,
-      totalEntries: 2,
-      indexRows: const <EngineSubagentTranscriptIndexRow>[
-        EngineSubagentTranscriptIndexRow(
-          step: 1,
-          eventType: 'tool_call',
-          toolName: 'read',
-          status: 'completed',
-          charLen: 120,
-          errorFlag: false,
-          targetSummary: 'crates/bistre-storage/src/wal.rs',
-        ),
-        EngineSubagentTranscriptIndexRow(
-          step: 2,
-          eventType: 'tool_call',
-          toolName: 'edit',
-          status: 'completed',
-          charLen: 260,
-          errorFlag: false,
-          targetSummary: 'crates/bistre-storage/src/wal.rs',
-        ),
-      ],
-      entries: <EngineSubagentTranscriptEntry>[
-        EngineSubagentTranscriptEntry(
-          id: 'tr-1',
-          step: 1,
-          role: 'tool',
-          toolName: 'read',
-          content: 'Inspected crates/bistre-storage/src/wal.rs (212 lines).',
-          status: 'completed',
-          createdAtMs: now - 25000,
-          truncated: false,
-        ),
-        EngineSubagentTranscriptEntry(
-          id: 'tr-2',
-          step: 2,
-          role: 'assistant',
-          toolName: 'edit',
-          content: conflictDiff,
-          status: 'completed',
-          createdAtMs: now - 12000,
-          truncated: false,
-        ),
-      ],
-    );
-  });
 }
 
 void _seedCheckpoints(GalleryGateway gw) {

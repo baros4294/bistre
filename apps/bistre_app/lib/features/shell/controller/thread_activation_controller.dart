@@ -383,7 +383,6 @@ class ThreadActivationController {
           historyRev: historyRev,
         ),
       );
-      _folio.agentRunController.maybeEnsureSubagentRunsLoaded();
       if (_ts.treeOutline.isEmpty && _ts.visibleBranchNodes.isNotEmpty) {
         unawaited(_folio.refreshTreeOutline());
       }

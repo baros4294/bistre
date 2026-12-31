@@ -3,7 +3,6 @@ import 'dart:async';
 import '../../../bridge/bistre_engine.dart';
 import '../../chat/timeline/tool_args_cache.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
-import '../../subagents/subagent_models.dart' show isSubagentToolRef;
 import 'folio_controller.dart';
 import 'stores/thread_workspace_helpers.dart';
 
@@ -47,26 +46,23 @@ class ToolApprovalController {
   }
 
   void onToolActivityEvent(BistreEvent event) {
-    final (tid, runId, tool, force) = switch (event) {
-      ToolApprovalRequestedEvent()
+    switch (event) {
+      case ToolApprovalRequestedEvent()
           when !_ses.isToolActivityTerminal(
             event.threadId,
             event.runId,
             event.callId,
-          ) =>
-        (() {
-          final summary = approvalSummary(event.toolName, event.argumentsJson);
-          recordToolActivity(SessionStore.entryFromApproval(event, summary));
-          if (_prefs.uiPrefs.desktopNotifyOnApproval) {
-            _folio.notifyDesktopAlert(
-              'approval',
-              event.threadId,
-              detail: summary,
-            );
-          }
-          return (event.threadId, event.runId, event.toolName, true);
-        })(),
-      ToolExecutionUpdatedEvent() => (() {
+          ):
+        final summary = approvalSummary(event.toolName, event.argumentsJson);
+        recordToolActivity(SessionStore.entryFromApproval(event, summary));
+        if (_prefs.uiPrefs.desktopNotifyOnApproval) {
+          _folio.notifyDesktopAlert(
+            'approval',
+            event.threadId,
+            detail: summary,
+          );
+        }
+      case ToolExecutionUpdatedEvent():
         if (event.status != 'awaiting_approval') {
           _ses.markApprovalResolved(event.runId, event.callId);
         }
@@ -79,22 +75,8 @@ class ToolApprovalController {
             _isMutatingTodoToolEvent(event)) {
           unawaited(_folio.threadBranchController.refreshTodos());
         }
-        return (
-          event.threadId,
-          event.runId,
-          event.toolName,
-          event.status != 'running',
-        );
-      })(),
-      _ => (null, null, null, false),
-    };
-    if (tid == _ts.activeThread?.id &&
-        runId != null &&
-        tool != null &&
-        (isSubagentToolRef(tool.toLowerCase()) || _ses.isSubagentRun(runId))) {
-      _folio.agentRunController.maybeEnsureSubagentRunsLoaded(
-        forceRefresh: force,
-      );
+      default:
+        break;
     }
   }
 

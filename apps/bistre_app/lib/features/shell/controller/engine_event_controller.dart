@@ -167,9 +167,6 @@ class EngineEventController {
         _onWindowActionRequested(event);
       case EventStreamRestoredEvent():
         _onEventStreamRestored();
-      case SubagentTranscriptUpdatedEvent(:final subRunId) ||
-          SubagentMailboxUpdatedEvent(:final subRunId):
-        _onSubagentUpdated(subRunId);
       case ContextStateInvalidatedEvent():
         _onContextStateInvalidated(event);
       case UnknownEngineEvent():
@@ -340,17 +337,6 @@ class EngineEventController {
     _folio.notify(StoreMask.sessionComposer);
   }
 
-  void _onSubagentUpdated(String subRunId) {
-    _ses.bumpSubagentTranscriptRevision(subRunId);
-    if (!_ses.agentRuns.any(
-      (r) => r.id == subRunId || r.subRunId == subRunId,
-    )) {
-      _folio.agentRunController.maybeEnsureSubagentRunsLoaded(
-        forceRefresh: true,
-      );
-    }
-  }
-
   void _onContextStateInvalidated(ContextStateInvalidatedEvent event) {
     if (event.threadId != null && event.threadId != _ts.activeThread?.id) {
       return;
@@ -400,7 +386,6 @@ class EngineEventController {
         _folio.libraryController.refreshChatFiles(notifyOnComplete: false),
       ],
     ]);
-    _ses.bumpSubagentTranscriptRevision();
     _folio.notify(StoreMask.threadSwitch | StoreMask.catalog);
   }
 }

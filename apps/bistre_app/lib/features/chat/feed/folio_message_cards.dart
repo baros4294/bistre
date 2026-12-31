@@ -11,8 +11,6 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../subagents/subagent_overlay_coordinator.dart'
-    show SubagentActionsScope, buildSubagentWakeupNote;
 
 export 'branch_junction_bar.dart'
     show
@@ -322,24 +320,18 @@ class GoalCheckNote extends StatelessWidget {
       _feedSystemNote(context, BistreUiIcon.check, L10nKey.chatGoalCheckNote);
 }
 
-/// A reactive wakeup note core injected when a background shell task or subagent finished.
+/// A reactive wakeup note core injected when a background shell task finished.
 class BackgroundTaskWakeupNote extends StatelessWidget {
   const BackgroundTaskWakeupNote({super.key, this.node});
 
   final EngineNode? node;
 
   @override
-  Widget build(BuildContext context) {
-    final ctrl = node == null ? null : SubagentActionsScope.maybeOf(context);
-    return (ctrl == null
-            ? null
-            : buildSubagentWakeupNote(context, ctrl, node!)) ??
-        _feedSystemNote(
-          context,
-          BistreUiIcon.terminal,
-          L10nKey.chatBgTaskWakeupNote,
-        );
-  }
+  Widget build(BuildContext context) => _feedSystemNote(
+    context,
+    BistreUiIcon.terminal,
+    L10nKey.chatBgTaskWakeupNote,
+  );
 }
 
 Widget _feedSystemNote(

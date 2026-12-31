@@ -7,7 +7,6 @@ use bistre_ipc_client::DaemonRelauncher;
 use bistre_protocol::{
     BackgroundTaskRecord, BistreError, BootSnapshot, DaemonRpcRequest, DiagnosticKey,
     IPC_PROTOCOL_VERSION, PurposeUsage, RpcMutabilityKind, RpcWaitKind, SkillStateEntry,
-    SubagentControlRequest, SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice,
     ToolApprovalResponse, WalletSpendBreakdown, classify_rpc_method, lock_or_recover,
 };
 use serde::{Serialize, de::DeserializeOwned};

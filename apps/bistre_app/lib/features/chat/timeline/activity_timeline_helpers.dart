@@ -58,7 +58,7 @@ String humanToolName(
     'web_search' => tr(L10nKey.toolNameWebSearch),
     'web_fetch' || 'fetch' => tr(L10nKey.toolNameWebFetch),
     'skill_load' => _skillLoadedLabel(args, l10n),
-    'agent_delegate' => _subagentLabel(args, l10n),
+    'agent_delegate' || 'spawn_subagent' => _subagentLabel(args, l10n),
     'memory_save' || 'memory_recall' || 'memory' => tr(L10nKey.memoryTitle),
     'goal_complete' => tr(L10nKey.studioSectionGoals),
     _ => _humanizeIdentifier(rawName),
@@ -134,7 +134,7 @@ String extractToolTarget(ToolActivityEntry e, Map<String, Object?> args) {
   if (lower == 'web_search' && argStr('query').isNotEmpty) {
     return clipText(argStr('query'), 96);
   }
-  if (lower == 'agent_delegate') {
+  if (lower == 'agent_delegate' || lower == 'spawn_subagent') {
     if (args['tasks'] case final List<Object?> tasks when tasks.isNotEmpty) {
       final first = tasks.first.toString().trim();
       return tasks.length == 1

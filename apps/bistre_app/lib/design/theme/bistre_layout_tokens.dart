@@ -40,9 +40,6 @@ class BistreSpacing {
       workbenchWidth = 320,
       workbenchMinWidth = 260,
       workbenchMaxWidth = 520;
-  static const double subagentDockedWidth = 360,
-      subagentDockedMinWidth = 280,
-      subagentDockedMaxWidth = 520;
   static const double settingsNavMinWidth = 220, settingsNavMaxWidth = 400;
 
   /// Canonical prose/composer, code breakout, split-compare breakout, and Settings rails.

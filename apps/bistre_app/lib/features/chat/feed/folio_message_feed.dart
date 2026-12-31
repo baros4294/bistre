@@ -12,8 +12,6 @@ import '../../../design/theme/lazy_font_gate.dart' show CodeHighlightGate;
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../../subagents/subagent_overlay_coordinator.dart'
-    show SubagentActionsScope;
 import '../markdown/code_wrap_scope.dart';
 import '../overlays/floating_voice_pill.dart';
 import 'anchored_feed_viewport.dart';
@@ -144,10 +142,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                     child: RepaintBoundary(
                       child: BistreScrollbar(
                         controller: _coordinator.scrollController,
-                        child: SubagentActionsScope(
-                          controller: ctrl,
-                          child: _buildFeedContent(context, l10n, ctrl),
-                        ),
+                        child: _buildFeedContent(context, l10n, ctrl),
                       ),
                     ),
                   ),

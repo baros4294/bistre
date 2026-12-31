@@ -33,8 +33,6 @@ pub(crate) const OP_HOST_ACTION_REQUESTED: u8 = 15;
 pub(crate) const OP_LIVE_VOICE_STATE: u8 = 16;
 pub(crate) const OP_LIVE_VOICE_TRANSCRIPT: u8 = 17;
 pub(crate) const OP_LIVE_VOICE_AUDIO: u8 = 18;
-pub(crate) const OP_SUBAGENT_TRANSCRIPT_UPDATED: u8 = 19;
-pub(crate) const OP_SUBAGENT_MAILBOX_UPDATED: u8 = 20;
 pub(crate) const OP_RUN_STATE_CHANGED: u8 = 21;
 pub(crate) const OP_POWER_STATUS_CHANGED: u8 = 22;
 
@@ -276,12 +274,12 @@ fn encode_cold_event_bin(
                 w.write_str(action_json)
             })()
         }
-        other => return encode_cold_voice_and_subagent_bin(w, other, event_seq, daemon_epoch),
+        other => return encode_cold_voice_and_run_bin(w, other, event_seq, daemon_epoch),
     };
     Some(res)
 }
 
-fn encode_cold_voice_and_subagent_bin(
+fn encode_cold_voice_and_run_bin(
     w: &mut BinWriter<'_>,
     event: &EngineEvent,
     event_seq: Option<u64>,
@@ -320,44 +318,6 @@ fn encode_cold_voice_and_subagent_bin(
             write_header(w, OP_LIVE_VOICE_AUDIO, event_seq, daemon_epoch);
             w.write_str(session_id)
                 .and_then(|()| w.write_str(wav_base64))
-        }
-        EngineEvent::SubagentTranscriptUpdated {
-            thread_id,
-            parent_run_id,
-            sub_run_id,
-            role,
-            content,
-            step_index,
-        } => {
-            write_header(w, OP_SUBAGENT_TRANSCRIPT_UPDATED, event_seq, daemon_epoch);
-            (|| -> BistreResult<()> {
-                w.write_str(thread_id)?;
-                w.write_str(parent_run_id)?;
-                w.write_str(sub_run_id)?;
-                w.write_str(role.as_str())?;
-                w.write_str(content)?;
-                w.write_u32(*step_index);
-                Ok(())
-            })()
-        }
-        EngineEvent::SubagentMailboxUpdated {
-            thread_id,
-            sub_run_id,
-            seq,
-            sender,
-            delivery_mode,
-            consumed,
-        } => {
-            write_header(w, OP_SUBAGENT_MAILBOX_UPDATED, event_seq, daemon_epoch);
-            (|| -> BistreResult<()> {
-                w.write_str(thread_id)?;
-                w.write_str(sub_run_id)?;
-                w.write_i64(*seq);
-                w.write_str(sender)?;
-                w.write_str(delivery_mode)?;
-                w.write_bool(*consumed);
-                Ok(())
-            })()
         }
         EngineEvent::RunStateChanged { run } => {
             write_header(w, OP_RUN_STATE_CHANGED, event_seq, daemon_epoch);

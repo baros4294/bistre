@@ -151,10 +151,9 @@ fn serialize_message_canonical(
     role: NodeRole,
     content: &str,
     provider_meta_json: Option<&str>,
-    sub_run_id: Option<&str>,
     legacy_node_id: Option<&str>,
 ) {
-    // Lexicographic order: content, kind, legacy_node_id, provider_meta_json, role, sub_run_id
+    // Lexicographic order: content, kind, legacy_node_id, provider_meta_json, role
     buf.extend_from_slice(br#"{"content":"#);
     push_json_str(buf, content);
     buf.extend_from_slice(br#","kind":"message""#);
@@ -169,10 +168,6 @@ fn serialize_message_canonical(
     buf.extend_from_slice(br#","role":""#);
     buf.extend_from_slice(role.as_str().as_bytes());
     buf.push(b'"');
-    if let Some(v) = sub_run_id {
-        buf.extend_from_slice(br#","sub_run_id":"#);
-        push_json_str(buf, v);
-    }
     buf.push(b'}');
 }
 
@@ -392,7 +387,6 @@ pub(super) fn serialize_canonical_payload_into(
             role,
             content,
             provider_meta_json,
-            sub_run_id,
             legacy_node_id,
         } => {
             serialize_message_canonical(
@@ -400,7 +394,6 @@ pub(super) fn serialize_canonical_payload_into(
                 *role,
                 content,
                 provider_meta_json.as_deref(),
-                sub_run_id.as_deref(),
                 legacy_node_id.as_deref(),
             );
             Ok(())

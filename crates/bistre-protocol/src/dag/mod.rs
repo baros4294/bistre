@@ -308,8 +308,6 @@ pub enum NodePayload {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         provider_meta_json: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        sub_run_id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         legacy_node_id: Option<String>,
     },
     Plan {
@@ -374,8 +372,6 @@ crate::impl_tagged_deserialize!(
             content: String,
             #[default]
             provider_meta_json: Option<String>,
-            #[default]
-            sub_run_id: Option<String>,
             #[default]
             legacy_node_id: Option<String>,
         },

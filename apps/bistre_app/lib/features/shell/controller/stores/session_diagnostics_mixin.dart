@@ -78,7 +78,6 @@ mixin SessionDiagnosticsMixin {
   bool get disposed;
   int get maxEventResubscribes;
   Set<String> get resolvedApprovalKeys;
-  void onConnectivityRestored();
 
   static final RegExp _reRetryMs = RegExp(r'retry_in_ms=(\d+)');
   static final RegExp _reReason = RegExp(r'reason=([^;]+)');
@@ -167,7 +166,6 @@ mixin SessionDiagnosticsMixin {
     connectivityChangedAt = DateTime.now();
     eventResubscribesLeft = maxEventResubscribes;
     clearDisconnectDiagnostic();
-    onConnectivityRestored();
     _bumpDiag(connectivityRevision);
   }
 

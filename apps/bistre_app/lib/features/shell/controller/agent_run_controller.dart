@@ -1,12 +1,10 @@
 import 'dart:async';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../subagents/subagent_models.dart'
-    show hasActiveThreadSubagentActivity;
 import 'folio_controller.dart';
 
 /// Manages live agent runs, streaming turn buffers, unread-done tracking,
-/// interrupted run recovery, and subagent run loading.
+/// and interrupted run recovery.
 class AgentRunController {
   AgentRunController(this._folio);
 
@@ -312,18 +310,6 @@ class AgentRunController {
     if (_ses.fullAgentRunsLoaded) return;
     _ses.fullAgentRunsLoaded = true;
     await refreshRunsAndPower();
-  }
-
-  void maybeEnsureSubagentRunsLoaded({bool forceRefresh = false}) {
-    if (_ses.disposed) return;
-    if (forceRefresh) {
-      _ses.fullAgentRunsLoaded = true;
-      unawaited(refreshRunsAndPower());
-      return;
-    }
-    if (!_ses.fullAgentRunsLoaded && hasActiveThreadSubagentActivity(_folio)) {
-      unawaited(ensureAgentRunsLoaded());
-    }
   }
 
   void swapLiveTurnFor(String? previousThreadId, String nextThreadId) {
