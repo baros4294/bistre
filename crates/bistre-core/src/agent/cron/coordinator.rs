@@ -1,11 +1,14 @@
 //! Process-wide lock-coherent claim coordinator, wakeup notifier, and SQLite cron polling engine.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use bistre_protocol::{BistreResult, CronJobRecord, CronJobStatus, RunStatus, lock_or_recover};
+use bistre_protocol::{
+    BistreError, BistreResult, CronJobRecord, CronJobStatus, DiagnosticKey, RunStatus,
+    lock_or_recover,
+};
 use bistre_storage::StorageHandle;
 use tokio::sync::Notify;
 
@@ -17,10 +20,71 @@ static CRON_WAKE_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 type CronClaimKey = (PathBuf, String);
 
+/// RAII ownership guard for an in-memory `(db_path, job_id, claim_token)` cron claim.
+///
+/// Dropping the guard removes only a matching `(db_path, job_id, claim_token)` entry from
+/// `CRON_CLAIMS`, preventing a dropped or stale launch from releasing a later claim.
+#[derive(Debug)]
+pub struct CronClaimGuard {
+    db_path: PathBuf,
+    job_id: String,
+    claim_token: u64,
+}
+
+impl CronClaimGuard {
+    fn new(db_path: PathBuf, job_id: String, claim_token: u64) -> Self {
+        Self {
+            db_path,
+            job_id,
+            claim_token,
+        }
+    }
+
+    pub(super) fn job_id(&self) -> &str {
+        &self.job_id
+    }
+
+    pub(super) const fn claim_token(&self) -> u64 {
+        self.claim_token
+    }
+
+    fn key(&self) -> CronClaimKey {
+        (self.db_path.clone(), self.job_id.clone())
+    }
+}
+
+impl Drop for CronClaimGuard {
+    fn drop(&mut self) {
+        CRON_CLAIMS.release_matching(&self.db_path, &self.job_id, self.claim_token);
+    }
+}
+
+/// Due cron job paired with its RAII [`CronClaimGuard`].
+#[derive(Debug)]
+pub struct ClaimedCronJob {
+    pub job: CronJobRecord,
+    guard: CronClaimGuard,
+}
+
+impl ClaimedCronJob {
+    pub(super) const fn new(job: CronJobRecord, guard: CronClaimGuard) -> Self {
+        Self { job, guard }
+    }
+
+    pub(super) fn into_parts(self) -> (CronJobRecord, CronClaimGuard) {
+        (self.job, self.guard)
+    }
+
+    #[cfg(test)]
+    pub(super) const fn claim_token(&self) -> u64 {
+        self.guard.claim_token()
+    }
+}
+
 /// Result of a single-pass cron poll: claimed due jobs plus the earliest enabled `next_run_ms`.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct CronPollOutcome {
-    pub due_jobs: Vec<CronJobRecord>,
+    pub due_jobs: Vec<ClaimedCronJob>,
     pub next_due_ms: Option<i64>,
 }
 
@@ -33,32 +97,77 @@ pub(crate) enum CronRunOutcome {
 /// Process-wide lock-coherent claim and settlement coordinator keyed by `(db_path, job_id)`
 /// preventing overlapping launches and split-brain SQLite/in-memory state (`3B D4-6`).
 pub(super) struct CronClaimCoordinator {
-    claims: Mutex<HashMap<CronClaimKey, i64>>,
+    claims: Mutex<HashMap<CronClaimKey, u64>>,
+    next_token: AtomicU64,
 }
 
 impl CronClaimCoordinator {
     fn new() -> Self {
         Self {
             claims: Mutex::new(HashMap::new()),
+            next_token: AtomicU64::new(1),
         }
+    }
+
+    fn next_claim_token(&self) -> u64 {
+        self.next_token.fetch_add(1, Ordering::Relaxed)
     }
 
     fn key(storage: &StorageHandle, job_id: &str) -> CronClaimKey {
         (storage.db_path().to_path_buf(), job_id.to_owned())
     }
 
-    pub(super) fn release(&self, storage: &StorageHandle, job_id: &str) {
-        let key = Self::key(storage, job_id);
-        let _removed = lock_or_recover(&self.claims, "cron_claim").remove(&key);
+    fn release_matching(&self, db_path: &Path, job_id: &str, claim_token: u64) {
+        let key = (db_path.to_path_buf(), job_id.to_owned());
+        let mut claims = lock_or_recover(&self.claims, "cron_claim");
+        if claims.get(&key).copied() == Some(claim_token) {
+            let _removed = claims.remove(&key);
+        }
+    }
+
+    pub(super) fn try_acquire_manual(
+        &self,
+        storage: &StorageHandle,
+        job_id: &str,
+    ) -> BistreResult<CronClaimGuard> {
+        let mut claims = lock_or_recover(&self.claims, "cron_claim");
+        let mut all = storage.list_cron_jobs()?;
+        let _reconciled = reconcile_cron_job_statuses_in_place(storage, &mut all, &mut claims)?;
+
+        let claim_key = Self::key(storage, job_id);
+        let existing = all.iter().find(|job| job.id == job_id);
+        let already_running = claims.contains_key(&claim_key)
+            || existing.is_some_and(|job| is_inflight_status(&job.last_status));
+        if already_running {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::RuntimeAlreadyRunning,
+                "cron_job_already_running",
+            ));
+        }
+        if existing.is_some() {
+            storage.update_cron_job_run_state(job_id.to_owned(), None, CronJobStatus::Started)?;
+        }
+        let token = self.next_claim_token();
+        let _prev = claims.insert(claim_key, token);
+        Ok(CronClaimGuard::new(
+            storage.db_path().to_path_buf(),
+            job_id.to_owned(),
+            token,
+        ))
     }
 
     pub(super) fn record_started(
         &self,
         storage: &StorageHandle,
         job_id: String,
+        claim_token: u64,
         thread_id: String,
     ) {
-        let _claims = lock_or_recover(&self.claims, "cron_claim");
+        let claims = lock_or_recover(&self.claims, "cron_claim");
+        let key = Self::key(storage, &job_id);
+        if claims.get(&key).copied() != Some(claim_token) {
+            return;
+        }
         persist_cron_run_state(
             storage,
             job_id,
@@ -71,15 +180,19 @@ impl CronClaimCoordinator {
     pub(super) fn settle_failed_start(
         &self,
         storage: &StorageHandle,
-        job_id: String,
+        guard: &CronClaimGuard,
         run_id: Option<String>,
         status: CronJobStatus,
     ) {
         let mut claims = lock_or_recover(&self.claims, "cron_claim");
-        let _removed = claims.remove(&Self::key(storage, &job_id));
+        let key = guard.key();
+        if claims.get(&key).copied() != Some(guard.claim_token) {
+            return;
+        }
+        let _removed = claims.remove(&key);
         persist_cron_run_state(
             storage,
-            job_id,
+            guard.job_id.clone(),
             run_id,
             status,
             "could not record failed cron start status",
@@ -90,9 +203,14 @@ impl CronClaimCoordinator {
         &self,
         storage: &StorageHandle,
         job_id: &str,
+        claim_token: u64,
         thread_id: &str,
     ) -> bool {
         let mut claims = lock_or_recover(&self.claims, "cron_claim");
+        let key = Self::key(storage, job_id);
+        if claims.get(&key).copied() != Some(claim_token) {
+            return true;
+        }
         let status = match storage.list_agent_runs(Some(thread_id), false, 1) {
             Ok(runs) => match runs.first().map(classify_run_for_cron) {
                 Some(CronRunOutcome::Active) => return false,
@@ -104,7 +222,6 @@ impl CronClaimCoordinator {
                 CronJobStatus::Failed(Some(err.key.as_key().to_owned()))
             }
         };
-        let key = Self::key(storage, job_id);
         if !can_settle_job_row(storage, job_id, thread_id, &key, &mut claims) {
             return true;
         }
@@ -154,8 +271,10 @@ impl CronClaimCoordinator {
                         let updated = storage.upsert_cron_job(job)?;
                         let next = updated.enabled.then_some(updated.next_run_ms);
                         if fire {
-                            let _prev = claims.insert(claim_key, now_unix_ms);
-                            due_jobs.push(updated);
+                            let token = self.next_claim_token();
+                            let _prev = claims.insert(claim_key, token);
+                            let guard = CronClaimGuard::new(db.clone(), updated.id.clone(), token);
+                            due_jobs.push(ClaimedCronJob::new(updated, guard));
                         }
                         next
                     }
@@ -188,6 +307,14 @@ impl CronClaimCoordinator {
         let key = Self::key(storage, job_id);
         lock_or_recover(&self.claims, "cron_claim").contains_key(&key)
     }
+
+    #[cfg(test)]
+    pub(super) fn claim_token(&self, storage: &StorageHandle, job_id: &str) -> Option<u64> {
+        let key = Self::key(storage, job_id);
+        lock_or_recover(&self.claims, "cron_claim")
+            .get(&key)
+            .copied()
+    }
 }
 
 pub(super) static CRON_CLAIMS: LazyLock<CronClaimCoordinator> =
@@ -208,11 +335,6 @@ pub fn cron_wake_epoch() -> u64 {
 pub fn notify_cron_scheduler() {
     CRON_WAKE_EPOCH.fetch_add(1, Ordering::AcqRel);
     cron_wake_notify().notify_waiters();
-}
-
-/// Releases an in-memory overlap claim for `(storage, job_id)` after launch failure or completion.
-pub fn release_cron_claim(storage: &StorageHandle, job_id: &str) {
-    CRON_CLAIMS.release(storage, job_id);
 }
 
 /// Polls and atomically claims due cron jobs under [`MisfirePolicy::CoalesceOne`], returning
@@ -263,7 +385,7 @@ fn can_settle_job_row(
     job_id: &str,
     thread_id: &str,
     key: &CronClaimKey,
-    claims: &mut HashMap<CronClaimKey, i64>,
+    claims: &mut HashMap<CronClaimKey, u64>,
 ) -> bool {
     let jobs = match storage.list_cron_jobs() {
         Ok(jobs) => jobs,
@@ -292,7 +414,7 @@ fn can_settle_job_row(
 fn reconcile_cron_job_statuses_in_place(
     storage: &StorageHandle,
     jobs: &mut [CronJobRecord],
-    claims: &mut HashMap<CronClaimKey, i64>,
+    claims: &mut HashMap<CronClaimKey, u64>,
 ) -> BistreResult<u32> {
     let db = storage.db_path();
     let mut transitioned = 0_u32;
@@ -324,7 +446,7 @@ fn reconcile_cron_job_statuses_in_place(
             job.last_status = status;
             let _removed = claims.remove(&key);
             transitioned = transitioned.saturating_add(1);
-        } else if job.enabled {
+        } else {
             let _inserted = active_inflight_ids.insert(job.id.clone());
         }
     }

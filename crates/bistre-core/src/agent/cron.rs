@@ -18,8 +18,8 @@ use crate::{BoxFuture, InProcessEngine};
 
 use coordinator::CRON_CLAIMS;
 pub use coordinator::{
-    CronPollOutcome, cron_wake_epoch, cron_wake_notify, notify_cron_scheduler,
-    poll_due_cron_jobs_with_next_due, release_cron_claim,
+    ClaimedCronJob, CronClaimGuard, CronPollOutcome, cron_wake_epoch, cron_wake_notify,
+    notify_cron_scheduler, poll_due_cron_jobs_with_next_due,
 };
 #[cfg(test)]
 pub(crate) use coordinator::{CronRunOutcome, classify_run_for_cron};
@@ -50,11 +50,16 @@ async fn prune_cron_worktrees_logged(
     }
 }
 
-async fn try_settle_cron_job(storage: &Arc<StorageHandle>, job_id: &str, thread_id: &str) -> bool {
+async fn try_settle_cron_job(
+    storage: &Arc<StorageHandle>,
+    job_id: &str,
+    claim_token: u64,
+    thread_id: &str,
+) -> bool {
     let storage_for_status = Arc::clone(storage);
     let (jid, tid) = (job_id.to_owned(), thread_id.to_owned());
     match crate::task_spawn::spawn_blocking_erased(move || {
-        CRON_CLAIMS.settle_if_terminal(&storage_for_status, &jid, &tid)
+        CRON_CLAIMS.settle_if_terminal(&storage_for_status, &jid, claim_token, &tid)
     })
     .await
     {
@@ -67,20 +72,40 @@ async fn try_settle_cron_job(storage: &Arc<StorageHandle>, job_id: &str, thread_
 }
 
 impl InProcessEngine {
-    /// Starts the run a due job asks for: creates a chat named after the job, prepares an
-    /// isolated fail-closed cron worktree when `job.use_worktree` is true, starts
-    /// the run, and ensures terminal async completion or failure always transitions `last_status`
-    /// out of `"started"` (`3B D4-6`).
+    /// Acquires a manual [`CronClaimGuard`] (rejecting overlaps with
+    /// [`bistre_protocol::DiagnosticKey::RuntimeAlreadyRunning`]) and launches the job through
+    /// the shared [`Self::start_claimed_run`] path (`3B D4-6`).
     pub fn start_scheduled_run(&self, job: CronJobRecord) -> BoxFuture<'_, BistreResult<String>> {
         Box::pin(async move {
-            match self.start_scheduled_run_inner(&job).await {
+            let job_id = job.id.clone();
+            let guard = crate::off_worker::off_worker(&self.storage, move |s| {
+                CRON_CLAIMS.try_acquire_manual(s, &job_id)
+            })
+            .await?;
+            self.start_claimed_run(ClaimedCronJob::new(job, guard))
+                .await
+        })
+    }
+
+    /// Starts a cron job that already holds a [`CronClaimGuard`] (from scheduled polling or
+    /// manual acquisition): creates a chat named after the job, prepares an isolated fail-closed
+    /// cron worktree when `job.use_worktree` is true, starts the run, and transfers the guard to
+    /// the completion watcher so failed starts, dropped futures, or terminal runs always release
+    /// only the matching claim token (`3B D4-6`).
+    pub fn start_claimed_run(
+        &self,
+        claimed: ClaimedCronJob,
+    ) -> BoxFuture<'_, BistreResult<String>> {
+        Box::pin(async move {
+            let (job, guard) = claimed.into_parts();
+            match self.start_claimed_run_inner(&job, guard).await {
                 Ok(thread_id) => Ok(thread_id),
-                Err((created_thread_id, err)) => {
-                    let job_id = job.id.clone();
+                Err(failed) => {
+                    let (guard, created_thread_id, err) = *failed;
                     let run_id = created_thread_id.or_else(|| job.last_run_id.clone());
                     let status = CronJobStatus::Failed(Some(err.key.as_key().to_owned()));
                     if let Err(off_err) = crate::off_worker::off_worker(&self.storage, move |s| {
-                        CRON_CLAIMS.settle_failed_start(s, job_id, run_id, status);
+                        CRON_CLAIMS.settle_failed_start(s, &guard, run_id, status);
                         Ok(())
                     })
                     .await
@@ -89,7 +114,6 @@ impl InProcessEngine {
                             key = off_err.key.as_key(),
                             "could not record failed cron start status"
                         );
-                        CRON_CLAIMS.release(&self.storage, &job.id);
                     }
                     Err(err)
                 }
@@ -97,29 +121,34 @@ impl InProcessEngine {
         })
     }
 
-    async fn start_scheduled_run_inner(
+    async fn start_claimed_run_inner(
         &self,
         job: &CronJobRecord,
-    ) -> Result<String, (Option<String>, BistreError)> {
+        guard: CronClaimGuard,
+    ) -> Result<String, Box<(CronClaimGuard, Option<String>, BistreError)>> {
         let assistant = (!job.assistant_id.trim().is_empty()).then(|| job.assistant_id.clone());
-        let thread = self
+        let thread = match self
             .create_thread(None, job.name.clone(), job.mode, None, assistant)
             .await
-            .map_err(|err| (None, err))?;
+        {
+            Ok(thread) => thread,
+            Err(err) => return Err(Box::new((guard, None, err))),
+        };
         let thread_id = thread.id.clone();
         let sandbox = if job.use_worktree {
             match self.prepare_cron_worktree(&job.id, &thread_id).await {
                 Ok(path) => Some(path),
-                Err(err) => return Err((Some(thread_id), err)),
+                Err(err) => return Err(Box::new((guard, Some(thread_id), err))),
             }
         } else {
             None
         };
         self.refresh_stale_mcp_tools();
         let job_id = job.id.clone();
+        let claim_token = guard.claim_token();
         let tid = thread_id.clone();
         if let Err(err) = crate::off_worker::off_worker(&self.storage, move |s| {
-            CRON_CLAIMS.record_started(s, job_id, tid);
+            CRON_CLAIMS.record_started(s, job_id, claim_token, tid);
             Ok(())
         })
         .await
@@ -143,22 +172,24 @@ impl InProcessEngine {
             )
             .await
         {
-            return Err((Some(thread_id), err));
+            return Err(Box::new((guard, Some(thread_id), err)));
         }
-        self.spawn_cron_settlement_watcher(job.id.clone(), thread_id.clone(), events_rx);
+        self.spawn_cron_settlement_watcher(thread_id.clone(), guard, events_rx);
         Ok(thread_id)
     }
 
     fn spawn_cron_settlement_watcher(
         &self,
-        job_id: String,
         thread_id: String,
+        guard: CronClaimGuard,
         mut events_rx: broadcast::Receiver<crate::BroadcastEvent>,
     ) {
         let storage = Arc::clone(&self.storage);
         let data_dir = self.data_dir.clone();
         self.spawn_tracked_run_task(async move {
-            let mut settled = try_settle_cron_job(&storage, &job_id, &thread_id).await;
+            let job_id = guard.job_id().to_owned();
+            let claim_token = guard.claim_token();
+            let mut settled = try_settle_cron_job(&storage, &job_id, claim_token, &thread_id).await;
             while !settled {
                 match events_rx.recv().await {
                     Ok(ev)
@@ -172,20 +203,22 @@ impl InProcessEngine {
                                     )
                         ) =>
                     {
-                        settled = try_settle_cron_job(&storage, &job_id, &thread_id).await;
+                        settled =
+                            try_settle_cron_job(&storage, &job_id, claim_token, &thread_id).await;
                     }
                     Ok(_) => {}
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        settled = try_settle_cron_job(&storage, &job_id, &thread_id).await;
+                        settled =
+                            try_settle_cron_job(&storage, &job_id, claim_token, &thread_id).await;
                     }
                     Err(broadcast::error::RecvError::Closed) => {
-                        if !try_settle_cron_job(&storage, &job_id, &thread_id).await {
-                            CRON_CLAIMS.release(&storage, &job_id);
-                        }
+                        let _settled =
+                            try_settle_cron_job(&storage, &job_id, claim_token, &thread_id).await;
                         return;
                     }
                 }
             }
+            drop(guard);
             prune_cron_worktrees_logged(
                 &storage,
                 &data_dir,

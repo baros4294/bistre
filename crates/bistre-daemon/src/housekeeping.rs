@@ -293,10 +293,10 @@ async fn run_due_cron_jobs(
             count = outcome.due_jobs.len(),
             "daemon triggered scheduled cron jobs"
         );
-        for job in outcome.due_jobs {
-            // `start_scheduled_run` persists `"started"` or `"failed:<key>"` atomically and spawns
-            // a completion watcher, so housekeeping never overwrites settled terminal states.
-            if let Err(err) = engine.start_scheduled_run(job).await {
+        for claimed in outcome.due_jobs {
+            // `start_claimed_run` transfers the poll's `CronClaimGuard` into the shared launch
+            // and settlement path so failed starts or dropped futures always release the claim.
+            if let Err(err) = engine.start_claimed_run(claimed).await {
                 tracing::warn!(key = err.key.as_key(), "scheduled run did not start");
             }
         }
