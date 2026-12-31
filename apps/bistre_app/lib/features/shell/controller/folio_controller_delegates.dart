@@ -104,4 +104,18 @@ mixin _FolioControllerDelegates on FolioControllerBase {
     String dialect,
     String baseUrl,
   ) => _f.providerCatalogController.resolveProviderEndpoint(dialect, baseUrl);
+  Future<List<WalletUsageBucket>> walletUsageByPurpose({
+    required int sinceUnixMs,
+  }) => _f.otaStorageController.walletUsageByPurpose(sinceUnixMs: sinceUnixMs);
+  Future<WalletSpendBreakdown> walletSpendBreakdown({
+    required int sinceUnixMs,
+  }) => _f.otaStorageController.walletSpendBreakdown(sinceUnixMs: sinceUnixMs);
+  Future<String?> exportWalletLedger({
+    required int sinceUnixMs,
+    required String format,
+  }) => _f.otaStorageController.exportWalletLedger(
+    sinceUnixMs: sinceUnixMs,
+    format: format,
+  );
+  Future<bool> resetVault() => _f.otaStorageController.resetVault();
 }

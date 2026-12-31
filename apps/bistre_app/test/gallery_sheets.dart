@@ -126,7 +126,15 @@ Widget _highContrastTile(String presetId, NodeUsageMeta usage) {
                   role: InkTextRole.titleMedium,
                 ),
                 const Spacer(),
-                const WaxSealBadge(label: 'WCAG AAA'),
+                FolioSurface.plate(
+                  padding: BistreSpacing.xy(10, 4),
+                  borderColor: theme.statusOk,
+                  child: InkText.caption(
+                    'WCAG AAA',
+                    color: theme.statusOk,
+                    singleLine: true,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),

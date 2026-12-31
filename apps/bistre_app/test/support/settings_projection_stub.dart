@@ -225,7 +225,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.notify',
           ui.desktopNotifyOnComplete,
-          platform: EngineSettingPlatform.desktopOrAndroid,
+          platform: EngineSettingPlatform.desktop,
         ),
         _toggleRow(
           'desktop_notify_on_approval',
@@ -234,7 +234,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.notify_approval',
           ui.desktopNotifyOnApproval,
-          platform: EngineSettingPlatform.desktopOrAndroid,
+          platform: EngineSettingPlatform.desktop,
         ),
         _toggleRow(
           'desktop_notify_on_failure',
@@ -243,7 +243,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.notify_failure',
           ui.desktopNotifyOnFailure,
-          platform: EngineSettingPlatform.desktopOrAndroid,
+          platform: EngineSettingPlatform.desktop,
         ),
         _toggleRow(
           'desktop_notify_sound',
@@ -252,7 +252,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.notify_sound',
           ui.desktopNotifySound,
-          platform: EngineSettingPlatform.desktopOrAndroid,
+          platform: EngineSettingPlatform.desktop,
         ),
         _toggleRow(
           'run_on_startup',
@@ -504,7 +504,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
       _sec(
         'default_models.behavior',
         'default_models',
-        'settings.default_models.summary_heading',
+        'settings.prefs.behavior_heading',
         [
           _choiceRow(
             'reasoning_effort',

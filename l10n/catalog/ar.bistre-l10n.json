@@ -1290,6 +1290,20 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "chat.compact_done": {
+      "message": "تم اختصار المحادثة.",
+      "context": "Toast shown after shortening earlier conversation history into a summary node",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.compact_noop": {
+      "message": "المحادثة قصيرة بما يكفي بالفعل.",
+      "context": "Toast shown when shortening is requested on a conversation that is already short",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "chat.compacted_title": {
       "message": "ملخص السياق",
       "context": "Header on a reversible compaction summary node",
@@ -1374,7 +1388,7 @@
       }
     },
     "chat.context.cat.messages": {
-      "message": "{count, plural, =0{الرسائل (0 دور)} =1{الرسائل (دور واحد)} =2{الرسائل (دوران)} few{الرسائل ({count} أدوار)} many{الرسائل ({count} دورًا)} other{الرسائل ({count} دور)}}",
+      "message": "{count, plural, zero{الرسائل (0 أدوار)} one{الرسائل (دور واحد)} two{الرسائل (دوران)} few{الرسائل ({count} أدوار)} many{الرسائل ({count} دورًا)} other{الرسائل ({count} دور)}}",
       "context": "Breakdown row: the chat's earlier messages that are sent again; {count} is the number of turns",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -1535,7 +1549,7 @@
       }
     },
     "chat.context.prompt_cache_hit": {
-      "message": "إصابة ذاكرة الموجّه {percent}%",
+      "message": "تطابق ذاكرة الموجّه {percent}%",
       "context": "Meta label showing prompt cache reuse percentage in context breakdown",
       "tone": "diagnostic",
       "max_chars": 36,
@@ -4007,6 +4021,30 @@
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
+    },
+    "composer.slash.setting_updated": {
+      "message": "تم تحديث {setting}.",
+      "context": "Toast confirmation when a slash setting command updates a preference",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "setting": {
+          "type": "string",
+          "example": "theme"
+        }
+      }
+    },
+    "composer.slash.setting_usage": {
+      "message": "الاستخدام: {verb} <قيمة>",
+      "context": "Diagnostic usage hint when a slash setting command is missing its value argument",
+      "tone": "diagnostic",
+      "max_chars": 48,
+      "placeholders": {
+        "verb": {
+          "type": "string",
+          "example": "/theme"
+        }
+      }
     },
     "composer.slash_title": {
       "message": "الأوامر",
@@ -7661,7 +7699,7 @@
       "placeholders": {}
     },
     "settings.assistants.prompt_metrics": {
-      "message": "~{tokens} tok · {chars} حرف",
+      "message": "~{tokens} رمز · {chars} حرف",
       "context": "Compact tabular estimated token and character readout for system prompt editor",
       "tone": "concise_action",
       "max_chars": 36,
@@ -7891,6 +7929,13 @@
       "context": "Subtitle on the Storage hub row in Data settings",
       "tone": "calm_editorial",
       "max_chars": 72,
+      "placeholders": {}
+    },
+    "settings.default_models.context_heading": {
+      "message": "سجل المحادثة",
+      "context": "Settings > Default models: heading for conversation history and compaction controls",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {}
     },
     "settings.default_models.follow_global": {
@@ -8389,6 +8434,34 @@
       "context": "Search input placeholder inside the Settings interface language dropdown",
       "tone": "calm_editorial",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.local_stt.load_error": {
+      "message": "تعذّر تحميل نماذج تحويل الكلام دون اتصال.",
+      "context": "Error message when offline speech-to-text model status fails to load",
+      "tone": "diagnostic",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.local_stt.loading": {
+      "message": "جارٍ تحميل نماذج تحويل الكلام دون اتصال...",
+      "context": "Loading indicator label while querying offline speech-to-text models",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.local_stt.open_settings": {
+      "message": "فتح تحويل الكلام إلى نص دون اتصال",
+      "context": "Action button jumping directly to Offline speech to text settings",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.local_stt.unavailable": {
+      "message": "نماذج تحويل الكلام دون اتصال غير متاحة على هذا الجهاز.",
+      "context": "Status message when offline speech-to-text models are unavailable on this platform",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "settings.model.capabilities_label": {
@@ -9531,6 +9604,60 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.safety.export_copied": {
+      "message": "تم نسخ سجل الإنفاق ({format}).",
+      "context": "Toast shown after copying the exported wallet spend ledger to the clipboard",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {
+        "format": {
+          "type": "string",
+          "example": "CSV"
+        }
+      }
+    },
+    "settings.safety.export_csv": {
+      "message": "تصدير CSV",
+      "context": "Action button exporting the 30-day wallet spend ledger as CSV",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.export_json": {
+      "message": "تصدير JSON",
+      "context": "Action button exporting the 30-day wallet spend ledger as JSON",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.spend_breakdown_heading": {
+      "message": "تفصيل الإنفاق خلال 30 يومًا",
+      "context": "Settings > Safety: heading for the 30-day settled wallet spend breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.safety.spend_by_model": {
+      "message": "حسب النموذج",
+      "context": "Subheading for settled spend grouped by model in the 30-day breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.safety.spend_by_provider": {
+      "message": "حسب المزود",
+      "context": "Subheading for settled spend grouped by provider in the 30-day breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.safety.spend_empty": {
+      "message": "لا يوجد إنفاق مسجّل خلال آخر 30 يومًا.",
+      "context": "Empty state message when no settled spend was recorded in the last 30 days",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.search.empty": {
       "message": "لا توجد إعدادات مطابقة.",
       "context": "Shown when the settings search finds nothing",
@@ -10357,6 +10484,34 @@
       "context": "Primary action button in top update banner",
       "tone": "calm_editorial",
       "max_chars": 17,
+      "placeholders": {}
+    },
+    "settings.vault.reset_action": {
+      "message": "إعادة تعيين الخزنة",
+      "context": "Button initiating local encrypted vault reset for recovery",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.vault.reset_confirm": {
+      "message": "تأكيد إعادة تعيين الخزنة",
+      "context": "Second-step confirmation button committing a local vault reset",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.vault.reset_desc": {
+      "message": "يمسح مفاتيح API المحفوظة لتتمكن من إعادة إدخالها.",
+      "context": "Explanation of what resetting the local encrypted vault clears",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "settings.vault.reset_done": {
+      "message": "تمت إعادة تعيين الخزنة. أعد إدخال مفاتيح API.",
+      "context": "Toast shown after resetting the local encrypted vault succeeds",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "shell.close": {
@@ -13081,7 +13236,7 @@
       "placeholders": {}
     },
     "voice.dictate.local_model_required": {
-      "message": "نزّل نموذج تحويل الكلام دون اتصال من الإعدادات > النماذج الافتراضية > تحويل الكلام إلى نص، أو أضف مزوداً خارجياً.",
+      "message": "نزّل نموذج تحويل الكلام دون اتصال من الإعدادات > النماذج الافتراضية > تحويل الكلام إلى نص دون اتصال، أو أضف مزوداً خارجياً.",
       "context": "Guidance toast when desktop dictation is triggered with no external STT provider and no downloaded local model",
       "tone": "calm_editorial",
       "max_chars": 180,

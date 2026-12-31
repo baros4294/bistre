@@ -1290,6 +1290,20 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "chat.compact_done": {
+      "message": "Conversation shortened.",
+      "context": "Toast shown after shortening earlier conversation history into a summary node",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.compact_noop": {
+      "message": "Conversation is already short enough.",
+      "context": "Toast shown when shortening is requested on a conversation that is already short",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "chat.compacted_title": {
       "message": "Context summary",
       "context": "Header on a reversible compaction summary node",
@@ -4007,6 +4021,30 @@
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
+    },
+    "composer.slash.setting_updated": {
+      "message": "Updated {setting}.",
+      "context": "Toast confirmation when a slash setting command updates a preference",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "setting": {
+          "type": "string",
+          "example": "theme"
+        }
+      }
+    },
+    "composer.slash.setting_usage": {
+      "message": "Usage: {verb} <value>",
+      "context": "Diagnostic usage hint when a slash setting command is missing its value argument",
+      "tone": "diagnostic",
+      "max_chars": 48,
+      "placeholders": {
+        "verb": {
+          "type": "string",
+          "example": "/theme"
+        }
+      }
     },
     "composer.slash_title": {
       "message": "Commands",
@@ -7893,6 +7931,13 @@
       "max_chars": 72,
       "placeholders": {}
     },
+    "settings.default_models.context_heading": {
+      "message": "Conversation history",
+      "context": "Settings > Default models: heading for conversation history and compaction controls",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.default_models.follow_global": {
       "message": "Follow global choice",
       "context": "Toggle to inherit global default model",
@@ -8389,6 +8434,34 @@
       "context": "Search input placeholder inside the Settings interface language dropdown",
       "tone": "calm_editorial",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.local_stt.load_error": {
+      "message": "Could not load offline speech models.",
+      "context": "Error message when offline speech-to-text model status fails to load",
+      "tone": "diagnostic",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.local_stt.loading": {
+      "message": "Loading offline speech models...",
+      "context": "Loading indicator label while querying offline speech-to-text models",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.local_stt.open_settings": {
+      "message": "Open Offline speech to text",
+      "context": "Action button jumping directly to Offline speech to text settings",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.local_stt.unavailable": {
+      "message": "Offline speech models are unavailable on this device.",
+      "context": "Status message when offline speech-to-text models are unavailable on this platform",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "settings.model.capabilities_label": {
@@ -9531,6 +9604,60 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.safety.export_copied": {
+      "message": "Spend ledger copied ({format}).",
+      "context": "Toast shown after copying the exported wallet spend ledger to the clipboard",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {
+        "format": {
+          "type": "string",
+          "example": "CSV"
+        }
+      }
+    },
+    "settings.safety.export_csv": {
+      "message": "Export CSV",
+      "context": "Action button exporting the 30-day wallet spend ledger as CSV",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.export_json": {
+      "message": "Export JSON",
+      "context": "Action button exporting the 30-day wallet spend ledger as JSON",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.spend_breakdown_heading": {
+      "message": "30-day spend breakdown",
+      "context": "Settings > Safety: heading for the 30-day settled wallet spend breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.safety.spend_by_model": {
+      "message": "By model",
+      "context": "Subheading for settled spend grouped by model in the 30-day breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.safety.spend_by_provider": {
+      "message": "By provider",
+      "context": "Subheading for settled spend grouped by provider in the 30-day breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.safety.spend_empty": {
+      "message": "No spend recorded in the last 30 days.",
+      "context": "Empty state message when no settled spend was recorded in the last 30 days",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.search.empty": {
       "message": "No settings match.",
       "context": "Shown when the settings search finds nothing",
@@ -10357,6 +10484,34 @@
       "context": "Primary action button in top update banner",
       "tone": "calm_editorial",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "settings.vault.reset_action": {
+      "message": "Reset vault",
+      "context": "Button initiating local encrypted vault reset for recovery",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.vault.reset_confirm": {
+      "message": "Confirm reset vault",
+      "context": "Second-step confirmation button committing a local vault reset",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.vault.reset_desc": {
+      "message": "Clears stored API keys so you can re-enter them.",
+      "context": "Explanation of what resetting the local encrypted vault clears",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "settings.vault.reset_done": {
+      "message": "Vault reset. Re-enter your API keys.",
+      "context": "Toast shown after resetting the local encrypted vault succeeds",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "shell.close": {
@@ -13081,7 +13236,7 @@
       "placeholders": {}
     },
     "voice.dictate.local_model_required": {
-      "message": "Download an offline speech-to-text model in Settings > Default models > Speech to text, or configure an external provider.",
+      "message": "Download an offline speech-to-text model in Settings > Default models > Offline speech to text, or configure an external provider.",
       "context": "Guidance toast when desktop dictation is triggered with no external STT provider and no downloaded local model",
       "tone": "calm_editorial",
       "max_chars": 180,

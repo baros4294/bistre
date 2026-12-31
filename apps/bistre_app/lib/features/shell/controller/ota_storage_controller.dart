@@ -158,4 +158,41 @@ class OtaStorageController {
     _folio.showToast(L10nKey.toastStorageCleaned);
     return freed;
   });
+
+  Future<List<WalletUsageBucket>> walletUsageByPurpose({
+    required int sinceUnixMs,
+  }) => _folio.guardOr(
+    const <WalletUsageBucket>[],
+    () => _gw.walletUsageByPurpose(sinceUnixMs: sinceUnixMs),
+  );
+
+  Future<WalletSpendBreakdown> walletSpendBreakdown({
+    required int sinceUnixMs,
+  }) => _folio.guardOr(
+    WalletSpendBreakdown.empty,
+    () => _gw.walletSpendBreakdown(sinceUnixMs: sinceUnixMs),
+  );
+
+  Future<String?> exportWalletLedger({
+    required int sinceUnixMs,
+    required String format,
+  }) => _folio.guardNullable(
+    () => _gw.exportWalletLedger(sinceUnixMs: sinceUnixMs, format: format),
+  );
+
+  Future<bool> resetVault() => _folio.guardBool(() async {
+    await _gw.resetVault(confirm: true);
+    if (_ses.disposed) return;
+    final (providers, health) = await (
+      _gw.listProviders(),
+      _gw.getHealth(),
+    ).wait;
+    if (_ses.disposed) return;
+    _cat.providers = providers;
+    _cat.providerKeysRevision++;
+    _ses.health = health;
+    if (_prefs.settingsOpen) _folio.clearSettingsDiagnostic();
+    _folio.showToast(L10nKey.settingsVaultResetDone);
+    _folio.notify(StoreMask.providerSync);
+  });
 }

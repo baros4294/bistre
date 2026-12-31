@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'wire_map_helpers.dart';
+
 String _s(Map<String, Object?> m, String k) => m[k] as String? ?? '';
 int _i(Map<String, Object?> m, String k) => (m[k] as num?)?.toInt() ?? 0;
 bool _b(Map<String, Object?> m, String k, [bool d = false]) =>
@@ -216,3 +218,102 @@ class TurnUsageSummary {
     );
   }
 }
+
+/// One settled spend bucket grouped by model, provider, or spend purpose.
+class WalletUsageBucket {
+  const WalletUsageBucket({
+    required this.key,
+    this.requests = 0,
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.costMicros = 0,
+  });
+
+  final String key;
+  final int requests, inputTokens, outputTokens, costMicros;
+
+  static WalletUsageBucket fromWireMap(Map<String, Object?> m) =>
+      WalletUsageBucket(
+        key: wireStr(m['key'], wireStr(m['purpose'])),
+        requests: wireInt(m['requests']),
+        inputTokens: wireInt(m['input_tokens']),
+        outputTokens: wireInt(m['output_tokens']),
+        costMicros: wireInt(m['cost']),
+      );
+}
+
+/// Settled spend and token totals for one UTC calendar day (`YYYY-MM-DD`).
+class WalletDailyUsage {
+  const WalletDailyUsage({
+    required this.dayUtc,
+    this.requests = 0,
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.costMicros = 0,
+  });
+
+  final String dayUtc;
+  final int requests, inputTokens, outputTokens, costMicros;
+
+  static WalletDailyUsage fromWireMap(Map<String, Object?> m) =>
+      WalletDailyUsage(
+        dayUtc: wireStr(m['day_utc']),
+        requests: wireInt(m['requests']),
+        inputTokens: wireInt(m['input_tokens']),
+        outputTokens: wireInt(m['output_tokens']),
+        costMicros: wireInt(m['cost']),
+      );
+}
+
+/// Unified settled spend breakdown across models, providers, purposes, and UTC days.
+class WalletSpendBreakdown {
+  const WalletSpendBreakdown({
+    this.totalRequests = 0,
+    this.totalInputTokens = 0,
+    this.totalOutputTokens = 0,
+    this.totalCostMicros = 0,
+    this.byModel = const <WalletUsageBucket>[],
+    this.byProvider = const <WalletUsageBucket>[],
+    this.byPurpose = const <WalletUsageBucket>[],
+    this.byDay = const <WalletDailyUsage>[],
+  });
+
+  static const WalletSpendBreakdown empty = WalletSpendBreakdown();
+
+  final int totalRequests, totalInputTokens, totalOutputTokens, totalCostMicros;
+  final List<WalletUsageBucket> byModel, byProvider, byPurpose;
+  final List<WalletDailyUsage> byDay;
+
+  bool get isEmpty =>
+      totalRequests == 0 &&
+      byModel.isEmpty &&
+      byProvider.isEmpty &&
+      byPurpose.isEmpty;
+
+  static WalletSpendBreakdown fromWireMap(Map<String, Object?> m) =>
+      WalletSpendBreakdown(
+        totalRequests: wireInt(m['total_requests']),
+        totalInputTokens: wireInt(m['total_input_tokens']),
+        totalOutputTokens: wireInt(m['total_output_tokens']),
+        totalCostMicros: wireInt(m['total_cost']),
+        byModel: decodeWalletUsageBuckets(m['by_model']),
+        byProvider: decodeWalletUsageBuckets(m['by_provider']),
+        byPurpose: decodeWalletUsageBuckets(m['by_purpose']),
+        byDay: _decodeDailyUsage(m['by_day']),
+      );
+}
+
+/// Decodes a wire JSON list of spend buckets (`SpendBreakdownRow` or `PurposeUsage`).
+List<WalletUsageBucket> decodeWalletUsageBuckets(Object? raw) => raw is List
+    ? List<WalletUsageBucket>.unmodifiable(<WalletUsageBucket>[
+        for (final item in raw)
+          if (item is Map<String, Object?>) WalletUsageBucket.fromWireMap(item),
+      ])
+    : const <WalletUsageBucket>[];
+
+List<WalletDailyUsage> _decodeDailyUsage(Object? raw) => raw is List
+    ? List<WalletDailyUsage>.unmodifiable(<WalletDailyUsage>[
+        for (final item in raw)
+          if (item is Map<String, Object?>) WalletDailyUsage.fromWireMap(item),
+      ])
+    : const <WalletDailyUsage>[];

@@ -80,9 +80,9 @@ Bistre uses a quiet reading and workspace sheet separated by tonal steps, whites
 - Ban horizontal item rows or `Chip` picker bars for extensible collections (`bistre_forbid_horizontal_extensible_chips`). Reserve `BistreSegmentedControl` strictly for fixed 2-3 item closed enums (Light/Dark, Act/Plan, HTTP/Stdio, Bearer/OAuth, Work/Files, Diff modes).
 - Allow only the 4 built-in providers (`OpenRouter`, `OpenAI`, `Anthropic`, `Google`) as presets; forbid extra hardcoded provider URLs in Flutter `lib/` (`bistre_forbid_hardcoded_presets_and_templates`) and extra presets or canned prompt templates in Rust (`no-extra-provider-presets`).
 
-## 5. 10 Ink Primitives
+## 5. 9 Ink Primitives
 
-All screens compose from 10 primitives under `apps/bistre_app/lib/design/primitives/` re-exported by `apps/bistre_app/lib/design/primitives/ink_primitives.dart`: `BistreScaffold`, `FolioSurface`, `InkText`, `EngravedButton`, `WaxSealBadge`, `QuillInput`, `FolioDivider`, `InkChip`, `FolioOverlay`, and `EngravedIcon`.
+All screens compose from 9 primitives under `apps/bistre_app/lib/design/primitives/` re-exported by `apps/bistre_app/lib/design/primitives/ink_primitives.dart`: `BistreScaffold`, `FolioSurface`, `InkText`, `EngravedButton`, `QuillInput`, `FolioDivider`, `InkChip`, `FolioOverlay`, and `EngravedIcon`.
 
 ## 6. Surface Contracts
 

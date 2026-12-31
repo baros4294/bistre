@@ -4,7 +4,13 @@ import 'dart:typed_data';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/bridge/engine_event_decoder.dart';
 import 'package:bistre_app/bridge/record_bin.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/fake_context.dart' show kTestChatModel;
+import '../support/gallery_gateway.dart';
+import '../support/recording_stub_gateway.dart';
 
 class _BinWriter {
   final BytesBuilder _b = BytesBuilder(copy: false);
@@ -353,4 +359,101 @@ void main() {
     expect(powerEv, isA<PowerStatusChangedEvent>());
     expect((powerEv as PowerStatusChangedEvent).payloadJson, '{}');
   });
+
+  test('WalletSpendBreakdown decodes Rust wire shape cleanly', () {
+    expect(WalletSpendBreakdown.empty.isEmpty, isTrue);
+    final breakdown = WalletSpendBreakdown.fromWireMap(<String, Object?>{
+      'total_requests': 5,
+      'total_input_tokens': 1200,
+      'total_output_tokens': 300,
+      'total_cost': 4200,
+      'by_model': <Object?>[
+        <String, Object?>{
+          'key': kTestChatModel,
+          'requests': 5,
+          'input_tokens': 1200,
+          'output_tokens': 300,
+          'cost': 4200,
+        },
+      ],
+      'by_provider': <Object?>[
+        <String, Object?>{
+          'key': 'openai',
+          'requests': 5,
+          'input_tokens': 1200,
+          'output_tokens': 300,
+          'cost': 4200,
+        },
+      ],
+      'by_purpose': <Object?>[
+        <String, Object?>{
+          'purpose': 'chat',
+          'requests': 5,
+          'input_tokens': 1200,
+          'output_tokens': 300,
+          'cost': 4200,
+        },
+      ],
+      'by_day': <Object?>[
+        <String, Object?>{
+          'day_utc': '2026-03-14',
+          'requests': 5,
+          'input_tokens': 1200,
+          'output_tokens': 300,
+          'cost': 4200,
+        },
+      ],
+    });
+    expect(breakdown.isEmpty, isFalse);
+    expect(
+      (
+        breakdown.totalRequests,
+        breakdown.totalInputTokens,
+        breakdown.totalOutputTokens,
+        breakdown.totalCostMicros,
+      ),
+      (5, 1200, 300, 4200),
+    );
+    expect(breakdown.byModel.single.key, kTestChatModel);
+    expect(breakdown.byProvider.single.key, 'openai');
+    expect(breakdown.byPurpose.single.key, 'chat');
+    expect(
+      (breakdown.byDay.single.dayUtc, breakdown.byDay.single.costMicros),
+      ('2026-03-14', 4200),
+    );
+  });
+
+  test(
+    'FolioController exposes wallet breakdown, export, and resetVault',
+    () async {
+      final gallery = GalleryGateway(connected: true);
+      final galleryCtrl = FolioController(
+        gateway: gallery,
+        defaultThreadTitle: 'New chat',
+      );
+      addTearDown(galleryCtrl.dispose);
+      final spend = await galleryCtrl.walletSpendBreakdown(sinceUnixMs: 0);
+      expect(spend.totalRequests, 48);
+      expect(spend.byModel.first.key, kTestChatModel);
+      final purpose = await galleryCtrl.walletUsageByPurpose(sinceUnixMs: 0);
+      expect(purpose.first.key, 'chat');
+      final csv = await galleryCtrl.exportWalletLedger(
+        sinceUnixMs: 0,
+        format: 'csv',
+      );
+      expect(csv, startsWith('id,created_at_ms,day_utc,'));
+
+      final stub = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(
+        gateway: stub,
+        defaultThreadTitle: 'New chat',
+      );
+      addTearDown(ctrl.dispose);
+      final revBefore = ctrl.catalog.providerKeysRevision;
+      expect(await ctrl.resetVault(), isTrue);
+      expect(ctrl.catalog.providerKeysRevision, revBefore + 1);
+      expect(ctrl.providers.every((p) => !p.hasApiKey), isTrue);
+      expect(ctrl.toastKey, L10nKey.settingsVaultResetDone);
+    },
+  );
 }

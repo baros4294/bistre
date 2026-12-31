@@ -4,6 +4,7 @@ import 'engine_harness_records.dart';
 import 'engine_local_stt_records.dart';
 import 'engine_records.dart';
 import 'engine_thread_gateway.dart';
+import 'engine_usage.dart';
 import 'vault_rpc_mixin.dart';
 
 export 'engine_render_projection.dart';
@@ -165,6 +166,14 @@ abstract interface class EngineCatalogGateway
   Future<bool> cancelDataWipe();
   Future<bool> dataWipePending();
   Future<int> getWalletDailySpendMicros();
+  Future<List<WalletUsageBucket>> walletUsageByPurpose({
+    required int sinceUnixMs,
+  });
+  Future<WalletSpendBreakdown> walletSpendBreakdown({required int sinceUnixMs});
+  Future<String> exportWalletLedger({
+    required int sinceUnixMs,
+    required String format,
+  });
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride});
   Future<String> stageUpdate(String expectedVersion);
   Future<String> reinstallUpdate(String expectedVersion);

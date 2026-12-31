@@ -1,4 +1,4 @@
-/// Thin barrel re-exporting Bistre's 10 Ink primitives and companion helpers.
+/// Thin barrel re-exporting Bistre's 9 Ink primitives and companion helpers.
 export '../controls/bistre_interactive.dart' show joinSemanticsLabel;
 export 'bistre_keycap.dart'
     show
@@ -28,4 +28,3 @@ export 'quill_input_helpers.dart'
         QuillSelectionGestureDetectorBuilder,
         isImeComposing,
         isPrimaryFocusImeComposing;
-export 'wax_seal_badge.dart' show WaxSealBadge, WaxSealStatus;
