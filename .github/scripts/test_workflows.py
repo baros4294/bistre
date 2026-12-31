@@ -1125,6 +1125,107 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertIn("--workspace --exclude bistre-tool", win_rust_runs)
         self.assertIn("-p bistre-tool", win_rust_runs)
 
+    def test_shared_rust_cache_key_linux_linker_parity(self) -> None:
+        setup_rust_path = SCRIPTS_DIR.parent / "actions" / "setup-rust" / "action.yml"
+        setup_rust_text = setup_rust_path.read_text(encoding="utf-8")
+        setup_rust = yaml.safe_load(setup_rust_text)
+        inputs = setup_rust.get("inputs") or {}
+        self.assertIn("linux-linker", inputs)
+        self.assertEqual(str(inputs["linux-linker"].get("default") or ""), "")
+        self.assertIn("mold-debs-v1-${{ runner.os }}-ubuntu-24.04", setup_rust_text)
+        self.assertIn('ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold', setup_rust_text)
+        self.assertIn(
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold",
+            setup_rust_text,
+        )
+        self.assertIn("GITHUB_ENV", setup_rust_text)
+
+        env_var = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS"
+        inline_re = re.compile(rf'{env_var}=(?:"([^"]*)"|\'([^\']*)\'|([^\s\\]+))')
+        shared_key_configs: dict[str, list[tuple[str, str, tuple[str, ...]]]] = {}
+        shared_key_writers: dict[str, set[str]] = {}
+
+        for wf_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
+            doc = yaml.safe_load(wf_path.read_text(encoding="utf-8")) or {}
+            wf_env = doc.get("env") or {}
+            for job_id, job in (doc.get("jobs") or {}).items():
+                runs_on = str(job.get("runs-on") or "")
+                if "ubuntu" not in runs_on.lower():
+                    continue
+                job_env = job.get("env") or {}
+                steps = job.get("steps") or []
+                explicit_flags: list[str] = []
+                if env_var in wf_env:
+                    explicit_flags.append(str(wf_env[env_var]).strip())
+                if env_var in job_env:
+                    explicit_flags.append(str(job_env[env_var]).strip())
+                for step in steps:
+                    step_env = step.get("env") or {}
+                    if env_var in step_env:
+                        explicit_flags.append(str(step_env[env_var]).strip())
+                    run_text = str(step.get("run") or "")
+                    for match in inline_re.finditer(run_text):
+                        val = next(g for g in match.groups() if g is not None)
+                        explicit_flags.append(val.strip())
+
+                for step in steps:
+                    uses = str(step.get("uses") or "")
+                    if not uses.endswith("/setup-rust"):
+                        continue
+                    with_cfg = step.get("with") or {}
+                    shared_key = str(with_cfg.get("cache-shared-key") or "").strip()
+                    if not shared_key:
+                        continue
+                    linux_linker = str(with_cfg.get("linux-linker") or "").strip()
+                    label = f"{wf_path.name}:{job_id}"
+                    shared_key_configs.setdefault(shared_key, []).append(
+                        (label, linux_linker, tuple(sorted(set(explicit_flags))))
+                    )
+                    if str(with_cfg.get("cache-save-if") or "false").lower() != "false":
+                        shared_key_writers.setdefault(shared_key, set()).add(label)
+
+        for shared_key, entries in shared_key_configs.items():
+            if len(entries) < 2:
+                continue
+            unique_cfgs = {(linker, flags) for _, linker, flags in entries}
+            self.assertEqual(
+                len(unique_cfgs),
+                1,
+                f"jobs sharing cache-shared-key '{shared_key}' use mismatched Linux linker configs: {entries}",
+            )
+
+        release_ci_key = "rust-linux-ci-release-v1-ubuntu-24.04"
+        release_entries = shared_key_configs.get(release_ci_key) or []
+        self.assertEqual(
+            {label for label, _, _ in release_entries},
+            {
+                "ci.yml:linux-flutter-test",
+                "ci.yml:linux-desktop",
+                "publish-demo-assets.yml:prepare-ffi",
+                "sync-goldens.yml:render-goldens",
+            },
+        )
+        for label, linker, flags in release_entries:
+            self.assertEqual(linker, "mold", f"{label} must pass linux-linker: mold")
+            self.assertEqual(flags, (), f"{label} must not override {env_var}: {flags}")
+        self.assertEqual(shared_key_writers.get(release_ci_key), {"ci.yml:linux-desktop"})
+
+        ci = yaml.safe_load((WORKFLOWS_DIR / "ci.yml").read_text(encoding="utf-8"))
+        linux_desktop_runs = "\n".join(
+            str(s.get("run") or "") for s in (ci["jobs"]["linux-desktop"].get("steps") or [])
+        )
+        self.assertIn("liblzma-dev lld", linux_desktop_runs)
+        self.assertIn("env -u RUSTFLAGS", linux_desktop_runs)
+
+        for wf_name, job_id in (
+            ("publish-demo-assets.yml", "prepare-ffi"),
+            ("sync-goldens.yml", "render-goldens"),
+        ):
+            wf_doc = yaml.safe_load((WORKFLOWS_DIR / wf_name).read_text(encoding="utf-8"))
+            job_dump = yaml.safe_dump(wf_doc["jobs"][job_id])
+            self.assertNotIn("mold-debs-v1-", job_dump, f"{wf_name}:{job_id} should not duplicate mold apt cache")
+            self.assertNotIn("apt-cached", job_dump, f"{wf_name}:{job_id} should delegate mold install to setup-rust")
+
     def test_prefer_windows_bsdtar_script(self) -> None:
         bash = _bash()
         script = SCRIPTS_DIR / "prefer-windows-bsdtar.sh"
