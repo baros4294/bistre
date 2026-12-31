@@ -6,15 +6,15 @@ use bistre_protocol::{
     ActionItemInput, ActionQueryRequest, ActionSourceKind, ActionTriggerKind, AppSettings,
     BranchCompareRequest, BranchSiblingInput, NodeRecord, NodeRole, RenderProjectionInput,
     RenderProjectionRequest, SettingId, SettingMutation, SettingMutationResult, SettingValue,
-    UiPrefsRecord, apply_setting_mutation_in_memory, decode_action_query_request,
-    decode_action_stream_projection, decode_action_trigger_route, decode_branch_compare_frame,
-    decode_branch_compare_request, decode_diff_display_frame, decode_render_projection,
-    decode_setting_mutation_result, decode_settings_projection, encode_action_query_request,
-    encode_action_stream_projection, encode_action_trigger_route, encode_branch_compare_frame,
-    encode_branch_compare_request, encode_diff_display_frame, encode_render_projection,
-    encode_setting_mutation_result, encode_settings_projection, parse_action_trigger,
-    project_branch_compare, project_diff_frame, project_settings, project_thread_render_rows,
-    query_action_stream,
+    TrustPreset, UiPrefsRecord, UnattendedPolicy, apply_setting_mutation_in_memory,
+    decode_action_query_request, decode_action_stream_projection, decode_action_trigger_route,
+    decode_branch_compare_frame, decode_branch_compare_request, decode_diff_display_frame,
+    decode_render_projection, decode_setting_mutation_result, decode_settings_projection,
+    encode_action_query_request, encode_action_stream_projection, encode_action_trigger_route,
+    encode_branch_compare_frame, encode_branch_compare_request, encode_diff_display_frame,
+    encode_render_projection, encode_setting_mutation_result, encode_settings_projection,
+    parse_action_trigger, project_branch_compare, project_diff_frame, project_settings,
+    project_thread_render_rows, query_action_stream,
 };
 
 #[cfg(feature = "markdown")]
@@ -135,7 +135,11 @@ fn settings_projection_mutation_binary_roundtrip() -> Result<(), Box<dyn std::er
     assert_eq!(decoded_proj, proj);
     assert_ne!(decoded_proj.sections.len(), 0);
 
-    let mut next_settings = settings.clone();
+    let mut next_settings = AppSettings {
+        trust_preset: TrustPreset::GuidedCraft,
+        unattended_policy: UnattendedPolicy::SandboxWorktreeAuto,
+        ..settings
+    };
     let mut next_ui = ui_prefs.clone();
     apply_setting_mutation_in_memory(
         &mut next_settings,
@@ -147,13 +151,23 @@ fn settings_projection_mutation_binary_roundtrip() -> Result<(), Box<dyn std::er
     )?;
     let next_proj = project_settings(&next_settings, &next_ui);
     let res = SettingMutationResult {
-        settings: next_settings,
+        settings: next_settings.clone(),
         ui_prefs_json: serde_json::to_string(&next_ui)?,
         projection: next_proj,
     };
-    let decoded_res = decode_setting_mutation_result(&encode_setting_mutation_result(&res)?)?;
+    let encoded_settings = bistre_protocol::encode_settings(&next_settings)?;
+    let encoded_res = encode_setting_mutation_result(&res)?;
+    assert_eq!(
+        encoded_res.get(1..1 + encoded_settings.len()),
+        Some(encoded_settings.as_slice())
+    );
+    let decoded_res = decode_setting_mutation_result(&encoded_res)?;
     assert_eq!(decoded_res, res);
-    assert_eq!(decoded_res.settings.theme, res.settings.theme);
+    assert_eq!(decoded_res.settings.trust_preset, TrustPreset::GuidedCraft);
+    assert_eq!(
+        decoded_res.settings.unattended_policy,
+        UnattendedPolicy::SandboxWorktreeAuto
+    );
     Ok(())
 }
 
@@ -463,39 +477,39 @@ fn binary_settings_ipc_reject_invalid_enum_wire_values() -> Result<(), Box<dyn s
         .ok_or("presentation byte index out of bounds")? = 99;
     assert!(decode_settings_projection(&bad_pres).is_err());
 
-    // 3. Invalid TrustPreset and UnattendedPolicy wire strings in SettingMutationResult must fail closed.
+    // 3. Invalid TrustPreset and UnattendedPolicy wire u8 tags in SettingMutationResult must fail closed.
     let mut_res = SettingMutationResult {
         settings: AppSettings {
+            locale: "en-US".to_owned(),
             trust_preset: TrustPreset::Strict,
             unattended_policy: UnattendedPolicy::PauseAndNotify,
+            reasoning_effort: "medium".to_owned(),
             ..AppSettings::default()
         },
         ui_prefs_json: "{}".to_owned(),
         projection: proj,
     };
     let encoded_mut = encode_setting_mutation_result(&mut_res)?;
-    let strict_needle = b"strict";
-    let strict_pos = encoded_mut
-        .windows(strict_needle.len())
-        .position(|w| w == strict_needle)
-        .ok_or("strict needle not found")?;
+    let locale_needle = [5_u8, 0, 0, 0, b'e', b'n', b'-', b'U', b'S'];
+    let locale_pos = encoded_mut
+        .windows(locale_needle.len())
+        .position(|w| w == locale_needle)
+        .ok_or("locale needle not found")?;
     let mut bad_trust = encoded_mut.clone();
-    bad_trust
-        .get_mut(strict_pos..strict_pos + strict_needle.len())
-        .ok_or("trust slice out of bounds")?
-        .copy_from_slice(b"bogus!");
+    *bad_trust
+        .get_mut(locale_pos + locale_needle.len())
+        .ok_or("trust tag index out of bounds")? = 99;
     assert!(decode_setting_mutation_result(&bad_trust).is_err());
 
-    let policy_needle = b"pause_and_notify";
-    let policy_pos = encoded_mut
-        .windows(policy_needle.len())
-        .position(|w| w == policy_needle)
-        .ok_or("policy needle not found")?;
+    let effort_needle = [6_u8, 0, 0, 0, b'm', b'e', b'd', b'i', b'u', b'm'];
+    let effort_pos = encoded_mut
+        .windows(effort_needle.len())
+        .position(|w| w == effort_needle)
+        .ok_or("reasoning_effort needle not found")?;
     let mut bad_policy = encoded_mut;
-    bad_policy
-        .get_mut(policy_pos..policy_pos + policy_needle.len())
-        .ok_or("policy slice out of bounds")?
-        .copy_from_slice(b"invalid_policy!!");
+    *bad_policy
+        .get_mut(effort_pos - 1)
+        .ok_or("policy tag index out of bounds")? = 99;
     assert!(decode_setting_mutation_result(&bad_policy).is_err());
 
     // 4. Invalid ToolRiskTier byte in DaemonEventFrame ToolExecutionUpdated must fail closed.

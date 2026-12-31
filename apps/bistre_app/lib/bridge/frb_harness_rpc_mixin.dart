@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import '../platform/vault_key_contract.dart';
 import 'api.dart' as ffi_api;
 import 'engine_catalog_rpc.dart' show frbRpcBin;
@@ -155,9 +153,6 @@ mixin FrbHarnessRpcMixin {
     String threadId, {
     int limit = 50,
   }) => frbRpcBin('list_checkpoints', decodeCheckpointsBin, [threadId, limit]);
-
-  Future<Uint8List?> getCheckpointBlob(String checkpointId) =>
-      ffi_api.getCheckpointBlob(checkpointId: checkpointId);
 
   Future<void> setMcpToken({required String serverId, required String token}) =>
       frbRpcJson('set_mcp_token', [serverId, token]);

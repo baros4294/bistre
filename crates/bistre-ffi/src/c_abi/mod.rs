@@ -19,9 +19,8 @@ use std::pin::Pin;
 use std::ptr;
 
 pub use self::audio::{
-    bistre_audio_list_devices, bistre_audio_play_wav_bytes, bistre_audio_probe,
-    bistre_audio_set_volume, bistre_audio_start_mic_capture, bistre_audio_stop_mic_capture,
-    bistre_audio_stop_playback,
+    bistre_audio_list_devices, bistre_audio_play_wav_bytes, bistre_audio_set_volume,
+    bistre_audio_start_mic_capture, bistre_audio_stop_mic_capture, bistre_audio_stop_playback,
 };
 pub use self::linux_host::{bistre_linux_clipboard_attachments, bistre_linux_host_call};
 pub use self::projections::{
@@ -33,8 +32,8 @@ pub use self::projections::{
     bistre_stream_projector_reset,
 };
 pub use self::runtime::{
-    bistre_default_title_prompt, bistre_get_checkpoint_blob, bistre_init_and_boot_snapshot_bin,
-    bistre_init_runtime, bistre_prewarm_boot_snapshot, bistre_provider_dialect_descriptors_bin,
+    bistre_default_title_prompt, bistre_init_and_boot_snapshot_bin, bistre_init_runtime,
+    bistre_prewarm_boot_snapshot, bistre_provider_dialect_descriptors_bin,
     bistre_provider_presets_bin, bistre_reclaim_idle_memory, bistre_reconnect_event_stream,
     bistre_resolve_provider_endpoint_bin, bistre_rpc_call, bistre_rpc_call_bin,
     bistre_shutdown_runtime, bistre_subscribe_events, bistre_synthesize_speech,

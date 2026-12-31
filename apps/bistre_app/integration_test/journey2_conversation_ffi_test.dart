@@ -36,15 +36,13 @@ _bootJourney2App(WidgetTester tester, {required String prefix}) async {
     iconSlug: 'ollama',
     customIconPath: '',
   );
-  await gateway.saveSettings(
-    EngineSettings(
-      theme: 'warm_sepia',
-      trustPreset: 'strict',
-      walletDailyCeilingMicros: null,
-      fontSizePx: 16,
-      lineHeightBps: 16500,
-      activeProviderId: provider.id,
-      activeModelId: 'loopback-j2-model',
+  await gateway.applySettingMutation(
+    EngineSettingMutation.textValue('active_provider_id', provider.id),
+  );
+  await gateway.applySettingMutation(
+    const EngineSettingMutation.textValue(
+      'active_model_id',
+      'loopback-j2-model',
     ),
   );
 

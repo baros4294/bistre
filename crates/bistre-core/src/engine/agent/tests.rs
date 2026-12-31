@@ -1204,7 +1204,7 @@ async fn stop_previous_run_cancels_parked_runs_fails_unfinished_intents()
             .create_agent_run(crate::CreateAgentRunParams {
                 thread_id: thread.id.clone(),
                 parent_run_id: None,
-                root_node_id: Some(user.id),
+                root_node_id: Some(user.id.clone()),
                 mode: bistre_protocol::ThreadMode::Act,
                 max_steps: 4,
                 unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
@@ -1252,7 +1252,7 @@ async fn stop_previous_run_cancels_parked_runs_fails_unfinished_intents()
             },
         )?;
 
-        engine.clear_thread_messages(thread.id.clone()).await?;
+        engine.delete_from_node(thread.id.clone(), user.id).await?;
 
         let stored = engine
             .storage

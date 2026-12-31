@@ -268,7 +268,7 @@ async fn a_reply_without_usage_is_billed_from_the_estimate() -> TestResult {
             .any(|(k, _)| *k == DiagnosticKey::WalletUsageEstimated),
         "{diags:?}"
     );
-    assert!(chat.engine.wallet_spend_micros().await?.as_micros() > 0);
+    assert!(chat.engine.storage.sum_wallet_spend_micros()?.as_micros() > 0);
     drop(server.finish().await);
     Ok(())
 }

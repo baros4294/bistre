@@ -54,6 +54,13 @@ pub(super) struct SingleUsage {
     pub cost_micros: i64,
     pub cost_known: bool,
     pub usage_estimated: bool,
+    pub elapsed_ms: u64,
+    pub decode_ms: u64,
+    pub decode_tokens: u64,
+    pub decode_tokens_net: bool,
+    pub output_chunks: u64,
+    pub first_token_ms: u64,
+    pub first_visible_ms: u64,
 }
 
 pub(super) fn default_node_meta() -> ParsedNodeMeta {
@@ -166,12 +173,12 @@ pub(super) fn tool_call_summary(call: &ParsedToolCall) -> String {
 }
 
 pub(super) fn aggregate_turn_usage(items: &[SingleUsage]) -> Option<RenderTurnUsage> {
-    if items.is_empty() {
-        return None;
-    }
+    let first = items.first()?;
     let mut agg = RenderTurnUsage {
         request_count: u32::try_from(items.len()).unwrap_or(u32::MAX),
         cost_known: true,
+        first_token_ms: first.first_token_ms,
+        first_visible_ms: first.first_visible_ms,
         ..RenderTurnUsage::default()
     };
     for u in items {
@@ -187,6 +194,16 @@ pub(super) fn aggregate_turn_usage(items: &[SingleUsage]) -> Option<RenderTurnUs
         agg.cost_micros = agg.cost_micros.saturating_add(u.cost_micros);
         agg.cost_known &= u.cost_known;
         agg.usage_estimated |= u.usage_estimated;
+        agg.total_elapsed_ms = agg.total_elapsed_ms.saturating_add(u.elapsed_ms);
+        agg.total_decode_ms = agg.total_decode_ms.saturating_add(u.decode_ms);
+        let net_decode_tokens = if u.decode_tokens_net {
+            u.decode_tokens
+        } else {
+            u.decode_tokens.saturating_sub(1)
+        };
+        agg.total_decode_tokens = agg.total_decode_tokens.saturating_add(net_decode_tokens);
+        agg.total_output_chunks = agg.total_output_chunks.saturating_add(u.output_chunks);
     }
+    agg.total_decode_tokens_net = agg.total_decode_tokens > 0;
     Some(agg)
 }

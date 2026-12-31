@@ -217,8 +217,6 @@ mixin FrbThreadRpcMixin {
   Future<List<EngineNode>> listNodes(String id) => _nodes('list_nodes', [id]);
   Future<void> saveDraft(String id, String text) =>
       frbRpcJson('save_draft', [id, text]);
-  Future<String?> loadDraft(String id) =>
-      frbRpcBin('load_draft', decodeOptDraftTextBin, [id]);
 
   Future<EngineContextBreakdown> contextBreakdown(
     String threadId,
@@ -250,9 +248,6 @@ mixin FrbThreadRpcMixin {
     required String threadId,
     String? nodeId,
   }) => frbRpcOptStr('set_context_start_pin', [threadId, nodeId]);
-
-  Future<String?> getContextStartPin(String id) =>
-      frbRpcOptStr('get_context_start_pin', [id]);
 
   Future<EngineThread> generateThreadTitle(String id) =>
       _thread('generate_thread_title', [id]);

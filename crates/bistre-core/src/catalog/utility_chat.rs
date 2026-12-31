@@ -357,12 +357,6 @@ impl InProcessEngine {
         self.get_thread_goal(thread_id: String) -> Option<goal::ThreadGoal> => {
             off_worker(&self.storage, move |s| goal::load(s, &thread_id)).await
         };
-        self.set_thread_goal(thread_id: String, objective: String) -> Option<goal::ThreadGoal> => {
-            let tid = thread_id.clone();
-            let goal = off_worker(&self.storage, move |s| goal::set_objective(s, &thread_id, &objective)).await?;
-            goal::emit_goal_updated(&self.events_tx, &tid, goal.as_ref());
-            Ok(goal)
-        };
         self.raw_exchange(request_id: String) -> Option<raw_exchange::RawExchange> => {
             Ok(raw_exchange::get(&request_id))
         };

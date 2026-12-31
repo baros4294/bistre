@@ -533,11 +533,21 @@ TurnUsageSummary? _mergeUsage(List<EngineNode> nodes) {
       cached = 0,
       cacheCreate = 0,
       reason = 0,
-      cost = 0;
+      cost = 0,
+      elapsed = 0,
+      decodeMs = 0,
+      decodeTokens = 0,
+      outputChunks = 0,
+      firstTokenMs = 0,
+      firstVisibleMs = 0;
   var known = true, est = false;
   for (final n in nodes) {
     final u = n.usageMeta;
     if (u == null) continue;
+    if (reqs == 0) {
+      firstTokenMs = u.firstTokenMs;
+      firstVisibleMs = u.firstVisibleMs;
+    }
     reqs++;
     inp += u.inputTokens;
     out += u.outputTokens;
@@ -547,6 +557,12 @@ TurnUsageSummary? _mergeUsage(List<EngineNode> nodes) {
     cost += u.costMicros;
     known = known && u.costKnown;
     est = est || u.usageEstimated;
+    elapsed += u.elapsedMs;
+    decodeMs += u.decodeMs;
+    decodeTokens += u.decodeTokensNet
+        ? u.decodeTokens
+        : (u.decodeTokens > 0 ? u.decodeTokens - 1 : 0);
+    outputChunks += u.outputChunks;
   }
   if (reqs == 0) return null;
   return TurnUsageSummary(
@@ -559,13 +575,13 @@ TurnUsageSummary? _mergeUsage(List<EngineNode> nodes) {
     totalCostMicros: cost,
     allCostsKnown: known,
     anyEstimated: est,
-    totalElapsedMs: 0,
-    totalDecodeMs: 0,
-    totalDecodeTokens: 0,
-    totalDecodeTokensNet: false,
-    totalOutputChunks: 0,
-    firstTokenMs: 0,
-    firstVisibleMs: 0,
+    totalElapsedMs: elapsed,
+    totalDecodeMs: decodeMs,
+    totalDecodeTokens: decodeTokens,
+    totalDecodeTokensNet: decodeTokens > 0,
+    totalOutputChunks: outputChunks,
+    firstTokenMs: firstTokenMs,
+    firstVisibleMs: firstVisibleMs,
   );
 }
 

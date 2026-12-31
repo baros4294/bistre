@@ -153,15 +153,13 @@ void main() {
       );
       ctrl.dispose();
 
-      await gateway.saveSettings(
-        EngineSettings(
-          theme: 'warm_sepia',
-          trustPreset: 'strict',
-          walletDailyCeilingMicros: null,
-          fontSizePx: 16,
-          lineHeightBps: 16500,
-          activeProviderId: created.id,
-          activeModelId: 'journey1-chat-model',
+      await gateway.applySettingMutation(
+        EngineSettingMutation.textValue('active_provider_id', created.id),
+      );
+      await gateway.applySettingMutation(
+        const EngineSettingMutation.textValue(
+          'active_model_id',
+          'journey1-chat-model',
         ),
       );
       final thread = await gateway.createThread('First Chat', 'chat');
@@ -220,15 +218,13 @@ void main() {
       final models = await gateway.fetchProviderModels(provider.id);
       expect(models.map((m) => m.id), contains('journey1-chat-model'));
 
-      await gateway.saveSettings(
-        EngineSettings(
-          theme: 'warm_sepia',
-          trustPreset: 'strict',
-          walletDailyCeilingMicros: null,
-          fontSizePx: 16,
-          lineHeightBps: 16500,
-          activeProviderId: provider.id,
-          activeModelId: 'journey1-chat-model',
+      await gateway.applySettingMutation(
+        EngineSettingMutation.textValue('active_provider_id', provider.id),
+      );
+      await gateway.applySettingMutation(
+        const EngineSettingMutation.textValue(
+          'active_model_id',
+          'journey1-chat-model',
         ),
       );
 
@@ -310,15 +306,13 @@ void main() {
       final recovered = await gateway.fetchProviderModels(offline.id);
       expect(recovered.map((m) => m.id), contains('journey1-chat-model'));
 
-      await gateway.saveSettings(
-        EngineSettings(
-          theme: 'warm_sepia',
-          trustPreset: 'strict',
-          walletDailyCeilingMicros: null,
-          fontSizePx: 16,
-          lineHeightBps: 16500,
-          activeProviderId: offline.id,
-          activeModelId: 'journey1-chat-model',
+      await gateway.applySettingMutation(
+        EngineSettingMutation.textValue('active_provider_id', offline.id),
+      );
+      await gateway.applySettingMutation(
+        const EngineSettingMutation.textValue(
+          'active_model_id',
+          'journey1-chat-model',
         ),
       );
       final thread = await gateway.createThread('Recovered Chat', 'chat');

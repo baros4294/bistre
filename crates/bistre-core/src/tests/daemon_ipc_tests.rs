@@ -210,7 +210,7 @@ fn binary_json_rpc_dispatch_tables_are_strictly_disjoint() {
         bin_names.len(),
         "duplicate entry in BINARY_RPC_HANDLERS"
     );
-    assert_eq!(bin_set.len(), 54, "expected 54 binary-backed RPCs");
+    assert_eq!(bin_set.len(), 53, "expected 53 binary-backed RPCs");
 
     let overlap: Vec<&str> = json_names
         .iter()

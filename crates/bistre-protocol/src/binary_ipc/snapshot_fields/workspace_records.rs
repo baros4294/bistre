@@ -5,12 +5,11 @@ use serde::Serialize;
 
 use crate::{
     AppHealthSnapshot, AppSettings, AssistantRecord, DefaultModelsPrefs, MoneyMicros,
-    ProviderDialect, ProviderProfile, TrustPreset, UnattendedPolicy, is_loopback_url,
-    requires_api_key_for_endpoint,
+    ProviderDialect, ProviderProfile, is_loopback_url, requires_api_key_for_endpoint,
 };
 
 use super::super::history::{decode_thread_mode, encode_thread_mode};
-use super::super::{BinReader, BinWriter, WireErr, WireResult, parse_diagnostic_key};
+use super::super::{BinReader, BinWriter, WireResult, parse_diagnostic_key};
 use super::{
     canonical_dialect, decode_dialect, decode_trust_preset, decode_unattended_policy,
     decode_vault_state, encode_dialect, encode_trust_preset, encode_unattended_policy,
@@ -99,18 +98,10 @@ pub(crate) fn read_health(r: &mut BinReader<'_>) -> WireResult<AppHealthSnapshot
     })
 }
 
-pub(crate) fn write_settings_wire(
-    w: &mut BinWriter<'_>,
-    s: &AppSettings,
-    enums_as_str: bool,
-) -> WireResult<()> {
+pub(crate) fn write_settings_wire(w: &mut BinWriter<'_>, s: &AppSettings) -> WireResult<()> {
     w.str(&s.theme)?;
     w.str(&s.locale)?;
-    if enums_as_str {
-        w.str(s.trust_preset.as_str())?;
-    } else {
-        w.write_u8(encode_trust_preset(s.trust_preset));
-    }
+    w.write_u8(encode_trust_preset(s.trust_preset));
     w.write_opt_i64(s.wallet_daily_ceiling_micros.map(MoneyMicros::as_micros));
     w.write_bool(s.provider_stateless_default);
     w.write_u32(s.font_size_px);
@@ -136,11 +127,7 @@ pub(crate) fn write_settings_wire(
     w.write_bool(s.keep_awake_while_running);
     w.write_bool(s.windows_keep_awake_on_battery);
     w.write_bool(s.daemon_keep_alive_when_active);
-    if enums_as_str {
-        w.str(s.unattended_policy.as_str())?;
-    } else {
-        w.write_u8(encode_unattended_policy(s.unattended_policy));
-    }
+    w.write_u8(encode_unattended_policy(s.unattended_policy));
     w.str(&s.reasoning_effort)?;
     w.write_bool(s.termux_bridge_enabled);
     w.str(&s.code_wrap_mode)?;
@@ -155,17 +142,10 @@ pub(crate) fn write_settings_wire(
     w.str(&s.local_stt_model_id)
 }
 
-pub(crate) fn read_settings_wire(
-    r: &mut BinReader<'_>,
-    enums_as_str: bool,
-) -> WireResult<AppSettings> {
+pub(crate) fn read_settings_wire(r: &mut BinReader<'_>) -> WireResult<AppSettings> {
     let theme = r.string()?;
     let locale = r.string()?;
-    let trust_preset = if enums_as_str {
-        TrustPreset::try_from(r.str()?).map_err(|_| WireErr)?
-    } else {
-        decode_trust_preset(r.u8()?)?
-    };
+    let trust_preset = decode_trust_preset(r.u8()?)?;
     let wallet_daily_ceiling_micros = r.opt_i64()?.map(MoneyMicros::from_micros);
     let provider_stateless_default = r.bool()?;
     let font_size_px = r.u32()?;
@@ -191,11 +171,7 @@ pub(crate) fn read_settings_wire(
     let keep_awake_while_running = r.bool()?;
     let windows_keep_awake_on_battery = r.bool()?;
     let daemon_keep_alive_when_active = r.bool()?;
-    let unattended_policy = if enums_as_str {
-        UnattendedPolicy::try_from(r.str()?).map_err(|_| WireErr)?
-    } else {
-        decode_unattended_policy(r.u8()?)?
-    };
+    let unattended_policy = decode_unattended_policy(r.u8()?)?;
     Ok(AppSettings {
         theme,
         locale,
@@ -242,11 +218,11 @@ pub(crate) fn read_settings_wire(
 }
 
 pub(crate) fn write_settings(w: &mut BinWriter<'_>, s: &AppSettings) -> WireResult<()> {
-    write_settings_wire(w, s, false)
+    write_settings_wire(w, s)
 }
 
 pub(crate) fn read_settings(r: &mut BinReader<'_>) -> WireResult<AppSettings> {
-    read_settings_wire(r, false)
+    read_settings_wire(r)
 }
 
 pub(crate) fn write_projected_provider(

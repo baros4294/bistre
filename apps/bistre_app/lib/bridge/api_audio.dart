@@ -123,19 +123,6 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
       _micCallable = null;
     }
   }
-
-  Future<DesktopAudioProbeReport> audioProbe() async {
-    final raw = await _expectString(
-      _invokeAsync(_desktopAudioAsync0(BistreNativeBridge._symAudioProbe)),
-    );
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map<String, Object?>) {
-      throw const FormatException(
-        'Audio probe failed: Native bridge returned malformed probe report. Retry the self-test.',
-      );
-    }
-    return DesktopAudioProbeReport.fromJson(decoded);
-  }
 }
 
 /// Enumerated desktop audio output or input device.
@@ -173,30 +160,4 @@ class DesktopAudioVolume {
 
   final double volume;
   final bool muted;
-}
-
-/// Diagnostic report returned by `bistre_audio_probe`.
-class DesktopAudioProbeReport {
-  const DesktopAudioProbeReport({
-    required this.backend,
-    required this.outputDevices,
-    required this.inputDevices,
-    required this.playback,
-    required this.capture,
-  });
-
-  factory DesktopAudioProbeReport.fromJson(Map<String, Object?> json) =>
-      DesktopAudioProbeReport(
-        backend: json['backend'] as String? ?? 'unknown',
-        outputDevices: (json['outputDevices'] as num?)?.toInt() ?? 0,
-        inputDevices: (json['inputDevices'] as num?)?.toInt() ?? 0,
-        playback: json['playback'] as String? ?? '',
-        capture: json['capture'] as String? ?? '',
-      );
-
-  final String backend;
-  final int outputDevices;
-  final int inputDevices;
-  final String playback;
-  final String capture;
 }

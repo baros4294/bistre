@@ -148,6 +148,13 @@ fn reference_dom_parse(node: &NodeRecord) -> ParsedNodeMeta {
         .and_then(Value::as_i64)
         .unwrap_or(0);
     if input_tokens > 0 || output_tokens > 0 || cost_micros > 0 || obj.get("usage").is_some() {
+        let pick_u64 = |key: &str| {
+            src.get(key)
+                .and_then(Value::as_u64)
+                .filter(|&v| v > 0)
+                .or_else(|| obj.get(key).and_then(Value::as_u64))
+                .unwrap_or(0)
+        };
         out.usage = Some(SingleUsage {
             input_tokens,
             output_tokens,
@@ -163,6 +170,17 @@ fn reference_dom_parse(node: &NodeRecord) -> ParsedNodeMeta {
                 .get("usage_estimated")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            elapsed_ms: pick_u64("elapsed_ms"),
+            decode_ms: pick_u64("decode_ms"),
+            decode_tokens: pick_u64("decode_tokens"),
+            decode_tokens_net: src
+                .get("decode_tokens_net")
+                .and_then(Value::as_bool)
+                .or_else(|| obj.get("decode_tokens_net").and_then(Value::as_bool))
+                .unwrap_or(false),
+            output_chunks: pick_u64("output_chunks"),
+            first_token_ms: pick_u64("first_token_ms"),
+            first_visible_ms: pick_u64("first_visible_ms"),
         });
     }
     out.goal_check = obj.get("goal_check").and_then(Value::as_bool) == Some(true);

@@ -646,3 +646,102 @@ fn render_projection_binary_round_trips_all_row_actions() -> crate::BistreResult
     );
     Ok(())
 }
+
+#[test]
+fn multi_request_turn_aggregates_and_round_trips_all_16_usage_fields() -> crate::BistreResult<()> {
+    let u = make_node("u1", None, NodeRole::User, "Inspect files", None);
+    let a1 = make_node(
+        "a1",
+        Some("u1"),
+        NodeRole::Assistant,
+        "",
+        Some(json!({
+            "tool_calls": [{"call_id": "c1", "name": "read", "arguments_json": "{\"path\":\"a.rs\"}"}],
+            "input_tokens": 120,
+            "output_tokens": 45,
+            "cached_input_tokens": 30,
+            "cache_creation_input_tokens": 10,
+            "reasoning_tokens": 15,
+            "cost_micros": 250,
+            "cost_known": true,
+            "usage_estimated": false,
+            "elapsed_ms": 900,
+            "decode_ms": 400,
+            "decode_tokens": 40,
+            "decode_tokens_net": true,
+            "output_chunks": 8,
+            "first_token_ms": 180,
+            "first_visible_ms": 420
+        })),
+    );
+    let t1 = make_node(
+        "t1",
+        Some("a1"),
+        NodeRole::Tool,
+        "fn main() {}",
+        Some(json!({"tool_result": {"call_id": "c1", "name": "read", "is_error": false}})),
+    );
+    let a2 = make_node(
+        "a2",
+        Some("t1"),
+        NodeRole::Assistant,
+        "Done reading.",
+        Some(json!({
+            "input_tokens": 200,
+            "output_tokens": 80,
+            "cached_input_tokens": 50,
+            "cache_creation_input_tokens": 5,
+            "reasoning_tokens": 25,
+            "cost_micros": 350,
+            "cost_known": true,
+            "usage_estimated": true,
+            "elapsed_ms": 1100,
+            "decode_ms": 600,
+            "decode_tokens": 61,
+            "decode_tokens_net": false,
+            "output_chunks": 12,
+            "first_token_ms": 95,
+            "first_visible_ms": 110
+        })),
+    );
+    let req = default_request(false);
+    let proj = project_thread_render_rows(&RenderProjectionInput {
+        request: &req,
+        nodes: &[u, a1, t1, a2],
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    });
+    let bytes = super::encode_render_projection(&proj)?;
+    let decoded = super::decode_render_projection(&bytes)?;
+    assert_eq!(decoded, proj);
+    let usage = decoded
+        .rows
+        .iter()
+        .find_map(|r| r.turn.as_ref().and_then(|t| t.usage.as_ref()))
+        .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::InternalError))?;
+    assert_eq!(
+        *usage,
+        super::RenderTurnUsage {
+            request_count: 2,
+            input_tokens: 320,
+            output_tokens: 125,
+            cached_input_tokens: 80,
+            cache_creation_input_tokens: 15,
+            reasoning_tokens: 40,
+            cost_micros: 600,
+            cost_known: true,
+            usage_estimated: true,
+            total_elapsed_ms: 2000,
+            total_decode_ms: 1000,
+            total_decode_tokens: 100,
+            total_decode_tokens_net: true,
+            total_output_chunks: 20,
+            first_token_ms: 180,
+            first_visible_ms: 420,
+        }
+    );
+    Ok(())
+}

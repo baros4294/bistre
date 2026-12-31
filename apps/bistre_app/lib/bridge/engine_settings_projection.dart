@@ -252,7 +252,7 @@ class EngineSettingMutationResult {
   factory EngineSettingMutationResult.fromBin(Uint8List bytes) {
     final r = BinReader(bytes);
     r.expectVersion(_kSettingsBinVersion);
-    final settings = readSettingsBin(r, tagEnums: false);
+    final settings = readSettingsBin(r);
     final uiPrefs = readUiPrefsBin(r);
     final rawProjection = _readProjectionBody(r);
     r.finish();

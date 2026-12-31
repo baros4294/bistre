@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bin_reader.dart';
+import 'package:bistre_app/bridge/engine_settings_projection.dart';
 import 'package:bistre_app/bridge/snapshot_bin.dart';
 import 'package:bistre_app/features/shell/controller/ui_display_prefs.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -448,4 +449,22 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test(
+    'EngineSettingMutationResult.fromBin decodes unified u8-tagged AppSettings',
+    () {
+      final w = BinWriter()..writeU8(1); // settings bin version
+      _writeSettings(w);
+      _writeUiPrefs(w);
+      w
+        ..writeU32(1) // schema_version
+        ..writeU32(0); // sections
+      final res = EngineSettingMutationResult.fromBin(w.takeBytes());
+      expect(res.settings.theme, 'night');
+      expect(res.settings.trustPreset, 'guided_craft');
+      expect(res.settings.unattendedPolicy, 'pause_and_notify');
+      expect(res.settings.localSttModelId, 'whisper-base');
+      expect(res.projection.settings.trustPreset, 'guided_craft');
+    },
+  );
 }

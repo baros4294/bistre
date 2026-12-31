@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
 import 'engine_render_projection.dart';
@@ -148,7 +146,6 @@ abstract interface class EngineThreadGateway {
   Future<bool> cancelActiveRun(String threadId);
   Future<bool> retryRunNow(String threadId);
   Future<void> saveDraft(String threadId, String text);
-  Future<String?> loadDraft(String threadId);
   Future<List<EngineSearchHit>> searchNodes(
     String query, {
     String? threadId,
@@ -190,12 +187,10 @@ abstract interface class EngineThreadGateway {
     String threadId, {
     int limit = 50,
   });
-  Future<Uint8List?> getCheckpointBlob(String checkpointId);
   Future<String?> setContextStartPin({
     required String threadId,
     String? nodeId,
   });
-  Future<String?> getContextStartPin(String threadId);
   Future<EngineThread> generateThreadTitle(String threadId);
   Future<EngineNode> translateNode({
     required String threadId,

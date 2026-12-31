@@ -318,9 +318,7 @@ async fn boot_thread_snapshots_embed_render_projection_metadata()
         )
         .await?;
     seed_tool_turn(&engine, &th.id).await?;
-    engine
-        .set_thread_goal(th.id.clone(), "Ship snapshot".to_owned())
-        .await?;
+    crate::goal::set_objective(&engine.storage, &th.id, "Ship snapshot")?;
     engine
         .set_kv_meta(
             format!("thread_pinned_nodes:{}", th.id),
