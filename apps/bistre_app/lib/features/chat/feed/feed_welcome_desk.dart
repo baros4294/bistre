@@ -76,27 +76,21 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
         }
         _lastCompact = compact;
         _lastMinHeight = minHeight;
-        final content = FolioSwitchTransition(
-          transitionKey: widget.needsSetup ? 'onboarding' : 'welcome_canvas',
-          beginOffset: const Offset(0, 0.02),
-          duration: BistreMotion.arriving,
-          reduceMotionOverride: widget.controller.reduceMotionOverride,
-          child: widget.needsSetup
-              ? ProviderQuickSetupCard(
-                  key: const ValueKey('first_run_setup_card'),
-                  controller: widget.controller,
-                  onOpenProviders: () =>
-                      widget.controller.openSettings(SettingsTab.providers),
-                ).constrain(maxWidth: 960)
-              : ReadingColumn(
-                  child: RepaintBoundary(
-                    child: _FolioWelcomeCanvas(
-                      controller: widget.controller,
-                      compact: compact,
-                    ),
+        final content = widget.needsSetup
+            ? ProviderQuickSetupCard(
+                key: const ValueKey('first_run_setup_card'),
+                controller: widget.controller,
+                onOpenProviders: () =>
+                    widget.controller.openSettings(SettingsTab.providers),
+              ).constrain(maxWidth: 960)
+            : ReadingColumn(
+                child: RepaintBoundary(
+                  child: _FolioWelcomeCanvas(
+                    controller: widget.controller,
+                    compact: compact,
                   ),
                 ),
-        );
+              );
         _cached = SingleChildScrollView(
           controller: widget.scrollController,
           padding: widget.needsSetup
@@ -129,10 +123,19 @@ class _FolioWelcomeCanvas extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final assistantName =
-        controller.activeAssistant?.name.trim().isNotEmpty == true
-        ? controller.activeAssistant!.name.trim()
-        : l10n.t(L10nKey.appTitle);
+    final assistant = controller.activeAssistant;
+    final rawName = assistant?.name.trim() ?? '';
+    final isDefaultAssistant =
+        assistant == null ||
+        (assistant.id == 'default_assistant' &&
+            (rawName.isEmpty || rawName == 'Default'));
+    final assistantLabel = isDefaultAssistant
+        ? l10n.t(L10nKey.settingsAssistantsPermDefault)
+        : rawName;
+    final headline = isDefaultAssistant ? l10n.t(L10nKey.appTitle) : rawName;
+    final roleSubtitle = isDefaultAssistant
+        ? ''
+        : (assistant.roleSubtitle.trim());
     final workspace = _workspaceLabel();
     final reduce = BistreMotion.shouldReduceMotion(
       context,
@@ -147,6 +150,9 @@ class _FolioWelcomeCanvas extends StatelessWidget {
       theme.inkPrimary,
       minRatio: theme.reducedEffects ? 7.0 : 4.5,
     );
+    final colophonLabel = roleSubtitle.isNotEmpty
+        ? roleSubtitle
+        : assistantLabel;
 
     return FocusTraversalGroup(
       child: Column(
@@ -154,65 +160,76 @@ class _FolioWelcomeCanvas extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           FolioFadeSlide(
-            beginOffset: const Offset(0, 0.05),
+            beginOffset: const Offset(0, 0.04),
             fade: true,
             duration: BistreMotion.arriving,
             reduceMotionOverride: reduce,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                bistreRow([
-                  Container(width: 32, height: 1, color: hairline),
-                  buildAssistantIconGlyph(
-                    context,
-                    controller.activeAssistant?.iconSlug,
-                    size: 22,
-                    color: colophonAccent,
-                  ),
-                  Container(width: 32, height: 1, color: hairline),
-                ], spacing: 14),
-                const SizedBox(height: 10),
-                bistreWrap(
-                  [
-                    InkText.caption(
-                      assistantName,
-                      color: theme.inkSecondary,
-                      fontWeight: FontWeight.w600,
-                      singleLine: true,
-                    ),
-                    if (workspace.isNotEmpty) ...[
-                      Container(width: 1, height: 12, color: hairline),
-                      bistreRow([
-                        BistreUiIcon.folder.glyph(12, theme.inkMuted),
-                        InkText.caption(
-                          workspace,
-                          color: theme.inkMuted,
-                          singleLine: true,
-                          textDirection: TextDirection.ltr,
-                        ).flexible,
-                      ], spacing: 5),
-                    ],
-                  ],
-                  spacing: BistreSpacing.s8,
-                  runSpacing: BistreSpacing.s4,
-                  alignment: WrapAlignment.center,
-                  center: true,
-                ),
-              ],
+            child: bistreRow([
+              ColoredBox(
+                color: hairline,
+                child: const SizedBox(width: 36, height: 1),
+              ),
+              buildAssistantIconGlyph(
+                context,
+                assistant?.iconSlug,
+                size: 22,
+                color: colophonAccent,
+              ),
+              ColoredBox(
+                color: hairline,
+                child: const SizedBox(width: 36, height: 1),
+              ),
+            ], spacing: 14),
+          ),
+          const SizedBox(height: BistreSpacing.s12),
+          FolioFadeSlide(
+            beginOffset: const Offset(0, 0.04),
+            fade: true,
+            duration: BistreMotion.arriving,
+            delay: const Duration(milliseconds: 30),
+            reduceMotionOverride: reduce,
+            child: InkText(
+              headline,
+              role: compact ? InkTextRole.titleLarge : InkTextRole.displayHero,
+              textAlign: TextAlign.center,
+              isHeader: true,
             ),
           ),
           const SizedBox(height: BistreSpacing.s12),
           FolioFadeSlide(
-            beginOffset: const Offset(0, 0.05),
+            beginOffset: const Offset(0, 0.04),
             fade: true,
             duration: BistreMotion.arriving,
-            delay: const Duration(milliseconds: 40),
+            delay: const Duration(milliseconds: 55),
             reduceMotionOverride: reduce,
-            child: InkText(
-              l10n.t(L10nKey.chatEmptyIntro),
-              role: compact ? InkTextRole.titleLarge : InkTextRole.displayHero,
-              textAlign: TextAlign.center,
-              isHeader: true,
+            child: bistreWrap(
+              [
+                InkText(
+                  colophonLabel,
+                  role: InkTextRole.sectionEyebrow,
+                  color: theme.inkSecondary,
+                  singleLine: true,
+                ),
+                if (workspace.isNotEmpty) ...[
+                  ColoredBox(
+                    color: hairline,
+                    child: const SizedBox(width: 1, height: 11),
+                  ),
+                  bistreRow([
+                    BistreUiIcon.folder.glyph(12, theme.inkMuted),
+                    InkText.caption(
+                      workspace,
+                      color: theme.inkMuted,
+                      singleLine: true,
+                      textDirection: TextDirection.ltr,
+                    ).flexible,
+                  ], spacing: 5),
+                ],
+              ],
+              spacing: BistreSpacing.s8,
+              runSpacing: BistreSpacing.s4,
+              alignment: WrapAlignment.center,
+              center: true,
             ),
           ),
         ],

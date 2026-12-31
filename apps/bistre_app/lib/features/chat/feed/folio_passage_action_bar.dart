@@ -11,14 +11,17 @@ typedef PassageActionBtn = Widget? Function(
 });
 
 /// Shared compact icon button builder for message action bars.
-PassageActionBtn passageActionBuilder(BistreLocalizationController l10n) =>
+PassageActionBtn passageActionBuilder(
+  BistreLocalizationController l10n, {
+  double dimension = 28,
+}) =>
     (icon, key, onPressed, {size = 13, active, expanded, color}) =>
         onPressed == null
         ? null
         : BistreIconButton(
             icon: icon,
             size: size,
-            dimension: 28,
+            dimension: dimension,
             active: active,
             expanded: expanded,
             color: color,
@@ -152,8 +155,9 @@ Widget buildPassageSpeakButton(
   String nodeId,
   bool isSpeaking,
   ValueNotifier<String?>? listenable,
-  VoidCallback onSpeak,
-) => ValueListenableBuilder<String?>(
+  VoidCallback onSpeak, {
+  double dimension = 28,
+}) => ValueListenableBuilder<String?>(
   valueListenable: listenable ?? _nullSpeakingNode,
   builder: (context, id, _) {
     final s = listenable != null ? id == nodeId : isSpeaking;
@@ -161,17 +165,15 @@ Widget buildPassageSpeakButton(
     final activeColor = theme.reducedEffects
         ? theme.borderControl
         : theme.accentBrass;
-    return AdaptiveTapTarget(
-      child: BistreIconButton(
-        icon: s ? BistreUiIcon.stop : BistreUiIcon.volume,
-        size: 14,
-        dimension: 28,
-        active: s,
-        color: s ? activeColor : null,
-        semanticsLabel: BistreLocalizations.of(context)
-            .t(s ? L10nKey.chatActionStop : L10nKey.chatActionListen),
-        onPressed: onSpeak,
-      ),
+    return BistreIconButton(
+      icon: s ? BistreUiIcon.stop : BistreUiIcon.volume,
+      size: 14,
+      dimension: dimension,
+      active: s,
+      color: s ? activeColor : null,
+      semanticsLabel: BistreLocalizations.of(context)
+          .t(s ? L10nKey.chatActionStop : L10nKey.chatActionListen),
+      onPressed: onSpeak,
     );
   },
 );
@@ -180,12 +182,13 @@ extension _PassageActionBar on _PassageItemState {
   Widget _buildOverflowButton(
     BistreLocalizationController l10n,
     bool isAssistant,
-    bool phone,
-  ) {
+    bool phone, {
+    double dimension = 28,
+  }) {
     final item = widget;
     final btn = BistreOverflowMenuButton(
       semanticsLabel: l10n.t(L10nKey.chatActionMore),
-      dimension: 28,
+      dimension: dimension,
       reduceMotionOverride: item.reduceMotionOverride,
       onOpenChanged: _setMoreActionsOpen,
       menuBuilder: (_, close) => contextMenuEntryList(
@@ -233,8 +236,10 @@ extension _PassageActionBar on _PassageItemState {
     required bool phone,
   }) {
     final item = widget;
-    Widget buildActionsWrap(BuildContext _) {
-      final btn = passageActionBuilder(l10n);
+    Widget buildActionsWrap(BuildContext ctx) {
+      final touch = isTouchErgonomicsFor(ctx);
+      final dim = touch ? 32.0 : 28.0;
+      final btn = passageActionBuilder(l10n, dimension: dim);
       return bistreWrap(
         [
           if (!isAssistant && item.onEditResend != null && !editing)
@@ -247,7 +252,7 @@ extension _PassageActionBar on _PassageItemState {
           if (item.onCopy != null)
             BistreCopyIconButton(
               size: 14,
-              dimension: 28,
+              dimension: dim,
               copiedColor: theme.statusOk,
               semanticsLabel: l10n.t(L10nKey.chatActionCopy),
               copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
@@ -259,6 +264,7 @@ extension _PassageActionBar on _PassageItemState {
               item.isSpeaking,
               item.speakingNodeIdListenable,
               speak,
+              dimension: dim,
             ),
           if (item.onRegenerate != null)
             ?btn(
@@ -270,8 +276,11 @@ extension _PassageActionBar on _PassageItemState {
               size: 14,
               color: _regenerateArmed ? theme.accentWax : null,
             ),
-          if (!editing) _buildOverflowButton(l10n, isAssistant, phone),
+          if (!editing)
+            _buildOverflowButton(l10n, isAssistant, phone, dimension: dim),
         ],
+        spacing: touch ? 10.0 : 4.0,
+        runSpacing: touch ? 8.0 : 4.0,
         alignment: phone ? WrapAlignment.start : WrapAlignment.end,
         center: true,
       );

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_focus_ring.dart'
@@ -7,6 +5,7 @@ import '../../../design/controls/bistre_focus_ring.dart'
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/folio_activity_indicators.dart';
+import '../../../design/motion/folio_presence.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -15,12 +14,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
 /// GPU-composited VSYNC entrance/exit slot for [ScrollToLatestPill].
-///
-/// Animates `FadeTransition` + `SlideTransition` + `ScaleTransition` inside a
-/// [RepaintBoundary] (zero `saveLayer`) and unmounts the pill once dismissed so
-/// idle feeds hold zero extra composited layers. Snaps instantly under
-/// `reducedEffects` or `MediaQuery.disableAnimations`.
-class ScrollToLatestSlot extends StatefulWidget {
+class ScrollToLatestSlot extends StatelessWidget {
   const ScrollToLatestSlot({
     super.key,
     required this.visible,
@@ -33,118 +27,23 @@ class ScrollToLatestSlot extends StatefulWidget {
   final VoidCallback onPressed;
 
   @override
-  State<ScrollToLatestSlot> createState() => _ScrollToLatestSlotState();
-}
-
-class _ScrollToLatestSlotState extends State<ScrollToLatestSlot>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: BistreMotion.arriving,
-    reverseDuration: BistreMotion.leaving,
+  Widget build(BuildContext context) => FolioPresence(
+    visible: visible,
+    beginOffset: const Offset(0, 0.28),
+    beginScale: 0.88,
+    reduceMotionOverride: reduceMotionOverride,
+    child: ScrollToLatestPill(
+      isStreaming: isStreaming,
+      reduceMotionOverride: reduceMotionOverride,
+      onPressed: onPressed,
+    ),
   );
-  late final Animation<double> _progress = CurvedAnimation(
-    parent: _controller,
-    curve: BistreMotion.easeOut,
-    reverseCurve: BistreMotion.easeIn,
-  );
-  late final Animation<Offset> _slide = Tween<Offset>(
-    begin: const Offset(0, 0.28),
-    end: Offset.zero,
-  ).animate(_progress);
-  late final Animation<double> _scale = Tween<double>(
-    begin: 0.88,
-    end: 1.0,
-  ).animate(_progress);
-
-  bool _initialized = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller.addStatusListener(_onStatus);
-  }
-
-  void _onStatus(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed && !widget.visible && mounted) {
-      setState(() {});
-    }
-  }
-
-  void _syncMotion({required bool wasVisible}) {
-    final reduce = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (reduce) {
-      _controller
-        ..stop()
-        ..value = widget.visible ? 1.0 : 0.0;
-      return;
-    }
-    if (widget.visible && (!wasVisible || !_initialized)) {
-      unawaited(_controller.forward());
-    } else if (!widget.visible && wasVisible) {
-      unawaited(_controller.reverse());
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncMotion(wasVisible: _initialized ? widget.visible : false);
-    _initialized = true;
-  }
-
-  @override
-  void didUpdateWidget(covariant ScrollToLatestSlot oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncMotion(wasVisible: oldWidget.visible);
-  }
-
-  @override
-  void dispose() {
-    _controller
-      ..removeStatusListener(_onStatus)
-      ..dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final reduce = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (!widget.visible && (reduce || _controller.isDismissed)) {
-      return const SizedBox.shrink();
-    }
-    final pill = ScrollToLatestPill(
-      isStreaming: widget.isStreaming,
-      reduceMotionOverride: widget.reduceMotionOverride,
-      onPressed: widget.onPressed,
-    );
-    if (reduce) return RepaintBoundary(child: pill);
-    return IgnorePointer(
-      ignoring: !widget.visible,
-      child: RepaintBoundary(
-        child: FadeTransition(
-          opacity: _progress,
-          alwaysIncludeSemantics: true,
-          child: SlideTransition(
-            position: _slide,
-            child: ScaleTransition(scale: _scale, child: pill),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// Hairline-framed control that returns the reading stream to the latest
 /// message, pairing warm `bgElevated` + crisp `1 px` hairline framing with a subtle
 /// `accentWax` live streaming pulse dot while the assistant is actively generating.
-class ScrollToLatestPill extends StatefulWidget {
+class ScrollToLatestPill extends StatelessWidget {
   const ScrollToLatestPill({
     super.key,
     required this.isStreaming,
@@ -154,17 +53,6 @@ class ScrollToLatestPill extends StatefulWidget {
 
   final bool isStreaming, reduceMotionOverride;
   final VoidCallback onPressed;
-
-  @override
-  State<ScrollToLatestPill> createState() => _ScrollToLatestPillState();
-}
-
-class _ScrollToLatestPillState extends State<ScrollToLatestPill> {
-  bool _pressed = false;
-
-  void _setPressed(bool v) {
-    if (_pressed != v) setState(() => _pressed = v);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -181,16 +69,16 @@ class _ScrollToLatestPillState extends State<ScrollToLatestPill> {
       child: HoverHint(
         message: label,
         child: BistreInteractive(
-          onTap: widget.onPressed,
+          onTap: onPressed,
           semanticsLabel: label,
           showDefaultFocusRing: false,
           pressScale: 0.95,
           hoverScale: 1.02,
-          builder: (context, hovered, focused) {
-            final bg = hovered || _pressed
+          stateBuilder: (_, hovered, focused, pressed) {
+            final bg = hovered || pressed
                 ? BistreHsv.blendOver(
                     theme.hoverTint.withValues(
-                      alpha: theme.hoverTint.a * (_pressed ? 1.5 : 1.0),
+                      alpha: theme.hoverTint.a * (pressed ? 1.5 : 1.0),
                     ),
                     theme.bgElevated,
                   )
@@ -202,59 +90,54 @@ class _ScrollToLatestPillState extends State<ScrollToLatestPill> {
                       ? theme.accentBrass
                       : theme.borderControl)
                 : restingBorder;
-            final shadows = focused ? calibratedFocusRingShadows(theme) : null;
-            return Listener(
-              onPointerDown: (_) => _setPressed(true),
-              onPointerUp: (_) => _setPressed(false),
-              onPointerCancel: (_) => _setPressed(false),
-              child: EaseDecoration(
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BistreRadius.chip,
-                  border: Border.all(color: borderColor),
-                  boxShadow: shadows,
+            return EaseDecoration(
+              snap: pressed,
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BistreRadius.chip,
+                border: Border.all(color: borderColor),
+                boxShadow: focused ? calibratedFocusRingShadows(theme) : null,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: height,
+                  minHeight: height,
                 ),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minWidth: height,
-                    minHeight: height,
-                  ),
-                  child: Padding(
-                    padding: widget.isStreaming
-                        ? EdgeInsetsDirectional.fromSTEB(
-                            10 * scale,
-                            0,
-                            9 * scale,
-                            0,
-                          )
-                        : EdgeInsetsDirectional.zero,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      spacing: 7,
-                      children: [
-                        if (widget.isStreaming) ...[
-                          StreamingPulseDot(
-                            key: const Key('scroll_to_latest_streaming_dot'),
-                            color: theme.accentWax,
-                            size: (6.5 * scale).clamp(6.5, 9.0),
-                            reduceMotionOverride: widget.reduceMotionOverride,
-                          ),
-                          SizedBox(
-                            width: 1,
-                            height: (14 * scale).clamp(14.0, 18.0),
-                            child: ColoredBox(color: restingBorder),
-                          ),
-                        ],
-                        BistreIcon(
-                          BistreUiIcon.chevronDown,
-                          size: 16,
-                          color: hovered || focused
-                              ? theme.inkPrimary
-                              : theme.inkSecondary,
+                child: Padding(
+                  padding: isStreaming
+                      ? EdgeInsetsDirectional.fromSTEB(
+                          10 * scale,
+                          0,
+                          9 * scale,
+                          0,
+                        )
+                      : EdgeInsetsDirectional.zero,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    spacing: 7,
+                    children: [
+                      if (isStreaming) ...[
+                        StreamingPulseDot(
+                          key: const Key('scroll_to_latest_streaming_dot'),
+                          color: theme.accentWax,
+                          size: (6.5 * scale).clamp(6.5, 9.0),
+                          reduceMotionOverride: reduceMotionOverride,
+                        ),
+                        SizedBox(
+                          width: 1,
+                          height: (14 * scale).clamp(14.0, 18.0),
+                          child: ColoredBox(color: restingBorder),
                         ),
                       ],
-                    ),
+                      BistreIcon(
+                        BistreUiIcon.chevronDown,
+                        size: 16,
+                        color: hovered || focused
+                            ? theme.inkPrimary
+                            : theme.inkSecondary,
+                      ),
+                    ],
                   ),
                 ),
               ),

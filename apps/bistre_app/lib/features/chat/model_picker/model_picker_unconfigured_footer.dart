@@ -322,19 +322,17 @@ Widget buildModelPickerOptionRow(
         else if (showWide)
           const SizedBox(width: 13),
         if (onToggleFavorite != null)
-          AdaptiveTapTarget(
-            child: BistreIconButton(
-              key: ValueKey('model_picker_pin_${provider.id}_$modelId'),
-              icon: isFavorite ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-              size: 13,
-              dimension: 26,
-              color: isFavorite ? theme.accentBrass : theme.inkMuted,
-              semanticsLabel: l10n.t(
-                isFavorite ? L10nKey.chatModelUnpin : L10nKey.chatModelPin,
-                {'model': l10n.isolate(modelId)},
-              ),
-              onPressed: onToggleFavorite,
+          BistreIconButton(
+            key: ValueKey('model_picker_pin_${provider.id}_$modelId'),
+            icon: isFavorite ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+            size: 13,
+            dimension: 26,
+            color: isFavorite ? theme.accentBrass : theme.inkMuted,
+            semanticsLabel: l10n.t(
+              isFavorite ? L10nKey.chatModelUnpin : L10nKey.chatModelPin,
+              {'model': l10n.isolate(modelId)},
             ),
+            onPressed: onToggleFavorite,
           ),
       ],
       spacing: 8,

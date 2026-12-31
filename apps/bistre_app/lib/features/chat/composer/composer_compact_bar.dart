@@ -56,7 +56,7 @@ extension _FolioComposerBars on _FolioComposerState {
           ctrl.hasConfiguredProvider && ctrl.activeProvider != null;
       final mediaCompact = buildComposerMediaControl(ctrl, info, compact: true);
       final minLeading =
-          (hasModel ? (scale >= 1.5 ? 168.0 : 136.0) : 36.0) +
+          (hasModel ? 136.0 * scale.clamp(1.0, 2.0) : 36.0) +
           (mediaCompact != null ? 68.0 : 0.0);
       return BistreSpacing.steb(8, short ? 0 : 2, 8, short ? 4 : 6).pad(
         FocusTraversalGroup(

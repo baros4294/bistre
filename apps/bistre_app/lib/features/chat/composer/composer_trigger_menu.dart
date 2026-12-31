@@ -16,6 +16,7 @@ import '../../../design/theme/bistre_decorations.dart'
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/chrome/palette_chrome_parts.dart' show PaletteKeyHintFooter;
 import '../model_picker/model_picker_metadata.dart' show buildMatchCountReadout;
 import 'composer_phone_controls.dart' show bistreComposerTonalFill;
 import 'composer_trigger_model.dart';
@@ -108,15 +109,13 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
             ?.notifier
             ?.t(L10nKey.composerTriggerNavHint) ??
         'Up/Down navigate, Enter select, Esc close';
-    Color recessed(double l, double d) => theme.reducedEffects
+    final recessedHeader = theme.reducedEffects
         ? theme.bgSurface
         : theme.recessedSurfaceOn(
             theme.bgElevated,
-            lightDepth: l,
-            darkDepth: d,
+            lightDepth: 0.04,
+            darkDepth: 0.24,
           );
-    final recessedHeader = recessed(0.04, 0.24);
-    final recessedFooter = recessed(0.035, 0.22);
     final reducedMotion = BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
@@ -204,20 +203,11 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
                 label: navHint,
                 excludeSemantics: true,
                 child: metrics.showKeyFooter
-                    ? ColoredBox(
-                        color: recessedFooter,
-                        child: BistreSpacing.steb(12, 7, 12, 7).pad(
-                          bistreRow(
-                            [
-                              for (final k in const ['↑+↓', 'Tab', 'Enter'])
-                                buildPaletteKeycaps(theme, k),
-                              const Spacer(),
-                              buildPaletteKeycaps(theme, 'Esc'),
-                            ],
-                            spacing: 8,
-                            max: true,
-                          ),
-                        ),
+                    ? PaletteKeyHintFooter(
+                        leadingCombos: const <String>['↑+↓', 'Tab', 'Enter'],
+                        trailingCombo: 'Esc',
+                        reduceMotionOverride: widget.reduceMotionOverride,
+                        horizontalPadding: 12,
                       )
                     : const SizedBox.shrink(),
               ),

@@ -287,14 +287,17 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
                         singleLine: true,
                         tabularFigures: true,
                       ),
-                      InkText.compact(
-                        summary.headline.title,
-                        key: const Key('shared_todo_header_title'),
-                        color: theme.inkPrimary,
-                        fontWeight: FontWeight.w500,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ).exp,
+                      if (_expanded)
+                        const Spacer()
+                      else
+                        InkText.compact(
+                          summary.headline.title,
+                          key: const Key('shared_todo_header_title'),
+                          color: theme.inkPrimary,
+                          fontWeight: FontWeight.w500,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ).exp,
                       VSyncDisclosureChevron(
                         key: const Key('shared_todo_header_chevron'),
                         open: _expanded,

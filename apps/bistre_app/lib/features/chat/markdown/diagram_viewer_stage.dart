@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -179,10 +181,20 @@ class _DiagramViewerStageState extends State<DiagramViewerStage>
       child: Directionality(
         textDirection: TextDirection.ltr,
         child: widget.useHorizontalScroller
-            ? FocusableHorizontalScroller(
-                fadeColor: widget.canvasBg,
-                padding: BistreSpacing.xy(12, 10),
-                child: canvas,
+            ? LayoutBuilder(
+                builder: (_, constraints) {
+                  final minInnerWidth = constraints.maxWidth.isFinite
+                      ? math.max(0.0, constraints.maxWidth - 24.0)
+                      : 0.0;
+                  return FocusableHorizontalScroller(
+                    fadeColor: widget.canvasBg,
+                    padding: BistreSpacing.xy(12, 10),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minWidth: minInnerWidth),
+                      child: Center(child: canvas),
+                    ),
+                  );
+                },
               )
             : canvas,
       ),

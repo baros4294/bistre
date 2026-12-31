@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_search_field.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart' show FolioFadeSlide;
 import '../../../design/motion/disclosure_reveal.dart';
@@ -211,55 +212,26 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
     required String query,
     required bool compact,
   }) => BistreSpacing.steb(12, 6, 8, 6).pad(
-    bistreRow(
-      [
-        QuillInput(
-          key: const Key('composer_att_search'),
-          controller: _searchCtrl!,
-          focusNode: _searchFocus!,
-          placeholder: l10n.t(L10nKey.viewerIndexSearch),
-          semanticsLabel: l10n.t(L10nKey.viewerIndexSearch),
-          maxLines: 1,
-          compact: true,
-          submitOnEnter: false,
-          leading: BistreUiIcon.search.glyph(12, theme.inkMuted),
-          trailing: query.isEmpty
-              ? null
-              : BistreSpacing.only(e: 4).pad(
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: InkText.caption(
-                      '${filtered.length} / $total',
-                      key: const Key('composer_att_match_count'),
-                      color: theme.inkMuted,
-                      tabularFigures: true,
-                      singleLine: true,
-                    ),
-                  ),
-                ),
-          onChanged: (_) => setState(() {}),
-          onSubmitted: () {
-            if (filtered.isNotEmpty) {
-              ctrl.threadTransferController.openAttachmentPreview(
-                filtered.first,
-                siblings: ctrl.attachments,
-              );
-            }
-          },
-        ).exp,
-        if (query.isNotEmpty)
-          TapTargetExpander(
-            minSize: compact ? 48.0 : minTapTarget,
-            child: bistreCloseButton(
-              l10n.t(L10nKey.settingsClearSearch),
-              () => setState(() => _searchCtrl?.clear()),
-              size: 11,
-              dimension: compact ? 48.0 : 24.0,
-            ),
-          ),
-      ],
-      spacing: 4,
-      max: true,
+    BistreSearchField(
+      inputKey: const Key('composer_att_search'),
+      counterKey: const Key('composer_att_match_count'),
+      controller: _searchCtrl!,
+      focusNode: _searchFocus!,
+      placeholder: l10n.t(L10nKey.viewerIndexSearch),
+      compact: true,
+      canvasBase: false,
+      submitOnEnter: false,
+      counterText: query.isEmpty ? null : '${filtered.length} / $total',
+      onChanged: (_) => setState(() {}),
+      onClear: () => setState(() => _searchCtrl?.clear()),
+      onSubmitted: () {
+        if (filtered.isNotEmpty) {
+          ctrl.threadTransferController.openAttachmentPreview(
+            filtered.first,
+            siblings: ctrl.attachments,
+          );
+        }
+      },
     ),
   );
 

@@ -31,8 +31,6 @@ class FolioFeedRowContext {
     required this.assistantName,
     required this.userName,
     required this.isPhoneTouch,
-    required this.hasMultipleBranches,
-    required this.lastBranchDelta,
     required this.revealNodeId,
     required this.revealKey,
     required this.revealCompare,
@@ -50,10 +48,10 @@ class FolioFeedRowContext {
   final BistreLocalizationController l10n;
   final EngineRenderProjection projection;
   final List<EngineRenderRow> rows;
-  final int itemCount, lastBranchDelta;
+  final int itemCount;
   final EngineProvider? activeProvider;
   final String assistantName, userName;
-  final bool isPhoneTouch, hasMultipleBranches;
+  final bool isPhoneTouch;
   final String? revealNodeId, appendedRowKey;
   final GlobalKey revealKey;
   final bool revealCompare;
@@ -101,7 +99,6 @@ Widget buildFolioFeedRow(
     row,
     _buildPassageRow(context, rowCtx, row, index),
     maxWidthOverride: isSplitCompare ? BistreSpacing.compareRailMaxWidth : null,
-    isForkPoint: pager != null && pager.total > 1,
   );
 }
 
@@ -110,7 +107,6 @@ Widget _wrapRowColumn(
   EngineRenderRow row,
   Widget child, {
   double? maxWidthOverride,
-  bool isForkPoint = false,
 }) {
   final isRevealTarget =
       !rowCtx.revealCompare &&
@@ -128,8 +124,6 @@ Widget _wrapRowColumn(
   final wrapped = ReadingColumn(
     key: revealKey,
     maxWidthOverride: maxWidthOverride,
-    showDagSpine: rowCtx.hasMultipleBranches && maxWidthOverride == null,
-    isForkPoint: isForkPoint,
     child: body,
   );
   if (rowCtx.appendedRowKey != row.key) return wrapped;
@@ -149,7 +143,6 @@ Widget _buildStreamingRow(BuildContext context, FolioFeedRowContext rowCtx) {
   // Leaf-isolated live reply: only this subtree rebuilds/repaints per 16 ms delta batch.
   return RepaintBoundary(
     child: ReadingColumn(
-      showDagSpine: rowCtx.hasMultipleBranches,
       child: buildStreamingPassageCard(
         context,
         controller: ctrl,
@@ -258,11 +251,6 @@ Widget _buildPassageRow(
         );
   final isComparing =
       branchInfo != null && ctrl.isComparingBranch(branchInfo.parentKey);
-  final isRtl = Directionality.of(context) == TextDirection.rtl;
-  final slideSign = rowCtx.lastBranchDelta == 0
-      ? 1.0
-      : rowCtx.lastBranchDelta.toDouble();
-  final branchOffset = Offset((isRtl ? -1.0 : 1.0) * slideSign * 0.035, 0);
 
   return bistreColumn([
     if (row.style.isPinnedContextStart)
@@ -308,11 +296,15 @@ Widget _buildPassageRow(
         selector: () => ctrl.search.highlightForNode(id),
         builder: _wrapSearchHighlight,
         child: branchInfo != null
-            ? FolioSwitchTransition(
-                transitionKey: id,
-                beginOffset: branchOffset,
+            ? FolioSurfaceDeck.indexed(
+                key: ValueKey<String>('branch_deck_${branchInfo.parentKey}'),
+                index: branchInfo.index,
+                itemCount: branchInfo.total,
+                keepAlive: false,
+                slidePixels: 8.0,
                 reduceMotionOverride: ctrl.reduceMotionOverride,
-                child: _buildPassageItem(rowCtx, row, node, true, index),
+                itemBuilder: (_, _) =>
+                    _buildPassageItem(rowCtx, row, node, true, index),
               )
             : _buildPassageItem(rowCtx, row, node, false, index),
       ),

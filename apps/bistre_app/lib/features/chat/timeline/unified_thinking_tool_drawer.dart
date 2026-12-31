@@ -284,6 +284,11 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
           final pad = hasPendingApproval
               ? BistreSpacing.only(t: 8, b: 2)
               : BistreSpacing.only(s: 6, t: 4, b: 4);
+          final streamLiveRope =
+              widget.isStreaming &&
+              widget.liveThinkingRope != null &&
+              widget.liveThinkingRope!.isNotEmpty &&
+              widget.liveThinkingStreamId != null;
           return pad.pad(
             hasTools
                 ? buildDrawerExpandedToolRail(
@@ -291,7 +296,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                     widget,
                     _t,
                     _l,
-                    _allSteps(),
+                    streamLiveRope ? widget.steps : _allSteps(),
+                    liveRope: streamLiveRope ? widget.liveThinkingRope : null,
                     showAllSteps: _showAllSteps,
                     hasPendingApproval: hasPendingApproval,
                     isLiveToolCard: hasRunningTool,
@@ -309,14 +315,18 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       ),
     ]);
 
-    return BistreSpacing.only(b: BistreSpacing.s8).pad(
-      frameDrawerSurface(
-        _t,
-        bodyCol,
-        hasTools: hasTools,
-        pendingApprovalRisk: pendingRisk,
-        isLiveToolCard: hasRunningTool,
-        reduceMotionOverride: widget.reduceMotionOverride,
+    return Align(
+      alignment: AlignmentDirectional.topCenter,
+      heightFactor: 1.0,
+      child: BistreSpacing.only(b: BistreSpacing.s8).pad(
+        frameDrawerSurface(
+          _t,
+          bodyCol,
+          hasTools: hasTools,
+          pendingApprovalRisk: pendingRisk,
+          isLiveToolCard: hasRunningTool,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        ),
       ),
     );
   }

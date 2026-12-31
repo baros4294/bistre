@@ -336,13 +336,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal>
               ],
             );
     }
-    return FolioSwitchTransition(
-      transitionKey: 'lightbox_stage:$_indexOpen:$isCompact',
-      beginOpacity: 0.2,
-      duration: BistreMotion.micro,
-      reduceMotionOverride: widget.reduceMotionOverride,
-      child: content,
-    );
+    return content;
   }
 
   Widget _buildSurface(

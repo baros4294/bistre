@@ -89,9 +89,12 @@ class MathFolioView extends StatelessWidget {
 
         final trimmed = latex.trim();
         final nodes = parseMathNodes(trimmed);
+        final scale = MediaQuery.textScalerOf(context)
+            .scale(1.0)
+            .clamp(1.0, 2.0);
         final formula = nodes.isEmpty
             ? Text(trimmed, style: mathStyle)
-            : _buildMathExpr(nodes, mathStyle, barColor);
+            : _buildMathExpr(nodes, mathStyle, barColor, scale);
         final rendered = Semantics(
           container: true,
           label: serializeMathAstToSpoken(nodes, l10n),
@@ -222,23 +225,68 @@ class _MathDisplayPlateState extends State<_MathDisplayPlate> {
   }
 }
 
-final RegExp _kMathOperatorRe = RegExp(
-  r'(?<=[^\s(\[{])\s*([=+\u2212\u00B1\u00D7\u00F7\u2264\u2265\u2260\u2248\u2192\u2194])\s*(?=[^\s)\]},;:])',
-);
+const String _kRelOps = '=<>≤≥≠≈≡∼→←↔⇒⇐⇔';
+const String _kBinOps = '+-−±∓×÷·⋅';
+const String _kOpChars =
+    r'=<>+\-\u2212\u00B1\u2213\u00D7\u00F7\u00B7\u22C5\u2264\u2265\u2260\u2248\u2261\u223C\u2192\u2190\u2194\u21D2\u21D0\u21D4';
 
-String _formatMathOperators(String text) {
-  if (text.length <= 1) return text;
-  return text.replaceAllMapped(_kMathOperatorRe, (m) => '\u2004${m[1]}\u2004');
+final RegExp _kMathInnerOpRe = RegExp(
+  '(?<=[^\\s(\\[{])\\s*([$_kOpChars])\\s*(?=[^\\s)\\]},;:])',
+);
+final RegExp _kMathLeadingOpRe = RegExp('^\\s*([$_kOpChars])\\s*(?=\\S)');
+final RegExp _kMathTrailingOpRe = RegExp('(?<=\\S)\\s*([$_kOpChars])\\s*\$');
+
+String _normalizeOpGlyph(String op) => op == '-' ? '\u2212' : op;
+
+String _formatMathOperators(
+  String text, {
+  required bool hasPrev,
+  required bool hasNext,
+}) {
+  var out = text.replaceAllMapped(
+    _kMathInnerOpRe,
+    (m) => '\u2005${_normalizeOpGlyph(m[1]!)}\u2005',
+  );
+  if (hasPrev) {
+    out = out.replaceFirstMapped(
+      _kMathLeadingOpRe,
+      (m) => '\u2005${_normalizeOpGlyph(m[1]!)}\u2005',
+    );
+  }
+  if (hasNext) {
+    out = out.replaceFirstMapped(
+      _kMathTrailingOpRe,
+      (m) => '\u2005${_normalizeOpGlyph(m[1]!)}\u2005',
+    );
+  }
+  return out;
 }
 
 Widget _buildMathExpr(
   List<MathNode> nodes,
   TextStyle style,
   Color hairlineColor,
-) =>
-    bistreRow([for (final n in nodes) _buildMathNode(n, style, hairlineColor)]);
+  double textScale,
+) => bistreRow([
+  for (var i = 0; i < nodes.length; i++)
+    _buildMathNode(
+      nodes[i],
+      style,
+      hairlineColor,
+      textScale,
+      hasPrev: i > 0,
+      hasNext: i + 1 < nodes.length,
+    ),
+]);
 
-Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
+Widget _buildMathNode(
+  MathNode node,
+  TextStyle style,
+  Color hairlineColor,
+  double textScale, {
+  bool hasPrev = false,
+  bool hasNext = false,
+}) {
   final rawFontSize =
       style.fontSize ?? BistreTypographyConfig.defaults.baseFontSizePx;
   final fontSize = rawFontSize.isFinite
@@ -249,6 +297,7 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
     list,
     style.copyWith(fontSize: scaled(factor)),
     hairlineColor,
+    textScale,
   );
   Widget glyph(String text, double factor) => Text.rich(
     TextSpan(
@@ -257,8 +306,13 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
     ),
   );
   return switch (node) {
-    MathTextNode(:final text) => Text.rich(
-      TextSpan(text: _formatMathOperators(text), style: style),
+    MathTextNode(:final text) => _buildMathTextNode(
+      text,
+      style,
+      fontSize,
+      textScale,
+      hasPrev: hasPrev,
+      hasNext: hasNext,
     ),
     MathFracNode(:final num, :final den) => BistreSpacing.sym(6).pad(
       MathFractionBox(
@@ -269,19 +323,16 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
         denominator: child(den, 0.84),
       ),
     ),
-    MathSqrtNode(:final body) => bistreRow([
-      glyph('√', 1.12),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
-        ),
-        child: BistreSpacing.steb(3, 3, 4, 0).pad(child(body, 0.94)),
-      ),
-    ]),
+    MathSqrtNode(:final body) => MathRadicalBox(
+      color: hairlineColor,
+      fontSize: fontSize,
+      textScale: textScale,
+      child: child(body, 0.94),
+    ),
     MathScriptNode(:final base, :final sup, :final sub) => Padding(
       padding: EdgeInsetsDirectional.symmetric(vertical: fontSize * 0.16),
       child: bistreRow([
-        _buildMathNode(base, style, hairlineColor),
+        _buildMathNode(base, style, hairlineColor, textScale),
         bistreColumn([
           if (sup != null)
             Transform.translate(
@@ -317,4 +368,36 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
       glyph(']', 1.45),
     ]),
   };
+}
+
+Widget _buildMathTextNode(
+  String text,
+  TextStyle style,
+  double fontSize,
+  double textScale, {
+  required bool hasPrev,
+  required bool hasNext,
+}) {
+  final trimmed = text.trim();
+  if (trimmed.length == 1 &&
+      (_kRelOps.contains(trimmed) || _kBinOps.contains(trimmed))) {
+    final op = _normalizeOpGlyph(trimmed);
+    final isRel = _kRelOps.contains(trimmed);
+    final pad = (hasPrev && hasNext)
+        ? fontSize * textScale * (isRel ? 0.24 : 0.18)
+        : 0.0;
+    final widget = Text.rich(TextSpan(text: op, style: style));
+    return pad > 0
+        ? Padding(
+            padding: EdgeInsetsDirectional.symmetric(horizontal: pad),
+            child: widget,
+          )
+        : widget;
+  }
+  return Text.rich(
+    TextSpan(
+      text: _formatMathOperators(text, hasPrev: hasPrev, hasNext: hasNext),
+      style: style,
+    ),
+  );
 }

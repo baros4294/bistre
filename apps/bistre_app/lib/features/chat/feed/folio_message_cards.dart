@@ -145,105 +145,26 @@ mixin InlineEditCardMixin<T extends StatefulWidget>
 }
 
 /// Centers one feed item inside the reading measure (`720 dp` default, with
-/// optional rail breakout for `800 dp` code or `960 dp` split compare) and
-/// optionally paints a quiet `1 px` DAG lineage spine in the start margin on
-/// expanded/desktop viewports (`>= 840 dp`).
+/// optional rail breakout for `800 dp` code or `960 dp` split compare).
 class ReadingColumn extends StatelessWidget {
-  const ReadingColumn({
-    super.key,
-    required this.child,
-    this.maxWidthOverride,
-    this.showDagSpine = false,
-    this.isForkPoint = false,
-  });
+  const ReadingColumn({super.key, required this.child, this.maxWidthOverride});
 
   final Widget child;
   final double? maxWidthOverride;
-  final bool showDagSpine, isForkPoint;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final readingWidth = (maxWidthOverride ?? theme.typography.readingWidthPx)
         .clamp(BistreSpacing.readingWidthMin, BistreSpacing.readingWidthMax);
-    final phone = isPhoneWidth(context);
-    final horizontalPad = phone ? BistreSpacing.s12 : BistreSpacing.s24;
-    final padded = BistreSpacing.sym(horizontalPad).pad(child);
-    final paintSpine =
-        showDagSpine &&
-        !phone &&
-        MediaQuery.sizeOf(context).width >= BistreBreakpoints.expanded;
-    if (!paintSpine) {
-      return padded.constrain(maxWidth: readingWidth).centered;
-    }
-    final hc = theme.reducedEffects;
-    final spineColor = hc
-        ? theme.borderControl
-        : theme.borderHairline.withValues(alpha: theme.isDark ? 0.72 : 0.85);
-    final nodeColor = hc ? theme.borderControl : theme.accentBrass;
-    return Stack(
-      children: [
-        padded,
-        PositionedDirectional(
-          start: 9,
-          top: 0,
-          bottom: 0,
-          width: 7,
-          child: IgnorePointer(
-            child: CustomPaint(
-              painter: _DagMarginSpinePainter(
-                spineColor: spineColor,
-                nodeColor: nodeColor,
-                isForkPoint: isForkPoint,
-              ),
-            ),
-          ),
-        ),
-      ],
-    ).constrain(maxWidth: readingWidth).centered;
+    final horizontalPad = isPhoneWidth(context)
+        ? BistreSpacing.s12
+        : BistreSpacing.s24;
+    return BistreSpacing.sym(horizontalPad)
+        .pad(child)
+        .constrain(maxWidth: readingWidth)
+        .centered;
   }
-}
-
-class _DagMarginSpinePainter extends CustomPainter {
-  const _DagMarginSpinePainter({
-    required this.spineColor,
-    required this.nodeColor,
-    required this.isForkPoint,
-  });
-
-  final Color spineColor, nodeColor;
-  final bool isForkPoint;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (!size.isFinite || size.isEmpty) return;
-    final cx = size.width * 0.5;
-    canvas.drawLine(
-      Offset(cx, 0),
-      Offset(cx, size.height),
-      Paint()
-        ..color = spineColor
-        ..strokeWidth = 1.0,
-    );
-    if (isForkPoint) {
-      const nodeY = 23.0;
-      if (size.height >= nodeY + 4) {
-        canvas
-          ..drawCircle(
-            Offset(cx, nodeY),
-            3.5,
-            Paint()..color = nodeColor.withValues(alpha: 0.24),
-          )
-          ..drawCircle(Offset(cx, nodeY), 2.1, Paint()..color = nodeColor);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DagMarginSpinePainter old) =>
-      old.spineColor != spineColor ||
-      old.nodeColor != nodeColor ||
-      old.isForkPoint != isForkPoint;
 }
 
 /// [name] cut in the middle to at most [max] characters, keeping the extension.

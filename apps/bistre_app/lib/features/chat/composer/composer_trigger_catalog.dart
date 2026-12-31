@@ -1,9 +1,11 @@
 import 'package:flutter/widgets.dart' show TextDirection;
 
 import '../../../bridge/action_stream.dart';
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'composer_trigger_model.dart';
 
@@ -17,43 +19,33 @@ const _kIdleSpecs = [
 ];
 
 const _kMentionSpecs = [
-  (
-    '@file:',
-    '@file',
-    L10nKey.composerMentionFileDesc,
-    BistreUiIcon.document,
-    'file',
-  ),
-  (
-    '@diff ',
-    '@diff',
-    L10nKey.composerMentionDiffDesc,
-    BistreUiIcon.code,
-    'diff',
-  ),
+  ('@file:', '@file', L10nKey.composerMentionFileDesc, BistreUiIcon.document),
+  ('@diff ', '@diff', L10nKey.composerMentionDiffDesc, BistreUiIcon.code),
   (
     '@memory ',
     '@memory',
     L10nKey.composerMentionMemoryDesc,
     BistreUiIcon.bookOpen,
-    'memory',
   ),
-  (
-    '@thread:',
-    '@thread',
-    L10nKey.composerMentionThreadDesc,
-    BistreUiIcon.chat,
-    'thread',
-  ),
-  ('@mcp:', '@mcp', L10nKey.composerMentionMcpDesc, BistreUiIcon.server, 'mcp'),
-  (
-    '@mount',
-    '@mount',
-    L10nKey.composerMentionMountDesc,
-    BistreUiIcon.folder,
-    null,
-  ),
+  ('@thread:', '@thread', L10nKey.composerMentionThreadDesc, BistreUiIcon.chat),
+  ('@mcp:', '@mcp', L10nKey.composerMentionMcpDesc, BistreUiIcon.server),
+  ('@mount', '@mount', L10nKey.composerMentionMountDesc, BistreUiIcon.folder),
 ];
+
+String _slashSettingDescription(
+  BistreLocalizationController l10n,
+  EngineSettingRowSpec row,
+) {
+  final label = l10n.tRawKey(row.labelKey);
+  final hint = switch (row.control) {
+    EngineToggleControlSpec() => 'on | off',
+    EngineChoiceControlSpec(:final choices) when choices.isNotEmpty =>
+      choices.map((c) => c.value).join(' | '),
+    EngineSliderControlSpec(:final min, :final max) => '$min-$max',
+    _ => '',
+  };
+  return hint.isEmpty ? label : '$label ($hint)';
+}
 
 /// Slash and mention suggestions offered by the composer, ranked by the Rust action stream.
 List<ComposerTriggerItem> buildComposerTriggerItems(
@@ -71,9 +63,11 @@ List<ComposerTriggerItem> _buildSlashCandidates(
 ) {
   final nodes = ctrl.visibleBranchNodes;
   final idle = !ctrl.isStreaming;
+  final settingsGroup = l10n.t(L10nKey.sidebarSettings);
   final specs = [
     ('/compare', L10nKey.composerSlashCompareDesc, BistreUiIcon.branchTree),
-    ('/diff', L10nKey.composerSlashDiffDesc, BistreUiIcon.code),
+    if (BistreHostBridge.desktop != null)
+      ('/diff', L10nKey.composerSlashDiffDesc, BistreUiIcon.code),
     ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
     if (idle && nodes.any((n) => n.role == 'user'))
       ('/rewind', L10nKey.composerSlashRewindDesc, BistreUiIcon.rewind),
@@ -93,6 +87,16 @@ List<ComposerTriggerItem> _buildSlashCandidates(
         icon: icon,
         group: slashGroup,
       ),
+    for (final sec in ctrl.settingsProjection.sections)
+      for (final row in sec.rows)
+        if (row.slashVerb case final verb? when verb.startsWith('/'))
+          ComposerTriggerItem(
+            token: verb,
+            label: verb,
+            description: _slashSettingDescription(l10n, row),
+            icon: BistreUiIcon.settings,
+            group: settingsGroup,
+          ),
     for (final s in ctrl.catalog.enabledInvokableSkills)
       ComposerTriggerItem(
         token: '/${s.name}',
@@ -115,13 +119,12 @@ List<ComposerTriggerItem> _buildMentionCandidates(
   final mcpGroup = l10n.t(L10nKey.chatContextMcpPageTitle);
   final rootPath = ctrl.workspaceRootPath.trim();
   return [
-    for (final (token, label, descKey, icon, badge) in _kMentionSpecs)
+    for (final (token, label, descKey, icon) in _kMentionSpecs)
       ComposerTriggerItem(
         token: token,
         label: label,
         description: l10n.t(descKey),
         icon: icon,
-        badge: badge,
         group: mentionGroup,
       ),
     for (final (name, isDir) in ctrl.threadWorkspaceController.workspaceEntries)
@@ -140,7 +143,6 @@ List<ComposerTriggerItem> _buildMentionCandidates(
         label: '@thread:${t.title}',
         description: t.id,
         icon: BistreUiIcon.chat,
-        badge: 'thread',
         group: chatsGroup,
       ),
     for (final srv in ctrl.mcpServers.where((s) => s.enabled))
@@ -149,7 +151,6 @@ List<ComposerTriggerItem> _buildMentionCandidates(
         label: '@mcp:${srv.name}',
         description: srv.id,
         icon: BistreUiIcon.server,
-        badge: 'mcp',
         group: mcpGroup,
       ),
   ];
@@ -164,6 +165,7 @@ List<ComposerTriggerItem> _buildMentionCandidates(
 ) {
   final isSlash = prefix == '/';
   final skillsGroup = l10n.t(L10nKey.skillsHubTitle);
+  final filesGroup = l10n.t(L10nKey.studioTabFiles);
   final candidates = isSlash
       ? _buildSlashCandidates(
           l10n,
@@ -182,7 +184,7 @@ List<ComposerTriggerItem> _buildMentionCandidates(
             ? (candidates[i].group == skillsGroup
                   ? ActionSourceKind.skill
                   : ActionSourceKind.slashCommand)
-            : (candidates[i].badge != null
+            : (candidates[i].group != filesGroup
                   ? ActionSourceKind.mentionKind
                   : ActionSourceKind.workspaceFile),
         token: candidates[i].token,

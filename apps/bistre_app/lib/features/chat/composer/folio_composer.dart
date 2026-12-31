@@ -108,6 +108,7 @@ class _FolioComposerState extends State<FolioComposer> {
           listenable: Listenable.merge([
             widget.controller.catalog,
             widget.controller.threadStore,
+            widget.controller.prefs,
           ]),
           builder: (context, _) {
             if (trigger.prefix.isEmpty) return _bannerMotion(false, null);
@@ -171,7 +172,7 @@ class _FolioComposerState extends State<FolioComposer> {
           focusNode: widget.focusNode,
           placeholder: placeholder,
           semanticsLabel: placeholder,
-          placeholderMaxLines: 1,
+          placeholderMaxLines: scale >= 1.5 ? 2 : 1,
           maxLines: compact && scale >= kHeaderStackTextScale
               ? 2
               : (compact ? 5 : 8),

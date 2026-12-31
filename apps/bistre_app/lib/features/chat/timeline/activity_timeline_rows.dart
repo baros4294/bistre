@@ -311,22 +311,21 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
       announcement: '${l10n.t(L10nKey.subagentStatusAwaitingApproval)}: $label',
       excludeSemantics: false,
       child: bistreColumn([
+        const FolioDivider(),
         ToolApprovalPreview(
           entry: widget.entry,
           frameless: true,
           reduceMotionOverride: widget.reduceMotionOverride,
         ),
-        BistreSpacing.only(t: 10).pad(
-          ToolApprovalControls(
-            entry: widget.entry,
-            isActiveApproval: widget.isActiveApproval,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            onToolApproval: widget.onToolApproval,
-            onApproveOnce: widget.onApproveOnce,
-            onApproveChat: widget.onApproveChat,
-            onDeny: widget.onDeny,
-            onStop: widget.onStop,
-          ),
+        ToolApprovalControls(
+          entry: widget.entry,
+          isActiveApproval: widget.isActiveApproval,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          onToolApproval: widget.onToolApproval,
+          onApproveOnce: widget.onApproveOnce,
+          onApproveChat: widget.onApproveChat,
+          onDeny: widget.onDeny,
+          onStop: widget.onStop,
         ),
       ]),
     ),

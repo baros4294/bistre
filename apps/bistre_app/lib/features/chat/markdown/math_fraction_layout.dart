@@ -150,6 +150,87 @@ class RenderMathFractionBox extends BistreMultiChildRenderBox {
       computeMinIntrinsicHeight(width);
 }
 
+/// Single continuous radical hook + vinculum overbar painted directly around
+/// [child] so there is zero detached gap at any font size or 200% text scale.
+class MathRadicalBox extends StatelessWidget {
+  const MathRadicalBox({
+    super.key,
+    required this.color,
+    required this.fontSize,
+    required this.textScale,
+    required this.child,
+  });
+
+  final Color color;
+  final double fontSize, textScale;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveSize = (fontSize * textScale).clamp(10.0, 96.0);
+    final strokeW = (effectiveSize * 0.068).clamp(1.05, 2.2);
+    final hookW = (effectiveSize * 0.62).clamp(9.0, 32.0);
+    return CustomPaint(
+      painter: _MathRadicalPainter(
+        color: color,
+        strokeWidth: strokeW,
+        hookWidth: hookW,
+      ),
+      child: Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          hookW + 2.5,
+          strokeW + 3.0,
+          3.5,
+          0.0,
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _MathRadicalPainter extends CustomPainter {
+  const _MathRadicalPainter({
+    required this.color,
+    required this.strokeWidth,
+    required this.hookWidth,
+  });
+
+  final Color color;
+  final double strokeWidth, hookWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.isEmpty) return;
+    final topY = strokeWidth * 0.5 + 0.5;
+    final bottomY = math.max(topY + 2.0, size.height - strokeWidth * 0.5);
+    final h = size.height;
+    final hw = math.min(hookWidth, size.width * 0.5);
+    final path = Path()
+      ..moveTo(hw * 0.04, h * 0.58)
+      ..lineTo(hw * 0.24, h * 0.50)
+      ..lineTo(hw * 0.50, bottomY)
+      ..lineTo(hw * 0.94, topY)
+      ..lineTo(size.width, topY);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.miter
+        ..strokeMiterLimit = 4.0,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MathRadicalPainter old) =>
+      old.color != color ||
+      old.strokeWidth != strokeWidth ||
+      old.hookWidth != hookWidth;
+}
+
 /// Hard caps guarding against exponential/pathological TeX AST blowups (`3D D2-04`).
 const int kMaxMathAstNodes = 400;
 const int kMaxMathMatrixCells = 100;

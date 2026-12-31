@@ -9,7 +9,6 @@ import '../../../bridge/display_frame.dart'
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/controls/press_feedback.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -354,31 +353,18 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
         ),
       SizedBox(
         height: viewportHeight,
-        child: RepaintBoundary(
-          child: FolioSwitchTransition(
-            transitionKey: 'diff_mode:$split',
-            beginOpacity: 0.25,
-            duration: BistreMotion.micro,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            child: inner,
-          ),
-        ),
+        child: RepaintBoundary(child: inner),
       ),
     ]);
     final borderColor = _diffDivider(theme);
     if (widget.frameless) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.surfaceWash(
-            theme.bgCanvas,
-            darkAlpha: 0.65,
-            lightAlpha: 0.55,
-          ),
-          border: Border(
-            top: BorderSide(color: borderColor),
-            bottom: BorderSide(color: borderColor),
-          ),
+      return FolioSurface.frameless(
+        backgroundColor: theme.surfaceWash(
+          theme.bgCanvas,
+          darkAlpha: 0.65,
+          lightAlpha: 0.55,
         ),
+        borderRadius: 0,
         child: body,
       );
     }

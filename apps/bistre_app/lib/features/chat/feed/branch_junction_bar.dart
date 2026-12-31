@@ -255,20 +255,19 @@ Widget buildPassageBranchPager(
           ),
         );
   final canPrev = index > 0, canNext = index + 1 < total;
-  Widget navBtn(BistreUiIcon icon, L10nKey key, VoidCallback? onPressed) =>
-      AdaptiveTapTarget(
-        compact: true,
-        child: BistreIconButton(
-          icon: icon,
-          size: 12,
-          dimension: 24,
-          semanticsLabel: l10n.t(key),
-          onPressed: onPressed,
-        ),
-      );
   return Builder(
     builder: (context) {
       final rtl = Directionality.of(context) == TextDirection.rtl;
+      final touch = isTouchErgonomicsFor(context);
+      final btnDim = touch ? 32.0 : 24.0;
+      Widget navBtn(BistreUiIcon icon, L10nKey key, VoidCallback? onPressed) =>
+          BistreIconButton(
+            icon: icon,
+            size: 12,
+            dimension: btnDim,
+            semanticsLabel: l10n.t(key),
+            onPressed: onPressed,
+          );
       return CallbackShortcuts(
         bindings: <ShortcutActivator, VoidCallback>{
           const SingleActivator(LogicalKeyboardKey.arrowLeft): () {
@@ -305,25 +304,22 @@ Widget buildPassageBranchPager(
                     child: const SizedBox(width: 1, height: 14),
                   ),
                 ),
-                AdaptiveTapTarget(
-                  compact: true,
-                  child: BistreIconButton(
-                    icon: BistreUiIcon.branchTree,
-                    size: 12,
-                    dimension: 24,
-                    active: comparing,
-                    toggled: comparing,
-                    color: comparing ? accentInk : theme.inkSecondary,
-                    semanticsLabel: l10n.t(
-                      comparing
-                          ? L10nKey.chatBranchCompareClose
-                          : L10nKey.chatBranchCompare,
-                    ),
-                    onPressed: onToggleCompare,
+                BistreIconButton(
+                  icon: BistreUiIcon.branchTree,
+                  size: 12,
+                  dimension: btnDim,
+                  active: comparing,
+                  toggled: comparing,
+                  color: comparing ? accentInk : theme.inkSecondary,
+                  semanticsLabel: l10n.t(
+                    comparing
+                        ? L10nKey.chatBranchCompareClose
+                        : L10nKey.chatBranchCompare,
                   ),
+                  onPressed: onToggleCompare,
                 ),
               ],
-            ]),
+            ], spacing: touch ? 8.0 : 0.0),
           ),
         ),
       );

@@ -145,13 +145,14 @@ class SentAttachmentStrip extends StatelessWidget {
     required this.attachments,
     required this.onOpenAttachment,
     this.attachmentPath,
+    this.frameless = false,
     this.reduceMotionOverride = false,
   });
 
   final List<EngineNodeAttachment> attachments;
   final String Function(EngineNodeAttachment)? attachmentPath;
   final ValueChanged<EngineNodeAttachment> onOpenAttachment;
-  final bool reduceMotionOverride;
+  final bool frameless, reduceMotionOverride;
 
   bool _isPhoto(EngineNodeAttachment a) =>
       attachmentPath != null &&
@@ -241,11 +242,38 @@ class SentAttachmentStrip extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final phone = isPhoneWidth(context);
-    final hairline = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
-    final ledgerBg = theme.bgElevated;
     final totalFileCount = files.length + overflow;
+    final ledgerColumn = bistreColumn([
+      if (totalFileCount > 1) ...[
+        BistreSpacing.steb(12, 6, 10, 5).pad(
+          InkText(
+            l10n.t(L10nKey.chatContextCatAttachments, {
+              'count': totalFileCount,
+            }),
+            role: InkTextRole.sectionEyebrow,
+            color: theme.inkMuted,
+            isHeader: true,
+            singleLine: true,
+            tabularFigures: true,
+          ),
+        ),
+        const FolioDivider(),
+      ],
+      for (var i = 0; i < files.length; i++) ...[
+        if (i > 0) const FolioDivider(),
+        SentAttachmentCard(
+          name: files[i].name,
+          mimeType: files[i].mimeType,
+          sizeBytes: files[i].sizeBytes,
+          reduceMotionOverride: reduceMotionOverride,
+          onOpen: () => onOpenAttachment(files[i]),
+        ),
+      ],
+      if (overflow > 0) ...[
+        if (files.isNotEmpty) const FolioDivider(),
+        _buildOverflowRow(theme, l10n, overflow, phone),
+      ],
+    ], max: true);
 
     return bistreColumn(
       [
@@ -266,50 +294,32 @@ class SentAttachmentStrip extends StatelessWidget {
             ),
           ),
         if (files.isNotEmpty || overflow > 0)
-          DecoratedBox(
-            key: const ValueKey<String>('sent_attachments_ledger'),
-            decoration: BoxDecoration(
-              color: ledgerBg,
-              borderRadius: BistreRadius.card,
-              border: Border.all(color: hairline),
-            ),
-            child: ClipRRect(
-              borderRadius: const BorderRadius.all(
-                Radius.circular(BistreRadius.r10 - 1),
-              ),
-              child: bistreColumn([
-                if (totalFileCount > 1) ...[
-                  BistreSpacing.steb(12, 6, 10, 5).pad(
-                    InkText(
-                      l10n.t(L10nKey.chatContextCatAttachments, {
-                        'count': totalFileCount,
-                      }),
-                      role: InkTextRole.sectionEyebrow,
-                      color: theme.inkMuted,
-                      isHeader: true,
-                      singleLine: true,
-                      tabularFigures: true,
+          frameless
+              ? Column(
+                  key: const ValueKey<String>('sent_attachments_ledger'),
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const FolioDivider(),
+                    FolioSurface.frameless(
+                      tone: FolioTone.canvas,
+                      backgroundColor: const Color(0x00000000),
+                      borderRadius: 0,
+                      child: ledgerColumn,
                     ),
+                  ],
+                )
+              : FolioSurface.hairline(
+                  key: const ValueKey<String>('sent_attachments_ledger'),
+                  tone: FolioTone.elevated,
+                  padding: EdgeInsetsDirectional.zero,
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.all(
+                      Radius.circular(BistreRadius.r10 - 1),
+                    ),
+                    child: ledgerColumn,
                   ),
-                  const FolioDivider(),
-                ],
-                for (var i = 0; i < files.length; i++) ...[
-                  if (i > 0) const FolioDivider(),
-                  SentAttachmentCard(
-                    name: files[i].name,
-                    mimeType: files[i].mimeType,
-                    sizeBytes: files[i].sizeBytes,
-                    reduceMotionOverride: reduceMotionOverride,
-                    onOpen: () => onOpenAttachment(files[i]),
-                  ),
-                ],
-                if (overflow > 0) ...[
-                  if (files.isNotEmpty) const FolioDivider(),
-                  _buildOverflowRow(theme, l10n, overflow, phone),
-                ],
-              ], max: true),
-            ),
-          ),
+                ),
       ],
       spacing: BistreSpacing.s8,
       start: true,

@@ -81,6 +81,7 @@ class _PinnedLedgerRowState extends State<PinnedLedgerRow> {
     BistreLocalizationController l10n, {
     required bool isExpandable,
     required bool active,
+    required bool touch,
     required Color iconTint,
     required double btnDim,
     required String role,
@@ -105,45 +106,36 @@ class _PinnedLedgerRowState extends State<PinnedLedgerRow> {
           ),
         ),
       ),
-    AdaptiveTapTarget(
-      compact: true,
-      child: BistreCopyIconButton(
-        key: ValueKey<String>('pinned_copy_${widget.node.id}'),
-        onCopy: widget.onCopy,
-        size: 13,
-        dimension: btnDim,
-        color: iconTint,
-        semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-        copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-      ),
+    BistreCopyIconButton(
+      key: ValueKey<String>('pinned_copy_${widget.node.id}'),
+      onCopy: widget.onCopy,
+      size: 13,
+      dimension: btnDim,
+      color: iconTint,
+      semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+      copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
     ),
-    AdaptiveTapTarget(
-      compact: true,
-      child: BistreIconButton(
-        key: ValueKey<String>('pinned_unpin_${widget.node.id}'),
-        icon: BistreUiIcon.pinFilled,
-        size: 13,
-        dimension: btnDim,
-        color: iconTint,
-        semanticsLabel: l10n.t(L10nKey.chatUnpinReply),
-        tooltip: l10n.t(L10nKey.chatUnpinReply),
-        onPressed: widget.onUnpin,
-      ),
+    BistreIconButton(
+      key: ValueKey<String>('pinned_unpin_${widget.node.id}'),
+      icon: BistreUiIcon.pinFilled,
+      size: 13,
+      dimension: btnDim,
+      color: iconTint,
+      semanticsLabel: l10n.t(L10nKey.chatUnpinReply),
+      tooltip: l10n.t(L10nKey.chatUnpinReply),
+      onPressed: widget.onUnpin,
     ),
-    AdaptiveTapTarget(
-      compact: true,
-      child: BistreIconButton(
-        key: ValueKey<String>('pinned_jump_${widget.node.id}'),
-        icon: BistreUiIcon.chevronEnd,
-        size: 13,
-        dimension: btnDim,
-        color: active ? t.accentBrass : iconTint,
-        semanticsLabel: l10n.t(L10nKey.chatPinnedShow),
-        tooltip: l10n.t(L10nKey.chatPinnedShow),
-        onPressed: widget.onJump,
-      ),
+    BistreIconButton(
+      key: ValueKey<String>('pinned_jump_${widget.node.id}'),
+      icon: BistreUiIcon.chevronEnd,
+      size: 13,
+      dimension: btnDim,
+      color: active ? t.accentBrass : iconTint,
+      semanticsLabel: l10n.t(L10nKey.chatPinnedShow),
+      tooltip: l10n.t(L10nKey.chatPinnedShow),
+      onPressed: widget.onJump,
     ),
-  ], spacing: 2);
+  ], spacing: touch ? 8 : 2);
 
   @override
   Widget build(BuildContext context) {
@@ -176,6 +168,7 @@ class _PinnedLedgerRowState extends State<PinnedLedgerRow> {
           l10n,
           isExpandable: isExpandable,
           active: active,
+          touch: touch,
           iconTint: iconTint,
           btnDim: btnDim,
           role: role,

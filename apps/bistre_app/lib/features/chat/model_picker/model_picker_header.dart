@@ -94,26 +94,19 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
         BistreListboxLiveAnnouncement(announcement: liveAnnouncement),
         bistreRow(
           [
-            QuillInput(
-              key: const Key('model_picker_search'),
+            BistreSearchField(
+              inputKey: const Key('model_picker_search'),
               controller: _queryCtrl,
               focusNode: _queryFocus,
               placeholder: tr(L10nKey.chatModelSearch),
-              semanticsLabel: tr(L10nKey.chatModelSearch),
-              maxLines: 1,
               compact: true,
+              canvasBase: false,
               submitOnEnter: false,
-              leading: BistreUiIcon.search.glyph(13, theme.inkMuted),
-              trailing: totalCount > 0
-                  ? BistreSpacing.only(e: 4).pad(
-                      buildMatchCountReadout(
-                        theme,
-                        matched: matchedCount,
-                        total: totalCount,
-                        filtered: hasFilter,
-                      ),
-                    )
+              clearOnEscape: false,
+              counterText: totalCount > 0
+                  ? (hasFilter ? '$matchedCount / $totalCount' : '$totalCount')
                   : null,
+              onClear: _clearFilters,
               onSubmitted: () {
                 if (highlightedOption != null) _selectOption(highlightedOption);
               },
@@ -122,31 +115,27 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
                 _keyboardHighlight = true;
               }),
             ).exp,
-            if (hasFilter)
-              AdaptiveTapTarget(
-                child: bistreCloseButton(
-                  tr(L10nKey.settingsClearSearch),
-                  _clearFilters,
-                  dimension: 30,
-                ),
+            if (hasFilter && _queryCtrl.text.isEmpty)
+              bistreCloseButton(
+                tr(L10nKey.settingsClearSearch),
+                _clearFilters,
+                dimension: 30,
               ),
             if (refreshId != null)
-              AdaptiveTapTarget(
-                child: BistreIconButton(
-                  key: const Key('model_picker_refresh'),
-                  icon: BistreUiIcon.refresh,
-                  size: 13,
-                  dimension: 30,
-                  semanticsLabel: tr(L10nKey.chatModelRefresh),
-                  onPressed: _ctrl.loadingModelsProviderId == refreshId
-                      ? null
-                      : () => unawaited(
-                          _ctrl.fetchModelsForProvider(
-                            refreshId,
-                            showErrorToast: true,
-                          ),
+              BistreIconButton(
+                key: const Key('model_picker_refresh'),
+                icon: BistreUiIcon.refresh,
+                size: 13,
+                dimension: 30,
+                semanticsLabel: tr(L10nKey.chatModelRefresh),
+                onPressed: _ctrl.loadingModelsProviderId == refreshId
+                    ? null
+                    : () => unawaited(
+                        _ctrl.fetchModelsForProvider(
+                          refreshId,
+                          showErrorToast: true,
                         ),
-                ),
+                      ),
               ),
           ],
           spacing: 6,

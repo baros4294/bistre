@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -274,12 +273,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                   ? Duration.zero
                   : _kPhaseAnnounceDebounce,
               excludeSemantics: false,
-              child: FolioSwitchTransition(
-                transitionKey: phaseAnnouncement,
-                duration: BistreMotion.micro,
-                beginOpacity: 0.35,
-                child: inner,
-              ),
+              child: inner,
             );
           },
         ),

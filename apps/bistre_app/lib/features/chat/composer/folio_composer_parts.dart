@@ -292,7 +292,8 @@ void runComposerSlashCommand({
   required BistreLocalizationController l10n,
   required bool Function() isMounted,
 }) {
-  if (const {'/btw', '/guide', '/draft'}.contains(token)) {
+  if (const {'/btw', '/guide', '/draft'}.contains(token) ||
+      isSlashSettingVerb(ctrl, token)) {
     textController.setTextCollapsed('$token ');
   } else {
     unawaited(
@@ -360,29 +361,39 @@ List<Widget> buildComposerModelControls(
   required bool compact,
 }) => <Widget>[?buildComposerMediaControl(ctrl, info, compact: compact)];
 
+const int _kDefaultKeepRecentTurns = 4;
+
 /// Builds the composer's [ContextGaugeRing] wired to live breakdown updates and MCP toggles.
 Widget buildComposerContextGauge(
   FolioController ctrl, {
   required bool compact,
   required bool overLimit,
   required String Function() draftText,
-}) => ValueListenableBuilder<EngineContextBreakdown>(
-  valueListenable: ctrl.contextBreakdown,
-  builder: (context, usage, _) => ContextGaugeRing(
-    usage: usage,
-    limitTokens: ctrl.activeContextLimitOrFetch,
-    size: compact ? 16 : 18,
-    sessionSpendMicros: ctrl.activeThreadSpendMicros,
-    uploadedFilesCount: ctrl.attachments.length,
-    showLabel: !compact,
-    overLimit: overLimit,
-    reduceMotionOverride: ctrl.reduceMotionOverride,
-    loadWithDraft: () =>
-        ctrl.threadBranchController.contextBreakdownWithDraft(draftText()),
-    onShorten: () =>
-        unawaited(ctrl.threadBranchController.compactActiveThread()),
-    onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
-    skillsState: ctrl.memoryCronController.skillsState,
-    onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
-  ),
-);
+}) {
+  final canShorten =
+      ctrl.visibleBranchNodes.where((n) => n.role == 'user').length >
+      _kDefaultKeepRecentTurns;
+  return ValueListenableBuilder<EngineContextBreakdown>(
+    valueListenable: ctrl.contextBreakdown,
+    builder: (context, usage, _) => ContextGaugeRing(
+      usage: usage,
+      limitTokens: ctrl.activeContextLimitOrFetch,
+      size: compact ? 16 : 18,
+      sessionSpendMicros: ctrl.activeThreadSpendMicros,
+      uploadedFilesCount: ctrl.attachments.length,
+      showLabel: !compact,
+      overLimit: overLimit,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      loadWithDraft: () =>
+          ctrl.threadBranchController.contextBreakdownWithDraft(draftText()),
+      onShorten: canShorten
+          ? () async {
+              await ctrl.threadBranchController.compactActiveThread();
+            }
+          : null,
+      onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
+      skillsState: ctrl.memoryCronController.skillsState,
+      onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
+    ),
+  );
+}

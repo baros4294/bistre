@@ -45,6 +45,7 @@ class ContextGaugeRing extends StatefulWidget {
     this.onShorten,
     this.onOpenPrices,
     this.onToggleMcpTool,
+    this.keepRecentTurns = 4,
     this.showLabel = true,
     this.overLimit = false,
     this.reduceMotionOverride = false,
@@ -55,10 +56,10 @@ class ContextGaugeRing extends StatefulWidget {
   final EngineContextBreakdown usage;
   final int? limitTokens;
   final double size;
-  final int sessionSpendMicros;
-  final int uploadedFilesCount;
+  final int sessionSpendMicros, uploadedFilesCount, keepRecentTurns;
   final Future<EngineContextBreakdown> Function()? loadWithDraft;
-  final VoidCallback? onShorten, onOpenPrices;
+  final FutureOr<void> Function()? onShorten;
+  final VoidCallback? onOpenPrices;
   final List<EngineSkillStateEntry> skillsState;
   final ContextMcpToolToggle? onToggleMcpTool;
 
@@ -355,6 +356,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
         reduceMotionOverride: widget.reduceMotionOverride,
         onClose: _hidePopover,
         onShorten: widget.onShorten,
+        keepRecentTurns: widget.keepRecentTurns,
         onOpenPrices: widget.onOpenPrices,
         skillsState: widget.skillsState,
         onToggleMcpTool: widget.onToggleMcpTool == null
