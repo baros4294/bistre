@@ -58,11 +58,7 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
               key: ValueKey(
                 'model_picker_${id}_count_${item.$1.isEmpty ? 'all' : item.$1}',
               ),
-              color: isSelected
-                  ? theme.accentWax
-                  : item.$3 == 0
-                  ? theme.inkMuted.withValues(alpha: 0.65)
-                  : theme.inkMuted,
+              color: isSelected ? theme.accentWax : theme.inkMuted,
               tabularFigures: true,
               singleLine: true,
               textDirection: TextDirection.ltr,
