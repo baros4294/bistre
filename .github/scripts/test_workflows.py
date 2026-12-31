@@ -1339,6 +1339,8 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertIn("cargo test --doc --locked --workspace --exclude bistre-tool", test_build_runs)
         self.assertIn("--archive-file", test_runs)
         self.assertIn("--workspace-remap .", test_runs)
+        self.assertIn("--extract-to .", test_runs)
+        self.assertIn("--extract-overwrite", test_runs)
         self.assertIn('--partition "hash:${SHARD}/2"', test_runs)
 
         # Deduplicated Linux desktop Rust build feeds both linux-flutter-test and linux-desktop.
@@ -1364,6 +1366,8 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertIn("cargo clippy --locked --workspace --all-targets", win_rust_build_runs)
         self.assertIn("--archive-file", win_rust_runs)
         self.assertIn("--workspace-remap .", win_rust_runs)
+        self.assertIn("--extract-to .", win_rust_runs)
+        self.assertIn("--extract-overwrite", win_rust_runs)
         self.assertIn('--partition "hash:${SHARD}/2"', win_rust_runs)
         self.assertIn('if [ "$SHARD" = "2" ]; then', win_rust_runs)
         shard2_block = win_rust_runs.split('if [ "$SHARD" = "2" ]; then', 1)[1]

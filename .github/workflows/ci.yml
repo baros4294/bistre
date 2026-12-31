@@ -487,6 +487,8 @@ jobs:
           cargo nextest run --profile "$nextest_profile" \
             --archive-file "${archive_dir}/workspace.tar.zst" \
             --workspace-remap . \
+            --extract-to . \
+            --extract-overwrite \
             --partition "hash:${SHARD}/2"
           echo "::endgroup::"
 
@@ -494,7 +496,9 @@ jobs:
             echo "::group::Rust FFI in-process nextest suite"
             cargo nextest run --profile "$nextest_profile" \
               --archive-file "${archive_dir}/ffi-inproc.tar.zst" \
-              --workspace-remap .
+              --workspace-remap . \
+              --extract-to . \
+              --extract-overwrite
             echo "::endgroup::"
           fi
 
@@ -1284,6 +1288,8 @@ jobs:
           cargo nextest run --profile "$nextest_profile" \
             --archive-file "${archive_dir}/workspace.tar.zst" \
             --workspace-remap . \
+            --extract-to . \
+            --extract-overwrite \
             --partition "hash:${SHARD}/2"
           echo "::endgroup::"
 
@@ -1292,13 +1298,17 @@ jobs:
               echo "::group::Windows bistre-tool nextest suite"
               cargo nextest run --profile "$nextest_profile" \
                 --archive-file "${archive_dir}/bistre-tool.tar.zst" \
-                --workspace-remap .
+                --workspace-remap . \
+                --extract-to . \
+                --extract-overwrite
               echo "::endgroup::"
             fi
             echo "::group::Windows FFI in-process nextest suite"
             cargo nextest run --profile "$nextest_profile" \
               --archive-file "${archive_dir}/ffi-inproc.tar.zst" \
-              --workspace-remap .
+              --workspace-remap . \
+              --extract-to . \
+              --extract-overwrite
             echo "::endgroup::"
           fi
 
