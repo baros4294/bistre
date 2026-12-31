@@ -31,7 +31,9 @@ use read::{
     load_thread_dag_on, load_thread_edges_map, map_raw_node_row, select_dag_node_sql,
     walk_dag_branch_on,
 };
-pub(crate) use read::{list_dag_nodes_on, load_reachable_dag_subgraph_on};
+pub(crate) use read::{
+    list_dag_nodes_on, load_reachable_dag_subgraph_on, map_dag_payload_row_at, opt_row_str,
+};
 use write::build_multi_values_sql;
 pub(crate) use write::{
     insert_dag_node_in_tx, insert_verified_dag_nodes_batch_in_tx, upsert_dag_ref_in_tx,

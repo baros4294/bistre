@@ -26,11 +26,11 @@ use crate::{StorageHandle, map_thread_row};
 #[cfg(test)]
 pub(crate) use branch::{
     LIST_BRANCH_NODE_IDS_SQL, LIST_UNFOLDED_RECORDS_SQL, WALK_UNFOLDED_EDGES_SQL,
-    WALK_UNFOLDED_NODES_SQL, walk_unfolded_branch_with_limit,
+    WALK_UNFOLDED_NODES_SQL, walk_unfolded_branch_on, walk_unfolded_branch_with_limit,
 };
 pub(crate) use branch::{
     list_branch_node_ids_on, list_branch_node_ids_ordered_on, list_branch_on,
-    list_unfolded_branch_records_on, walk_unfolded_branch_on,
+    list_unfolded_branch_records_on,
 };
 
 const MAX_PINNED_NODES: usize = 512;
@@ -228,51 +228,6 @@ pub(crate) fn list_nodes_window_on(
     }
     nodes.reverse();
     Ok((nodes, has_earlier))
-}
-
-/// Loads all nodes in `thread_id` from `from_node_id` (inclusive) through the newest node,
-/// bounded by `MAX_NODE_WINDOW_LIMIT`, returning `None` if `from_node_id` no longer exists.
-pub(crate) fn list_nodes_window_from_on(
-    conn: &Connection,
-    thread_id: &str,
-    from_node_id: &str,
-    limit: usize,
-) -> BistreResult<Option<(Vec<NodeRecord>, bool)>> {
-    let Some(from_rowid): Option<i64> = crate::query_opt(
-        conn,
-        "SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2",
-        params![from_node_id, thread_id],
-        |r| r.get(0),
-    )?
-    else {
-        return Ok(None);
-    };
-    let cap = limit.clamp(1, MAX_NODE_WINDOW_LIMIT);
-    let probe = i64::try_from(cap.saturating_add(1)).unwrap_or(10_001);
-    let sql = "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid >= ?2 ORDER BY rowid DESC LIMIT ?3";
-    let mut nodes = crate::query_all(
-        conn,
-        sql,
-        params![thread_id, from_rowid, probe],
-        map_node_row,
-    )?;
-    let truncated = nodes.len() > cap;
-    if truncated {
-        nodes.truncate(cap);
-    }
-    nodes.reverse();
-    let has_earlier = if truncated {
-        true
-    } else {
-        crate::query_opt(
-            conn,
-            "SELECT 1 FROM nodes WHERE thread_id = ?1 AND rowid < ?2 LIMIT 1",
-            params![thread_id, from_rowid],
-            |r| r.get::<_, i64>(0),
-        )?
-        .is_some()
-    };
-    Ok(Some((nodes, has_earlier)))
 }
 
 /// Builds the indexed `IN (?2, ...)` SQL used by [`StorageHandle::list_pinned_nodes`].

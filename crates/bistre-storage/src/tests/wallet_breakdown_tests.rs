@@ -297,3 +297,39 @@ fn export_wallet_ledger_csv_json_settled() -> TestResult {
     assert!(bad.is_err());
     Ok(())
 }
+
+#[test]
+fn wallet_breakdown_single_query_and_unknown_purpose_error() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("breakdown_single.db");
+    let storage = StorageHandle::open_test_ephemeral(&db_path)?;
+    seed_breakdown_ledger(&storage)?;
+
+    let (breakdown, queries) =
+        crate::query_util::capture_sql_queries(|| storage.wallet_spend_breakdown(0));
+    let breakdown = breakdown?;
+    assert_eq!(
+        queries.len(),
+        1,
+        "wallet_spend_breakdown must execute one wallet_ledger query, got {}: {queries:?}",
+        queries.len()
+    );
+    assert_eq!(breakdown.total_requests, 3);
+    assert_eq!(breakdown.total_cost, MoneyMicros::from_micros(6_500));
+
+    let conn = rusqlite::Connection::open(&db_path)?;
+    conn.execute(
+        "UPDATE wallet_ledger SET purpose = 'unknown_future_purpose' WHERE status != 'reserved'",
+        [],
+    )?;
+    let err = storage
+        .wallet_spend_breakdown(0)
+        .err()
+        .ok_or("unknown spend purpose must fail")?;
+    assert_eq!(
+        err.key,
+        bistre_protocol::DiagnosticKey::StorageMigrationFailed
+    );
+    assert_eq!(err.detail_code.as_deref(), Some("wallet_purpose"));
+    Ok(())
+}

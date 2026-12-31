@@ -188,7 +188,7 @@ pub struct RenderProjectionSnapshot {
     pub pinned_reply_ids_json: Option<String>,
 }
 
-fn is_mid_turn_predecessor(node: &NodeRecord) -> bool {
+pub(crate) fn is_mid_turn_predecessor(node: &NodeRecord) -> bool {
     match node.role {
         NodeRole::Tool => {
             let Some(meta) = node.provider_meta_json.as_deref() else {
@@ -248,13 +248,13 @@ pub(crate) fn align_turn_boundary_on(
     Ok(())
 }
 
-pub(crate) fn load_active_branch_folds_on(
+pub(crate) fn filter_active_branch_folds_on(
     snap: SnapshotConn<'_>,
     thread_id: &str,
-    before_node_id: Option<&str>,
     nodes: &[NodeRecord],
+    all_folds: Vec<DagNode>,
+    db_head: Option<&str>,
 ) -> BistreResult<Vec<DagNode>> {
-    let all_folds = crate::dag::list_dag_nodes_on(snap, thread_id, Some(NodeKind::BranchFold))?;
     if all_folds.is_empty() {
         return Ok(Vec::new());
     }
@@ -266,20 +266,7 @@ pub(crate) fn load_active_branch_folds_on(
         fold_map.insert(fold.id, idx);
         fold_slots.push(Some(fold));
     }
-    let db_head: Option<String> = if before_node_id.is_none() {
-        crate::query_opt(
-            &snap,
-            "SELECT active_head_node_id FROM threads WHERE id = ?1",
-            [thread_id],
-            |row| row.get::<_, Option<String>>(0),
-        )?
-        .flatten()
-    } else {
-        None
-    };
-    let branch_head: Option<&str> = db_head
-        .as_deref()
-        .or_else(|| nodes.last().map(|n| n.id.as_str()));
+    let branch_head: Option<&str> = db_head.or_else(|| nodes.last().map(|n| n.id.as_str()));
     let mut out = Vec::with_capacity(fold_slots.len());
     if let Some(head) = branch_head {
         let branch_ids =
@@ -321,61 +308,28 @@ pub(crate) fn load_active_branch_folds_on(
     Ok(out)
 }
 
-fn load_render_projection_snapshot_on(
+pub(crate) fn load_active_branch_folds_on(
     snap: SnapshotConn<'_>,
     thread_id: &str,
     before_node_id: Option<&str>,
-    from_node_id: Option<&str>,
-    limit: usize,
-) -> BistreResult<RenderProjectionSnapshot> {
-    let (mut nodes, mut has_earlier) = if let Some(anchor) = from_node_id {
-        match crate::thread_queries::list_nodes_window_from_on(&snap, thread_id, anchor, limit)? {
-            Some(window) => window,
-            None => crate::thread_queries::list_nodes_window_on(
-                &snap,
-                thread_id,
-                before_node_id,
-                limit,
-            )?,
-        }
-    } else {
-        crate::thread_queries::list_nodes_window_on(&snap, thread_id, before_node_id, limit)?
-    };
-    align_turn_boundary_on(&snap, thread_id, &mut nodes, &mut has_earlier)?;
-    let branch_folds = load_active_branch_folds_on(snap, thread_id, before_node_id, &nodes)?;
-    let excluded_key = format!("thread_excluded:{thread_id}");
-    let context_pin_key = format!("thread_context_start:{thread_id}");
-    let pinned_nodes_key = format!("thread_pinned_nodes:{thread_id}");
-    let (mut excluded_json, mut pinned_context_node_id, mut pinned_reply_ids_json) =
-        (None, None, None);
-    let mut stmt = snap
-        .prepare_cached("SELECT key, value FROM kv_meta WHERE key IN (?1, ?2, ?3)")
-        .map_err(map_sqlite_err)?;
-    let mut rows = stmt
-        .query(params![&excluded_key, &context_pin_key, &pinned_nodes_key])
-        .map_err(map_sqlite_err)?;
-    while let Some(row) = rows.next().map_err(map_sqlite_err)? {
-        let key = row
-            .get_ref(0)
-            .and_then(|v| v.as_str().map_err(rusqlite::Error::from))
-            .map_err(map_sqlite_err)?;
-        let val: String = row.get(1).map_err(map_sqlite_err)?;
-        if key == excluded_key {
-            excluded_json = Some(val);
-        } else if key == context_pin_key {
-            pinned_context_node_id = Some(val);
-        } else if key == pinned_nodes_key {
-            pinned_reply_ids_json = Some(val);
-        }
+    nodes: &[NodeRecord],
+) -> BistreResult<Vec<DagNode>> {
+    let all_folds = crate::dag::list_dag_nodes_on(snap, thread_id, Some(NodeKind::BranchFold))?;
+    if all_folds.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(RenderProjectionSnapshot {
-        nodes,
-        has_earlier,
-        branch_folds,
-        excluded_json,
-        pinned_context_node_id,
-        pinned_reply_ids_json,
-    })
+    let db_head: Option<String> = if before_node_id.is_none() {
+        crate::query_opt(
+            &snap,
+            "SELECT active_head_node_id FROM threads WHERE id = ?1",
+            [thread_id],
+            |row| row.get::<_, Option<String>>(0),
+        )?
+        .flatten()
+    } else {
+        None
+    };
+    filter_active_branch_folds_on(snap, thread_id, nodes, all_folds, db_head.as_deref())
 }
 
 impl StorageHandle {
@@ -458,7 +412,31 @@ impl StorageHandle {
         limit: usize,
     ) -> BistreResult<RenderProjectionSnapshot> {
         with_deferred_snapshot(self, "render_projection", |snap| {
-            load_render_projection_snapshot_on(snap, thread_id, before_node_id, from_node_id, limit)
+            crate::render_projection_query::load_render_projection_snapshot_batched_on(
+                snap,
+                thread_id,
+                before_node_id,
+                from_node_id,
+                limit,
+            )
+        })
+    }
+
+    /// Walks only the folded branch span (including nested folds) and fetches thread exclusion
+    /// and pinning metadata inside a single `BEGIN DEFERRED` SQLite read snapshot.
+    pub fn load_unfold_branch_snapshot(
+        &self,
+        thread_id: &str,
+        head_id: &bistre_protocol::NodeId,
+        fold_node_id: Option<&bistre_protocol::NodeId>,
+    ) -> BistreResult<crate::UnfoldBranchSnapshot> {
+        with_deferred_snapshot(self, "unfold_branch", |snap| {
+            crate::render_projection_query::load_unfold_branch_snapshot_on(
+                snap,
+                thread_id,
+                head_id,
+                fold_node_id,
+            )
         })
     }
 }
