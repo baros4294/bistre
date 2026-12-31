@@ -241,7 +241,12 @@ Widget _buildModelNameText(
           text: prefix,
           style: base.copyWith(
             color: selected
-                ? theme.accentWax.withValues(alpha: 0.72)
+                ? BistreAccentOption.readableInk(
+                    theme.accentWax,
+                    <Color>[theme.activeSelectionFill(theme.bgElevated)],
+                    theme.inkPrimary,
+                    minRatio: theme.reducedEffects ? 7.0 : 4.5,
+                  )
                 : theme.inkMuted,
             fontWeight: FontWeight.w400,
           ),
