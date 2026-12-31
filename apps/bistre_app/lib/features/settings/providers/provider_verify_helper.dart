@@ -296,3 +296,55 @@ Future<EngineProvider?> verifyCustomProviderFlow(
       : ctrl.catalog.providers.where((p) => p.id == created!.id).firstOrNull ??
             created;
 }
+
+/// Updates an existing provider (typically keyless/local), verifies via
+/// `fetchProviderModels`, and rolls back its config on failure.
+Future<bool> verifyExistingProviderFlow(
+  FolioControllerBase ctrl, {
+  required EngineProvider provider,
+  required String baseUrl,
+  required String defaultModel,
+  String? apiKey,
+  required _AutoSelectFn autoSelect,
+}) async {
+  final cleanUrl = baseUrl.trim();
+  if (cleanUrl.isEmpty) return false;
+  final cleanModel = defaultModel.trim();
+  final cleanKey = apiKey?.trim() ?? '';
+  var stagedKey = false;
+  final ok = await _runVerifiedFlow(
+    ctrl,
+    stage: () async {
+      await ctrl.gateway.updateProvider(
+        providerId: provider.id,
+        baseUrl: cleanUrl,
+        defaultModel: cleanModel,
+        isEnabled: true,
+      );
+      if (cleanKey.isNotEmpty) {
+        await ctrl.gateway.setProviderApiKey(
+          providerId: provider.id,
+          apiKey: cleanKey,
+        );
+        stagedKey = true;
+      }
+      return provider.id;
+    },
+    undo: (id) async {
+      if (stagedKey && !provider.hasApiKey) {
+        await ctrl.gateway.clearProviderApiKey(id);
+      }
+      await ctrl.gateway.updateProvider(
+        providerId: id,
+        baseUrl: provider.baseUrl,
+        defaultModel: provider.defaultModel,
+        isEnabled: provider.isEnabled,
+      );
+    },
+    rollbackTag: 'rollback_provider_config',
+    toastKey: L10nKey.toastSettingsSaved,
+    autoSelect: autoSelect,
+  );
+  if (ok && stagedKey) ctrl.catalog.providerKeysRevision++;
+  return ok;
+}

@@ -163,6 +163,24 @@ class ProviderCatalogController extends _ProviderCatalogBase
     return created;
   }
 
+  Future<bool> verifyAndSaveProviderConfig({
+    required EngineProvider provider,
+    required String baseUrl,
+    required String defaultModel,
+    String? apiKey,
+  }) async {
+    final ok = await verifyExistingProviderFlow(
+      _folio,
+      provider: provider,
+      baseUrl: baseUrl,
+      defaultModel: defaultModel,
+      apiKey: apiKey,
+      autoSelect: _autoSelectFetchedModelIfUnset,
+    );
+    if (ok) _autoFillCatalog(provider.id, defaultModel);
+    return ok;
+  }
+
   Future<bool> _mutateProviderApiKey(
     String providerId,
     Future<void> Function() op,
