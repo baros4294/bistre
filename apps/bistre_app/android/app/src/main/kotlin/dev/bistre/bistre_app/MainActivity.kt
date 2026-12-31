@@ -185,6 +185,11 @@ class MainActivity : FlutterActivity() {
         if (intent?.action == Intent.ACTION_SEND) {
             obtainFilePickerHost().handleIncomingShareIntent(intent)
         }
+        if (savedInstanceState == null &&
+            intent?.hasExtra(AndroidHostContract.EXTRA_OPEN_THREAD_ID) == true
+        ) {
+            obtainFilePickerHost().handleIncomingOpenThreadIntent(intent)
+        }
     }
 
     override fun onFlutterUiDisplayed() {
@@ -202,6 +207,9 @@ class MainActivity : FlutterActivity() {
         setIntent(intent)
         if (intent.action == Intent.ACTION_SEND) {
             obtainFilePickerHost().handleIncomingShareIntent(intent)
+        }
+        if (intent.hasExtra(AndroidHostContract.EXTRA_OPEN_THREAD_ID)) {
+            obtainFilePickerHost().handleIncomingOpenThreadIntent(intent)
         }
     }
 
@@ -278,6 +286,13 @@ class MainActivity : FlutterActivity() {
             false
         }
 
+    internal fun handleIncomingOpenThreadIntent(incoming: Intent?): Boolean =
+        if (incoming?.hasExtra(AndroidHostContract.EXTRA_OPEN_THREAD_ID) == true) {
+            obtainFilePickerHost().handleIncomingOpenThreadIntent(incoming)
+        } else {
+            false
+        }
+
     internal fun consumePendingHandoffs(): List<Map<String, Any>> =
         filePickerHost?.consumePendingHandoffs() ?: emptyList()
 
@@ -287,8 +302,19 @@ class MainActivity : FlutterActivity() {
     internal fun deliverPickerResult(cb: MethodChannel.Result?, kind: String, path: String?) =
         obtainFilePickerHost().deliverPickerResult(cb, kind, path)
 
-    internal fun showCompletionNotification(title: String, body: String, playSound: Boolean): Boolean =
-        obtainPowerBridge().showCompletionNotification(title, body, playSound)
+    internal fun showCompletionNotification(
+        title: String,
+        body: String,
+        playSound: Boolean,
+        urgency: String = "normal",
+        threadId: String? = null,
+    ): Boolean = obtainPowerBridge().showCompletionNotification(
+        title = title,
+        body = body,
+        playSound = playSound,
+        urgency = urgency,
+        threadId = threadId,
+    )
 
     internal fun setHostChannelForTest(channel: MethodChannel?) {
         if (channel == null) {

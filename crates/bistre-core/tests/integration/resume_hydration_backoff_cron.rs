@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bistre_core::cron::{poll_due_cron_jobs_with_next_due, release_cron_claim};
+use bistre_core::cron::poll_due_cron_jobs_with_next_due;
 use bistre_core::run_machine::transitions::transition_agent_run;
 use bistre_core::run_machine::{
     FinishKind, ManualClock, ProviderStreamRequest, ProviderStreamTransport, RuntimeClock,
@@ -564,12 +564,12 @@ async fn cron_run_survives_suspend_without_duplicate_launch_settles() -> TestRes
     assert_eq!(poll_first.due_jobs.len(), 1);
     let claimed = poll_first
         .due_jobs
-        .first()
-        .ok_or("missing due job")?
-        .clone();
+        .into_iter()
+        .next()
+        .ok_or("missing due job")?;
 
     let mut rx = engine.subscribe_events();
-    let thread_id = engine.start_scheduled_run(claimed).await?;
+    let thread_id = engine.start_claimed_run(claimed).await?;
     started.notified().await;
 
     let paused = engine
@@ -614,7 +614,7 @@ async fn cron_run_survives_suspend_without_duplicate_launch_settles() -> TestRes
 
     let poll_after = poll_due_cron_jobs_with_next_due(&engine.storage(), t0 + 300_000)?;
     assert_eq!(poll_after.due_jobs.len(), 1);
-    release_cron_claim(&engine.storage(), &saved.id);
+    drop(poll_after);
     engine.shutdown().await?;
     Ok(())
 }

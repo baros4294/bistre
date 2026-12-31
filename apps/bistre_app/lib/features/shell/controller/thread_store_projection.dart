@@ -290,7 +290,6 @@ mixin _ThreadStoreProjection on _ThreadStoreState {
     String? renderProjectionKey,
   }) {
     if (activeThread?.id != thread.id) {
-      MarkdownFolioView.clearParseCache();
       activeWindowLimit = ThreadStore.kFeedPage;
       if (unfoldedThreadId != null && unfoldedThreadId != thread.id) {
         resetUnfoldedBranches();

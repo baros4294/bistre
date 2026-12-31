@@ -302,11 +302,13 @@ fn scoped_history_fallback_enforces_privacy() -> BistreResult<()> {
 
     // 2. Corrupt FTS5 vtab fallback path (also persists search.fts_stale)
     store.shared.fts_stale.store(false, Ordering::Release);
-    store.write_tx(|tx| {
-        tx.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
+    {
+        let raw = rusqlite::Connection::open(&*store.db_path).map_err(crate::map_sqlite_err)?;
+        raw.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(crate::map_sqlite_err)?;
-        Ok(())
-    })?;
+        raw.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
+            .map_err(crate::map_sqlite_err)?;
+    }
     assert_scoped_fallback_bounds(&store, &t1.id, &t_priv.id, &t_mixed_priv.id)?;
     assert!(store.shared.fts_stale.load(Ordering::Acquire));
     assert_eq!(store.get_kv_meta("search.fts_stale")?.as_deref(), Some("1"));
@@ -377,11 +379,13 @@ fn cjk_corrupt_index_falls_back_rebuilds() -> BistreResult<()> {
     assert_eq!(store.search_nodes("設", None, 10)?.len(), 1);
 
     // Corrupt nodes_fts_cjk shadow data -> falls back to scan, marks stale, rebuilds on reopen.
-    store.write_tx(|tx| {
-        tx.execute("DELETE FROM nodes_fts_cjk_data WHERE id = 1", [])
+    {
+        let raw = rusqlite::Connection::open(&db_path).map_err(crate::map_sqlite_err)?;
+        raw.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(crate::map_sqlite_err)?;
-        Ok(())
-    })?;
+        raw.execute("DELETE FROM nodes_fts_cjk_data WHERE id = 1", [])
+            .map_err(crate::map_sqlite_err)?;
+    }
     let fallback_hits = store.search_nodes("設計", None, 10)?;
     assert_eq!(fallback_hits.len(), 1);
     assert!(store.shared.fts_stale.load(Ordering::Acquire));

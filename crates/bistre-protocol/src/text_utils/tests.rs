@@ -248,3 +248,74 @@ fn strip_markdown_snippet_strips_gfm_tables_thematic_breaks() {
     let code = "conn.query_row(sql, [], |r| r.get(0)) || fallback";
     assert_eq!(strip_markdown_snippet(code), code);
 }
+
+#[test]
+fn id_ref_rewriter_incremental_mixed_uuid_hex64_and_fallback() {
+    let old_uuid = "01955555-aaaa-7bbb-8ccc-111111111111";
+    let new_uuid = "01955555-aaaa-7bbb-8ccc-222222222222";
+    let old_hex_a = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let new_hex_a = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+    let old_hex_b = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let new_hex_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    let mut rewriter = IdRefRewriter::new();
+    assert!(rewriter.is_empty());
+    rewriter.insert("", "ignored");
+    rewriter.insert(old_uuid, old_uuid);
+    assert!(rewriter.is_empty());
+
+    rewriter.insert(old_uuid, new_uuid);
+    rewriter.insert(old_hex_a, new_hex_a);
+    let step1 = format!(r#"{{"thread":"{old_uuid}","node":"{old_hex_a}","later":"{old_hex_b}"}}"#);
+    assert_eq!(
+        rewriter.rewrite(step1),
+        format!(r#"{{"thread":"{new_uuid}","node":"{new_hex_a}","later":"{old_hex_b}"}}"#)
+    );
+
+    // Incremental insertion adds old_hex_b and a non-standard fallback key to the same rewriter.
+    rewriter.insert(old_hex_b, new_hex_b);
+    rewriter.insert("legacy_key_1", "legacy_key_2");
+    let step2 = format!(
+        r#"{{"thread":"{old_uuid}","pair":"{old_hex_a}{old_hex_b}","ref":"x{old_hex_a}","k":"legacy_key_1"}}"#
+    );
+    assert_eq!(
+        rewriter.rewrite(step2),
+        format!(
+            r#"{{"thread":"{new_uuid}","pair":"{new_hex_a}{new_hex_b}","ref":"x{new_hex_a}","k":"legacy_key_2"}}"#
+        )
+    );
+}
+
+#[test]
+fn id_ref_rewriter_zero_alloc_on_miss_and_non_hex_boundary() {
+    let old_uuid = "01955555-aaaa-7bbb-8ccc-333333333333";
+    let new_uuid = "01955555-aaaa-7bbb-8ccc-444444444444";
+    let old_hex = "1111111111111111111111111111111111111111111111111111111111111111";
+    let new_hex = "2222222222222222222222222222222222222222222222222222222222222222";
+    let other_hex = "3333333333333333333333333333333333333333333333333333333333333333";
+    let other_uuid = "01955555-aaaa-7bbb-8ccc-999999999999";
+
+    let mut rewriter = IdRefRewriter::new();
+    rewriter.insert(old_uuid, new_uuid);
+    rewriter.insert(old_hex, new_hex);
+
+    let miss = format!(r#"{{"thread":"{other_uuid}","node":"{other_hex}","note":"no match"}}"#);
+    let orig_ptr = miss.as_ptr();
+    let orig_cap = miss.capacity();
+    let out = rewriter.rewrite(miss);
+    assert_eq!(out.as_ptr(), orig_ptr);
+    assert_eq!(out.capacity(), orig_cap);
+
+    // Uppercase 64-byte hex is not a lowercase BLAKE3 key and uses the fallback bucket.
+    let upper_hex = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    let mut upper_rewriter = IdRefRewriter::new();
+    upper_rewriter.insert(upper_hex, new_hex);
+    assert_eq!(
+        upper_rewriter.rewrite(format!("id={upper_hex}")),
+        format!("id={new_hex}")
+    );
+    let miss2 = String::from("id=no_upper_match_here");
+    let ptr2 = miss2.as_ptr();
+    let out2 = upper_rewriter.rewrite(miss2);
+    assert_eq!(out2.as_ptr(), ptr2);
+}

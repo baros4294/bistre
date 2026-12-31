@@ -128,6 +128,15 @@ class HostHandoffController {
     }
   }
 
+  void handleOpenThread(String threadId, {String? handoffId}) {
+    final clean = threadId.trim();
+    if (clean.isNotEmpty) {
+      enqueueHostHandoff(
+        HostHandoff.openThread(clean, id: handoffId ?? _nextLocalHandoffId()),
+      );
+    }
+  }
+
   void handlePendingPickerResult(AndroidPendingPickerResult result) =>
       enqueueHostHandoff(
         HostHandoff.pickerResult(
@@ -290,7 +299,7 @@ class HostHandoffController {
       activeBackgroundTasks: activeBg,
       keepReadyInBackground: _ses.chatState.androidKeepReadyInBackground,
       dictatingActive: _med.dictatingActive,
-      liveVoiceActive: _med.liveVoiceSessionId != null,
+      liveVoiceActive: _med.liveVoiceActive,
       liveVoiceConnecting: _med.liveVoiceConnecting,
       speakingActive: _med.speakingNodeId != null,
     );
@@ -320,7 +329,7 @@ class HostHandoffController {
   }
 
   void syncAndroidVoiceService() {
-    final live = _med.liveVoiceSessionId != null || _med.liveVoiceConnecting;
+    final live = _med.liveVoiceActive || _med.liveVoiceConnecting;
     final flags =
         ((_med.dictatingActive || live) ? 1 : 0) |
         ((_med.speakingNodeId != null || live) ? 2 : 0);

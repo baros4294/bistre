@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/action_stream.dart' show BranchCompareFrame;
 import '../../../bridge/bistre_engine.dart';
-import '../../chat/markdown/markdown_folio_view.dart';
 import 'stores/thread_transition_coordinator.dart';
 import 'thread_dag_projection.dart';
 

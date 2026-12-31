@@ -475,6 +475,7 @@ jobs:
           cache-shared-key: rust-linux-ci-release-v1-ubuntu-24.04
           cache-workspace-crates: "false"
           cache-save-if: "false"
+          linux-linker: mold
       - name: Run Dart format, AOT bistre_lints, analyzer, lint tests, and FFI fallback in parallel
         shell: bash
         env:
@@ -500,7 +501,7 @@ jobs:
           if [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" != "true" ] || [ ! -f target/release/libbistre_ffi.so ]; then
             (
               set -euo pipefail
-              env -u RUSTFLAGS CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-Wl,--as-needed" \
+              env -u RUSTFLAGS \
                 cargo build --locked --profile release-ci -p bistre-ffi
               mkdir -p target/release
               cp -f target/release-ci/libbistre_ffi.so target/release/libbistre_ffi.so
@@ -597,6 +598,7 @@ jobs:
           cache-shared-key: rust-linux-ci-release-v1-ubuntu-24.04
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) }}
+          linux-linker: mold
       - name: Setup Rust toolchain for nightly shipping fat-LTO audit
         if: needs.plan.outputs.nightly_audit == 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
@@ -627,14 +629,14 @@ jobs:
               chmod 0755 target/release/bistre-daemon
               echo "Using cached CI Linux daemon and FFI binaries." >"${par_dir}/rust-bin.log"
             else
-              env -u RUSTFLAGS CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" \
+              env -u RUSTFLAGS \
                 bash .github/scripts/build-desktop-release.sh rust --platform linux --ci-fast >"${par_dir}/rust-bin.log" 2>&1 & pids+=($!)
             fi
             if [ "${NEED_BISTRE_TOOL:-false}" = "true" ] && [ ! -f target/release/bistre-tool ]; then
               mkdir -p target/release
               (
                 set -euo pipefail
-                CARGO_TARGET_DIR=target-tool env -u RUSTFLAGS CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" \
+                CARGO_TARGET_DIR=target-tool env -u RUSTFLAGS \
                   cargo build --locked --profile release-ci -p bistre-tool
                 cp -f target-tool/release-ci/bistre-tool target/release/bistre-tool
               ) >"${par_dir}/tool-bin.log" 2>&1 & pids+=($!)

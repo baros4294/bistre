@@ -15,11 +15,12 @@ use crate::backup::{
 use crate::boot_snapshot::{health_and_cursor_on, set_kv_meta_on};
 use crate::durability::{
     append_os_suffix, enable_fts5_secure_delete, err_detail, exec_batch, fts_table_exists,
-    harden_sqlite_sidecars, map_sqlite_err, not_found, open_configured_writer,
-    remove_clean_shutdown_sentinel, storage_downgrade_error, verify_db_integrity,
+    harden_sqlite_sidecars, not_found, open_configured_writer,
+    open_quarantined_readonly_connection, remove_clean_shutdown_sentinel, verify_db_integrity,
 };
+use crate::maintenance::schema_audit::audit_staged_schema;
 use crate::schema::{ensure_default_assistant_if_empty, run_migrations, run_reclaim_storage};
-use crate::{CURRENT_SCHEMA_VERSION, StorageHealth, now_unix_ms, query_all, search};
+use crate::{StorageHealth, now_unix_ms, query_all, search};
 
 /// Maximum local `.sqlite3` backup file size accepted for restore (`512 MiB`).
 pub(crate) const MAX_RESTORE_DB_BYTES: u64 = 512 * 1024 * 1024;
@@ -83,6 +84,71 @@ pub(crate) struct SwappedRestoreState {
     pub(crate) fts_stale: bool,
 }
 
+/// Opens `src_path` once without following symlinks or Windows reparse points, verifying
+/// regular-file status and byte bounds through handle `fstat`.
+fn open_restore_source_nofollow(src_path: &Path) -> BistreResult<std::fs::File> {
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt as _;
+
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+            .open(src_path)
+            .map_err(|err| {
+                if err.kind() == std::io::ErrorKind::NotFound {
+                    not_found()
+                } else if matches!(
+                    err.raw_os_error(),
+                    Some(libc::ELOOP | libc::EISDIR | libc::ENXIO)
+                ) {
+                    invalid_err("restore_source_not_regular_file")
+                } else {
+                    io_err("restore_open_src")
+                }
+            })?
+    };
+
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+            .open(src_path)
+            .map_err(|err| match err.kind() {
+                std::io::ErrorKind::NotFound => not_found(),
+                _ => io_err("restore_open_src"),
+            })?
+    };
+
+    #[cfg(not(any(unix, windows)))]
+    let file = std::fs::File::open(src_path).map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound => not_found(),
+        _ => io_err("restore_open_src"),
+    })?;
+
+    let meta = file.metadata().map_err(|_| io_err("restore_stat_source"))?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return Err(invalid_err("restore_source_not_regular_file"));
+        }
+    }
+    if !meta.is_file() {
+        return Err(invalid_err("restore_source_not_regular_file"));
+    }
+    check_restore_size_bounds(meta.len(), MAX_RESTORE_DB_BYTES)?;
+    Ok(file)
+}
+
 /// Copies `src_path` into a private sibling temp file, validates and migrates it in staged mode,
 /// applies any `kv_overrides` before sealing, and returns its `attachments.sha256` digests.
 pub(crate) fn stage_backup_with_kv(
@@ -90,18 +156,11 @@ pub(crate) fn stage_backup_with_kv(
     target_db_path: &Path,
     kv_overrides: &[(&str, &str)],
 ) -> BistreResult<StagedDatabaseRestore> {
-    let meta = std::fs::symlink_metadata(src_path).map_err(|err| match err.kind() {
-        std::io::ErrorKind::NotFound => not_found(),
-        _ => io_err("restore_stat_source"),
-    })?;
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err(invalid_err("restore_source_not_regular_file"));
-    }
-    check_restore_size_bounds(meta.len(), MAX_RESTORE_DB_BYTES)?;
+    let mut src = open_restore_source_nofollow(src_path)?;
 
     let tmp_path = unique_sibling_tmp(target_db_path);
     let guard = SqliteTempFileGuard::new(tmp_path.clone());
-    copy_verify_magic(src_path, &tmp_path)?;
+    copy_verify_magic(&mut src, &tmp_path)?;
     let attachment_digests = validate_migrate_staged(&tmp_path, kv_overrides)?;
     Ok(StagedDatabaseRestore {
         tmp_path,
@@ -110,8 +169,7 @@ pub(crate) fn stage_backup_with_kv(
     })
 }
 
-fn copy_verify_magic(src_path: &Path, tmp_path: &Path) -> BistreResult<()> {
-    let mut src = std::fs::File::open(src_path).map_err(|_| io_err("restore_open_src"))?;
+fn copy_verify_magic(src: &mut std::fs::File, tmp_path: &Path) -> BistreResult<()> {
     let mut magic = [0_u8; 16];
     src.read_exact(&mut magic)
         .map_err(|_| invalid_err("restore_invalid_sqlite_file"))?;
@@ -135,26 +193,12 @@ fn validate_migrate_staged(
     staged_path: &Path,
     kv_overrides: &[(&str, &str)],
 ) -> BistreResult<Vec<(String, String)>> {
-    let mut conn = open_configured_writer(staged_path, false)?;
-    let user_version: u32 = conn
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map_err(map_sqlite_err)?;
-    if user_version > CURRENT_SCHEMA_VERSION {
-        return Err(storage_downgrade_error(
-            user_version,
-            CURRENT_SCHEMA_VERSION,
-        ));
-    }
-    if user_version == 0
-        || !["threads", "nodes", "kv_meta"]
-            .into_iter()
-            .try_fold(true, |acc, t| {
-                BistreResult::Ok(acc && fts_table_exists(&conn, t)?)
-            })?
     {
-        return Err(invalid_err("restore_not_bistre_db"));
+        let ro_conn = open_quarantined_readonly_connection(staged_path)?;
+        audit_staged_schema(&ro_conn)?;
+        verify_db_integrity(&ro_conn, staged_path)?;
     }
-    verify_db_integrity(&conn, staged_path)?;
+    let mut conn = open_configured_writer(staged_path, false)?;
     let _migrated = run_migrations(&mut conn, staged_path, true)?;
     ensure_default_assistant_if_empty(&conn)?;
     for (key, value) in kv_overrides {

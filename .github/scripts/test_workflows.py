@@ -166,6 +166,25 @@ elif args[:2] == ["workflow", "run"]:
 save()
 '''
 
+_REQUIRED_CI_JOBS = (
+    "Linux Rust Lint",
+    "Linux Rust Test (1)",
+    "Linux Rust Test (2)",
+    "Linux Flutter Test",
+    "Linux Desktop",
+    "Linux Android Lint & Test",
+    "Linux Android APK",
+    "Linux Callgrind",
+    "Windows Rust",
+    "Windows Desktop",
+    "ci-gate",
+)
+
+
+def _full_ci_jobs() -> list[dict]:
+    return [{"name": name, "status": "completed", "conclusion": "success"} for name in _REQUIRED_CI_JOBS]
+
+
 _RELEASE_TAG_STUB = r'''
 import json, os, pathlib, sys
 state_file = pathlib.Path(os.environ["STUB_STATE"])
@@ -174,16 +193,33 @@ args = sys.argv[1:]
 st["calls"].append(args)
 def save(): state_file.write_text(json.dumps(st), encoding="utf-8")
 
-if args[0] == "api" and "/commits/main" in args[1]:
+joined = " ".join(args)
+if args[0] == "api" and "/commits/main" in joined:
     print(st["main_sha"])
-elif args[0] == "api" and "/contents/Cargo.toml" in args[1]:
+elif args[0] == "api" and "/workflows/ci.yml/runs" in joined:
+    if st.get("transient_ci_runs", 0) > 0:
+        st["transient_ci_runs"] -= 1
+        save()
+        sys.stderr.write("HTTP 503 Service Unavailable\n")
+        raise SystemExit(1)
+    print(json.dumps({"workflow_runs": st.get("ci_runs", [])}))
+elif args[0] == "api" and "/actions/runs/" in joined and "/jobs" in joined:
+    if st.get("transient_ci_jobs", 0) > 0:
+        st["transient_ci_jobs"] -= 1
+        save()
+        sys.stderr.write("HTTP 429 Too Many Requests\n")
+        raise SystemExit(1)
+    endpoint = next(a for a in args if "/actions/runs/" in a)
+    run_id = endpoint.split("/actions/runs/", 1)[1].split("/", 1)[0]
+    print(json.dumps({"jobs": st.get("run_jobs", {}).get(run_id, [])}))
+elif args[0] == "api" and "/contents/Cargo.toml" in joined:
     if st.get("transient_cargo", 0) > 0:
         st["transient_cargo"] -= 1
         save()
         sys.stderr.write("i/o timeout\n")
         raise SystemExit(1)
     print(st["cargo_b64"])
-elif args[0] == "api" and "/git/ref/tags/" in args[1]:
+elif args[0] == "api" and "/git/ref/tags/" in joined:
     mode = st.get("tag_lookup", "404")
     if mode == "200":
         print(json.dumps({"ref": "refs/tags/v1.2.3", "object": {"sha": st.get("tag_sha", st["main_sha"]), "type": "commit"}}))
@@ -191,14 +227,48 @@ elif args[0] == "api" and "/git/ref/tags/" in args[1]:
     save()
     sys.stderr.write("gh: Not Found (HTTP 404)\n" if mode == "404" else "gh: Forbidden (HTTP 403)\n")
     raise SystemExit(1)
-elif args[0] == "api" and "/releases" in " ".join(args):
+elif args[0] == "api" and "/releases" in joined:
     print(json.dumps(st.get("releases", [])))
-elif args[0] == "api" and "/workflows/release.yml/runs" in " ".join(args):
+elif args[0] == "api" and "/workflows/release.yml/runs" in joined:
     print(json.dumps({"workflow_runs": st.get("release_runs", [])}))
-elif args[0] == "api" and args[1].endswith("/git/refs"):
+elif args[0] == "api" and any(a.endswith("/git/refs") for a in args):
     st["created_tags"].append(args)
 elif args[:2] == ["workflow", "run"]:
     st["dispatches"].append(args)
+save()
+'''
+
+_RELEASE_CI_STUB = r'''
+import json, os, pathlib, sys
+state_file = pathlib.Path(os.environ["STUB_STATE"])
+st = json.loads(state_file.read_text(encoding="utf-8"))
+args = sys.argv[1:]
+st["calls"].append(args)
+def save(): state_file.write_text(json.dumps(st), encoding="utf-8")
+
+joined = " ".join(args)
+if args[0] == "api" and "/workflows/ci.yml/runs" in joined:
+    if st.get("transient_runs", 0) > 0:
+        st["transient_runs"] -= 1
+        save()
+        sys.stderr.write("HTTP 503 Service Unavailable\n")
+        raise SystemExit(1)
+    print(json.dumps({"workflow_runs": st.get("ci_runs", [])}))
+elif args[0] == "api" and "/actions/runs/" in joined and "/jobs" in joined:
+    if st.get("transient_jobs", 0) > 0:
+        st["transient_jobs"] -= 1
+        save()
+        sys.stderr.write("HTTP 429 Too Many Requests\n")
+        raise SystemExit(1)
+    endpoint = next(a for a in args if "/actions/runs/" in a)
+    run_id = endpoint.split("/actions/runs/", 1)[1].split("/", 1)[0]
+    print(json.dumps({"jobs": st.get("run_jobs", {}).get(run_id, [])}))
+elif args[0] == "api" and "/releases" in joined:
+    print(st.get("releases_raw", "[]"))
+else:
+    save()
+    sys.stderr.write(f"unexpected gh args: {args}\n")
+    raise SystemExit(2)
 save()
 '''
 
@@ -445,15 +515,26 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertNotIn("actions/checkout", (WORKFLOWS_DIR / wf).read_text(encoding="utf-8"))
         sha = "a" * 40
         cargo_b64 = base64.b64encode(b'[workspace.package]\nversion = "1.2.3"\n').decode("ascii")
+        full_jobs = _full_ci_jobs()
+        selective_jobs = [
+            {**j, "conclusion": "skipped"} if j["name"] == "Windows Rust" else j
+            for j in full_jobs
+            if j["name"] != "Linux Rust Test (1)"
+        ]
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             _install_python_shim(root, "gh", _RELEASE_TAG_STUB)
             sp = root / "state.json"
             base_env = {
                 "STUB_STATE": str(sp), "REPO": "owner/bistre", "EVENT_NAME": "workflow_run",
-                "WORKFLOW_RUN_SHA": sha, "RELEASE_TAG_RETRY_DELAY_SECONDS": "0", "RELEASE_TAG_DISPATCH_DELAY_SECONDS": "0",
+                "WORKFLOW_RUN_ID": "501", "WORKFLOW_RUN_SHA": sha,
+                "RELEASE_TAG_RETRY_DELAY_SECONDS": "0", "RELEASE_TAG_CI_POLL_DELAY_SECONDS": "0",
+                "RELEASE_TAG_DISPATCH_DELAY_SECONDS": "0",
             }
-            sp.write_text(json.dumps({"main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "404", "transient_cargo": 1, "created_tags": [], "dispatches": [], "calls": []}), encoding="utf-8")
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "404", "transient_cargo": 1,
+                "run_jobs": {"501": full_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
             r1 = _run_inline("release-tag.yml", root, base_env)
             self.assertEqual(r1.returncode, 0, r1.stderr)
             s1 = json.loads(sp.read_text(encoding="utf-8"))
@@ -461,9 +542,48 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertIn("ref=refs/tags/v1.2.3", s1["created_tags"][0])
             self.assertEqual(len(s1["dispatches"]), 1)
 
+            # Selective workflow_run missing required jobs fails closed without tagging.
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "404",
+                "run_jobs": {"501": selective_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_sel_wf = _run_inline("release-tag.yml", root, base_env)
+            self.assertNotEqual(r_sel_wf.returncode, 0)
+            self.assertIn("Windows Rust", r_sel_wf.stderr)
+            self.assertIn("Linux Rust Test (1)", r_sel_wf.stderr)
+            s_sel_wf = json.loads(sp.read_text(encoding="utf-8"))
+            self.assertEqual(s_sel_wf["created_tags"], [])
+            self.assertEqual(s_sel_wf["dispatches"], [])
+
+            # Selective workflow_dispatch run fails closed; full workflow_dispatch run succeeds with retry.
+            dispatch_env = {**base_env, "EVENT_NAME": "workflow_dispatch", "WORKFLOW_RUN_ID": "", "INPUT_TESTED_SHA": sha}
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "404",
+                "ci_runs": [{"id": 601, "head_branch": "main", "event": "push", "status": "completed", "conclusion": "success"}],
+                "run_jobs": {"601": selective_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_sel_disp = _run_inline("release-tag.yml", root, dispatch_env)
+            self.assertNotEqual(r_sel_disp.returncode, 0)
+            self.assertIn("Windows Rust", r_sel_disp.stderr)
+            self.assertIn("Linux Rust Test (1)", r_sel_disp.stderr)
+            self.assertEqual(json.loads(sp.read_text(encoding="utf-8"))["created_tags"], [])
+
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "404", "transient_ci_jobs": 1,
+                "ci_runs": [
+                    {"id": 601, "head_branch": "main", "event": "push", "status": "completed", "conclusion": "success"},
+                    {"id": 602, "head_branch": "main", "event": "workflow_dispatch", "status": "completed", "conclusion": "success"},
+                ],
+                "run_jobs": {"601": selective_jobs, "602": full_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_full_disp = _run_inline("release-tag.yml", root, dispatch_env)
+            self.assertEqual(r_full_disp.returncode, 0, r_full_disp.stderr)
+            self.assertEqual(len(json.loads(sp.read_text(encoding="utf-8"))["created_tags"]), 1)
+
             # Existing tag at same SHA with no release and only failed release.yml run recovers by dispatching release.yml.
             sp.write_text(json.dumps({
                 "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": sha,
+                "run_jobs": {"501": full_jobs},
                 "releases": [],
                 "release_runs": [{"head_branch": "v1.2.3", "status": "completed", "conclusion": "failure"}],
                 "created_tags": [], "dispatches": [], "calls": [],
@@ -477,6 +597,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
             # Existing tag with a GitHub Release or non-failed release.yml run does not re-dispatch.
             sp.write_text(json.dumps({
                 "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": sha,
+                "run_jobs": {"501": full_jobs},
                 "releases": [{"tag_name": "v1.2.3"}], "release_runs": [],
                 "created_tags": [], "dispatches": [], "calls": [],
             }), encoding="utf-8")
@@ -486,6 +607,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
 
             sp.write_text(json.dumps({
                 "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": sha,
+                "run_jobs": {"501": full_jobs},
                 "releases": [],
                 "release_runs": [{"head_branch": "v1.2.3", "status": "in_progress", "conclusion": None}],
                 "created_tags": [], "dispatches": [], "calls": [],
@@ -494,67 +616,74 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertEqual(r2c.returncode, 0, r2c.stderr)
             self.assertEqual(json.loads(sp.read_text(encoding="utf-8"))["dispatches"], [])
 
-            sp.write_text(json.dumps({"main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "403", "created_tags": [], "dispatches": [], "calls": []}), encoding="utf-8")
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "403",
+                "run_jobs": {"501": full_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
             r3 = _run_inline("release-tag.yml", root, base_env)
             self.assertNotEqual(r3.returncode, 0)
             self.assertEqual(json.loads(sp.read_text(encoding="utf-8"))["created_tags"], [])
 
     def test_release_ci_duplicate_published_release_gate(self) -> None:
-        bash = _bash()
-        rel_wf = yaml.safe_load((WORKFLOWS_DIR / "release.yml").read_text(encoding="utf-8"))
-        ci_script = rel_wf["jobs"]["ci"]["steps"][0]["run"]
+        full_jobs = _full_ci_jobs()
+        selective_jobs = [
+            {**j, "conclusion": "skipped"} if j["name"] == "Windows Rust" else j
+            for j in full_jobs
+            if j["name"] != "Linux Rust Test (1)"
+        ]
+        linux_only_jobs = [j for j in full_jobs if not j["name"].startswith("Windows")]
+        windows_only_jobs = [j for j in full_jobs if j["name"].startswith("Windows") or j["name"] == "ci-gate"]
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
-            bin_dir = root / "bin"
-            bin_dir.mkdir()
-            (bin_dir / "gh").write_text(
-                '#!/usr/bin/env bash\n'
-                'if [ "$1" = "run" ]; then echo "1"; exit 0; fi\n'
-                'if [ "$1" = "api" ]; then printf "%s" "$STUB_RELEASES_JSON"; exit 0; fi\n'
-                'echo "unexpected gh args: $*" >&2; exit 2\n',
-                encoding="utf-8",
-            )
-            (bin_dir / "gh").chmod(0o755)
-            if not shutil.which("jq"):
-                jq_py = bin_dir / "_jq_shim.py"
-                jq_py.write_text(
-                    'import json, sys\n'
-                    'raw_out = False; tag = ""; args = sys.argv[1:]; i = 0\n'
-                    'while i < len(args):\n'
-                    '    a = args[i]\n'
-                    '    if a == "--arg": tag = args[i + 2]; i += 3; continue\n'
-                    '    if a in ("--raw-output",): raw_out = True\n'
-                    '    elif a.startswith("-") and not a.startswith("--") and "r" in a[1:]: raw_out = True\n'
-                    '    i += 1\n'
-                    'text = sys.stdin.read(); dec = json.JSONDecoder(); pos = 0; items = []\n'
-                    'while pos < len(text):\n'
-                    '    while pos < len(text) and text[pos].isspace(): pos += 1\n'
-                    '    if pos >= len(text): break\n'
-                    '    obj, pos = dec.raw_decode(text, pos)\n'
-                    '    items.extend(obj if isinstance(obj, list) else [obj])\n'
-                    'ids = [str(r["id"]) for r in items if r.get("tag_name") == tag and not r.get("draft")]\n'
-                    'res = ", ".join(ids)\n'
-                    'print(res if raw_out else json.dumps(res))\n',
-                    encoding="utf-8",
-                )
-                (bin_dir / "jq").write_text(
-                    f'#!/usr/bin/env bash\nexec "{pathlib.Path(sys.executable).as_posix()}" "{jq_py.as_posix()}" "$@"\n',
-                    encoding="utf-8",
-                )
-                (bin_dir / "jq").chmod(0o755)
-
-            path_val = f"{bin_dir.as_posix()}:{os.environ.get('PATH', '')}" if os.name != "nt" else f"{bin_dir};{os.environ.get('PATH', '')}"
+            _install_python_shim(root, "gh", _RELEASE_CI_STUB)
+            sp = root / "state.json"
             base_env = {
-                **os.environ, "PATH": path_val, "GH_TOKEN": "tok", "REPO": "owner/bistre",
-                "SHA": "a" * 40, "REF_TYPE": "tag", "RELEASE_TAG": "v1.2.3", "RELEASE_CI_RETRY_DELAY_SECONDS": "0",
+                "STUB_STATE": str(sp), "GH_TOKEN": "tok", "REPO": "owner/bistre",
+                "SHA": "a" * 40, "REF_TYPE": "tag", "RELEASE_TAG": "v1.2.3",
+                "RELEASE_CI_RETRY_DELAY_SECONDS": "0",
             }
+
+            # Selective main push run that skipped Windows Rust and omitted Linux Rust Test (1) must fail closed.
+            sp.write_text(json.dumps({
+                "ci_runs": [{"id": 101, "head_branch": "main", "event": "push", "status": "completed", "conclusion": "success"}],
+                "run_jobs": {"101": selective_jobs}, "releases_raw": "[]", "calls": [],
+            }), encoding="utf-8")
+            r_sel = _run_inline("release.yml", root, {**base_env, "REF_TYPE": "branch"}, job_id="ci")
+            self.assertNotEqual(r_sel.returncode, 0)
+            self.assertIn("Windows Rust", r_sel.stderr)
+            self.assertIn("Linux Rust Test (1)", r_sel.stderr)
+
+            # Two partial runs whose union covers all 11 jobs must still fail because no single run passed all 11.
+            sp.write_text(json.dumps({
+                "ci_runs": [
+                    {"id": 102, "head_branch": "main", "event": "push", "status": "completed", "conclusion": "success"},
+                    {"id": 103, "head_branch": "main", "event": "workflow_dispatch", "status": "completed", "conclusion": "success"},
+                ],
+                "run_jobs": {"102": linux_only_jobs, "103": windows_only_jobs}, "releases_raw": "[]", "calls": [],
+            }), encoding="utf-8")
+            r_split = _run_inline("release.yml", root, {**base_env, "REF_TYPE": "branch"}, job_id="ci")
+            self.assertNotEqual(r_split.returncode, 0)
+
+            # Passing full run with transient retries on runs and jobs endpoints succeeds.
+            sp.write_text(json.dumps({
+                "transient_runs": 1, "transient_jobs": 1,
+                "ci_runs": [{"id": 104, "head_branch": "main", "event": "workflow_dispatch", "status": "completed", "conclusion": "success"}],
+                "run_jobs": {"104": full_jobs}, "releases_raw": "[]", "calls": [],
+            }), encoding="utf-8")
+            r_full = _run_inline("release.yml", root, {**base_env, "REF_TYPE": "branch"}, job_id="ci")
+            self.assertEqual(r_full.returncode, 0, r_full.stderr)
+
             for label, payload, expect_ok in (
                 ("no-release", "[]", True),
                 ("draft-only", '[{"id":11,"tag_name":"v1.2.3","draft":true}]', True),
                 ("other-tag-published", '[{"id":12,"tag_name":"v1.2.2","draft":false}]', True),
                 ("published-duplicate", '[{"id":12,"tag_name":"v1.2.2","draft":false}]\n[{"id":42,"tag_name":"v1.2.3","draft":false}]', False),
             ):
-                res = subprocess.run([bash, "-c", ci_script], env={**base_env, "STUB_RELEASES_JSON": payload}, capture_output=True, text=True)
+                sp.write_text(json.dumps({
+                    "ci_runs": [{"id": 104, "head_branch": "main", "event": "push", "status": "completed", "conclusion": "success"}],
+                    "run_jobs": {"104": full_jobs}, "releases_raw": payload, "calls": [],
+                }), encoding="utf-8")
+                res = _run_inline("release.yml", root, base_env, job_id="ci")
                 if expect_ok:
                     self.assertEqual(res.returncode, 0, f"{label} failed: {res.stderr}")
                 else:
@@ -801,7 +930,8 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertIn('"pr-assets"', automerge_text)
         release_text = (WORKFLOWS_DIR / "release.yml").read_text(encoding="utf-8")
         release = yaml.safe_load(release_text)
-        self.assertIn('.headBranch == "main"', release_text)
+        self.assertIn('r.get("head_branch", "main") == "main"', release_text)
+        self.assertIn('/actions/runs/{run_id}/jobs?per_page=100', release_text)
         self.assertIn("git config --system --add safe.directory", release_text)
         self.assertIn('git -C "$flutter_root" rev-parse HEAD', release_text)
         self.assertLess(release_text.index("git config --system --add safe.directory '*'"), release_text.index("subosito/flutter-action"))
@@ -920,7 +1050,8 @@ class WorkflowBehaviorTests(unittest.TestCase):
             "build-desktop-linux missing release-linux-glibc231-debs-v1- cache",
         )
 
-        # 3. build-release-tools runs on both tag runs and dry-runs, and packaging-smoke-linux enforces size-check.
+        # 3. build-release-tools runs on both tag runs and dry-runs, packaging-smoke-linux enforces size-check,
+        # and build-android consumes release-tools-linux-x64 without bistre-tool-bin-v1 cache or Cargo fallback.
         self.assertNotIn("if", release["jobs"]["build-release-tools"])
         smoke_linux = release["jobs"]["packaging-smoke-linux"]
         self.assertIn("build-release-tools", smoke_linux["needs"])
@@ -933,6 +1064,20 @@ class WorkflowBehaviorTests(unittest.TestCase):
         smoke_linux_runs = "\n".join(str(s.get("run") or "") for s in (smoke_linux.get("steps") or []))
         self.assertIn("bistre-tool size-check", smoke_linux_runs)
         self.assertIn("--bundle-dir /opt/bistre", smoke_linux_runs)
+
+        android_job = release["jobs"]["build-android"]
+        self.assertIn("build-release-tools", android_job["needs"])
+        android_downloads = [
+            str((s.get("with") or {}).get("name") or "")
+            for s in (android_job.get("steps") or [])
+            if "actions/download-artifact@" in str(s.get("uses") or "")
+        ]
+        self.assertIn("release-tools-linux-x64", android_downloads)
+        android_text = yaml.safe_dump(android_job)
+        self.assertNotIn("bistre-tool-bin-v1", android_text)
+        android_runs = "\n".join(str(s.get("run") or "") for s in (android_job.get("steps") or []))
+        self.assertIn("./release-tools/bistre-tool verify-apk", android_runs)
+        self.assertNotIn("cargo build --locked --release -p bistre-tool", android_runs)
 
         # 4. prepare-ota-manifest overlaps with both smoke jobs, while publish-release gates on all four.
         ota_needs = set(release["jobs"]["prepare-ota-manifest"]["needs"])
@@ -979,6 +1124,107 @@ class WorkflowBehaviorTests(unittest.TestCase):
         win_rust_runs = "\n".join(str(s.get("run") or "") for s in (ci["jobs"]["windows-rust"].get("steps") or []))
         self.assertIn("--workspace --exclude bistre-tool", win_rust_runs)
         self.assertIn("-p bistre-tool", win_rust_runs)
+
+    def test_shared_rust_cache_key_linux_linker_parity(self) -> None:
+        setup_rust_path = SCRIPTS_DIR.parent / "actions" / "setup-rust" / "action.yml"
+        setup_rust_text = setup_rust_path.read_text(encoding="utf-8")
+        setup_rust = yaml.safe_load(setup_rust_text)
+        inputs = setup_rust.get("inputs") or {}
+        self.assertIn("linux-linker", inputs)
+        self.assertEqual(str(inputs["linux-linker"].get("default") or ""), "")
+        self.assertIn("mold-debs-v1-${{ runner.os }}-ubuntu-24.04", setup_rust_text)
+        self.assertIn('ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold', setup_rust_text)
+        self.assertIn(
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold",
+            setup_rust_text,
+        )
+        self.assertIn("GITHUB_ENV", setup_rust_text)
+
+        env_var = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS"
+        inline_re = re.compile(rf'{env_var}=(?:"([^"]*)"|\'([^\']*)\'|([^\s\\]+))')
+        shared_key_configs: dict[str, list[tuple[str, str, tuple[str, ...]]]] = {}
+        shared_key_writers: dict[str, set[str]] = {}
+
+        for wf_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
+            doc = yaml.safe_load(wf_path.read_text(encoding="utf-8")) or {}
+            wf_env = doc.get("env") or {}
+            for job_id, job in (doc.get("jobs") or {}).items():
+                runs_on = str(job.get("runs-on") or "")
+                if "ubuntu" not in runs_on.lower():
+                    continue
+                job_env = job.get("env") or {}
+                steps = job.get("steps") or []
+                explicit_flags: list[str] = []
+                if env_var in wf_env:
+                    explicit_flags.append(str(wf_env[env_var]).strip())
+                if env_var in job_env:
+                    explicit_flags.append(str(job_env[env_var]).strip())
+                for step in steps:
+                    step_env = step.get("env") or {}
+                    if env_var in step_env:
+                        explicit_flags.append(str(step_env[env_var]).strip())
+                    run_text = str(step.get("run") or "")
+                    for match in inline_re.finditer(run_text):
+                        val = next(g for g in match.groups() if g is not None)
+                        explicit_flags.append(val.strip())
+
+                for step in steps:
+                    uses = str(step.get("uses") or "")
+                    if not uses.endswith("/setup-rust"):
+                        continue
+                    with_cfg = step.get("with") or {}
+                    shared_key = str(with_cfg.get("cache-shared-key") or "").strip()
+                    if not shared_key:
+                        continue
+                    linux_linker = str(with_cfg.get("linux-linker") or "").strip()
+                    label = f"{wf_path.name}:{job_id}"
+                    shared_key_configs.setdefault(shared_key, []).append(
+                        (label, linux_linker, tuple(sorted(set(explicit_flags))))
+                    )
+                    if str(with_cfg.get("cache-save-if") or "false").lower() != "false":
+                        shared_key_writers.setdefault(shared_key, set()).add(label)
+
+        for shared_key, entries in shared_key_configs.items():
+            if len(entries) < 2:
+                continue
+            unique_cfgs = {(linker, flags) for _, linker, flags in entries}
+            self.assertEqual(
+                len(unique_cfgs),
+                1,
+                f"jobs sharing cache-shared-key '{shared_key}' use mismatched Linux linker configs: {entries}",
+            )
+
+        release_ci_key = "rust-linux-ci-release-v1-ubuntu-24.04"
+        release_entries = shared_key_configs.get(release_ci_key) or []
+        self.assertEqual(
+            {label for label, _, _ in release_entries},
+            {
+                "ci.yml:linux-flutter-test",
+                "ci.yml:linux-desktop",
+                "publish-demo-assets.yml:prepare-ffi",
+                "sync-goldens.yml:render-goldens",
+            },
+        )
+        for label, linker, flags in release_entries:
+            self.assertEqual(linker, "mold", f"{label} must pass linux-linker: mold")
+            self.assertEqual(flags, (), f"{label} must not override {env_var}: {flags}")
+        self.assertEqual(shared_key_writers.get(release_ci_key), {"ci.yml:linux-desktop"})
+
+        ci = yaml.safe_load((WORKFLOWS_DIR / "ci.yml").read_text(encoding="utf-8"))
+        linux_desktop_runs = "\n".join(
+            str(s.get("run") or "") for s in (ci["jobs"]["linux-desktop"].get("steps") or [])
+        )
+        self.assertIn("liblzma-dev lld", linux_desktop_runs)
+        self.assertIn("env -u RUSTFLAGS", linux_desktop_runs)
+
+        for wf_name, job_id in (
+            ("publish-demo-assets.yml", "prepare-ffi"),
+            ("sync-goldens.yml", "render-goldens"),
+        ):
+            wf_doc = yaml.safe_load((WORKFLOWS_DIR / wf_name).read_text(encoding="utf-8"))
+            job_dump = yaml.safe_dump(wf_doc["jobs"][job_id])
+            self.assertNotIn("mold-debs-v1-", job_dump, f"{wf_name}:{job_id} should not duplicate mold apt cache")
+            self.assertNotIn("apt-cached", job_dump, f"{wf_name}:{job_id} should delegate mold install to setup-rust")
 
     def test_prefer_windows_bsdtar_script(self) -> None:
         bash = _bash()
@@ -1045,7 +1291,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
         release = yaml.safe_load((WORKFLOWS_DIR / "release.yml").read_text(encoding="utf-8"))
         for wf_name, wf_doc, job_ids in (
             ("ci.yml", ci, ("windows-rust", "windows-desktop")),
-            ("release.yml", release, ("build-desktop-windows",)),
+            ("release.yml", release, ("build-desktop-windows", "packaging-smoke-windows")),
         ):
             for job_id in job_ids:
                 runs = "\n".join(str(s.get("run") or "") for s in (wf_doc["jobs"][job_id].get("steps") or []))
@@ -1054,6 +1300,22 @@ class WorkflowBehaviorTests(unittest.TestCase):
                     runs,
                     f"{wf_name} job {job_id} missing exclude-windows-defender.ps1",
                 )
+                self.assertNotIn(
+                    "Add-MpPreference",
+                    runs,
+                    f"{wf_name} job {job_id} must not inline Add-MpPreference",
+                )
+        smoke_win_steps = release["jobs"]["packaging-smoke-windows"].get("steps") or []
+        self.assertTrue(
+            any(
+                "actions/checkout@" in str(s.get("uses") or "")
+                and (s.get("with") or {}).get("fetch-depth") == 1
+                and (s.get("with") or {}).get("persist-credentials") is False
+                and ".github/scripts" in str((s.get("with") or {}).get("sparse-checkout") or "")
+                for s in smoke_win_steps
+            ),
+            "packaging-smoke-windows missing sparse checkout of .github/scripts",
+        )
 
     def test_exclude_windows_defender_script_behavior(self) -> None:
         pwsh = shutil.which("pwsh")

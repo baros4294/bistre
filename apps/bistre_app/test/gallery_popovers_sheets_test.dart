@@ -13,6 +13,7 @@ import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_theme_customizer.dart';
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
+import 'package:bistre_app/features/shell/controller/media_voice_store.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -155,7 +156,7 @@ Future<void> _shootAsidesSheet(
     ..sideQuestion = 'Why keep WAL synchronous = FULL?'
     ..sideAnswer = 'FULL prevents silent frame loss on abrupt OS power loss while keeping warm readers lock-free.';
   ctrl.media
-    ..liveVoiceSessionId = 'lv-1'
+    ..liveVoiceLifecycle = const LiveVoiceActive(1, 'lv-1')
     ..liveVoiceTranscript = 'Checking WAL checkpoints';
   await runGallerySheet(
     tester,

@@ -14,6 +14,7 @@ import 'desktop_host_helpers.dart';
 import 'desktop_window_bounds.dart';
 import 'host_channel.dart';
 import 'host_handoff_models.dart';
+import 'host_memory.dart' show BoundedByteLruCache;
 import 'target_platform.dart';
 
 export 'calm_chime.dart' show NotificationCue;
@@ -34,12 +35,89 @@ const int kHostMaxCopiedPictureFileBytes = 64 * 1024 * 1024;
 /// Longest side of a copied picture, in pixels.
 const int kHostMaxCopiedPictureSidePx = 4096;
 
+/// Platform-neutral alert hooks shared across desktop and Android builds.
+///
+/// Desktop builds satisfy this via [DesktopHostDelegate]; Android builds
+/// register a lightweight delegate without importing `desktop_host.dart`.
+abstract interface class HostAlertDelegate {
+  bool claimFailureAlert(String threadId, String key);
+  void clearFailureAlertForThread(String threadId);
+  String formatDesktopAlertBody({
+    required String kind,
+    required String threadTitle,
+    required bool masked,
+    String? detail,
+    String Function(L10nKey key)? translateKey,
+  });
+  Future<void> notifyIfUnfocused({
+    required String body,
+    bool playSound = false,
+    NotificationCue cue = NotificationCue.complete,
+    String urgency = 'normal',
+    String? threadId,
+    bool Function()? shouldSkip,
+  });
+}
+
+/// Shared alert body formatting and per-thread failure deduplication state.
+class HostAlertBridge {
+  HostAlertBridge._();
+
+  static final BoundedByteLruCache<String, String> _lastFailureAlertKey =
+      BoundedByteLruCache<String, String>(
+        name: 'desktop_failure_alert_key',
+        maxEntries: 128,
+        maxBytes: 16 * 1024,
+        evictOnIdle: false,
+      );
+
+  static bool claimFailureAlert(String threadId, String key) {
+    if (threadId.isEmpty) return false;
+    final token = key.isEmpty ? 'error' : key;
+    if (_lastFailureAlertKey.get(threadId) == token) return false;
+    _lastFailureAlertKey.put(
+      threadId,
+      token,
+      bytes: (threadId.length + token.length) * 2 + 32,
+    );
+    return true;
+  }
+
+  static void clearFailureAlertForThread(String threadId) {
+    _lastFailureAlertKey.removeWhere((k) => k == threadId);
+  }
+
+  static String formatAlertBody({
+    required String kind,
+    required String threadTitle,
+    required bool masked,
+    String? detail,
+    String Function(L10nKey key)? translateKey,
+  }) {
+    final safeTitle = masked || threadTitle.trim().isEmpty
+        ? 'Bistre'
+        : threadTitle.trim();
+    String label(L10nKey key, String fallback) =>
+        translateKey?.call(key) ?? fallback;
+    if (kind == 'complete') {
+      return '$safeTitle: ${label(L10nKey.desktopAlertReplyReady, 'Reply ready')}';
+    }
+    if (kind == 'approval') {
+      final cleanDetail = detail?.trim() ?? '';
+      return masked || cleanDetail.isEmpty
+          ? '$safeTitle: ${label(L10nKey.desktopAlertApprovalWaiting, 'Action waiting for approval')}'
+          : '$safeTitle: $cleanDetail';
+    }
+    return '$safeTitle: ${label(L10nKey.desktopAlertActionNeeded, 'Action needed')}';
+  }
+}
+
 /// Entrypoint-wired desktop-only host hooks.
 ///
 /// Desktop entrypoints register the live implementation from `desktop_host.dart`.
 /// Android entrypoints leave this unset so `BistreDesktopHost` is tree-shaken out
 /// of Android AOT snapshots.
-abstract interface class DesktopHostDelegate {
+abstract interface class DesktopHostDelegate implements HostAlertDelegate {
   Future<void> setWindowTitle(String title);
   Future<DesktopWindowBounds?> readWindowBounds();
   Future<void> restoreWindowBounds(DesktopWindowBounds bounds);
@@ -60,23 +138,6 @@ abstract interface class DesktopHostDelegate {
     NotificationCue cue = NotificationCue.complete,
     bool respectSystemQuiet = false,
   });
-  bool claimFailureAlert(String threadId, String key);
-  void clearFailureAlertForThread(String threadId);
-  String formatDesktopAlertBody({
-    required String kind,
-    required String threadTitle,
-    required bool masked,
-    String? detail,
-    String Function(L10nKey key)? translateKey,
-  });
-  Future<void> notifyIfUnfocused({
-    required String body,
-    bool playSound = false,
-    NotificationCue cue = NotificationCue.complete,
-    String urgency = 'normal',
-    String? threadId,
-    bool Function()? shouldSkip,
-  });
 }
 
 /// Cross-platform native host bridge (`bistre/desktop_host` MethodChannel) shared
@@ -86,7 +147,17 @@ class BistreHostBridge {
   BistreHostBridge._();
 
   static const MethodChannel channel = MethodChannel(kBistreHostChannelName);
-  static DesktopHostDelegate? desktop;
+  static DesktopHostDelegate? _desktop;
+  static HostAlertDelegate? _alerts;
+
+  static DesktopHostDelegate? get desktop => _desktop;
+  static set desktop(DesktopHostDelegate? value) => _desktop = value;
+
+  static HostAlertDelegate? get alerts => _alerts ?? _desktop;
+  static set alerts(HostAlertDelegate? value) {
+    _alerts = identical(value, _desktop) ? null : value;
+  }
+
   static final List<Future<void> Function(MethodCall call)> _extraHandlers = [];
   static final _micPcmListeners = <void Function(String)>{};
   static final _dictationPartialListeners = <void Function(String)>{};

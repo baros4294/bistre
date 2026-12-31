@@ -1203,6 +1203,32 @@ fn pinned_nodes_batched_512_branch_id_dag_plans_use_indexes() -> TestResult {
         !has_full_table_scan(&dag_plan, "dag_edges"),
         "dag edge plan: {dag_plan:?}"
     );
+
+    let subgraph_plan = explain_plan(
+        &conn,
+        dag::LOAD_REACHABLE_DAG_SUBGRAPH_SQL,
+        params![&t1.id, head, MAX_BRANCH_DEPTH],
+    )?;
+    assert!(
+        !has_full_table_scan(&subgraph_plan, "nodes"),
+        "dag subgraph nodes plan: {subgraph_plan:?}"
+    );
+    assert!(
+        !has_full_table_scan(&subgraph_plan, "dag_edges"),
+        "dag subgraph edges plan: {subgraph_plan:?}"
+    );
+    assert!(
+        subgraph_plan
+            .iter()
+            .any(|line| line.contains("sqlite_autoindex_nodes_1")),
+        "expected nodes unique index in subgraph plan: {subgraph_plan:?}"
+    );
+    assert!(
+        subgraph_plan
+            .iter()
+            .any(|line| line.contains("sqlite_autoindex_dag_edges_1")),
+        "expected dag_edges primary key in subgraph plan: {subgraph_plan:?}"
+    );
     Ok(())
 }
 

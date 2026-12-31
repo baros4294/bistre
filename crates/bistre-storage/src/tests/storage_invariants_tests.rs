@@ -385,11 +385,13 @@ fn scoped_search_corrupt_vtab_respects_scope() -> TestResult {
     );
 
     // Corrupt nodes_fts_data to trigger SQLITE_CORRUPT_VTAB fallback while keeping thread scope.
-    storage.write(|conn| {
-        conn.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
+    {
+        let raw = Connection::open(&*storage.db_path).map_err(crate::map_sqlite_err)?;
+        raw.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(crate::map_sqlite_err)?;
-        Ok(())
-    })?;
+        raw.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
+            .map_err(crate::map_sqlite_err)?;
+    }
     let corrupt_hits = storage.search_nodes_scoped(
         "quasar_beacon",
         &ScopedHistoryQuery {

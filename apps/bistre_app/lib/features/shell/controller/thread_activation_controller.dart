@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../chat/markdown/markdown_folio_view.dart';
 import '../../chat/markdown/markdown_frame_cache.dart';
 import 'folio_controller.dart';
 import 'stores/render_projection_sync.dart'
@@ -342,9 +341,6 @@ class ThreadActivationController {
     required VoidCallback commitStore,
   }) {
     final prevThreadId = _ts.activeThread?.id;
-    if (prevThreadId != null && prevThreadId != thread.id) {
-      MarkdownFolioView.clearParseCache();
-    }
     if (renderProjection != null) {
       MarkdownFrameCache.hydrateFromProjection(renderProjection);
     }

@@ -145,8 +145,8 @@ fn non_overlap_claim_blocks_duplicate_launch_misfires_coalesce() -> TestResult {
     );
     assert_eq!(first.next_due_ms, Some(t0 + 60_000));
     let claimed = first.due_jobs.first().ok_or("claimed job")?;
-    assert_eq!(claimed.last_status, CronJobStatus::Started);
-    assert_eq!(claimed.next_run_ms, t0 + 60_000);
+    assert_eq!(claimed.job.last_status, CronJobStatus::Started);
+    assert_eq!(claimed.job.next_run_ms, t0 + 60_000);
 
     // 1 minute later while still running (in-memory claim + durable active run): MUST NOT overlap!
     let thread = storage.create_thread(None, "Slow job", ThreadMode::Act, None, None)?;
@@ -458,17 +458,17 @@ fn recurring_second_fire_clears_last_run_id_preserves_claim() -> TestResult {
         Some(thread1.id),
         CronJobStatus::Completed,
     )?;
-    release_cron_claim(&storage, &saved.id);
+    drop(first);
 
     // Second fire claims the job; `last_run_id` must be cleared so reconciliation cannot inspect run1.
     let t1 = t0 + 60_000;
     let second = poll_due_cron_jobs_with_next_due(&storage, t1)?;
     assert_eq!(second.due_jobs.len(), 1);
     let claimed = second.due_jobs.first().ok_or("second claimed job")?;
-    assert_eq!(claimed.last_status, CronJobStatus::Started);
-    assert_eq!(claimed.last_run_id, None);
+    assert_eq!(claimed.job.last_status, CronJobStatus::Started);
+    assert_eq!(claimed.job.last_run_id, None);
 
-    // Polling again before `start_scheduled_run_inner` persists the new thread ID must keep
+    // Polling again before `start_claimed_run_inner` persists the new thread ID must keep
     // `last_status == "started"` and block overlapping launches while the claim is held.
     let t2 = t1 + 60_000;
     let overlap_poll = poll_due_cron_jobs_with_next_due(&storage, t2)?;
@@ -479,7 +479,7 @@ fn recurring_second_fire_clears_last_run_id_preserves_claim() -> TestResult {
 
     // Simulating a daemon restart (in-memory claim lost) before thread ID persistence transitions
     // the interrupted launch to `failed:interrupted`, never prematurely `completed`.
-    release_cron_claim(&storage, &saved.id);
+    drop(second);
     let after_restart = poll_due_cron_jobs_with_next_due(&storage, t2)?;
     assert_eq!(after_restart.due_jobs.len(), 0);
     let settled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
@@ -502,6 +502,7 @@ fn terminal_settlement_releases_claim_atomically_prunes_stale() -> TestResult {
     // poll at the next due slot never sees a stale claim or silently advances `next_run_ms`.
     let first = poll_due_cron_jobs_with_next_due(&storage, t0)?;
     assert_eq!(first.due_jobs.len(), 1);
+    let first_token = first.due_jobs.first().ok_or("first job")?.claim_token();
     assert!(CRON_CLAIMS.has_claim(&storage, &saved.id));
 
     let thread = storage.create_thread(None, "Atomic settle", ThreadMode::Act, None, None)?;
@@ -514,7 +515,7 @@ fn terminal_settlement_releases_claim_atomically_prunes_stale() -> TestResult {
         unattended_policy: UnattendedPolicy::PauseAndNotify,
         worktree_path: None,
     })?;
-    CRON_CLAIMS.record_started(&storage, saved.id.clone(), thread.id.clone());
+    CRON_CLAIMS.record_started(&storage, saved.id.clone(), first_token, thread.id.clone());
     storage.update_agent_run(
         run.id,
         AgentRunUpdate {
@@ -522,8 +523,9 @@ fn terminal_settlement_releases_claim_atomically_prunes_stale() -> TestResult {
             ..AgentRunUpdate::default()
         },
     )?;
-    assert!(CRON_CLAIMS.settle_if_terminal(&storage, &saved.id, &thread.id));
+    assert!(CRON_CLAIMS.settle_if_terminal(&storage, &saved.id, first_token, &thread.id));
     assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+    drop(first);
 
     let t1 = t0 + 60_000;
     let second = poll_due_cron_jobs_with_next_due(&storage, t1)?;
@@ -541,13 +543,17 @@ fn terminal_settlement_releases_claim_atomically_prunes_stale() -> TestResult {
     let third = poll_due_cron_jobs_with_next_due(&storage, t2)?;
     assert_eq!(third.due_jobs.len(), 1);
     assert_eq!(third.next_due_ms, Some(t2 + 60_000));
+    drop(second);
 
-    // 3. Disabling or deleting a claimed job prunes its stale claim during reconciliation.
-    let mut disabled = third.due_jobs.into_iter().next().ok_or("third job")?;
+    // 3. Disabling an in-flight claimed job preserves its live claim during reconciliation,
+    // while settling or deleting the job prunes it.
+    let mut disabled = third.due_jobs.first().ok_or("third job")?.job.clone();
     disabled.enabled = false;
     storage.upsert_cron_job(disabled)?;
     let after_disable = poll_due_cron_jobs_with_next_due(&storage, t2 + 60_000)?;
     assert_eq!(after_disable.due_jobs.len(), 0);
+    assert!(CRON_CLAIMS.has_claim(&storage, &saved.id));
+    drop(third);
     assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
 
     let mut reenabled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
@@ -562,6 +568,7 @@ fn terminal_settlement_releases_claim_atomically_prunes_stale() -> TestResult {
     let after_delete = poll_due_cron_jobs_with_next_due(&storage, t2 + 120_000)?;
     assert_eq!(after_delete.due_jobs.len(), 0);
     assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+    drop(fourth);
     Ok(())
 }
 
@@ -683,6 +690,7 @@ fn settle_if_terminal_unwedges_non_active_statuses_allows_next_tick() -> TestRes
 
         let first = poll_due_cron_jobs_with_next_due(&storage, t0)?;
         assert_eq!(first.due_jobs.len(), 1);
+        let first_token = first.due_jobs.first().ok_or("first job")?.claim_token();
         assert!(CRON_CLAIMS.has_claim(&storage, &saved.id));
 
         let thread = storage.create_thread(None, "Settle proof", ThreadMode::Act, None, None)?;
@@ -695,7 +703,7 @@ fn settle_if_terminal_unwedges_non_active_statuses_allows_next_tick() -> TestRes
             unattended_policy: UnattendedPolicy::PauseAndNotify,
             worktree_path: None,
         })?;
-        CRON_CLAIMS.record_started(&storage, saved.id.clone(), thread.id.clone());
+        CRON_CLAIMS.record_started(&storage, saved.id.clone(), first_token, thread.id.clone());
         storage.update_agent_run(
             run.id,
             AgentRunUpdate {
@@ -705,15 +713,16 @@ fn settle_if_terminal_unwedges_non_active_statuses_allows_next_tick() -> TestRes
             },
         )?;
 
-        assert!(CRON_CLAIMS.settle_if_terminal(&storage, &saved.id, &thread.id));
+        assert!(CRON_CLAIMS.settle_if_terminal(&storage, &saved.id, first_token, &thread.id));
         assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+        drop(first);
         let settled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
         assert_eq!(settled.last_status.to_storage_string(), expected);
         assert!(!settled.last_status.is_inflight());
 
         let next = poll_due_cron_jobs_with_next_due(&storage, t0 + 60_000)?;
         assert_eq!(next.due_jobs.len(), 1);
-        release_cron_claim(&storage, &saved.id);
+        drop(next);
     }
     Ok(())
 }
@@ -729,6 +738,7 @@ fn poll_reconciliation_unwedges_non_active_statuses_allows_next() -> TestResult 
 
         let first = poll_due_cron_jobs_with_next_due(&storage, t0)?;
         assert_eq!(first.due_jobs.len(), 1);
+        let first_token = first.due_jobs.first().ok_or("first job")?.claim_token();
         assert!(CRON_CLAIMS.has_claim(&storage, &saved.id));
 
         let thread = storage.create_thread(None, "Reconcile proof", ThreadMode::Act, None, None)?;
@@ -741,7 +751,7 @@ fn poll_reconciliation_unwedges_non_active_statuses_allows_next() -> TestResult 
             unattended_policy: UnattendedPolicy::PauseAndNotify,
             worktree_path: None,
         })?;
-        CRON_CLAIMS.record_started(&storage, saved.id.clone(), thread.id.clone());
+        CRON_CLAIMS.record_started(&storage, saved.id.clone(), first_token, thread.id.clone());
         storage.update_agent_run(
             run.id,
             AgentRunUpdate {
@@ -754,13 +764,14 @@ fn poll_reconciliation_unwedges_non_active_statuses_allows_next() -> TestResult 
         let reconciled = poll_due_cron_jobs_with_next_due(&storage, t0 + 1_000)?;
         assert_eq!(reconciled.due_jobs.len(), 0);
         assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+        drop(first);
         let settled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
         assert_eq!(settled.last_status.to_storage_string(), expected);
         assert!(!settled.last_status.is_inflight());
 
         let next = poll_due_cron_jobs_with_next_due(&storage, t0 + 60_000)?;
         assert_eq!(next.due_jobs.len(), 1);
-        release_cron_claim(&storage, &saved.id);
+        drop(next);
     }
     Ok(())
 }
@@ -798,5 +809,300 @@ fn cron_prod_files_stay_within_450_sloc_budget() -> TestResult {
             "{rel}: {sloc} prod SLOC (expected 30..=450)"
         );
     }
+    Ok(())
+}
+
+async fn configure_gated_provider(
+    engine: &InProcessEngine,
+) -> Result<
+    (
+        Arc<tokio::sync::Notify>,
+        Arc<tokio::sync::Notify>,
+        tokio::task::JoinHandle<()>,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let entered_srv = Arc::clone(&entered);
+    let release_srv = Arc::clone(&release);
+    let server = crate::task_spawn::spawn_erased(async move {
+        if let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0_u8; 4096];
+            let _read = socket.read(&mut buf).await;
+            entered_srv.notify_waiters();
+            release_srv.notified().await;
+            let body = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":null}]}\n\n\
+data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+data: [DONE]\n\n";
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _wrote = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+    let prov = engine
+        .create_provider(
+            "Gated Local".to_owned(),
+            bistre_protocol::ProviderDialect::CustomOpenAi,
+            format!("http://{addr}/v1"),
+            "test-chat-model".to_owned(),
+            String::new(),
+            String::new(),
+            Some("k".to_owned()),
+        )
+        .await?;
+    let storage = engine.storage();
+    let mut settings = storage.load_settings()?;
+    settings.active_provider_id = prov.id;
+    "test-chat-model".clone_into(&mut settings.active_model_id);
+    storage.save_settings(settings)?;
+    Ok((entered, release, server))
+}
+
+async fn wait_for_cron_settled(
+    storage: &StorageHandle,
+    job_id: &str,
+) -> Result<CronJobStatus, Box<dyn std::error::Error>> {
+    for _ in 0..80 {
+        let row = storage
+            .list_cron_jobs()?
+            .into_iter()
+            .find(|j| j.id == job_id)
+            .ok_or("cron job missing")?;
+        if !row.last_status.is_inflight() {
+            return Ok(row.last_status);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    Err(BistreError::with_detail(DiagnosticKey::InternalError, "cron_stuck_started").into())
+}
+
+#[tokio::test]
+async fn concurrent_manual_start_rejects_overlap_without_mutating_state() -> TestResult {
+    let dir = tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let (entered, release, server) = configure_gated_provider(&engine).await?;
+    let storage = engine.storage();
+    let saved = storage.upsert_cron_job(sample_job("Manual overlap", "every 5m", "Ping", 0))?;
+
+    let (first, second) = tokio::join!(
+        engine.start_scheduled_run(saved.clone()),
+        engine.start_scheduled_run(saved.clone()),
+    );
+    let (winner_tid, err) = match (first, second) {
+        (Ok(tid), Err(err)) | (Err(err), Ok(tid)) => (tid, err),
+        (Ok(a), Ok(b)) => {
+            return Err(format!("both concurrent runs started: {a} and {b}").into());
+        }
+        (Err(a), Err(b)) => {
+            return Err(format!("both concurrent runs failed: {a:?} and {b:?}").into());
+        }
+    };
+    assert_eq!(err.key, DiagnosticKey::RuntimeAlreadyRunning);
+    tokio::time::timeout(std::time::Duration::from_secs(5), entered.notified()).await?;
+
+    let threads = engine.list_threads(None).await?;
+    assert_eq!(threads.len(), 1);
+    let during = storage
+        .list_cron_jobs()?
+        .into_iter()
+        .find(|j| j.id == saved.id)
+        .ok_or("job")?;
+    assert_eq!(during.last_status, CronJobStatus::Started);
+    assert_eq!(during.last_run_id.as_deref(), Some(winner_tid.as_str()));
+
+    release.notify_waiters();
+    server.await?;
+    assert_eq!(
+        wait_for_cron_settled(&storage, &saved.id).await?,
+        CronJobStatus::Completed
+    );
+    assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+    engine.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn manual_start_rejected_while_scheduled_poll_holds_claim() -> TestResult {
+    let dir = tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let (entered, release, server) = configure_gated_provider(&engine).await?;
+    let storage = engine.storage();
+    let t0 = utc(2026, 6, 2, 9, 0);
+    let saved = storage.upsert_cron_job(sample_job("Poll vs manual", "every 5m", "Ping", t0))?;
+
+    let polled = poll_due_cron_jobs_with_next_due(&storage, t0)?;
+    assert_eq!(polled.due_jobs.len(), 1);
+    let claimed = polled.due_jobs.into_iter().next().ok_or("claimed job")?;
+
+    let pre_launch_err = engine
+        .start_scheduled_run(saved.clone())
+        .await
+        .err()
+        .ok_or("manual run must be rejected while poll claim is held")?;
+    assert_eq!(pre_launch_err.key, DiagnosticKey::RuntimeAlreadyRunning);
+
+    let tid = engine.start_claimed_run(claimed).await?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), entered.notified()).await?;
+
+    let in_flight_err = engine
+        .start_scheduled_run(saved.clone())
+        .await
+        .err()
+        .ok_or("manual run must be rejected while scheduled run is active")?;
+    assert_eq!(in_flight_err.key, DiagnosticKey::RuntimeAlreadyRunning);
+    let mid = storage
+        .list_cron_jobs()?
+        .into_iter()
+        .find(|j| j.id == saved.id)
+        .ok_or("job")?;
+    assert_eq!(mid.last_status, CronJobStatus::Started);
+    assert_eq!(mid.last_run_id.as_deref(), Some(tid.as_str()));
+
+    release.notify_waiters();
+    server.await?;
+    assert_eq!(
+        wait_for_cron_settled(&storage, &saved.id).await?,
+        CronJobStatus::Completed
+    );
+    assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+    engine.shutdown().await?;
+    Ok(())
+}
+
+#[test]
+fn poll_during_manual_startup_window_avoids_run_missing() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
+    let t0 = utc(2026, 6, 2, 10, 0);
+    let saved = storage.upsert_cron_job(sample_job("Startup window", "every 1m", "Ping", t0))?;
+
+    let guard = CRON_CLAIMS.try_acquire_manual(&storage, &saved.id)?;
+    let thread = storage.create_thread(None, "Startup window", ThreadMode::Act, None, None)?;
+    CRON_CLAIMS.record_started(
+        &storage,
+        saved.id.clone(),
+        guard.claim_token(),
+        thread.id.clone(),
+    );
+
+    // Poll between `record_started` and `create_agent_run`: held guard protects `Started`.
+    let during_startup = poll_due_cron_jobs_with_next_due(&storage, t0 + 60_000)?;
+    assert_eq!(during_startup.due_jobs.len(), 0);
+    let row = storage
+        .list_cron_jobs()?
+        .into_iter()
+        .find(|j| j.id == saved.id)
+        .ok_or("job")?;
+    assert_eq!(row.last_status, CronJobStatus::Started);
+    assert_eq!(row.last_run_id.as_deref(), Some(thread.id.as_str()));
+    assert!(CRON_CLAIMS.has_claim(&storage, &saved.id));
+
+    drop(guard);
+    assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+    Ok(())
+}
+
+#[tokio::test]
+async fn manual_run_of_disabled_job_retains_claim_across_polls_until_settled() -> TestResult {
+    let dir = tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let (entered, release, server) = configure_gated_provider(&engine).await?;
+    let storage = engine.storage();
+    let t0 = utc(2026, 6, 2, 11, 0);
+    let mut job = sample_job("Disabled manual", "every 1m", "Ping", t0 - 60_000);
+    job.enabled = false;
+    let saved = storage.upsert_cron_job(job)?;
+
+    let tid = engine.start_scheduled_run(saved.clone()).await?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), entered.notified()).await?;
+    assert!(CRON_CLAIMS.has_claim(&storage, &saved.id));
+
+    let poll_during = poll_due_cron_jobs_with_next_due(&storage, t0)?;
+    assert_eq!(poll_during.due_jobs.len(), 0);
+    assert!(CRON_CLAIMS.has_claim(&storage, &saved.id));
+    let overlap_err = engine
+        .start_scheduled_run(saved.clone())
+        .await
+        .err()
+        .ok_or("disabled in-flight job must still reject overlapping manual trigger")?;
+    assert_eq!(overlap_err.key, DiagnosticKey::RuntimeAlreadyRunning);
+
+    let mid = storage
+        .list_cron_jobs()?
+        .into_iter()
+        .find(|j| j.id == saved.id)
+        .ok_or("job")?;
+    assert!(!mid.enabled);
+    assert_eq!(mid.last_status, CronJobStatus::Started);
+    assert_eq!(mid.last_run_id.as_deref(), Some(tid.as_str()));
+
+    release.notify_waiters();
+    server.await?;
+    assert_eq!(
+        wait_for_cron_settled(&storage, &saved.id).await?,
+        CronJobStatus::Completed
+    );
+    assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+    engine.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn guard_drop_cancelled_future_releases_claim_preserves_later_token() -> TestResult {
+    let dir = tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let storage = engine.storage();
+    let t0 = utc(2026, 6, 2, 12, 0);
+    let saved = storage.upsert_cron_job(sample_job("Guard drop", "every 1m", "Ping", t0))?;
+
+    // 1. Dropping a ClaimedCronJob releases its claim automatically.
+    let first_poll = poll_due_cron_jobs_with_next_due(&storage, t0)?;
+    let claimed = first_poll.due_jobs.into_iter().next().ok_or("claimed")?;
+    let token1 = claimed.claim_token();
+    assert_eq!(CRON_CLAIMS.claim_token(&storage, &saved.id), Some(token1));
+    drop(claimed);
+    assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+
+    // 2. Dropping a stale guard after a newer claim token took over leaves the newer token intact.
+    let guard1 = CRON_CLAIMS.try_acquire_manual(&storage, &saved.id)?;
+    let stale_token = guard1.claim_token();
+    storage.update_cron_job_run_state(saved.id.clone(), None, CronJobStatus::Completed)?;
+    let guard2 = CRON_CLAIMS.try_acquire_manual(&storage, &saved.id)?;
+    let active_token = guard2.claim_token();
+    assert!(active_token > stale_token);
+    drop(guard1);
+    assert_eq!(
+        CRON_CLAIMS.claim_token(&storage, &saved.id),
+        Some(active_token)
+    );
+    drop(guard2);
+    assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+
+    // 3. Dropping a cancelled start_claimed_run future releases its guard automatically.
+    storage.update_cron_job_run_state(saved.id.clone(), None, CronJobStatus::Completed)?;
+    let guard3 = CRON_CLAIMS.try_acquire_manual(&storage, &saved.id)?;
+    let token3 = guard3.claim_token();
+    assert_eq!(CRON_CLAIMS.claim_token(&storage, &saved.id), Some(token3));
+    let quiesce = storage.quiesce_read_pool();
+    let mut launch = engine.start_claimed_run(ClaimedCronJob::new(saved.clone(), guard3));
+    let timed_out = tokio::time::timeout(std::time::Duration::from_millis(20), &mut launch)
+        .await
+        .is_err();
+    assert!(timed_out);
+    drop(launch);
+    drop(quiesce);
+    assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+    engine.shutdown().await?;
     Ok(())
 }

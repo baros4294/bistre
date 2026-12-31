@@ -2,6 +2,7 @@
 
 pub(crate) mod backup;
 pub(crate) mod restore;
+mod schema_audit;
 
 use std::path::Path;
 use std::sync::atomic::Ordering;

@@ -219,6 +219,23 @@ internal class AndroidFilePickerHost(
         return true
     }
 
+    fun handleIncomingOpenThreadIntent(incoming: Intent?): Boolean {
+        val threadId = incoming
+            ?.getStringExtra(AndroidHostContract.EXTRA_OPEN_THREAD_ID)
+            ?.trim()
+            ?.ifEmpty { null }
+            ?: return false
+        incoming.removeExtra(AndroidHostContract.EXTRA_OPEN_THREAD_ID)
+        val handoff = HostHandoff(
+            id = UUID.randomUUID().toString(),
+            kind = AndroidHostContract.HANDOFF_KIND_OPEN_THREAD,
+            payload = mapOf(AndroidHostContract.HANDOFF_PAYLOAD_KEY_THREAD_ID to threadId),
+        )
+        enqueuePendingHandoff(handoff)
+        pushPendingHandoff(handoff)
+        return true
+    }
+
     fun consumePendingHandoffs(): List<Map<String, Any>> {
         val drained = synchronized(handoffLock) {
             val queue = pendingHandoffs
@@ -405,6 +422,18 @@ internal class AndroidFilePickerHost(
                             AndroidHostContract.PICKER_KEY_KIND to kind,
                             AndroidHostContract.PICKER_KEY_PATH to path,
                             AndroidHostContract.HANDOFF_KEY_ID to handoff.id,
+                        ),
+                        ack,
+                    )
+                }
+                AndroidHostContract.HANDOFF_KIND_OPEN_THREAD -> {
+                    val threadId = handoff.payload[AndroidHostContract.HANDOFF_PAYLOAD_KEY_THREAD_ID]
+                        ?: return@postMain
+                    ch.invokeMethod(
+                        AndroidHostContract.CALLBACK_OPEN_THREAD,
+                        mapOf(
+                            AndroidHostContract.HANDOFF_KEY_ID to handoff.id,
+                            AndroidHostContract.HANDOFF_PAYLOAD_KEY_THREAD_ID to threadId,
                         ),
                         ack,
                     )
