@@ -184,6 +184,7 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
         controller: _mobileSidebarCtrl,
         gestureEnabled: drawerState.$1,
         reduceMotionOverride: drawerState.$2,
+        prewarmWhenClosed: true,
         sidebarBuilder: (context) => ListenableBuilder(
           listenable: ctrl.stores.sidebar,
           builder: (context, _) => FolioSidebar(

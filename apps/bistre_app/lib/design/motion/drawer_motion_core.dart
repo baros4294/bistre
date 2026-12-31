@@ -332,7 +332,17 @@ class RenderSidebarDock extends RenderBox
       onModeResolved(_mode, size.width, null);
       _layoutBox(content, BoxConstraints.tight(size), Offset.zero);
       _layoutBox(scrim, BoxConstraints.tight(Size.zero), Offset.zero);
-      _layoutBox(panel, BoxConstraints.tight(Size.zero), Offset.zero);
+      if (panel != null) {
+        panel.layout(
+          BoxConstraints(
+            maxWidth: math.min(size.width, 600.0),
+            minHeight: size.height,
+            maxHeight: size.height,
+          ),
+          parentUsesSize: true,
+        );
+        _pd(panel).offset = Offset.zero;
+      }
       return;
     }
 

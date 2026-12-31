@@ -54,13 +54,14 @@ class InteractiveSidebarHost extends StatefulWidget {
     required this.child,
     this.gestureEnabled = true,
     this.reduceMotionOverride = false,
+    this.prewarmWhenClosed = false,
     this.onOpenChanged,
   });
 
   final InteractiveSidebarController controller;
   final WidgetBuilder sidebarBuilder;
   final Widget child;
-  final bool gestureEnabled, reduceMotionOverride;
+  final bool gestureEnabled, reduceMotionOverride, prewarmWhenClosed;
   final ValueChanged<bool>? onOpenChanged;
 
   static const double maxDrawerWidth = 304.0, drawerWidthFactor = 0.84;
@@ -87,6 +88,10 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
 
   InteractiveDrawerPhase _phase = InteractiveDrawerPhase.closed;
   bool _openNotified = false, _dragAllowed = false;
+  bool _panelMounted = false;
+  bool _waitingPrewarmGate = false;
+  bool _prewarmFrameScheduled = false;
+  Widget? _cachedSidebarChild;
 
   bool get isOpen => _spring.value >= 0.5;
   bool get isOpenOrOpening => _spring.value > 0.0;
@@ -101,6 +106,45 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     super.initState();
     widget.controller._state = this;
     _spring.controller.addListener(_syncState);
+    _schedulePrewarmIfNeeded();
+  }
+
+  void _schedulePrewarmIfNeeded() {
+    if (_panelMounted || !widget.prewarmWhenClosed) return;
+    if (!CodeHighlightGate.isReady) {
+      if (_waitingPrewarmGate) return;
+      _waitingPrewarmGate = true;
+      CodeHighlightGate.ready.addListener(_onPrewarmGateReady);
+      return;
+    }
+    _schedulePrewarmFrame();
+  }
+
+  void _detachPrewarmGate() {
+    if (!_waitingPrewarmGate) return;
+    _waitingPrewarmGate = false;
+    CodeHighlightGate.ready.removeListener(_onPrewarmGateReady);
+  }
+
+  void _onPrewarmGateReady() {
+    if (!CodeHighlightGate.isReady) return;
+    _detachPrewarmGate();
+    _schedulePrewarmFrame();
+  }
+
+  void _schedulePrewarmFrame() {
+    if (_panelMounted || _prewarmFrameScheduled) return;
+    _prewarmFrameScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _prewarmFrameScheduled = false;
+      if (!mounted ||
+          _panelMounted ||
+          !widget.prewarmWhenClosed ||
+          !CodeHighlightGate.isReady) {
+        return;
+      }
+      setState(() => _panelMounted = true);
+    });
   }
 
   void _snapIfReduced() {
@@ -114,12 +158,21 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _cachedSidebarChild = null;
     _snapIfReduced();
   }
 
   @override
   void didUpdateWidget(covariant InteractiveSidebarHost old) {
     super.didUpdateWidget(old);
+    if (old.sidebarBuilder != widget.sidebarBuilder) {
+      _cachedSidebarChild = null;
+    }
+    if (!old.prewarmWhenClosed && widget.prewarmWhenClosed) {
+      _schedulePrewarmIfNeeded();
+    } else if (old.prewarmWhenClosed && !widget.prewarmWhenClosed) {
+      _detachPrewarmGate();
+    }
     if (old.reduceMotionOverride != widget.reduceMotionOverride) {
       _snapIfReduced();
     }
@@ -132,6 +185,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
 
   @override
   void dispose() {
+    _detachPrewarmGate();
     _drawerTrap.dispose();
     if (widget.controller._state == this) widget.controller._state = null;
     _spring.controller.removeListener(_syncState);
@@ -182,7 +236,20 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
 
   void _animateTo(double target, {double velocity = 0.0}) {
     if (!mounted) return;
-    if (!_reduced) _phase = InteractiveDrawerPhase.animating;
+    if (target > 0.0) {
+      _detachPrewarmGate();
+      if (!_panelMounted ||
+          (!_reduced && _phase == InteractiveDrawerPhase.closed)) {
+        setState(() {
+          _panelMounted = true;
+          if (!_reduced) _phase = InteractiveDrawerPhase.animating;
+        });
+      } else if (!_reduced) {
+        _phase = InteractiveDrawerPhase.animating;
+      }
+    } else if (!_reduced) {
+      _phase = InteractiveDrawerPhase.animating;
+    }
     _spring.animateTo(
       target,
       reduceMotion: _reduced,
@@ -213,25 +280,36 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     Color edgeColor,
     bool reduced,
   ) {
-    if (_phase == InteractiveDrawerPhase.closed) return null;
+    if (!_panelMounted) return null;
+    final isClosed = _phase == InteractiveDrawerPhase.closed;
+    final sidebarChild = _cachedSidebarChild ??= widget.sidebarBuilder(context);
     final framed = DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
         border: BorderDirectional(end: BorderSide(color: edgeColor)),
       ),
-      child: widget.sidebarBuilder(context),
+      child: sidebarChild,
     );
-    return _drawerTrap.wrapPanel(
-      active: _openNotified,
-      onDismiss: closeInteractive,
-      child: RepaintBoundary(
-        child: reduced
-            ? framed
-            : SlideTransition(
-                position: _parallax,
-                textDirection: dir,
-                child: framed,
-              ),
+    return Offstage(
+      offstage: isClosed,
+      child: TickerMode(
+        enabled: !isClosed,
+        child: excludeInertSubtree(
+          excluding: isClosed,
+          child: _drawerTrap.wrapPanel(
+            active: _openNotified,
+            onDismiss: closeInteractive,
+            child: RepaintBoundary(
+              child: reduced
+                  ? framed
+                  : SlideTransition(
+                      position: _parallax,
+                      textDirection: dir,
+                      child: framed,
+                    ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -291,7 +369,11 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                   if (!_dragging) {
                     if (_spring.value <= 0.0 && signed <= 0.0) return;
                     _spring.stop();
-                    setState(() => _phase = InteractiveDrawerPhase.dragging);
+                    _detachPrewarmGate();
+                    setState(() {
+                      _panelMounted = true;
+                      _phase = InteractiveDrawerPhase.dragging;
+                    });
                   }
                   _spring.controller.value = (_spring.value + signed / drawerW)
                       .clamp(0.0, 1.0);
