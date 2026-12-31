@@ -78,7 +78,7 @@ pub(crate) fn read_bytes_opt(path: &Path) -> Option<Vec<u8>> {
     }
 }
 
-pub(crate) fn collect_files(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn collect_files_skipping(root: &Path, skip_dirs: &[&str]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -88,13 +88,37 @@ pub(crate) fn collect_files(root: &Path) -> Vec<PathBuf> {
         for entry in entries.flatten() {
             let path = entry.path();
             if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                stack.push(path);
+                let skipped = entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| skip_dirs.contains(&name));
+                if !skipped {
+                    stack.push(path);
+                }
             } else {
                 out.push(path);
             }
         }
     }
     out
+}
+
+pub(crate) fn warn_stderr(msg: &str) {
+    let mut err = std::io::stderr().lock();
+    if writeln!(err, "bistre-tool warning: {msg}").is_err() {
+        // stderr unavailable
+    }
+}
+
+pub(crate) fn stop_child(child: &mut Child) {
+    if let Err(err) = child.kill()
+        && err.kind() != std::io::ErrorKind::InvalidInput
+    {
+        warn_stderr(&format!("failed to terminate child process: {err}"));
+    }
+    if let Err(err) = child.wait() {
+        warn_stderr(&format!("failed to reap child process: {err}"));
+    }
 }
 
 pub(crate) fn write_bytes(path: &Path, content: &[u8]) -> Result<(), String> {

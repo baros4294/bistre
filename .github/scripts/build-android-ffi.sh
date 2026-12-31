@@ -191,7 +191,7 @@ export "CFLAGS_${target_lower}=${android_sqlite_cflags[*]}"
 (
   cd "$repo_root"
   cargo build --locked --release --target "$rust_target" \
-    -Z panic-immediate-abort -Z build-std=std,panic_abort \
+    -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort \
     -Z build-std-features=optimize_for_size \
     -p bistre-ffi --features in-process-engine
 )

@@ -69,7 +69,9 @@ class ForbidSyncIoInFeaturesRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    registry.addMethodInvocation(this, _SyncIoVisitor(this, context));
+    final repoRelPath = repoRelativePath(normalizedRulePath(context));
+    if (_pre2eSyncIoAllowlist.contains(repoRelPath)) return;
+    registry.addMethodInvocation(this, _SyncIoVisitor(this));
   }
 
   /// Pure helper for unit tests and plugin visitor.
@@ -82,18 +84,13 @@ class ForbidSyncIoInFeaturesRule extends AnalysisRule {
 }
 
 class _SyncIoVisitor extends SimpleAstVisitor<void> {
-  _SyncIoVisitor(this.rule, this.context);
+  _SyncIoVisitor(this.rule);
 
   final AnalysisRule rule;
-  final RuleContext context;
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    final repoRelPath = repoRelativePath(normalizedRulePath(context));
-    if (ForbidSyncIoInFeaturesRule.isViolation(
-      node,
-      repoRelPath: repoRelPath,
-    )) {
+    if (ForbidSyncIoInFeaturesRule.isViolation(node)) {
       rule.reportAtNode(node);
     }
   }

@@ -8,10 +8,19 @@ set -euo pipefail
 
 GEN_SNAPSHOT_OPTS="--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc"
 
-LINUX_CFLAGS_BASE="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables"
-LINUX_CFLAGS_DAEMON="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables"
-WIN_CFLAGS_BASE="/O1 /Os /Gy /Gw"
-WIN_CFLAGS_DAEMON="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw"
+LINUX_CFLAGS="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables"
+WIN_CFLAGS="/O1 /Os /Gy /Gw"
+
+resolve_sqlite_flags() {
+  local base="${LIBSQLITE3_FLAGS:-}"
+  if [ -z "$base" ] && [ -f ".cargo/config.toml" ]; then
+    base="$(sed -nE 's/^[[:space:]]*LIBSQLITE3_FLAGS[[:space:]]*=[[:space:]]*"([^"]*)"/\1/p' .cargo/config.toml | head -n 1 || true)"
+  fi
+  case " ${base} " in
+    *" -DSQLITE_OMIT_EXPLAIN "*) printf '%s' "$base" ;;
+    *) printf '%s' "${base:+${base} }-DSQLITE_OMIT_EXPLAIN" ;;
+  esac
+}
 
 LINUX_RUSTFLAGS_COMMON="-Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2"
 WIN_RUSTFLAGS_COMMON="-Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE"
@@ -47,6 +56,8 @@ build_rust() {
 
   mkdir -p target/release
   local base_flags="${RUSTFLAGS:-}"
+  local sqlite_flags
+  sqlite_flags="$(resolve_sqlite_flags)"
   if [ "$platform" = "linux" ]; then
     local extra="${LINUX_RUSTFLAGS_COMMON}"
     if [ "$glibc231" != true ]; then
@@ -57,14 +68,17 @@ build_rust() {
     if [ "$check_symbols" = true ]; then
       strip_env=(CARGO_PROFILE_RELEASE_DAEMON_STRIP=none)
     fi
-    env \
-      RUSTC_BOOTSTRAP=1 \
-      CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-      ${strip_env[@]+"${strip_env[@]}"} \
-      CFLAGS_x86_64_unknown_linux_gnu="$LINUX_CFLAGS_DAEMON" \
-      RUSTFLAGS="$rf" \
+    local common_env=(
+      RUSTC_BOOTSTRAP=1
+      CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort
+      ${strip_env[@]+"${strip_env[@]}"}
+      "LIBSQLITE3_FLAGS=${sqlite_flags}"
+      "CFLAGS_x86_64_unknown_linux_gnu=${LINUX_CFLAGS}"
+      "RUSTFLAGS=${rf}"
+    )
+    env "${common_env[@]}" \
       cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu \
-        -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
+        -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
         -p bistre-daemon
     if [ "$check_symbols" = true ]; then
       check_daemon_symbols target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon
@@ -75,32 +89,33 @@ build_rust() {
     fi
     objcopy -R .eh_frame -R .gcc_except_table target/release/bistre-daemon
 
-    RUSTC_BOOTSTRAP=1 \
-    CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-    CFLAGS_x86_64_unknown_linux_gnu="$LINUX_CFLAGS_BASE" \
-    RUSTFLAGS="$rf" \
+    env "${common_env[@]}" \
       cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu \
-        -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
+        -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
         -p bistre-ffi
     cp -f target/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so target/release/libbistre_ffi.so
+    if [ "$check_symbols" = true ]; then
+      strip --strip-all target/release/libbistre_ffi.so
+    fi
     objcopy -R .eh_frame -R .gcc_except_table target/release/libbistre_ffi.so
   elif [ "$platform" = "windows" ]; then
     local rf="${base_flags:+${base_flags} }${WIN_RUSTFLAGS_COMMON}"
-    RUSTC_BOOTSTRAP=1 \
-    CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-    CFLAGS_x86_64_pc_windows_msvc="$WIN_CFLAGS_DAEMON" \
-    RUSTFLAGS="$rf" \
+    local common_env=(
+      RUSTC_BOOTSTRAP=1
+      CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort
+      "LIBSQLITE3_FLAGS=${sqlite_flags}"
+      "CFLAGS_x86_64_pc_windows_msvc=${WIN_CFLAGS}"
+      "RUSTFLAGS=${rf}"
+    )
+    env "${common_env[@]}" \
       cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc \
-        -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
+        -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
         -p bistre-daemon
     cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
 
-    RUSTC_BOOTSTRAP=1 \
-    CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-    CFLAGS_x86_64_pc_windows_msvc="$WIN_CFLAGS_BASE" \
-    RUSTFLAGS="$rf" \
+    env "${common_env[@]}" \
       cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc \
-        -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
+        -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
         -p bistre-ffi
     cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre_ffi.dll target/release/bistre_ffi.dll
   else

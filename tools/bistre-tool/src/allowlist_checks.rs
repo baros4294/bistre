@@ -3,26 +3,22 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::io_util::{self, read_string_opt};
+use crate::io_util;
+use crate::scan_util::{count_newlines, skip_c_comment};
 use crate::workspace::WorkspaceIndex;
 use crate::{
     AUDITED_BLOCK_IN_PLACE_FILES, AUDITED_UNSAFE_FILES, Finding, async_blocking, json_dom_checks,
-    normalize_posix_rel, text_checks,
+    text_checks,
 };
 
 /// Verifies every static file-path and directory-prefix entry in `bistre-tool`'s own guard
-/// allowlists and `tools/bistre_lints/lib/src/*.dart` allowlists exists under `repo_root`.
-pub fn check_stale_guard_allowlists(repo_root: &Path, findings: &mut Vec<Finding>) {
-    check_static_allowlists(repo_root, findings);
-    check_dart_lint_allowlists(repo_root, findings);
+/// allowlists and `tools/bistre_lints/lib/src/*.dart` allowlists exists under `idx.repo_root`.
+pub fn check_stale_guard_allowlists(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    check_static_allowlists(&idx.repo_root, findings);
+    check_dart_lint_allowlists(idx, findings);
 }
 
-/// Cached variant reusing [`WorkspaceIndex`] to avoid re-reading `tools/bistre_lints/lib/src/`.
-pub(crate) fn check_stale_guard_allowlists_with_index(
-    idx: &WorkspaceIndex,
-    findings: &mut Vec<Finding>,
-) {
-    check_static_allowlists(&idx.repo_root, findings);
+pub(crate) fn check_dart_lint_allowlists(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
     for (rel, text) in &idx.files {
         if rel.starts_with("tools/bistre_lints/lib/src/")
             && Path::new(rel)
@@ -172,96 +168,52 @@ pub(crate) fn check_allowlist_paths<'a>(
     }
 }
 
-pub(crate) fn check_dart_lint_allowlists(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let lints_src_dir = repo_root.join("tools/bistre_lints/lib/src");
-    if !io_util::path_is_dir(&lints_src_dir) {
-        return;
-    }
-    let mut dart_files: Vec<_> = io_util::collect_files(&lints_src_dir)
-        .into_iter()
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("dart"))
-        })
-        .collect();
-    dart_files.sort();
-
-    for path in dart_files {
-        let Some(text) = read_string_opt(&path) else {
-            continue;
-        };
-        let owner_file = match path.strip_prefix(repo_root) {
-            Ok(stripped) => normalize_posix_rel(&stripped.to_string_lossy()),
-            Err(_) => normalize_posix_rel(&path.to_string_lossy()),
-        };
-        let mut seen = BTreeSet::new();
-        for (line_num, rel) in extract_dart_app_file_paths(&text) {
-            if !seen.insert(rel.clone()) {
-                continue;
-            }
-            if !io_util::path_is_file(&repo_root.join(&rel)) {
-                findings.push(Finding::error(
-                    &owner_file,
-                    line_num,
-                    "stale-guard-allowlist",
-                    format!("Dart lint file `{owner_file}` references missing file `{rel}`."),
-                    format!(
-                        "Remove the stale `{rel}` path from `{owner_file}` or update it to the new path."
-                    ),
-                ));
-            }
-        }
-    }
-}
-
 fn extract_dart_app_file_paths(text: &str) -> Vec<(usize, String)> {
+    let bytes = text.as_bytes();
     let mut out = Vec::new();
-    let mut in_block_comment = false;
+    let mut line_num = 1usize;
+    let mut i = 0;
 
-    for (idx, line) in text.lines().enumerate() {
-        let bytes = line.as_bytes();
-        let mut i = 0;
-        while let Some(&b) = bytes.get(i) {
-            if in_block_comment {
-                if b == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                    in_block_comment = false;
-                    i += 2;
-                } else {
-                    i += 1;
-                }
-                continue;
-            }
-            if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
-                break;
-            }
-            if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
-                in_block_comment = true;
-                i += 2;
-                continue;
-            }
-            if b == b'\'' || b == b'"' {
-                let quote = b;
-                let start = i + 1;
-                i = start;
-                while let Some(&ch) = bytes.get(i) {
-                    if ch == b'\\' && i + 1 < bytes.len() {
-                        i += 2;
-                        continue;
-                    }
-                    if ch == quote {
-                        if let Some(lit) = line.get(start..i).and_then(parse_dart_app_file_literal)
-                        {
-                            out.push((idx + 1, lit.to_owned()));
-                        }
-                        i += 1;
-                        break;
-                    }
-                    i += 1;
-                }
-                continue;
-            }
-            i += 1;
+    while let Some(&b) = bytes.get(i) {
+        let next = skip_c_comment(bytes, i);
+        if next > i {
+            line_num += bytes.get(i..next).map_or(0, count_newlines);
+            i = next;
+            continue;
         }
+        if b == b'\n' {
+            line_num += 1;
+            i += 1;
+            continue;
+        }
+        if b == b'\'' || b == b'"' {
+            let quote = b;
+            let start_line = line_num;
+            let start = i + 1;
+            i = start;
+            while let Some(&ch) = bytes.get(i) {
+                if ch == b'\\' && i + 1 < bytes.len() {
+                    if bytes.get(i + 1) == Some(&b'\n') {
+                        line_num += 1;
+                    }
+                    i += 2;
+                    continue;
+                }
+                if ch == b'\n' {
+                    line_num += 1;
+                }
+                if ch == quote {
+                    if let Some(lit) = text.get(start..i).and_then(parse_dart_app_file_literal) {
+                        out.push((start_line, lit.to_owned()));
+                    }
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
     }
 
     out

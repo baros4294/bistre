@@ -5,9 +5,7 @@ repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
 tool_bin="./target/release/bistre-tool"
-if [ ! -x "$tool_bin" ]; then
-  cargo build --release -p bistre-tool
-fi
+CARGO_PROFILE_RELEASE_LTO=off cargo build --quiet --release -p bistre-tool
 
 base_ref="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo 'origin/main')"
 changed="$(git diff --name-only "${base_ref}...HEAD" 2>/dev/null || git diff --name-only HEAD~1..HEAD 2>/dev/null || true)"

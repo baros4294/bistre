@@ -1,13 +1,19 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
-set windows-shell := ["C:/Program Files/Git/bin/bash.exe", "-euo", "pipefail", "-c"]
+set windows-shell := ["pwsh", "-NoLogo", "-NoProfile", "-Command"]
 
 # List available recipes.
 default:
     @just --list
 
-# Build the consolidated bistre-tool binary (release).
+# Build the consolidated bistre-tool binary (release, LTO off for fast local builds).
+[unix]
 tool-build:
-    cargo build --release -p bistre-tool
+    CARGO_PROFILE_RELEASE_LTO=off cargo build --release -p bistre-tool
+
+# Build the consolidated bistre-tool binary (release, LTO off for fast local builds).
+[windows]
+tool-build:
+    $env:CARGO_PROFILE_RELEASE_LTO='off'; cargo build --release -p bistre-tool
 
 # Fast local check: bistre-tool checks + Rust/Dart formatting.
 check: tool-build
@@ -49,29 +55,62 @@ test: test-rust test-flutter test-tools
 # Run fast Rust workspace tests (excludes heavy-tests benchmarks).
 test-rust:
     cargo test --workspace --exclude bistre-tool
+    cargo test -p bistre-ffi --features in-process-engine
 
 # Run Flutter unit and UI guard tests (excludes native FFI tests).
+[unix]
+[working-directory: 'apps/bistre_app']
 test-flutter:
-    cd apps/bistre_app && BISTRE_EXCLUDE_FFI=1 BISTRE_SKIP_NATIVE_HOOK=1 flutter test --no-pub --exclude-tags ffi
+    BISTRE_EXCLUDE_FFI=1 BISTRE_SKIP_NATIVE_HOOK=1 flutter test --no-pub --exclude-tags ffi
+
+# Run Flutter unit and UI guard tests (excludes native FFI tests).
+[windows]
+[working-directory: 'apps/bistre_app']
+test-flutter:
+    $env:BISTRE_EXCLUDE_FFI='1'; $env:BISTRE_SKIP_NATIVE_HOOK='1'; flutter test --no-pub --exclude-tags ffi
 
 # Run developer tooling unit tests (bistre-tool + bistre_lints + Python CI/tool scripts).
+[unix]
 test-tools:
     cargo test -p bistre-tool
     dart test tools/bistre_lints
     python3 -B -m unittest discover -s .github/scripts -p "test_*.py" -v
     python3 -B -m unittest discover -s tools -p "test_*.py" -v
 
+# Run developer tooling unit tests (bistre-tool + bistre_lints + Python CI/tool scripts).
+[windows]
+test-tools:
+    cargo test -p bistre-tool
+    dart test tools/bistre_lints
+    $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py -B -m unittest discover -s .github/scripts -p "test_*.py" -v
+    $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py -B -m unittest discover -s tools -p "test_*.py" -v
+
 # Run Flutter UI gallery golden tests.
+[unix]
+[working-directory: 'apps/bistre_app']
 test-goldens:
-    cd apps/bistre_app && BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
+    BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
+
+# Run Flutter UI gallery golden tests.
+[windows]
+[working-directory: 'apps/bistre_app']
+test-goldens:
+    $env:BISTRE_CAPTURE_GALLERY='1'; $env:BISTRE_GOLDENS='compare'; flutter test --no-pub -P gallery test/gallery_test.dart
 
 # Capture, encode at CRF 1, and audit 1080p60 H.264 MP4 walkthroughs and static hero PNGs
 # under apps/bistre_app/build/demo_mp4/. Publish all 4 assembled assets to the orphan `assets`
 # branch (`demos/bistre-demo-desktop.png`, `demos/bistre-demo-mobile.png`,
 # `demos/bistre-demo-60fps.mp4`, and `demos/bistre-demo-mobile-60fps.mp4`) to keep `main` lightweight.
+[unix]
 demo-mp4 *flags:
     cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none test/demo_capture.dart
     python3 tools/assemble_demo_mp4.py {{ if flags == "" { "--all" } else { flags } }}
+
+# Capture, encode at CRF 1, and audit 1080p60 H.264 MP4 walkthroughs and static hero PNGs.
+[windows]
+demo-mp4 *flags:
+    Set-Location apps/bistre_app; $env:BISTRE_CAPTURE_DEMO='1'; flutter test --no-pub --timeout=none test/demo_capture.dart
+    $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py tools/assemble_demo_mp4.py {{ if flags == "" { "--all" } else { flags } }}
 
 # Run desktop binary size and performance ratchets through bistre-tool.
 perf *flags: tool-build
@@ -102,7 +141,14 @@ bump part: tool-build
     ./target/release/bistre-tool version bump "{{part}}"
 
 # Configure git to use .githooks/.
+[unix]
 install-hooks:
     git config core.hooksPath .githooks
     chmod +x .githooks/pre-commit .githooks/pre-push
+    @echo "Installed git hooks from .githooks/"
+
+# Configure git to use .githooks/.
+[windows]
+install-hooks:
+    git config core.hooksPath .githooks
     @echo "Installed git hooks from .githooks/"

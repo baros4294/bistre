@@ -1170,3 +1170,57 @@ fn interactive_ready_handles_stdout_marker_early_exit() -> Result<(), String> {
     assert!(err.contains("exited early") && err.contains("fatal: gpu init failed"));
     Ok(())
 }
+
+#[test]
+fn perf_smoke_mode_evaluates_boot_daemon_without_latency_ratchets() -> Result<(), String> {
+    use crate::perf::{
+        MetricStatus, PerfMode, PerfReport, ProcessMemory, evaluate_smoke_metrics,
+        format_perf_report,
+    };
+    use crate::size_check::TargetPlatform;
+
+    assert_eq!(PerfMode::parse("smoke")?, PerfMode::Smoke);
+    assert_eq!(PerfMode::parse("SMOKE")?, PerfMode::Smoke);
+
+    let daemon_mem = ProcessMemory {
+        working_set_bytes: 28 * 1024 * 1024,
+        private_bytes: Some(18 * 1024 * 1024),
+        thread_count: Some(6),
+        ..ProcessMemory::default()
+    };
+    let metrics = evaluate_smoke_metrics(Some(999), Some(1500), Some(daemon_mem))?;
+    assert_eq!(metrics.len(), 3);
+    assert!(
+        metrics
+            .iter()
+            .all(|m| m.mode == "smoke" && m.status == MetricStatus::Ok && m.hard_fail.is_none())
+    );
+    assert!(
+        metrics
+            .iter()
+            .any(|m| m.name == "desktop_first_frame_ms" && m.value == 999)
+    );
+    assert!(
+        metrics
+            .iter()
+            .any(|m| m.name == "desktop_chat_ready_ms" && m.value == 1500)
+    );
+    assert!(
+        metrics
+            .iter()
+            .any(|m| m.name == "daemon_rss_mib" && m.value == 28)
+    );
+
+    let rendered = format_perf_report(&PerfReport {
+        platform: TargetPlatform::Linux,
+        metrics,
+        failures: 0,
+        diagnostics: Vec::new(),
+    });
+    assert!(rendered.contains("perf: PASS") && rendered.contains("[smoke]"));
+
+    assert!(evaluate_smoke_metrics(None, Some(200), Some(daemon_mem)).is_err());
+    assert!(evaluate_smoke_metrics(Some(100), None, Some(daemon_mem)).is_err());
+    assert!(evaluate_smoke_metrics(Some(100), Some(200), None).is_err());
+    Ok(())
+}

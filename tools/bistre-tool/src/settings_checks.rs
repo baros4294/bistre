@@ -2,15 +2,14 @@
 //! has at least one reference in production Rust (`crates/` excluding `settings.rs` and
 //! `settings/`) or camelCase reference in production Dart (`apps/bistre_app/lib/`).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::collections::BTreeSet;
 
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 
 use crate::Finding;
 use crate::checks;
-use crate::io_util::{collect_files, path_is_dir, read_string_opt};
+use crate::scan_util::{skip_c_comment, skip_dart_string, to_lower_camel};
 use crate::workspace::WorkspaceIndex;
 
 const SETTINGS_RS_REL: &str = "crates/bistre-protocol/src/settings.rs";
@@ -21,11 +20,11 @@ const ENGINE_SETTINGS_DART_REL: &str = "apps/bistre_app/lib/bridge/engine_settin
 /// `pub` field with zero references across production Rust (`crates/` excluding `settings.rs`,
 /// `settings/`, and tests) and zero camelCase references across production Dart
 /// (`apps/bistre_app/lib/` excluding `engine_settings_record.dart`).
-pub fn check_dead_app_settings_fields(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let Some(settings_src) = read_string_opt(&repo_root.join(SETTINGS_RS_REL)) else {
+pub fn check_dead_app_settings_fields(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let Some(settings_src) = idx.get(SETTINGS_RS_REL) else {
         return;
     };
-    let Ok(settings_ast) = syn::parse_file(&settings_src) else {
+    let Ok(settings_ast) = syn::parse_file(settings_src) else {
         return;
     };
     let fields = extract_app_settings_fields(&settings_ast);
@@ -33,35 +32,11 @@ pub fn check_dead_app_settings_fields(repo_root: &Path, findings: &mut Vec<Findi
         return;
     }
 
-    let rust_idents = collect_prod_rust_idents(repo_root);
-    let dart_idents = collect_prod_dart_idents(repo_root);
-    report_dead_fields(&fields, &rust_idents, &dart_idents, findings);
-}
-
-/// Cached variant reusing pre-parsed ASTs and Dart sources from [`WorkspaceIndex`].
-pub(crate) fn check_dead_app_settings_fields_with_index(
-    idx: &WorkspaceIndex,
-    findings: &mut Vec<Finding>,
-) {
-    let Some(settings_ast) = idx.rust_asts.get(SETTINGS_RS_REL) else {
-        return;
-    };
-    let fields = extract_app_settings_fields(settings_ast);
-    if fields.is_empty() {
-        return;
-    }
-
     let mut rust_idents = BTreeSet::new();
-    for (rel, ast) in &idx.rust_asts {
-        if !rel.starts_with("crates/")
-            || rel == SETTINGS_RS_REL
-            || rel.starts_with(SETTINGS_DIR_PREFIX)
-            || idx.is_crate_test_file(rel)
-            || is_rust_test_filename(rel)
-        {
-            continue;
+    for (rel, idents) in &idx.crate_rust_idents {
+        if !idx.is_crate_test_file(rel) {
+            rust_idents.extend(idents.iter().cloned());
         }
-        collect_item_idents(&ast.items, &mut rust_idents);
     }
 
     let mut dart_idents = BTreeSet::new();
@@ -71,6 +46,20 @@ pub(crate) fn check_dead_app_settings_fields_with_index(
         }
     }
     report_dead_fields(&fields, &rust_idents, &dart_idents, findings);
+}
+
+/// Extracts non-test Rust identifiers for `settings_checks` from a crate AST if eligible.
+pub(crate) fn extract_crate_idents(rel: &str, ast: &syn::File) -> Option<BTreeSet<String>> {
+    if !rel.starts_with("crates/")
+        || rel == SETTINGS_RS_REL
+        || rel.starts_with(SETTINGS_DIR_PREFIX)
+        || is_rust_test_filename(rel)
+    {
+        return None;
+    }
+    let mut idents = BTreeSet::new();
+    collect_item_idents(&ast.items, &mut idents);
+    Some(idents)
 }
 
 fn report_dead_fields(
@@ -98,23 +87,11 @@ fn report_dead_fields(
 /// Verifies every `pub` field on `AppSettings` in `crates/bistre-protocol/src/settings.rs`
 /// carries an explicit `#[setting(ui_key = "...")]` or `#[setting(internal = "<reason>")]`
 /// classification so no persisted setting can silently ship without UI parity or rationale.
-pub fn check_settings_ui_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let Some(settings_src) = read_string_opt(&repo_root.join(SETTINGS_RS_REL)) else {
-        return;
-    };
-    let Ok(settings_ast) = syn::parse_file(&settings_src) else {
-        return;
-    };
-    check_settings_ui_parity_ast(&settings_ast, findings);
-}
-
-/// Cached variant reusing pre-parsed `settings.rs` AST from [`WorkspaceIndex`].
-pub(crate) fn check_settings_ui_parity_with_index(
-    idx: &WorkspaceIndex,
-    findings: &mut Vec<Finding>,
-) {
-    if let Some(settings_ast) = idx.rust_asts.get(SETTINGS_RS_REL) {
-        check_settings_ui_parity_ast(settings_ast, findings);
+pub fn check_settings_ui_parity(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    if let Some(settings_src) = idx.get(SETTINGS_RS_REL)
+        && let Ok(settings_ast) = syn::parse_file(settings_src)
+    {
+        check_settings_ui_parity_ast(&settings_ast, findings);
     }
 }
 
@@ -210,21 +187,7 @@ fn validate_setting_classification(
 /// Converts a `snake_case` Rust field name to a `lowerCamelCase` Dart identifier.
 #[must_use]
 pub fn snake_to_camel(snake: &str) -> String {
-    let mut out = String::with_capacity(snake.len());
-    let mut first = true;
-    for part in snake.split('_').filter(|p| !p.is_empty()) {
-        if first {
-            out.push_str(&part.to_ascii_lowercase());
-            first = false;
-        } else {
-            let mut chars = part.chars();
-            if let Some(c) = chars.next() {
-                out.push(c.to_ascii_uppercase());
-                out.push_str(&chars.as_str().to_ascii_lowercase());
-            }
-        }
-    }
-    out
+    to_lower_camel(snake, &['_'])
 }
 
 fn extract_app_settings_fields(ast: &syn::File) -> Vec<(String, usize)> {
@@ -251,47 +214,6 @@ fn extract_app_settings_fields(ast: &syn::File) -> Vec<(String, usize)> {
         }
     }
     fields
-}
-
-fn collect_prod_rust_idents(repo_root: &Path) -> BTreeSet<String> {
-    let crates_dir = repo_root.join("crates");
-    if !path_is_dir(&crates_dir) {
-        return BTreeSet::new();
-    }
-
-    let mut parsed: BTreeMap<String, syn::File> = BTreeMap::new();
-    for path in collect_files(&crates_dir) {
-        if path
-            .extension()
-            .is_none_or(|ext| !ext.eq_ignore_ascii_case("rs"))
-        {
-            continue;
-        }
-        let Ok(rel_path) = path.strip_prefix(repo_root) else {
-            continue;
-        };
-        let rel = crate::normalize_posix_rel(&rel_path.to_string_lossy());
-        if let Some(src) = read_string_opt(&path)
-            && let Ok(ast) = syn::parse_file(&src)
-        {
-            parsed.insert(rel, ast);
-        }
-    }
-
-    let test_modules = crate::compute_test_modules(&parsed);
-    let mut idents = BTreeSet::new();
-    for (rel, ast) in &parsed {
-        if rel == SETTINGS_RS_REL
-            || rel.starts_with(SETTINGS_DIR_PREFIX)
-            || crate::is_integration_test_path(rel)
-            || test_modules.contains(rel)
-            || is_rust_test_filename(rel)
-        {
-            continue;
-        }
-        collect_item_idents(&ast.items, &mut idents);
-    }
-    idents
 }
 
 fn is_rust_test_filename(rel: &str) -> bool {
@@ -349,48 +271,18 @@ fn collect_token_idents(stream: TokenStream, out: &mut BTreeSet<String>) {
     }
 }
 
-fn collect_prod_dart_idents(repo_root: &Path) -> BTreeSet<String> {
-    let dart_dir = repo_root.join("apps/bistre_app/lib");
-    if !path_is_dir(&dart_dir) {
-        return BTreeSet::new();
-    }
-
-    let mut idents = BTreeSet::new();
-    for path in collect_files(&dart_dir) {
-        if path
-            .extension()
-            .is_none_or(|ext| !ext.eq_ignore_ascii_case("dart"))
-        {
-            continue;
-        }
-        let Ok(rel_path) = path.strip_prefix(repo_root) else {
-            continue;
-        };
-        let rel = crate::normalize_posix_rel(&rel_path.to_string_lossy());
-        if rel == ENGINE_SETTINGS_DART_REL || rel.ends_with(".g.dart") {
-            continue;
-        }
-        if let Some(src) = read_string_opt(&path) {
-            extract_dart_code_idents(&src, &mut idents);
-        }
-    }
-    idents
-}
-
 fn extract_dart_code_idents(src: &str, out: &mut BTreeSet<String>) {
     let bytes = src.as_bytes();
     let mut i = 0;
     while let Some(&b) = bytes.get(i) {
-        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            i = skip_until_newline(bytes, i + 2);
+        let next_comment = skip_c_comment(bytes, i);
+        if next_comment > i {
+            i = next_comment;
             continue;
         }
-        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
-            i = skip_block_comment(bytes, i + 2);
-            continue;
-        }
-        if b == b'\'' || b == b'"' {
-            i = skip_quoted_string(bytes, i, b);
+        let next_str = skip_dart_string(bytes, i, false);
+        if next_str > i {
+            i = next_str;
             continue;
         }
         if b.is_ascii_alphabetic() || b == b'_' {
@@ -409,44 +301,4 @@ fn extract_dart_code_idents(src: &str, out: &mut BTreeSet<String>) {
         }
         i += 1;
     }
-}
-
-fn skip_until_newline(bytes: &[u8], mut i: usize) -> usize {
-    while let Some(&b) = bytes.get(i) {
-        i += 1;
-        if b == b'\n' {
-            break;
-        }
-    }
-    i
-}
-
-fn skip_block_comment(bytes: &[u8], mut i: usize) -> usize {
-    while let Some(&b) = bytes.get(i) {
-        if b == b'*' && bytes.get(i + 1) == Some(&b'/') {
-            return i + 2;
-        }
-        i += 1;
-    }
-    i
-}
-
-fn skip_quoted_string(bytes: &[u8], start: usize, quote: u8) -> usize {
-    let is_triple = bytes.get(start + 1) == Some(&quote) && bytes.get(start + 2) == Some(&quote);
-    let mut i = start + if is_triple { 3 } else { 1 };
-    while let Some(&b) = bytes.get(i) {
-        if b == b'\\' {
-            i += 2;
-            continue;
-        }
-        if is_triple {
-            if b == quote && bytes.get(i + 1) == Some(&quote) && bytes.get(i + 2) == Some(&quote) {
-                return i + 3;
-            }
-        } else if b == quote {
-            return i + 1;
-        }
-        i += 1;
-    }
-    i
 }

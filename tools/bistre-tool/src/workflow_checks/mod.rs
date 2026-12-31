@@ -3,10 +3,7 @@
 
 mod config_parity;
 
-use std::path::Path;
-
 use crate::Finding;
-use crate::io_util::read_string_opt;
 use crate::scan_util::{clean_yaml_scalar, strip_unquoted_hash};
 use crate::workspace::WorkspaceIndex;
 
@@ -32,34 +29,14 @@ const RELEASE_WORKFLOW_REL: &str = ".github/workflows/release.yml";
 
 /// Runs all workflow and static workflow/config parity checks using [`WorkspaceIndex`].
 pub(crate) fn run_all_workflow_checks(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
-    check_workflow_doc_sync(&idx.repo_root, findings);
-    check_showcase_asset_freshness(&idx.repo_root, findings);
-    check_no_scheduled_auto_release(&idx.repo_root, findings);
-    check_desktop_self_test_gate_sync(&idx.repo_root, findings);
-    check_workflow_just_recipes(&idx.repo_root, findings);
-    check_workflow_rust_versions(&idx.repo_root, findings);
-    check_workflow_display_names(&idx.repo_root, findings);
-    check_flutter_test_tags_presets(&idx.repo_root, findings);
-}
-
-pub(super) fn collect_workflow_paths(repo_root: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(repo_root.join(".github/workflows")) else {
-        return Vec::new();
-    };
-    let mut paths: Vec<String> = entries
-        .flatten()
-        .filter(|e| {
-            e.path()
-                .extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("yml") || x.eq_ignore_ascii_case("yaml"))
-        })
-        .filter_map(|e| match e.file_name().into_string() {
-            Ok(name) => Some(format!(".github/workflows/{name}")),
-            Err(_) => None,
-        })
-        .collect();
-    paths.sort();
-    paths
+    check_workflow_doc_sync(idx, findings);
+    check_showcase_asset_freshness(idx, findings);
+    check_no_scheduled_auto_release(idx, findings);
+    check_desktop_self_test_gate_sync(idx, findings);
+    check_workflow_just_recipes(idx, findings);
+    check_workflow_rust_versions(idx, findings);
+    check_workflow_display_names(idx, findings);
+    check_flutter_test_tags_presets(idx, findings);
 }
 
 fn contains_phrase_ci(haystack: &str, needle_lower: &str) -> bool {
@@ -88,13 +65,13 @@ fn contains_phrase_ci(haystack: &str, needle_lower: &str) -> bool {
 }
 
 /// Verifies `docs/CI_RELEASE.md` documents every workflow file under `.github/workflows/`.
-pub fn check_workflow_doc_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let Some(doc_text) = read_string_opt(&repo_root.join(CI_DOC_REL)) else {
+pub fn check_workflow_doc_sync(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let Some(doc_text) = idx.get(CI_DOC_REL) else {
         return;
     };
-    for wf_rel in collect_workflow_paths(repo_root) {
-        let wf_file = wf_rel.rsplit_once('/').map_or(wf_rel.as_str(), |(_, n)| n);
-        if !contains_phrase_ci(&doc_text, &wf_file.to_ascii_lowercase()) {
+    for (wf_rel, _) in idx.workflow_files() {
+        let wf_file = wf_rel.rsplit_once('/').map_or(wf_rel, |(_, n)| n);
+        if !contains_phrase_ci(doc_text, &wf_file.to_ascii_lowercase()) {
             findings.push(Finding::error(
                 CI_DOC_REL,
                 1,
@@ -145,8 +122,8 @@ const SHOWCASE_REQUIRED_MARKERS: &[(&str, &str)] = &[
 /// showcase hero PNGs and 60 fps MP4 walkthroughs via post-CI `workflow_run`
 /// (with `source-sha:` gating) and `workflow_dispatch` (never raw `push:`), and
 /// stays referenced in `docs/UI_DESIGN.md`, `docs/CI_RELEASE.md`, and `CONTRIBUTING.md`.
-pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let Some(wf_text) = read_string_opt(&repo_root.join(PUBLISH_DEMO_WORKFLOW_REL)) else {
+pub fn check_showcase_asset_freshness(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let Some(wf_text) = idx.get(PUBLISH_DEMO_WORKFLOW_REL) else {
         findings.push(Finding::error(
             PUBLISH_DEMO_WORKFLOW_REL,
             1,
@@ -194,10 +171,10 @@ pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Findi
     }
 
     for &doc_rel in SHOWCASE_REQUIRED_DOCS {
-        let Some(doc_text) = read_string_opt(&repo_root.join(doc_rel)) else {
+        let Some(doc_text) = idx.get(doc_rel) else {
             continue;
         };
-        if !contains_phrase_ci(&doc_text, "publish-demo-assets.yml") {
+        if !contains_phrase_ci(doc_text, "publish-demo-assets.yml") {
             findings.push(Finding::error(
                 doc_rel,
                 1,
@@ -214,9 +191,9 @@ pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Findi
 }
 
 /// Verifies release workflows never define a `schedule:` or `cron:` trigger.
-pub fn check_no_scheduled_auto_release(repo_root: &Path, findings: &mut Vec<Finding>) {
+pub fn check_no_scheduled_auto_release(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
     for &wf_rel in RELEASE_WORKFLOWS {
-        let Some(text) = read_string_opt(&repo_root.join(wf_rel)) else {
+        let Some(text) = idx.get(wf_rel) else {
             continue;
         };
         let mut in_on = false;
@@ -278,12 +255,12 @@ fn push_scheduled_release_finding(wf_rel: &str, line_no: usize, findings: &mut V
 
 /// Verifies `.github/workflows/ci.yml` and `.github/workflows/release.yml` keep
 /// the desktop `--self-test` smoke gate wired on both Linux and Windows.
-pub fn check_desktop_self_test_gate_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
-    if let Some(ci_text) = read_string_opt(&repo_root.join(CI_WORKFLOW_REL)) {
-        check_ci_desktop_self_test(&ci_text, findings);
+pub fn check_desktop_self_test_gate_sync(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    if let Some(ci_text) = idx.get(CI_WORKFLOW_REL) {
+        check_ci_desktop_self_test(ci_text, findings);
     }
-    if let Some(release_text) = read_string_opt(&repo_root.join(RELEASE_WORKFLOW_REL)) {
-        check_release_desktop_self_test(&release_text, findings);
+    if let Some(release_text) = idx.get(RELEASE_WORKFLOW_REL) {
+        check_release_desktop_self_test(release_text, findings);
     }
 }
 

@@ -380,9 +380,12 @@ def extract_and_audit_keyframes(
         old.unlink()
 
     targets = [(label, idx, keyframes_dir / f"keyframe_{label}.png") for label, idx in keyframe_indices(total_frames)]
-    cmd: list[str] = [ffmpeg_bin, "-hide_banner", "-y", "-i", str(mp4_path)]
-    for _label, frame_idx, out_path in targets:
-        cmd.extend(["-map", "0:v:0", "-vf", f"select=eq(n\\,{frame_idx})", *passthrough_args, "-frames:v", "1", str(out_path)])
+    cmd: list[str] = [ffmpeg_bin, "-hide_banner", "-y"]
+    for _label, frame_idx, _out_path in targets:
+        seek_secs = max(0.0, (frame_idx - 0.25) / TARGET_FRAMERATE) if frame_idx > 0 else 0.0
+        cmd.extend(["-ss", f"{seek_secs:.6f}", "-i", str(mp4_path)])
+    for input_idx, (_label, _frame_idx, out_path) in enumerate(targets):
+        cmd.extend(["-map", f"{input_idx}:v:0", *passthrough_args, "-frames:v", "1", str(out_path)])
     proc = run_tool(cmd)
     missing = [f"{lbl} ({idx})" for lbl, idx, out in targets if not out.is_file()]
     if proc.returncode != 0 or missing:

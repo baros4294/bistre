@@ -233,7 +233,7 @@ fn daemon_match_candidates(data_dir: &Path) -> Vec<String> {
 
 fn run_powershell(script: &str) -> Option<String> {
     let cwd = Path::new(".");
-    for shell in ["pwsh", "powershell.exe"] {
+    for shell in ["powershell.exe", "pwsh"] {
         if let Ok(out) = run_cmd(shell, &["-NoLogo", "-NoProfile", "-Command", script], cwd)
             && out.status.success()
         {

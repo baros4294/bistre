@@ -5,12 +5,11 @@
 //! are guarded by `bistre_forbid_non_critical_red` in `tools/bistre_lints`.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use serde::Deserialize;
 
 use crate::Finding;
-use crate::io_util::read_string_opt;
+use crate::workspace::WorkspaceIndex;
 
 const PALETTE_RULE: &str = "bistre-palette-critical-red";
 const SEPIA_PALETTES_REL: &str = "docs/tokens/sepia_palettes.json";
@@ -148,8 +147,8 @@ pub(crate) fn check_sepia_palettes_json(rel: &str, text: &str, findings: &mut Ve
 
 /// Checks `docs/tokens/sepia_palettes.json` to ensure non-critical palette tokens
 /// do not use aggressive red hues.
-pub fn check_bistre_palette_colors(repo_root: &Path, findings: &mut Vec<Finding>) {
-    if let Some(json_text) = read_string_opt(&repo_root.join(SEPIA_PALETTES_REL)) {
-        check_sepia_palettes_json(SEPIA_PALETTES_REL, &json_text, findings);
+pub fn check_bistre_palette_colors(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    if let Some(json_text) = idx.get(SEPIA_PALETTES_REL) {
+        check_sepia_palettes_json(SEPIA_PALETTES_REL, json_text, findings);
     }
 }

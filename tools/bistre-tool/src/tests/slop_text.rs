@@ -397,7 +397,10 @@ fn bistre_palette_critical_red_allows_canonical_palettes_rejects() -> Result<(),
     crate::io_util::write_string(&root.join("docs/tokens/sepia_palettes.json"), clean_json)?;
 
     let mut clean = Vec::new();
-    crate::color_checks::check_bistre_palette_colors(&root, &mut clean);
+    crate::color_checks::check_bistre_palette_colors(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut clean,
+    );
     assert!(
         clean.is_empty(),
         "canonical archival wax and exempt status_err must pass: {clean:?}"
@@ -415,7 +418,10 @@ fn bistre_palette_critical_red_allows_canonical_palettes_rejects() -> Result<(),
     crate::io_util::write_string(&root.join("docs/tokens/sepia_palettes.json"), bad_json)?;
 
     let mut bad = Vec::new();
-    crate::color_checks::check_bistre_palette_colors(&root, &mut bad);
+    crate::color_checks::check_bistre_palette_colors(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut bad,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(bad.len(), 1, "expected 1 aggressive-red finding: {bad:?}");
@@ -608,14 +614,16 @@ fn all_static_regexes_compile_cleanly() {
 }
 
 #[test]
-fn stale_guard_allowlist_passes_on_real_repo() {
+fn stale_guard_allowlist_passes_on_real_repo() -> Result<(), String> {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let idx = crate::WorkspaceIndex::load_or_walk(&repo_root)?;
     let mut findings = Vec::new();
-    crate::check_stale_guard_allowlists(&repo_root, &mut findings);
+    crate::check_stale_guard_allowlists(&idx, &mut findings);
     assert!(
         findings.is_empty(),
         "every static allowlist entry in bistre-tool must exist on disk: {findings:?}"
     );
+    Ok(())
 }
 
 #[test]
@@ -662,7 +670,7 @@ fn stale_guard_allowlist_reports_missing_paths_with_fix_hint() -> Result<(), Str
     );
 
     let mut all_missing = Vec::new();
-    crate::check_stale_guard_allowlists(&root, &mut all_missing);
+    crate::check_stale_guard_allowlists(&crate::WorkspaceIndex::from_dir(&root), &mut all_missing);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     for list_name in [
@@ -746,11 +754,12 @@ fn stale_guard_allowlist_reports_missing_dart_lint_paths() -> Result<(), String>
          };\n",
     )?;
 
+    let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut findings = Vec::new();
-    crate::check_dart_lint_allowlists(&root, &mut findings);
+    crate::check_dart_lint_allowlists(&idx, &mut findings);
 
     let mut combined_findings = Vec::new();
-    crate::check_stale_guard_allowlists(&root, &mut combined_findings);
+    crate::check_stale_guard_allowlists(&idx, &mut combined_findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(

@@ -10,7 +10,9 @@ use std::sync::LazyLock;
 use regex_lite::Regex;
 
 use crate::Finding;
-use crate::scan_util::{StaticRegex, is_prod_rust_crate_file, line_number_at, resolve_re};
+use crate::scan_util::{
+    StaticRegex, is_binary_ext, is_prod_rust_crate_file, line_number_at, resolve_re,
+};
 
 pub use crate::doc_checks::{check_doc_links, check_doc_refs};
 pub use config_checks::{
@@ -29,11 +31,6 @@ pub(crate) static BANNED_PHRASING_RE: StaticRegex = LazyLock::new(|| {
     Regex::new(pat)
 });
 
-const BINARY_EXTS: &[&str] = &[
-    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".icns", ".ttf", ".otf", ".woff", ".woff2",
-    ".zip", ".apk", ".so", ".dll", ".exe", ".bin", ".pdf", ".wav", ".mp3", ".mp4", ".ogg", ".flac",
-];
-
 pub(crate) const SELF_FILES: &[&str] = &[
     "tools/bistre-tool/src/slop_checks.rs",
     "tools/bistre-tool/src/text_checks/mod.rs",
@@ -50,9 +47,7 @@ fn is_scannable_text(rel: &str) -> bool {
     {
         return false;
     }
-    !BINARY_EXTS
-        .iter()
-        .any(|ext| rel.to_ascii_lowercase().ends_with(ext))
+    !is_binary_ext(rel)
 }
 
 pub(crate) const AUDITED_ESCAPED_EM_DASH_FILES: &[&str] =

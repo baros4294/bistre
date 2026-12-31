@@ -35,8 +35,9 @@ fn doc_links_catches_broken_allows_valid_external_anchor_fenced() -> Result<(), 
         "[parent](../EXISTING.md)\n[missing-doc](NO_SUCH.md#top)\n",
     )?;
 
+    let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut findings = Vec::new();
-    crate::text_checks::check_doc_links(&root, &mut findings);
+    crate::text_checks::check_doc_links(&idx, &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(findings.len(), 2, "expected 2 findings, got: {findings:?}");
@@ -84,8 +85,9 @@ fn doc_links_checks_html_src_href_relative_paths() -> Result<(), String> {
         ),
     )?;
 
+    let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut findings = Vec::new();
-    crate::text_checks::check_doc_links(&root, &mut findings);
+    crate::text_checks::check_doc_links(&idx, &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(findings.len(), 2, "expected 2 findings, got: {findings:?}");
@@ -131,10 +133,11 @@ fn doc_links_checks_agents_md_changelog_md() -> Result<(), String> {
         "[ok](docs/OK.md)\n[broken](docs/specs/00-architecture.md)\nHistorical `just removed-recipe` and `tools/bistre_guard/**`.\n",
     )?;
 
+    let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut link_findings = Vec::new();
-    crate::doc_checks::check_doc_links(&root, &mut link_findings);
+    crate::doc_checks::check_doc_links(&idx, &mut link_findings);
     let mut ref_findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut ref_findings);
+    crate::doc_checks::check_doc_refs(&idx, &mut ref_findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(
@@ -205,8 +208,9 @@ fn doc_refs_catches_stale_just_recipes_allows_valid_ones() -> Result<(), String>
         ),
     )?;
 
+    let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    crate::doc_checks::check_doc_refs(&idx, &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(findings.len(), 3, "expected 3 findings, got: {findings:?}");
@@ -263,8 +267,9 @@ fn doc_refs_catches_deleted_repo_paths_handles_globs() -> Result<(), String> {
         ),
     )?;
 
+    let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    crate::doc_checks::check_doc_refs(&idx, &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(findings.len(), 3, "expected 3 findings, got: {findings:?}");
@@ -326,11 +331,12 @@ fn doc_checks_guard_soul_skill_markdown_files() -> Result<(), String> {
         "See `docs/OK.md` and `tools/bistre_guard/**`.\n[broken](../../../docs/NO_SUCH.md)\n",
     )?;
 
-    let collected = crate::doc_checks::collect_doc_files(&root);
+    let idx = crate::WorkspaceIndex::from_dir(&root);
+    let collected = crate::doc_checks::collect_doc_files(&idx);
     let mut link_findings = Vec::new();
-    crate::doc_checks::check_doc_links(&root, &mut link_findings);
+    crate::doc_checks::check_doc_links(&idx, &mut link_findings);
     let mut ref_findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut ref_findings);
+    crate::doc_checks::check_doc_refs(&idx, &mut ref_findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     let alpha_pos = collected
@@ -418,11 +424,12 @@ fn doc_checks_guard_notices_security_md() -> Result<(), String> {
         ),
     )?;
 
-    let collected = crate::doc_checks::collect_doc_files(&root);
+    let idx = crate::WorkspaceIndex::from_dir(&root);
+    let collected = crate::doc_checks::collect_doc_files(&idx);
     let mut link_findings = Vec::new();
-    crate::doc_checks::check_doc_links(&root, &mut link_findings);
+    crate::doc_checks::check_doc_links(&idx, &mut link_findings);
     let mut ref_findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut ref_findings);
+    crate::doc_checks::check_doc_refs(&idx, &mut ref_findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert!(
@@ -596,8 +603,9 @@ fn agents_md_budget_enforces_60_lines_10_invariants() -> Result<(), String> {
     }
     crate::io_util::write_string(&root.join("AGENTS.md"), &eleven_invariants)?;
 
+    let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    crate::doc_checks::check_doc_refs(&idx, &mut findings);
     assert!(
         findings.iter().any(|f| {
             f.file == "AGENTS.md"
@@ -610,7 +618,8 @@ fn agents_md_budget_enforces_60_lines_10_invariants() -> Result<(), String> {
     let sixty_one_lines = "# AGENTS.md\n".repeat(61);
     crate::io_util::write_string(&root.join("AGENTS.md"), &sixty_one_lines)?;
     findings.clear();
-    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let idx = crate::WorkspaceIndex::from_dir(&root);
+    crate::doc_checks::check_doc_refs(&idx, &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
     assert!(
         findings.iter().any(|f| {
@@ -727,8 +736,9 @@ fn doc_checks_validate_bistre_tool_subcommands_against_live_cli() -> Result<(), 
         ),
     )?;
 
+    let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    crate::doc_checks::check_doc_refs(&idx, &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     let sub_findings: Vec<&Finding> = findings

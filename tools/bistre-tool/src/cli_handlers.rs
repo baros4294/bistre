@@ -69,10 +69,12 @@ pub(crate) fn handle_perf(root: &Path, args: &[String]) -> Result<usize, String>
             "--release-only" => opts.mode = PerfMode::Release,
             "--profile-only" => opts.mode = PerfMode::Profile,
             "--interactive" => opts.mode = PerfMode::Interactive,
+            "--smoke" => opts.mode = PerfMode::Smoke,
             "--mode" => {
                 idx += 1;
                 let val = args.get(idx).ok_or_else(|| {
-                    "option `--mode` requires a value (all|release|profile|interactive)".to_owned()
+                    "option `--mode` requires a value (all|release|profile|interactive|smoke)"
+                        .to_owned()
                 })?;
                 opts.mode = PerfMode::parse(val)?;
             }

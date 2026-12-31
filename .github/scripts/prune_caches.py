@@ -21,6 +21,8 @@ SDK_PREFIXES = ("flutter-linux-", "flutter-windows-", "flutter-macos-", "setup-j
 TOOL_PREFIXES = (
     "mold-valgrind-debs-v1-",
     "mold-debs-v1-",
+    "linux-desktop-debs-v1-",
+    "demo-ffmpeg-debs-v1-",
     "bistre-tool-bin-v1-",
     "bistre-tool-win-bin-v1-",
     "mingw-debs-v1-",

@@ -1163,6 +1163,7 @@ fn measure_clean_cold_start_p50_us(
 }
 
 #[test]
+#[ignore = "benchmark; run explicitly with --ignored"]
 fn cold_start_clean_shutdown_scaling_ratchet() -> TestResult {
     let base_nodes = if cfg!(debug_assertions) { 500 } else { 2_000 };
     let runs = iters(7, 5);

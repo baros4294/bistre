@@ -75,27 +75,16 @@ jobs:
           set -euo pipefail
           bash .github/scripts/install-rust.sh
           RUSTUP_TOOLCHAIN="$RUST_VERSION" cargo build --locked --release -p bistre-tool
-      - name: Evaluate commits and open or update release train PR
+      - name: Evaluate commits and prepare release commit (secret-free)
+        id: prepare
         shell: bash
         env:
-          AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret so release-train PR pushes trigger pull_request CI directly
-          GITHUB_FALLBACK_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_MIN_COMMITS: ${{ inputs.min_commits }}
           INPUT_BUMP: ${{ inputs.bump }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          if [ -n "${AUTOMERGE_TOKEN:-}" ]; then
-            export GH_TOKEN="$AUTOMERGE_TOKEN"; used_custom_token=true
-          else
-            export GH_TOKEN="$GITHUB_FALLBACK_TOKEN"; used_custom_token=false
-          fi
-          unset AUTOMERGE_TOKEN GITHUB_FALLBACK_TOKEN
-
-          gh_retry() { bash .github/scripts/with-download-retry.sh gh "$@"; }
-
           prepare_args=()
           input_bump="${INPUT_BUMP:-}"
           input_version="${INPUT_VERSION:-}"
@@ -123,24 +112,61 @@ jobs:
           bump="$(jq -r '.bump // ""' <<<"$dry_json")"
           total_commits="$(jq -r '.total_commits' <<<"$dry_json")"
           user_facing_commits="$(jq -r '.user_facing_commits' <<<"$dry_json")"
-          [ "$needs_release" = "true" ] || { echo "No release needed (${current_semver})."; exit 0; }
+          if [ "$needs_release" != "true" ]; then
+            echo "No release needed (${current_semver})."
+            printf 'should_push=false\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           min_commits="${INPUT_MIN_COMMITS:-1}"
           [[ "$min_commits" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: min_commits must be >= 1" >&2; exit 1; }
-          [ "$user_facing_commits" -ge "$min_commits" ] || { echo "Deferring release (${user_facing_commits}/${min_commits} user-facing commits)."; exit 0; }
+          if [ "$user_facing_commits" -lt "$min_commits" ]; then
+            echo "Deferring release (${user_facing_commits}/${min_commits} user-facing commits)."
+            printf 'should_push=false\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           echo "Release candidate: ${current_semver} -> ${next_semver} (${bump}, ${user_facing_commits}/${total_commits} commits since ${base_tag})."
-          [ "${INPUT_DRY_RUN:-false}" = "true" ] && exit 0
+          if [ "${INPUT_DRY_RUN:-false}" = "true" ]; then
+            printf 'should_push=false\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           ./target/release/bistre-tool release-prepare --json "${prepare_args[@]}" >/dev/null
           ./target/release/bistre-tool check
 
-          RELEASE_BRANCH="chore/release-train"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- Cargo.toml Cargo.lock apps/bistre_app/pubspec.yaml packaging/windows/bistre.iss packaging/linux/dev.bistre.bistre_app.metainfo.xml README.md CHANGELOG.md
           commit_title="chore(release): prepare v${next_semver}"
           git commit -m "$commit_title"
+          pr_body="Automated release train preparation for \`v${next_semver}\` (${bump} bump from \`${current_semver}\`, base \`${base_tag}\`, ${user_facing_commits}/${total_commits} commits)."
+          eof="EOF_$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
+          {
+            printf 'should_push=true\n'
+            printf 'commit_title<<%s\n%s\n%s\n' "$eof" "$commit_title" "$eof"
+            printf 'pr_body<<%s\n%s\n%s\n' "$eof" "$pr_body" "$eof"
+          } >> "$GITHUB_OUTPUT"
+      - name: Push release train branch and open or update PR
+        if: steps.prepare.outputs.should_push == 'true'
+        shell: bash
+        env:
+          AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret so release-train PR pushes trigger pull_request CI directly
+          GITHUB_FALLBACK_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT_TITLE: ${{ steps.prepare.outputs.commit_title }}
+          PR_BODY: ${{ steps.prepare.outputs.pr_body }}
+        run: |
+          set -euo pipefail
+          if [ -n "${AUTOMERGE_TOKEN:-}" ]; then
+            export GH_TOKEN="$AUTOMERGE_TOKEN"; used_custom_token=true
+          else
+            export GH_TOKEN="$GITHUB_FALLBACK_TOKEN"; used_custom_token=false
+          fi
+          unset AUTOMERGE_TOKEN GITHUB_FALLBACK_TOKEN
 
+          gh_retry() { bash .github/scripts/with-download-retry.sh gh "$@"; }
+
+          RELEASE_BRANCH="chore/release-train"
           local_tree="$(git rev-parse 'HEAD^{tree}')"
           existing_pr_json="$(gh_retry pr list --repo "$REPO" --base main --head "$RELEASE_BRANCH" --state open --json number,url --jq '.[0] // empty')"
           auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
@@ -156,13 +182,12 @@ jobs:
           fi
           git_auth push --force origin "HEAD:refs/heads/${RELEASE_BRANCH}"
 
-          pr_body="Automated release train preparation for \`v${next_semver}\` (${bump} bump from \`${current_semver}\`, base \`${base_tag}\`, ${user_facing_commits}/${total_commits} commits)."
           if [ -z "$existing_pr_json" ]; then
-            pr_url="$(gh_retry pr create --repo "$REPO" --base main --head "$RELEASE_BRANCH" --title "$commit_title" --body "$pr_body")"
+            pr_url="$(gh_retry pr create --repo "$REPO" --base main --head "$RELEASE_BRANCH" --title "$COMMIT_TITLE" --body "$PR_BODY")"
             pr_number="${pr_url##*/}"
           else
             pr_number="$(jq -r '.number // empty' <<<"$existing_pr_json")"
-            gh_retry pr edit "$pr_number" --repo "$REPO" --title "$commit_title" --body "$pr_body" >/dev/null
+            gh_retry pr edit "$pr_number" --repo "$REPO" --title "$COMMIT_TITLE" --body "$PR_BODY" >/dev/null
           fi
           [[ "$pr_number" =~ ^[0-9]+$ ]] || { echo "ERROR: invalid PR number '${pr_number}'" >&2; exit 1; }
           if [ "$used_custom_token" != true ]; then

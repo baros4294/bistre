@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import shutil
+import os
 import subprocess
 import sys
 import tempfile
@@ -64,7 +64,7 @@ def sha256_file(path: Path) -> str:
 
 def subset_font(font_path: Path, layout_features: str) -> tuple[int, int]:
     before = font_path.stat().st_size
-    with tempfile.NamedTemporaryFile(suffix=".ttf", delete=False) as tmp:
+    with tempfile.NamedTemporaryFile(dir=font_path.parent, suffix=".ttf", delete=False) as tmp:
         tmp_path = Path(tmp.name)
     try:
         cmd = [
@@ -82,7 +82,7 @@ def subset_font(font_path: Path, layout_features: str) -> tuple[int, int]:
         ]
         subprocess.run(cmd, check=True)
         after = tmp_path.stat().st_size
-        shutil.move(str(tmp_path), str(font_path))
+        os.replace(tmp_path, font_path)
         return before, after
     finally:
         if tmp_path.exists():

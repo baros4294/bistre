@@ -21,7 +21,17 @@ runs:
       if: runner.os == 'Windows'
       shell: bash
       run: bash .github/scripts/ensure-windows-unzip.sh
-    - name: Setup Flutter SDK
+    - name: Setup Flutter SDK (Linux)
+      if: runner.os == 'Linux'
+      uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      with:
+        flutter-version: ${{ inputs.flutter-version }}
+        channel: stable
+        cache: true
+        cache-path: /home/runner/.flutter/stable-${{ inputs.flutter-version }}-x64
+        pub-cache: ${{ inputs.pub-cache == 'true' }}
+    - name: Setup Flutter SDK (non-Linux)
+      if: runner.os != 'Linux'
       uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
       with:
         flutter-version: ${{ inputs.flutter-version }}

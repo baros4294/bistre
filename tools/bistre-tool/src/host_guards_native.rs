@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::scan_util::{count_newlines, skip_c_comment};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TokKind {
     Ident(String),
@@ -41,15 +43,15 @@ pub(crate) fn tokenize_code(src: &str, allow_single_quoted_strings: bool) -> Vec
     let mut line = 1usize;
 
     while let Some(&b) = bytes.get(i) {
-        if b == b'\n' {
+        let next_comment = skip_c_comment(bytes, i);
+        if next_comment > i {
+            line += bytes.get(i..next_comment).map_or(0, count_newlines);
+            i = next_comment;
+        } else if b == b'\n' {
             line += 1;
             i += 1;
         } else if b.is_ascii_whitespace() {
             i += 1;
-        } else if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            i = skip_line_comment(bytes, i + 2);
-        } else if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
-            i = skip_block_comment(bytes, i + 2, &mut line);
         } else if b == b'"' || (allow_single_quoted_strings && b == b'\'') {
             let (tok, next) = read_string_tok(bytes, i, b, &mut line);
             out.push(tok);
@@ -78,26 +80,6 @@ pub(crate) fn tokenize_code(src: &str, allow_single_quoted_strings: bool) -> Vec
         }
     }
     out
-}
-
-fn skip_line_comment(bytes: &[u8], mut i: usize) -> usize {
-    while bytes.get(i).is_some_and(|&c| c != b'\n') {
-        i += 1;
-    }
-    i
-}
-
-fn skip_block_comment(bytes: &[u8], mut i: usize, line: &mut usize) -> usize {
-    while let Some(&c) = bytes.get(i) {
-        if c == b'*' && bytes.get(i + 1) == Some(&b'/') {
-            return i + 2;
-        }
-        if c == b'\n' {
-            *line += 1;
-        }
-        i += 1;
-    }
-    bytes.len()
 }
 
 fn read_string_tok(bytes: &[u8], start: usize, quote: u8, line: &mut usize) -> (Tok, usize) {

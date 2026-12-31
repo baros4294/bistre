@@ -2,6 +2,7 @@
 //!
 //! Runs all `cargo tree --locked` boundary checks concurrently via `std::thread::scope`.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::io_util::run_cmd;
@@ -108,18 +109,54 @@ fn find_http_tls_icu_leaks(tree: &str) -> Vec<String> {
     leaked
 }
 
-fn check_core_boundary(repo_root: &Path, pkg: &str) -> Result<(), String> {
-    let tree = run_cargo_tree(repo_root, &["tree", "--locked", "-p", pkg], pkg)?;
-    let leaked: Vec<&str> = FORBIDDEN_CORE_SUBSTRS
-        .iter()
-        .copied()
-        .filter(|needle| tree.contains(needle))
-        .collect();
-    if !leaked.is_empty() {
-        return Err(format!(
+fn check_core_boundaries(repo_root: &Path) -> Result<(), String> {
+    let mut args = vec!["tree", "--locked", "--no-dedupe"];
+    for &pkg in CORE_BOUNDARY_PACKAGES {
+        args.push("-p");
+        args.push(pkg);
+    }
+    let tree = run_cargo_tree(repo_root, &args, "core boundary crates")?;
+    let mut seen_pkgs = BTreeSet::new();
+    let mut leaks_by_pkg: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let mut current_pkg: Option<&str> = None;
+
+    for line in tree.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Some(first) = line.split_whitespace().next()
+            && !line.starts_with(char::is_whitespace)
+            && CORE_BOUNDARY_PACKAGES.contains(&first)
+        {
+            current_pkg = Some(first);
+            seen_pkgs.insert(first);
+        }
+        if let Some(pkg) = current_pkg {
+            for &needle in FORBIDDEN_CORE_SUBSTRS {
+                if line.contains(needle) {
+                    leaks_by_pkg.entry(pkg).or_default().insert(needle);
+                }
+            }
+        }
+    }
+
+    let mut errs = Vec::new();
+    for &pkg in CORE_BOUNDARY_PACKAGES {
+        if !seen_pkgs.contains(pkg) {
+            errs.push(format!(
+                "cargo tree output omitted expected core boundary crate `{pkg}`"
+            ));
+        }
+    }
+    for (pkg, leaked) in leaks_by_pkg {
+        let joined: Vec<&str> = leaked.into_iter().collect();
+        errs.push(format!(
             "crate `{pkg}` leaked forbidden dependencies: {}",
-            leaked.join(", ")
+            joined.join(", ")
         ));
+    }
+    if !errs.is_empty() {
+        return Err(errs.join("\n"));
     }
     Ok(())
 }
@@ -141,7 +178,10 @@ fn check_desktop_ffi_default(repo_root: &Path) -> Result<(), String> {
             leaked.join(", ")
         ));
     }
+    Ok(())
+}
 
+fn check_desktop_ffi_normal(repo_root: &Path) -> Result<(), String> {
     let normal_tree = run_cargo_tree(
         repo_root,
         &["tree", "--locked", "-p", "bistre-ffi", "-e", "normal"],
@@ -262,14 +302,14 @@ fn check_daemon_normal(repo_root: &Path) -> Result<(), String> {
 pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
     let mut errors = Vec::new();
     std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for &pkg in CORE_BOUNDARY_PACKAGES {
-            handles.push(scope.spawn(move || check_core_boundary(repo_root, pkg)));
-        }
-        handles.push(scope.spawn(move || check_desktop_ffi_default(repo_root)));
-        handles.push(scope.spawn(move || check_ffi_in_process_host(repo_root)));
-        handles.push(scope.spawn(move || check_android_ffi(repo_root)));
-        handles.push(scope.spawn(move || check_daemon_normal(repo_root)));
+        let handles = [
+            scope.spawn(move || check_core_boundaries(repo_root)),
+            scope.spawn(move || check_desktop_ffi_default(repo_root)),
+            scope.spawn(move || check_desktop_ffi_normal(repo_root)),
+            scope.spawn(move || check_ffi_in_process_host(repo_root)),
+            scope.spawn(move || check_android_ffi(repo_root)),
+            scope.spawn(move || check_daemon_normal(repo_root)),
+        ];
 
         for handle in handles {
             match handle.join() {

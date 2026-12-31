@@ -1,6 +1,5 @@
 //! Desktop binary and release bundle size ratchet checks (`bistre-tool size-check`).
 
-use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -240,8 +239,7 @@ pub fn run_size_check(repo_root: &Path, platform: TargetPlatform) -> Result<Size
 
 /// Formats a human-readable summary of `report`.
 pub fn format_size_report(report: &SizeReport) -> String {
-    let mut out = String::new();
-    let _ = writeln!(out, "bistre-tool size-check ({})", report.platform.as_str());
+    let mut out = format!("bistre-tool size-check ({})\n", report.platform.as_str());
     for m in &report.measurements {
         let tag = match m.status {
             SizeStatus::Ok => "OK  ",
@@ -251,36 +249,45 @@ pub fn format_size_report(report: &SizeReport) -> String {
         let kib = m.bytes / 1024;
         let budget_kib = m.budget_bytes / 1024;
         let fail_kib = m.hard_fail_bytes / 1024;
-        let _ = writeln!(
-            out,
-            "  {tag} {:<24} {:>8} KiB ({:.2} MiB) [budget {} KiB, hard-fail {} KiB] ({})",
-            m.name,
-            kib,
-            bytes_to_mib(m.bytes),
-            budget_kib,
-            fail_kib,
-            m.path
+        crate::scan_util::push_fmt(
+            &mut out,
+            format_args!(
+                "  {tag} {:<24} {:>8} KiB ({:.2} MiB) [budget {} KiB, hard-fail {} KiB] ({})\n",
+                m.name,
+                kib,
+                bytes_to_mib(m.bytes),
+                budget_kib,
+                fail_kib,
+                m.path
+            ),
         );
         if matches!(m.status, SizeStatus::Over | SizeStatus::Fail) && !m.top_files.is_empty() {
-            let _ = writeln!(out, "    top {} files in {}:", m.top_files.len(), m.path);
+            crate::scan_util::push_fmt(
+                &mut out,
+                format_args!("    top {} files in {}:\n", m.top_files.len(), m.path),
+            );
             for entry in &m.top_files {
-                let _ = writeln!(
-                    out,
-                    "      {:>8} KiB ({:.2} MiB)  {}",
-                    entry.bytes / 1024,
-                    bytes_to_mib(entry.bytes),
-                    entry.path
+                crate::scan_util::push_fmt(
+                    &mut out,
+                    format_args!(
+                        "      {:>8} KiB ({:.2} MiB)  {}\n",
+                        entry.bytes / 1024,
+                        bytes_to_mib(entry.bytes),
+                        entry.path
+                    ),
                 );
             }
         }
     }
     if report.failures == 0 {
-        let _ = writeln!(out, "size-check: PASS");
+        out.push_str("size-check: PASS\n");
     } else {
-        let _ = writeln!(
-            out,
-            "size-check: FAIL ({} budget violation(s))",
-            report.failures
+        crate::scan_util::push_fmt(
+            &mut out,
+            format_args!(
+                "size-check: FAIL ({} budget violation(s))\n",
+                report.failures
+            ),
         );
     }
     out

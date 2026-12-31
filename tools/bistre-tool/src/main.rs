@@ -9,7 +9,7 @@
 //! - `bistre-tool version [show | bump <major|minor|patch|X.Y.Z[-pre]>]`
 //! - `bistre-tool release-prepare [--dry-run] [--json] [--to <rev>] [--bump <major|minor|patch>] [--version <X.Y.Z[-pre]>]`
 //! - `bistre-tool ffi-isolation`
-//! - `bistre-tool perf [--mode all|release|profile|interactive] [--runs N] [--settle-secs N] [--json]`
+//! - `bistre-tool perf [--mode all|release|profile|interactive|smoke] [--runs N] [--settle-secs N] [--json]`
 //! - `bistre-tool size-check [--platform linux|windows] [--json]`
 
 mod cli_handlers;
@@ -64,7 +64,7 @@ fn dispatch() -> Result<usize, String> {
         }
         "i18n-check" => {
             let json = rest.iter().any(|a| a == "--json");
-            let findings = check_i18n(&root);
+            let findings = check_i18n(&root)?;
             emit_findings(&findings, json)
         }
         "i18n-gen" => {
@@ -146,7 +146,7 @@ fn print_usage() -> Result<(), String> {
            version [show | bump <part>]             Show or bump unified app version\n\
            release-prepare [--dry-run] [--json] [--bump <part> | --version <ver>]  Infer or override next SemVer bump and update CHANGELOG.md\n\
            ffi-isolation                            Verify bistre-ffi does not pull heavy crates\n\
-           perf [--mode all|release|profile|interactive] [...]  Measure desktop cold-start, steady RSS, and Dart heap\n\
+           perf [--mode all|release|profile|interactive|smoke] [...]  Measure desktop cold-start, steady RSS, Dart heap, or 1-pass UI boot smoke\n\
            size-check [--platform linux|windows]    Verify desktop binary and release bundle sizes"
     )
     .map_err(|e| format!("stdout write failed: {e}"))

@@ -4,9 +4,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::{collect_doc_files, scan_bistre_tool_subcommands};
+use super::scan_bistre_tool_subcommands;
 use crate::Finding;
-use crate::io_util::read_string_opt;
 use crate::workspace::WorkspaceIndex;
 
 const AGENTS_MD_MAX_LINES: usize = 60;
@@ -323,20 +322,9 @@ fn scan_doc_ref_file(
 
 /// Verifies `just <recipe>` commands, `bistre-tool <subcommand>` invocations,
 /// explicit repo-relative paths in backticks, and the `AGENTS.md` size/line budget.
-pub fn check_doc_refs(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let recipes = read_string_opt(&repo_root.join("justfile")).map(|t| parse_justfile_recipes(&t));
-    for rel in collect_doc_files(repo_root) {
-        let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
-            continue;
-        };
-        scan_doc_ref_file(&rel, &text, repo_root, recipes.as_ref(), findings);
-    }
-}
-
-/// Cached variant of [`check_doc_refs`] reusing [`WorkspaceIndex`].
-pub(crate) fn check_doc_refs_with_index(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+pub fn check_doc_refs(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
     let recipes = idx.get("justfile").map(parse_justfile_recipes);
-    for rel in collect_doc_files(&idx.repo_root) {
+    for rel in idx.doc_files() {
         let Some(text) = idx.get(&rel) else {
             continue;
         };

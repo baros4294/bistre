@@ -1,24 +1,23 @@
 //! Repository config sync checks (workspace versions, Rust toolchain, Dart analyzer excludes).
 
-use std::path::Path;
-
 use crate::Finding;
-use crate::io_util::{path_is_dir, path_is_file, read_string_opt};
+use crate::io_util::{path_is_dir, path_is_file};
 use crate::scan_util::clean_yaml_scalar;
 use crate::version_surfaces::verify_all_version_surfaces;
+use crate::workspace::WorkspaceIndex;
 
 /// Verifies `Cargo.toml` `[workspace.package] version` matches all versioned surfaces
 /// (`pubspec.yaml`, `bistre.iss`, Linux `AppStream` `metainfo.xml`, and `README.md`).
-pub fn check_version_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
-    verify_all_version_surfaces(repo_root, findings);
+pub fn check_version_sync(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    verify_all_version_surfaces(idx, findings);
 }
 
 /// Verifies `crates/bistre-ffi/rust-toolchain.toml` matches root `rust-toolchain.toml`.
-pub fn check_rust_toolchain_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
+pub fn check_rust_toolchain_sync(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
     const ROOT_REL: &str = "rust-toolchain.toml";
     const FFI_REL: &str = "crates/bistre-ffi/rust-toolchain.toml";
 
-    let Some(root_toml) = read_string_opt(&repo_root.join(ROOT_REL)) else {
+    let Some(root_toml) = idx.get(ROOT_REL) else {
         findings.push(Finding::error(
             ROOT_REL,
             1,
@@ -28,7 +27,7 @@ pub fn check_rust_toolchain_sync(repo_root: &Path, findings: &mut Vec<Finding>) 
         ));
         return;
     };
-    let Some(ffi_toml) = read_string_opt(&repo_root.join(FFI_REL)) else {
+    let Some(ffi_toml) = idx.get(FFI_REL) else {
         findings.push(Finding::error(
             FFI_REL,
             1,
@@ -61,14 +60,14 @@ fn is_glob_pattern(entry: &str) -> bool {
 /// Verifies that every concrete (non-glob) `analyzer.exclude` entry in
 /// `analysis_options.yaml` (and `apps/bistre_app/analysis_options.yaml` if present)
 /// exists on disk relative to that file's directory.
-pub fn check_analysis_options_excludes(repo_root: &Path, findings: &mut Vec<Finding>) {
+pub fn check_analysis_options_excludes(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
     for &rel in ANALYSIS_OPTIONS_FILES {
-        let full_yaml = repo_root.join(rel);
-        let Some(text) = read_string_opt(&full_yaml) else {
+        let Some(text) = idx.get(rel) else {
             continue;
         };
-        let base_dir = full_yaml.parent().unwrap_or(repo_root);
-        for (line_no, entry) in parse_analyzer_exclude_entries(&text) {
+        let full_yaml = idx.repo_root.join(rel);
+        let base_dir = full_yaml.parent().unwrap_or(&idx.repo_root);
+        for (line_no, entry) in parse_analyzer_exclude_entries(text) {
             if is_glob_pattern(&entry) {
                 continue;
             }

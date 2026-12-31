@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::io_util::{read_string_opt, sleep_ms, spawn_piped};
+use crate::io_util::{read_string_opt, sleep_ms, spawn_piped, stop_child};
 use crate::size_check::TargetPlatform;
 
 use super::process::{ProcessMemory, capture_daemon_memory, capture_process_memory};
@@ -19,7 +19,7 @@ use super::{PipeCollectors, PipeStream, spawn_pipe_collectors};
 
 const MIB: u64 = 1024 * 1024;
 const INTERACTIVE_BOOT_TIMEOUT_SECS: u64 = 45;
-const STDERR_TAIL_LIMIT: usize = 20;
+pub(super) const STDERR_TAIL_LIMIT: usize = 20;
 
 /// Combined steady-state memory footprint across `bistre_app` and `bistre-daemon`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,7 +164,7 @@ fn append_process_steady_metrics(metrics: &mut Vec<PerfMetric>, prefix: &str, me
     }
 }
 
-fn push_pipe_line(
+pub(super) fn push_pipe_line(
     stream: PipeStream,
     line: String,
     combined: &mut String,
@@ -188,7 +188,7 @@ fn has_chat_ready_marker(combined: &str, probe_file: &Path) -> bool {
         .is_some_and(|text| parse_perf_markers(&text).chat_ready_ms.is_some())
 }
 
-fn format_stderr_tail(stderr_tail: &VecDeque<String>) -> String {
+pub(super) fn format_stderr_tail(stderr_tail: &VecDeque<String>) -> String {
     stderr_tail
         .iter()
         .map(String::as_str)
@@ -244,8 +244,7 @@ pub(crate) fn wait_for_interactive_ready(
             }
             Ok(None) => {}
             Err(err) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop_child(child);
                 collectors.join();
                 return Err(format!("failed to poll interactive app status: {err}"));
             }
@@ -253,8 +252,7 @@ pub(crate) fn wait_for_interactive_ready(
         sleep_ms(100);
     }
 
-    let _ = child.kill();
-    let _ = child.wait();
+    stop_child(child);
     for (stream, line) in collectors.join_and_drain() {
         push_pipe_line(stream, line, &mut combined, &mut stderr_tail);
     }
@@ -284,13 +282,18 @@ pub(super) fn run_interactive_perf(
 
     if io::stdin().is_terminal() && settle_secs == 0 {
         let mut stderr = io::stderr().lock();
-        let _ = writeln!(
+        writeln!(
             stderr,
             "bistre-tool perf interactive: run interactive flows in Bistre, then press Enter to sample..."
-        );
-        let _ = stderr.flush();
+        )
+        .map_err(|err| format!("failed to write interactive prompt: {err}"))?;
+        stderr
+            .flush()
+            .map_err(|err| format!("failed to flush interactive prompt: {err}"))?;
         let mut line = String::new();
-        let _ = io::stdin().read_line(&mut line);
+        io::stdin()
+            .read_line(&mut line)
+            .map_err(|err| format!("failed to read interactive prompt input: {err}"))?;
     } else if settle_secs > 0 {
         sleep_ms(settle_secs.saturating_mul(1000));
     }
@@ -298,8 +301,7 @@ pub(super) fn run_interactive_perf(
     let app_mem = capture_process_memory(pid, platform);
     let daemon_mem = capture_daemon_memory(&scratch.data_dir, platform);
 
-    let _ = child.kill();
-    let _ = child.wait();
+    stop_child(&mut child);
     collectors.join();
 
     evaluate_interactive_metrics(app_mem, daemon_mem)

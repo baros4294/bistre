@@ -70,7 +70,6 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("ffi-roundtrip", ffi_plan["selected_jobs"])
         self.assertIn("flutter-desktop-linux", ffi_plan["selected_jobs"])
         self.assertNotIn("flutter-desktop-windows", ffi_plan["selected_jobs"])
-        self.assertTrue(ffi_plan["android_perf"])
 
         win_plan = ci_planner.plan_single_pr(["crates/bistre-core/src/platform/audio/wasapi.rs"], NO_FLAGS)
         self.assertIn("rust-windows", win_plan["selected_jobs"])
@@ -94,13 +93,15 @@ class CiPlannerTests(unittest.TestCase):
         self.assertFalse(core_plan["warm_release_linux"])
         core_out = ci_planner.format_outputs(core_plan)
         core_win = [m for m in json.loads(core_out["rust_test_matrix"]) if m["os"] == "windows-2025"]
-        self.assertEqual(len(core_win), 4)
-        self.assertEqual(core_win[0]["shards"], 4)
+        self.assertEqual(len(core_win), 2)
+        self.assertEqual(core_win[0]["shards"], 2)
 
-        ver_bump = ci_planner.plan_single_pr(["Cargo.toml"], {"touches_lockfile": True, "touches_ffi_abi": False, "cargo_affects_android_perf": False}, is_main_commit=True)
+        ver_bump = ci_planner.plan_single_pr(["Cargo.toml"], {"touches_lockfile": True, "touches_ffi_abi": False, "version_only_cargo": True}, is_main_commit=True)
         self.assertEqual(ver_bump["selected_jobs"], ci_planner.ALL_JOBS)
-        self.assertFalse(ver_bump["android_perf"])
-        self.assertTrue(ver_bump["warm_release_linux"])
+        self.assertFalse(ver_bump["warm_release_linux"])
+
+        dep_bump = ci_planner.plan_single_pr(["Cargo.toml"], {"touches_lockfile": True, "touches_ffi_abi": False, "version_only_cargo": False}, is_main_commit=True)
+        self.assertTrue(dep_bump["warm_release_linux"])
 
     def test_flutter_android_docs_script_routing(self) -> None:
         self.assertEqual(ci_planner.plan_single_pr(["CHANGELOG.md"], NO_FLAGS)["selected_jobs"], [])
@@ -109,8 +110,11 @@ class CiPlannerTests(unittest.TestCase):
 
         kt_plan = ci_planner.plan_single_pr(["apps/bistre_app/android/app/src/main/kotlin/MainActivity.kt"], NO_FLAGS)
         self.assertEqual(kt_plan["selected_jobs"], ["repo-guards", "flutter-test-linux", "android-arm64-16kb"])
-        self.assertTrue(kt_plan["android_perf"])
         self.assertTrue(kt_plan["dart_guard"])
+
+        def_script = ci_planner.plan_single_pr([".github/scripts/exclude-windows-defender.ps1"], NO_FLAGS)
+        self.assertIn("rust-windows", def_script["selected_jobs"])
+        self.assertIn("flutter-desktop-windows", def_script["selected_jobs"])
 
         prune_plan = ci_planner.plan_single_pr([".github/scripts/prune_caches.py"], NO_FLAGS)
         self.assertEqual(prune_plan["selected_jobs"], ["repo-guards", "workflow-security"])
@@ -151,7 +155,7 @@ class CiPlannerTests(unittest.TestCase):
 
             flags = ci_planner.inspect_git_diff_flags(base_sha, scoped_sha, [ci_planner.CI_WORKFLOW_PATH, "Cargo.toml"], repo_root=root, is_main_commit=True)
             self.assertEqual(flags["ci_workflow_jobs"], ["dart-lint"])
-            self.assertFalse(flags["cargo_affects_android_perf"])
+            self.assertTrue(flags["version_only_cargo"])
 
             scoped_plan = ci_planner.plan_single_pr([ci_planner.CI_WORKFLOW_PATH], {"ci_workflow_jobs": ["dart-lint"]})
             self.assertEqual(scoped_plan["selected_jobs"], ["repo-guards", "workflow-security"])

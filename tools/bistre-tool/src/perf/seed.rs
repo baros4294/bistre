@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::io_util::{create_scratch_dir, path_is_file, run_program};
+use crate::io_util::{create_scratch_dir, path_is_file, run_program, warn_stderr};
 use crate::size_check::TargetPlatform;
 
 /// Number of synthetic chat threads seeded before desktop perf probes.
@@ -34,8 +34,17 @@ impl PerfScratch {
 impl Drop for PerfScratch {
     fn drop(&mut self) {
         let data_str = self.data_dir.to_string_lossy();
-        let _ = run_program(&self.daemon_path, &["--stop", "--data-dir", &data_str]);
-        let _ = fs::remove_dir_all(&self.scratch_root);
+        if let Err(err) = run_program(&self.daemon_path, &["--stop", "--data-dir", &data_str]) {
+            warn_stderr(&format!("failed to stop scratch bistre-daemon: {err}"));
+        }
+        if let Err(err) = fs::remove_dir_all(&self.scratch_root)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            warn_stderr(&format!(
+                "failed to remove perf scratch dir {}: {err}",
+                self.scratch_root.display()
+            ));
+        }
     }
 }
 

@@ -6,17 +6,26 @@ import 'package:analyzer/dart/ast/visitor.dart';
 /// Shared AST helpers resolving import prefixes (`import '...' as w;`) consistently across
 /// both live analyzer sessions (resolved AST) and unit tests (`parseString` unresolved AST).
 
-/// Collects all import alias prefixes declared in the enclosing [CompilationUnit].
+final Expando<Set<String>> _prefixCache = Expando<Set<String>>(
+  'bistre_lints_import_prefixes',
+);
+
+/// Collects all import alias prefixes declared in the enclosing [CompilationUnit],
+/// memoized per unit so expression visitors avoid re-scanning directives on every node.
 Set<String> collectImportPrefixes(AstNode node) {
   AstNode? cur = node;
   while (cur != null && cur is! CompilationUnit) {
     cur = cur.parent;
   }
   if (cur is! CompilationUnit) return const <String>{};
-  return <String>{
+  final cached = _prefixCache[cur];
+  if (cached != null) return cached;
+  final prefixes = <String>{
     for (final d in cur.directives)
       if (d is ImportDirective && d.prefix != null) d.prefix!.name,
   };
+  _prefixCache[cur] = prefixes;
+  return prefixes;
 }
 
 /// Extracts `(typeName, ctorName)` from an [InstanceCreationExpression] or [MethodInvocation],

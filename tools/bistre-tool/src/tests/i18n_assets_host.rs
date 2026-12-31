@@ -53,9 +53,10 @@ fn i18n_unused_key_checks_direct_dynamic_dead_keys() -> Result<(), String> {
     .into_iter()
     .collect();
 
+    let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut findings = Vec::new();
     crate::i18n::check_unused_keys_with_prefixes(
-        &root,
+        &idx,
         &en_keys,
         &[("dyn.prefix.", "apps/bistre_app/lib/demo.dart")],
         &mut findings,
@@ -136,8 +137,9 @@ fn i18n_callsite_placeholders_catches_mismatches_allows_valid_calls() -> Result<
     )?;
 
     let en_placeholders = sample_callsite_placeholders();
+    let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut findings = Vec::new();
-    crate::i18n::check_callsite_placeholders(&root, &en_placeholders, &mut findings);
+    crate::i18n::check_callsite_placeholders(&idx, &en_placeholders, &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert!(
@@ -241,8 +243,9 @@ fn i18n_codegen_emits_sparse_dynamic_keys_forbids_enum_name() -> Result<(), Stri
         &root.join("apps/bistre_app/lib/sample.dart"),
         "String a(L10nKey key) => key.name;\nString b() => L10nKey.appTitle.name;\nString ok(L10nKey key) => '#${key.index}';\n",
     )?;
+    let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut findings = Vec::new();
-    crate::i18n::check_callsite_placeholders(&root, &BTreeMap::new(), &mut findings);
+    crate::i18n::check_callsite_placeholders(&idx, &BTreeMap::new(), &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
     assert_eq!(
         findings
@@ -360,7 +363,10 @@ fn flutter_assets_guard_accepts_clean_layout_rejects_orphans() -> Result<(), Str
     crate::io_util::write_string(&app.join("assets/icons/labs/claude.vec"), "vec")?;
 
     let mut clean_findings = Vec::new();
-    crate::asset_checks::check_flutter_assets(&root, &mut clean_findings);
+    crate::asset_checks::check_flutter_assets(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut clean_findings,
+    );
     assert!(
         clean_findings.is_empty(),
         "expected zero findings for clean layout, got: {clean_findings:?}"
@@ -386,7 +392,10 @@ fn flutter_assets_guard_accepts_clean_layout_rejects_orphans() -> Result<(), Str
     )?;
 
     let mut dirty_findings = Vec::new();
-    crate::asset_checks::check_flutter_assets(&root, &mut dirty_findings);
+    crate::asset_checks::check_flutter_assets(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut dirty_findings,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(
@@ -474,7 +483,10 @@ fn flutter_icon_unused_guard_checks_prod_dart_rust_settings_ui() -> Result<(), S
     )?;
 
     let mut findings = Vec::new();
-    crate::asset_checks::check_flutter_assets(&root, &mut findings);
+    crate::asset_checks::check_flutter_assets(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut findings,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     let unused: Vec<&str> = findings
@@ -543,7 +555,10 @@ fn dead_settings_field_guard_flags_unused_allows_prod_rust_or() -> Result<(), St
     )?;
 
     let mut findings = Vec::new();
-    crate::settings_checks::check_dead_app_settings_fields(&root, &mut findings);
+    crate::settings_checks::check_dead_app_settings_fields(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut findings,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(findings.len(), 1, "expected 1 finding, got: {findings:?}");
@@ -595,7 +610,10 @@ fn dead_settings_field_guard_ignores_settings_submodule_defaults() -> Result<(),
     )?;
 
     let mut findings = Vec::new();
-    crate::settings_checks::check_dead_app_settings_fields(&root, &mut findings);
+    crate::settings_checks::check_dead_app_settings_fields(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut findings,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(findings.len(), 1, "expected 1 finding, got: {findings:?}");
@@ -631,7 +649,10 @@ fn settings_ui_parity_requires_explicit_classification_every_field() -> Result<(
     )?;
 
     let mut findings = Vec::new();
-    crate::settings_checks::check_settings_ui_parity(&root, &mut findings);
+    crate::settings_checks::check_settings_ui_parity(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut findings,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(findings.len(), 3, "expected 3 findings, got: {findings:?}");
@@ -689,7 +710,10 @@ fn icon_refs_scans_after_early_cfg_test_skips_inline_test_mod() -> Result<(), St
     )?;
 
     let mut findings = Vec::new();
-    crate::asset_checks::check_flutter_assets(&root, &mut findings);
+    crate::asset_checks::check_flutter_assets(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut findings,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     let unused: Vec<&str> = findings
@@ -847,7 +871,10 @@ fn host_channel_method_parity_detects_missing_handlers_accepts() -> Result<(), S
     let dart_dir = setup_host_channel_parity_fixture(&dir)?;
 
     let mut findings = Vec::new();
-    crate::host_guards::check_host_channel_method_parity(&dir, &mut findings);
+    crate::host_guards::check_host_channel_method_parity(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut findings,
+    );
     assert_eq!(findings.len(), 4, "expected 4 missing: {findings:?}");
     assert!(
         findings
@@ -876,7 +903,10 @@ fn host_channel_method_parity_detects_missing_handlers_accepts() -> Result<(), S
         "Future<void> v() async { const c = MethodChannel('dev.bistre.app/vault_key'); await c.invokeMethod<bool>('obtainDataKey'); }\n",
     )?;
     let mut clean = Vec::new();
-    crate::host_guards::check_host_channel_method_parity(&dir, &mut clean);
+    crate::host_guards::check_host_channel_method_parity(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut clean,
+    );
     assert!(clean.is_empty(), "expected clean parity: {clean:?}");
 
     let _ = std::fs::remove_dir_all(&dir);

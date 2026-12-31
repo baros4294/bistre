@@ -712,7 +712,7 @@ fn version_bump_updates_all_surfaces_atomically_is_idempotent() -> Result<(), St
     crate::version::write_app_version_with_date(&root, &next, "2026-12-27")?;
 
     let mut findings = Vec::new();
-    crate::text_checks::check_version_sync(&root, &mut findings);
+    crate::text_checks::check_version_sync(&crate::WorkspaceIndex::from_dir(&root), &mut findings);
     assert!(
         findings.is_empty(),
         "expected clean sync after bump: {findings:?}"
@@ -794,7 +794,7 @@ fn version_sync_catches_drift_in_iss_metainfo_readme() -> Result<(), String> {
     )?;
 
     let mut findings = Vec::new();
-    crate::text_checks::check_version_sync(&root, &mut findings);
+    crate::text_checks::check_version_sync(&crate::WorkspaceIndex::from_dir(&root), &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert!(
