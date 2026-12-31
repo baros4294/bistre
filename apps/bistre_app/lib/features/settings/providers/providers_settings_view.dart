@@ -14,6 +14,7 @@ import 'provider_detail_panel.dart';
 import 'provider_model_config_row.dart';
 import 'provider_share_panel.dart';
 import 'provider_subpages.dart';
+import 'provider_verify_helper.dart';
 import 'providers_settings_rows.dart';
 
 /// Full-window Providers Studio with single-column drill-down subpages.
@@ -37,6 +38,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     with SettingsControllerListenerMixin<ProvidersSettingsView> {
   String? _selectedId, _editingModelId;
   bool _creating = false, _importing = false, _advLoaded = false;
+  bool _overridesLoaded = false;
+  String _savedHeadersJson = '', _savedBodyJson = '';
   EngineProviderPreset? _createPreset;
   _ProviderSubpage _subpage = _ProviderSubpage.main;
   ProviderAdvancedConfig _advConfig = const ProviderAdvancedConfig();
@@ -145,9 +148,57 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     _editingModelId = modelId;
   });
 
+  bool _isOverridesDirty() =>
+      _ctrl(ProviderFormField.headers).text != _savedHeadersJson ||
+      _ctrl(ProviderFormField.body).text != _savedBodyJson;
+
+  bool _guardAdvancedBack() {
+    if (!_advLoaded || !_overridesLoaded || !_isOverridesDirty()) return true;
+    final l10n = BistreLocalizations.of(context);
+    final headers = _ctrl(ProviderFormField.headers).text;
+    final body = _ctrl(ProviderFormField.body).text;
+    if (validateProviderHeadersJson(headers, l10n) != null) {
+      _node(ProviderFormField.headers).requestFocus();
+      setState(() {});
+      return false;
+    }
+    if (validateProviderBodyJson(body, l10n) != null) {
+      _node(ProviderFormField.body).requestFocus();
+      setState(() {});
+      return false;
+    }
+    final selected = _selectedProvider();
+    if (selected != null) {
+      unawaited(_flushOverrides(selected.id, headers, body));
+    }
+    return true;
+  }
+
+  Future<void> _flushOverrides(
+    String providerId,
+    String headers,
+    String body,
+  ) async {
+    final ok = await widget.controller.providerCatalogController
+        .saveProviderOverrides(
+          providerId: providerId,
+          headersJson: headers,
+          bodyJson: body,
+        );
+    if (ok && mounted && _selectedId == providerId) {
+      setState(() {
+        _savedHeadersJson = headers;
+        _savedBodyJson = body;
+      });
+    }
+  }
+
   bool _handleSubpageBack() {
     if (!mounted) return false;
     if (_subpage != _ProviderSubpage.main) {
+      if (_subpage == _ProviderSubpage.advanced && !_guardAdvancedBack()) {
+        return true;
+      }
       _setSubpage(_ProviderSubpage.main);
       return true;
     }
@@ -228,7 +279,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   void _loadProviderIntoForm(EngineProvider p) {
     final epoch = ++_advLoadEpoch;
     _selectedId = p.id;
-    _creating = _importing = _advLoaded = false;
+    _creating = _importing = _advLoaded = _overridesLoaded = false;
+    _savedHeadersJson = '';
+    _savedBodyJson = '';
     _subpage = _ProviderSubpage.main;
     _editingModelId = null;
     _advConfig = const ProviderAdvancedConfig();
@@ -252,6 +305,11 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             b = _ctrl(ProviderFormField.body);
         if (!isImeComposing(h.value)) h.text = pair.$1;
         if (!isImeComposing(b.value)) b.text = pair.$2;
+        setState(() {
+          _savedHeadersJson = pair.$1;
+          _savedBodyJson = pair.$2;
+          _overridesLoaded = true;
+        });
       }),
     );
   }
@@ -371,11 +429,20 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         controller: ctrl,
         provider: selected,
         initialConfig: _advConfig,
-        configLoaded: _advLoaded,
+        configLoaded: _advLoaded && _overridesLoaded,
         headersCtrl: _ctrl(ProviderFormField.headers),
         headersFocus: _node(ProviderFormField.headers),
         bodyCtrl: _ctrl(ProviderFormField.body),
         bodyFocus: _node(ProviderFormField.body),
+        savedHeadersJson: _savedHeadersJson,
+        savedBodyJson: _savedBodyJson,
+        onOverridesSaved: (headers, body) {
+          if (!mounted || _selectedId != selected.id) return;
+          setState(() {
+            _savedHeadersJson = headers;
+            _savedBodyJson = body;
+          });
+        },
         onBack: backToMain,
         onSaved: (next) => setState(() => _advConfig = next),
       ),
