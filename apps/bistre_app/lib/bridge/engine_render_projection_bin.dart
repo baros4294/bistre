@@ -173,7 +173,7 @@ EngineRenderRow _readRow(BinReader r) {
           summary: r.readString(),
         )
       : null;
-  final displayFrameBin = (flags & (1 << 5)) != 0 ? r.readBytes() : null;
+  final displayFrameBin = (flags & (1 << 5)) != 0 ? r.readBytesCopy() : null;
   final contentHash = r.readU64();
   return EngineRenderRow(
     key: key,

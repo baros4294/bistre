@@ -122,6 +122,16 @@ final class BinReader {
     return Uint8List.sublistView(_bytes, start, _offset);
   }
 
+  /// Reads a length-prefixed byte slice into an owned [Uint8List] copy so
+  /// callers that retain the slice do not pin the parent buffer.
+  Uint8List readBytesCopy() {
+    final len = readU32();
+    _require(len);
+    final start = _offset;
+    _offset += len;
+    return len == 0 ? Uint8List(0) : _bytes.sublist(start, _offset);
+  }
+
   String readString() {
     final len = readU32();
     _require(len);
