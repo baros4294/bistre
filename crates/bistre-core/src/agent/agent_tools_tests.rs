@@ -469,7 +469,7 @@ async fn end_to_end_agentic_tool_loop_reads_file_handles_approval_deny()
     assert!(saw_approval_req, "Tier-1 edit must pause for approval");
     assert!(saw_final_reply, "Loop must complete cleanly after denial");
     assert_eq!(
-        std::fs::read_to_string(ws.join("note.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("note.txt"), 16 * 1024 * 1024)?,
         "hello agent tool loop\n"
     );
     server.abort();
@@ -492,7 +492,10 @@ async fn a_large_tool_output_is_saved_whole_without_leftover_temp_files()
     let [entry] = entries.as_slice() else {
         return Err(format!("one blob and no temp file: {entries:?}").into());
     };
-    let saved = std::fs::read_to_string(dir.path().join("tool_blobs").join(entry))?;
+    let saved = bistre_protocol::read_bounded_to_string(
+        &dir.path().join("tool_blobs").join(entry),
+        16 * 1024 * 1024,
+    )?;
     assert_eq!(saved.len(), text.len());
     // Same thread can read its spilled blob; another thread is refused fail-closed.
     let read_ok = crate::tool_spill::read_thread_blob(dir.path(), "t1", entry, Some(1), Some(5))?;
@@ -936,7 +939,10 @@ async fn speculative_edit_dispatch_enforces_verified_workspace_roots()
     .await;
     assert!(res.is_err() || res.as_ref().is_ok_and(|out| !out.ok));
     assert_eq!(
-        std::fs::read_to_string(ws_unverified.join("secret.txt"))?,
+        bistre_protocol::read_bounded_to_string(
+            &ws_unverified.join("secret.txt"),
+            16 * 1024 * 1024
+        )?,
         "original\n"
     );
     let abs_outside = json!({

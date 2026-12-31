@@ -283,6 +283,13 @@ pub(super) fn write_turn(w: &mut BinWriter<'_>, t: &RenderTurnPayload) -> WireRe
         w.write_i64(u.cost_micros);
         w.write_bool(u.cost_known);
         w.write_bool(u.usage_estimated);
+        w.write_u64(u.total_elapsed_ms);
+        w.write_u64(u.total_decode_ms);
+        w.write_u64(u.total_decode_tokens);
+        w.write_bool(u.total_decode_tokens_net);
+        w.write_u64(u.total_output_chunks);
+        w.write_u64(u.first_token_ms);
+        w.write_u64(u.first_visible_ms);
         Ok(())
     })
 }
@@ -303,6 +310,13 @@ pub(super) fn read_turn(r: &mut BinReader<'_>) -> WireResult<RenderTurnPayload> 
             cost_micros: r.i64()?,
             cost_known: r.bool()?,
             usage_estimated: r.bool()?,
+            total_elapsed_ms: r.u64()?,
+            total_decode_ms: r.u64()?,
+            total_decode_tokens: r.u64()?,
+            total_decode_tokens_net: r.bool()?,
+            total_output_chunks: r.u64()?,
+            first_token_ms: r.u64()?,
+            first_visible_ms: r.u64()?,
         })
     })?;
     Ok(RenderTurnPayload {

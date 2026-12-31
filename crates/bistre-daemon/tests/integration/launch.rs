@@ -395,7 +395,10 @@ async fn unix_blocked_socket_exits_nonzero() -> TestResult {
     );
     let meta = std::fs::symlink_metadata(&blocking_path)?;
     assert!(meta.is_file(), "blocking regular file must remain intact");
-    assert_eq!(std::fs::read(&blocking_path)?, b"keep-me");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&blocking_path, 16 * 1024 * 1024)?,
+        b"keep-me"
+    );
     let lock = bistre_core::daemon_launch::WriterLock::try_acquire(dir.path())?;
     assert!(
         lock.is_some(),

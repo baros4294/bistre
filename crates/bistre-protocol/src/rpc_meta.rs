@@ -55,7 +55,6 @@ fn is_work_rpc(method: &str) -> bool {
             | "edit_user_node_and_stream"
             | "fork_thread"
             | "delete_from_node"
-            | "clear_thread_messages"
             | "edit_reply"
             | "ask_side_question"
             | "regenerate_reply_guided"
@@ -140,7 +139,6 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "get_settings_projection",
     "get_thread_render_projection",
     "unfold_branch",
-    "wallet_spend_micros",
     "search_nodes",
     "search_nodes_filtered",
     "list_agent_runs",

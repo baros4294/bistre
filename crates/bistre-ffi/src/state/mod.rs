@@ -250,27 +250,6 @@ impl ActiveEngine {
         }
     }
 
-    pub(crate) async fn get_checkpoint_blob(
-        &self,
-        checkpoint_id: String,
-    ) -> BistreResult<Option<Vec<u8>>> {
-        match self {
-            #[cfg(any(windows, target_os = "linux"))]
-            Self::Ipc(client) => {
-                let params_json = serde_json::to_string(&(&checkpoint_id,)).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode")
-                })?;
-                client
-                    .call_opt_raw_bytes("get_checkpoint_blob", &params_json)
-                    .await
-            }
-            #[cfg(feature = "in-process-engine")]
-            Self::InProcess { client, .. } => client.get_checkpoint_blob(checkpoint_id).await,
-            #[cfg(test)]
-            Self::TestStub(_) => Ok(None),
-        }
-    }
-
     pub(crate) async fn transcribe_dictation_audio(
         &self,
         wav_bytes: Vec<u8>,

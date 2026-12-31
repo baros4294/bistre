@@ -288,7 +288,7 @@ async fn corrupt_local_key_recovers_after_confirmed_reset() -> TestResult {
             "case {label} health should report Unlocked after reset"
         );
         assert_eq!(
-            std::fs::read(&key_path)?.len(),
+            bistre_protocol::read_bounded_bytes(&key_path, 16 * 1024 * 1024)?.len(),
             32,
             "case {label} should regenerate a 32-byte local key"
         );

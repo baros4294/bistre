@@ -3,6 +3,11 @@ import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/display_frame.dart';
 import 'package:bistre_app/bridge/engine_render_projection.dart';
+import 'package:bistre_app/bridge/engine_usage.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final class _BinWriter {
@@ -251,4 +256,138 @@ void main() {
       (DiffLineKind.removed, DiffLineKind.added),
     );
   });
+
+  test(
+    'EngineRenderProjection.fromBin decodes all 16 RenderTurnUsage fields',
+    () {
+      final w = _BinWriter()
+        ..u8(2) // render wire version
+        ..u32(1) // schema_version
+        ..str('t-usage')
+        ..u32(1) // 1 row
+        ..str('row:node:a2')
+        ..u8(1) // assistant_turn
+        ..optStr('a2')
+        ..optStr('u1')
+        ..optU32(1)
+        ..strings(const <String>['a1', 't1', 'a2'])
+        ..u8(1) // assistant
+        ..i64(1700000002000)
+        ..optStr(null)
+        ..str('Done reading.')
+        ..u32(0) // context_chips
+        ..u32(0) // attachments
+        ..optStr(null)
+        ..u32(0) // actions
+        ..u8(0) // style
+        ..u8(1 << 1) // flags: turn
+        ..u32(0) // steps
+        ..u64(2000) // total_duration_ms
+        ..u32(1) // tool_count
+        ..flag(false) // has_signature
+        ..u8(1) // usage present
+        ..u32(2) // request_count
+        ..u64(320) // input_tokens
+        ..u64(125) // output_tokens
+        ..u64(80) // cached_input_tokens
+        ..u64(15) // cache_creation_input_tokens
+        ..u64(40) // reasoning_tokens
+        ..i64(600) // cost_micros
+        ..flag(true) // cost_known
+        ..flag(true) // usage_estimated
+        ..u64(2000) // total_elapsed_ms
+        ..u64(1000) // total_decode_ms
+        ..u64(100) // total_decode_tokens
+        ..flag(true) // total_decode_tokens_net
+        ..u64(20) // total_output_chunks
+        ..u64(180) // first_token_ms
+        ..u64(420) // first_visible_ms
+        ..u64(_kSampleRowHash) // content_hash
+        ..u32(4) // visible_node_count
+        ..u32(1) // nav_turn_count
+        ..strings(const <String>[]) // committed_tool_call_ids
+        ..u32(0) // trailing_live_steps
+        ..u64(0) // trailing_duration_ms
+        ..flag(false) // trailing_has_signature
+        ..flag(false) // has_earlier
+        ..optStr(null); // oldest_node_id
+
+      final proj = EngineRenderProjection.fromBin(w.takeBytes());
+      final usage = proj.rows.single.turn?.turnUsage;
+      expect(usage, isNotNull);
+      expect(
+        (
+          usage!.requestCount,
+          usage.totalInputTokens,
+          usage.totalOutputTokens,
+          usage.totalCachedInputTokens,
+          usage.totalCacheCreationInputTokens,
+          usage.totalReasoningTokens,
+          usage.totalCostMicros,
+          usage.allCostsKnown,
+          usage.anyEstimated,
+        ),
+        (2, 320, 125, 80, 15, 40, 600, true, true),
+      );
+      expect(
+        (
+          usage.totalElapsedMs,
+          usage.totalDecodeMs,
+          usage.totalDecodeTokens,
+          usage.totalDecodeTokensNet,
+          usage.totalOutputChunks,
+          usage.firstTokenMs,
+          usage.firstVisibleMs,
+        ),
+        (2000, 1000, 100, true, 20, 180, 420),
+      );
+      final wholeTurn = usage.asNodeMeta(base: const NodeUsageMeta());
+      expect(wholeTurn.tokensPerSecond, closeTo(100.0, 0.01));
+    },
+  );
+
+  testWidgets(
+    'UsageDetailsPill Whole-Turn mode renders TTFT, First word, Duration, Speed',
+    (tester) async {
+      const turnUsage = TurnUsageSummary(
+        requestCount: 2,
+        totalInputTokens: 320,
+        totalOutputTokens: 125,
+        totalCachedInputTokens: 80,
+        totalCacheCreationInputTokens: 15,
+        totalReasoningTokens: 40,
+        totalCostMicros: 600,
+        allCostsKnown: true,
+        anyEstimated: false,
+        totalElapsedMs: 2000,
+        totalDecodeMs: 1000,
+        totalDecodeTokens: 100,
+        totalDecodeTokensNet: true,
+        totalOutputChunks: 20,
+        firstTokenMs: 180,
+        firstVisibleMs: 420,
+      );
+      final meta = turnUsage.asNodeMeta(base: const NodeUsageMeta());
+      final l10n = BistreLocalizationController();
+      addTearDown(l10n.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreLocalizations(
+            controller: l10n,
+            child: BistreTheme(
+              data: BistreThemeData.warmSepia,
+              child: Builder(
+                builder: (ctx) => buildUsageBreakdownRows(ctx, meta),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.textContaining('0.2s'), findsOneWidget);
+      expect(find.textContaining('0.4s'), findsOneWidget);
+      expect(find.textContaining('2.0s'), findsOneWidget);
+      expect(find.textContaining('100.0 tok/s'), findsOneWidget);
+    },
+  );
 }

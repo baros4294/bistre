@@ -23,19 +23,12 @@ const SETTINGS_SEARCH_DART_REL: &str =
     "apps/bistre_app/lib/features/settings/shared/settings_search_entries.dart";
 const ENGINE_SETTINGS_DART_REL: &str = "apps/bistre_app/lib/bridge/engine_settings_record.dart";
 
-/// Parses `pub struct AppSettings` in `crates/bistre-protocol/src/settings.rs` and reports any
+/// Checks `pub struct AppSettings` metadata cached in `WorkspaceIndex` and reports any
 /// `pub` field with zero references across production Rust (`crates/` excluding `settings.rs`,
 /// `settings/`, and tests) and zero camelCase references across production Dart
 /// (`apps/bistre_app/lib/` excluding `engine_settings_record.dart`).
 pub fn check_dead_app_settings_fields(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
-    let Some(settings_src) = idx.get(SETTINGS_RS_REL) else {
-        return;
-    };
-    let Ok(settings_ast) = syn::parse_file(settings_src) else {
-        return;
-    };
-    let fields = extract_app_settings_fields(&settings_ast);
-    if fields.is_empty() {
+    if idx.app_settings_fields.is_empty() {
         return;
     }
 
@@ -52,7 +45,12 @@ pub fn check_dead_app_settings_fields(idx: &WorkspaceIndex, findings: &mut Vec<F
             extract_dart_code_idents(src, &mut dart_idents);
         }
     }
-    report_dead_fields(&fields, &rust_idents, &dart_idents, findings);
+    report_dead_fields(
+        &idx.app_settings_fields,
+        &rust_idents,
+        &dart_idents,
+        findings,
+    );
 }
 
 /// Extracts non-test Rust identifiers for `settings_checks` from a crate AST if eligible.
@@ -70,20 +68,21 @@ pub(crate) fn extract_crate_idents(rel: &str, ast: &syn::File) -> Option<BTreeSe
 }
 
 fn report_dead_fields(
-    fields: &[(String, usize)],
+    fields: &[AppSettingFieldMeta],
     rust_idents: &BTreeSet<String>,
     dart_idents: &BTreeSet<String>,
     findings: &mut Vec<Finding>,
 ) {
-    for (field, line) in fields {
-        let dart_field = snake_to_camel(field);
-        if !rust_idents.contains(field) && !dart_idents.contains(&dart_field) {
+    for field in fields {
+        let dart_field = snake_to_camel(&field.name);
+        if !rust_idents.contains(&field.name) && !dart_idents.contains(&dart_field) {
             findings.push(Finding::error(
                 SETTINGS_RS_REL,
-                *line,
+                field.line,
                 "dead-settings-field",
                 format!(
-                    "Unused AppSettings field: `{field}` (Dart `{dart_field}`) has zero production references in Rust or Dart."
+                    "Unused AppSettings field: `{}` (Dart `{dart_field}`) has zero production references in Rust or Dart.",
+                    field.name
                 ),
                 "Delete the dead field from `AppSettings` and `EngineSettings`, or wire a production reader/writer (see `AGENTS.md` invariant 3).",
             ));
@@ -95,30 +94,71 @@ fn report_dead_fields(
 /// carries an explicit `#[setting(ui_key = "...")]` or `#[setting(internal = "<reason>")]`
 /// classification and that every `ui_key` matches a real settings UI anchor.
 pub fn check_settings_ui_parity(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
-    let Some(settings_src) = idx.get(SETTINGS_RS_REL) else {
+    if idx.app_settings_fields.is_empty() {
         return;
-    };
-    let Ok(settings_ast) = syn::parse_file(settings_src) else {
-        return;
-    };
+    }
     let live_anchors = collect_live_settings_anchors(idx);
-    check_settings_ui_parity_ast(&settings_ast, &live_anchors, findings);
+    check_settings_ui_parity_meta(&idx.app_settings_fields, &live_anchors, findings);
+}
+
+/// Extracts `AppSettings` field definitions and `#[setting(...)]` classifications when `rel`
+/// is `crates/bistre-protocol/src/settings.rs`.
+pub(crate) fn extract_app_settings_meta(
+    rel: &str,
+    ast: &syn::File,
+) -> Option<Vec<AppSettingFieldMeta>> {
+    if rel != SETTINGS_RS_REL {
+        return None;
+    }
+    let mut fields = Vec::new();
+    for item in &ast.items {
+        let syn::Item::Struct(item_struct) = item else {
+            continue;
+        };
+        if item_struct.ident != "AppSettings" {
+            continue;
+        }
+        let syn::Fields::Named(named) = &item_struct.fields else {
+            continue;
+        };
+        for field in &named.named {
+            if !matches!(field.vis, syn::Visibility::Public(_)) {
+                continue;
+            }
+            let Some(ident) = &field.ident else {
+                continue;
+            };
+            let raw = ident.to_string();
+            let name = raw.strip_prefix("r#").unwrap_or(&raw).to_owned();
+            let line = ident.span().start().line;
+            let classification = validate_setting_classification(&field.attrs, &name);
+            fields.push(AppSettingFieldMeta {
+                name,
+                line,
+                classification,
+            });
+        }
+    }
+    Some(fields)
+}
+
+/// Extracts settings UI anchor strings from non-test Rust files under `settings_ui/`.
+pub(crate) fn extract_settings_ui_anchors(rel: &str, ast: &syn::File) -> Option<BTreeSet<String>> {
+    if !rel.starts_with(SETTINGS_UI_DIR_PREFIX)
+        || !Path::new(rel)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+        || is_rust_test_filename(rel)
+    {
+        return None;
+    }
+    let mut anchors = BTreeSet::new();
+    collect_rust_item_anchors(&ast.items, &mut anchors);
+    Some(anchors)
 }
 
 fn collect_live_settings_anchors(idx: &WorkspaceIndex) -> BTreeSet<String> {
-    let mut anchors = BTreeSet::new();
-
-    for (rel, src) in &idx.files {
-        if rel.starts_with(SETTINGS_UI_DIR_PREFIX)
-            && Path::new(rel)
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
-            && !is_rust_test_filename(rel)
-            && let Ok(ast) = syn::parse_file(src)
-        {
-            collect_rust_item_anchors(&ast.items, &mut anchors);
-        }
-    }
+    let mut anchors = idx.settings_ui_anchors.clone();
 
     if let Some(dart_src) = idx.get(SETTINGS_SEARCH_DART_REL) {
         extract_dart_anchor_strings(dart_src, &mut anchors);
@@ -232,61 +272,50 @@ fn is_anchor_key(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_'))
 }
 
-enum SettingClass {
+#[derive(Debug, Clone)]
+pub(crate) enum SettingClass {
     UiKey(String),
     Internal,
 }
 
-fn check_settings_ui_parity_ast(
-    settings_ast: &syn::File,
+#[derive(Debug, Clone)]
+pub(crate) struct AppSettingFieldMeta {
+    pub(crate) name: String,
+    pub(crate) line: usize,
+    pub(crate) classification: Result<SettingClass, String>,
+}
+
+fn check_settings_ui_parity_meta(
+    fields: &[AppSettingFieldMeta],
     live_anchors: &BTreeSet<String>,
     findings: &mut Vec<Finding>,
 ) {
-    for item in &settings_ast.items {
-        let syn::Item::Struct(item_struct) = item else {
-            continue;
-        };
-        if item_struct.ident != "AppSettings" {
-            continue;
-        }
-        let syn::Fields::Named(named) = &item_struct.fields else {
-            continue;
-        };
-        for field in &named.named {
-            if !matches!(field.vis, syn::Visibility::Public(_)) {
-                continue;
+    for field in fields {
+        match &field.classification {
+            Err(msg) => {
+                findings.push(Finding::error(
+                    SETTINGS_RS_REL,
+                    field.line,
+                    "settings-ui-parity",
+                    msg.clone(),
+                    "Annotate every `AppSettings` field with `#[setting(ui_key = \"<anchor>\")]` (matching a live settings UI anchor) or `#[setting(internal = \"<reason>\")]` (see `AGENTS.md` invariant 4 and `docs/UI_DESIGN.md`).",
+                ));
             }
-            let Some(ident) = &field.ident else {
-                continue;
-            };
-            let raw = ident.to_string();
-            let name = raw.strip_prefix("r#").unwrap_or(&raw);
-            let line = ident.span().start().line;
-            match validate_setting_classification(&field.attrs, name) {
-                Err(msg) => {
+            Ok(SettingClass::UiKey(ui_key)) => {
+                if !live_anchors.contains(ui_key) {
                     findings.push(Finding::error(
                         SETTINGS_RS_REL,
-                        line,
+                        field.line,
                         "settings-ui-parity",
-                        msg,
-                        "Annotate every `AppSettings` field with `#[setting(ui_key = \"<anchor>\")]` (matching a live settings UI anchor) or `#[setting(internal = \"<reason>\")]` (see `AGENTS.md` invariant 4 and `docs/UI_DESIGN.md`).",
+                        format!(
+                            "Unresolved setting UI anchor: `AppSettings.{}` references `ui_key = \"{ui_key}\"` which does not exist in `settings_ui/` or `settings_search_entries.dart`.",
+                            field.name
+                        ),
+                        "Mount the setting with a matching `anchor` in `crates/bistre-protocol/src/settings_ui/` (or `settings_search_entries.dart`) or fix the `ui_key` typo (see `AGENTS.md` invariant 4 and `docs/UI_DESIGN.md`).",
                     ));
                 }
-                Ok(SettingClass::UiKey(ui_key)) => {
-                    if !live_anchors.contains(&ui_key) {
-                        findings.push(Finding::error(
-                            SETTINGS_RS_REL,
-                            line,
-                            "settings-ui-parity",
-                            format!(
-                                "Unresolved setting UI anchor: `AppSettings.{name}` references `ui_key = \"{ui_key}\"` which does not exist in `settings_ui/` or `settings_search_entries.dart`."
-                            ),
-                            "Mount the setting with a matching `anchor` in `crates/bistre-protocol/src/settings_ui/` (or `settings_search_entries.dart`) or fix the `ui_key` typo (see `AGENTS.md` invariant 4 and `docs/UI_DESIGN.md`).",
-                        ));
-                    }
-                }
-                Ok(SettingClass::Internal) => {}
             }
+            Ok(SettingClass::Internal) => {}
         }
     }
 }
@@ -354,32 +383,6 @@ fn validate_setting_classification(
 #[must_use]
 pub fn snake_to_camel(snake: &str) -> String {
     to_lower_camel(snake, &['_'])
-}
-
-fn extract_app_settings_fields(ast: &syn::File) -> Vec<(String, usize)> {
-    let mut fields = Vec::new();
-    for item in &ast.items {
-        let syn::Item::Struct(item_struct) = item else {
-            continue;
-        };
-        if item_struct.ident != "AppSettings" {
-            continue;
-        }
-        let syn::Fields::Named(named) = &item_struct.fields else {
-            continue;
-        };
-        for field in &named.named {
-            if !matches!(field.vis, syn::Visibility::Public(_)) {
-                continue;
-            }
-            if let Some(ident) = &field.ident {
-                let raw = ident.to_string();
-                let name = raw.strip_prefix("r#").unwrap_or(&raw).to_owned();
-                fields.push((name, ident.span().start().line));
-            }
-        }
-    }
-    fields
 }
 
 fn is_rust_test_filename(rel: &str) -> bool {

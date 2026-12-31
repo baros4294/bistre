@@ -174,6 +174,11 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
       node,
       ForbidSyncIoInFeaturesRule.code,
     );
+    _reportIf(
+      inAppLib && ForbidLayoutAnimationsRule.isForbiddenSaveLayerCall(node),
+      node,
+      ForbidLayoutAnimationsRule.code,
+    );
     if (inAppLib) _checkAppLibCall(node, node.argumentList);
     super.visitMethodInvocation(node);
   }

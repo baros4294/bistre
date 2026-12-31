@@ -799,7 +799,10 @@ async fn failed_commit_removes_newly_created_blobs_preserves() -> TestResult {
 
     let res = persist_and_commit_reply(&turn, media, MoneyMicros::from_micros(40_000), true).await;
     assert!(res.is_err(), "commit_reply must fail for missing thread");
-    assert_eq!(std::fs::read(&existing_path)?, existing_bytes);
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&existing_path, 16 * 1024 * 1024)?,
+        existing_bytes
+    );
     assert!(matches!(
         std::fs::metadata(&fresh_path),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound

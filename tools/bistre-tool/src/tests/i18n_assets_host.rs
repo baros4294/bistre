@@ -847,16 +847,23 @@ fn setup_host_channel_parity_fixture(dir: &std::path::Path) -> Result<std::path:
 
 #[test]
 fn host_channel_method_parity_detects_missing_handlers_accepts() -> Result<(), String> {
+    use crate::host_guards::{HostPlatform, check_host_channel_method_parity_with_allowlist};
+
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
         "../../target/bistre-channel-parity-test-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
     let dart_dir = setup_host_channel_parity_fixture(&dir)?;
+    let allowlist: &[(&str, &[HostPlatform])] = &[
+        ("setTrayEnabled", &[HostPlatform::Windows]),
+        ("installUpdate", &[HostPlatform::Android]),
+    ];
 
     let mut findings = Vec::new();
-    crate::host_guards::check_host_channel_method_parity(
+    check_host_channel_method_parity_with_allowlist(
         &crate::WorkspaceIndex::from_dir(&dir),
+        allowlist,
         &mut findings,
     );
     assert_eq!(findings.len(), 4, "expected 4 missing: {findings:?}");
@@ -887,11 +894,75 @@ fn host_channel_method_parity_detects_missing_handlers_accepts() -> Result<(), S
         "Future<void> v() async { const c = MethodChannel('dev.bistre.app/vault_key'); await c.invokeMethod<bool>('obtainDataKey'); }\n",
     )?;
     let mut clean = Vec::new();
-    crate::host_guards::check_host_channel_method_parity(
+    check_host_channel_method_parity_with_allowlist(
         &crate::WorkspaceIndex::from_dir(&dir),
+        allowlist,
         &mut clean,
     );
     assert!(clean.is_empty(), "expected clean parity: {clean:?}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn host_channel_method_parity_detects_unused_and_stale_allowlist_entries() -> Result<(), String> {
+    use crate::host_guards::{HostPlatform, check_host_channel_method_parity_with_allowlist};
+
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-channel-parity-reverse-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dart_dir = setup_host_channel_parity_fixture(&dir)?;
+    crate::io_util::write_string(
+        &dart_dir.join("host_bridge.dart"),
+        "Future<void> f() async { await invokeBool('trimHostMemory'); await invokeBool('setTrayEnabled'); await invokeBool('installUpdate'); }\n",
+    )?;
+    crate::io_util::write_string(
+        &dart_dir.join("vault_key_host.dart"),
+        "Future<void> v() async { const c = MethodChannel('dev.bistre.app/vault_key'); await c.invokeMethod<bool>('obtainDataKey'); }\n",
+    )?;
+    // Linux runner now also implements `installUpdate`, which the allowlist excludes from Linux.
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/linux/runner/my_application.cc"),
+        "if (g_strcmp0(method, \"trimHostMemory\") == 0) {}\nif (g_strcmp0(method, \"installUpdate\") == 0) {}\n",
+    )?;
+
+    let allowlist: &[(&str, &[HostPlatform])] = &[
+        ("setTrayEnabled", &[HostPlatform::Windows]),
+        ("installUpdate", &[HostPlatform::Android]),
+        ("staleUnusedMethod", &[HostPlatform::Linux]),
+    ];
+
+    let mut findings = Vec::new();
+    check_host_channel_method_parity_with_allowlist(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        allowlist,
+        &mut findings,
+    );
+    assert_eq!(
+        findings.len(),
+        2,
+        "expected unused + stale exclusion findings: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .all(|f| f.rule == "host-channel-method-parity")
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("staleUnusedMethod") && f.message.contains("Unused")),
+        "expected unused allowlist finding: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("installUpdate") && f.message.contains("Linux")),
+        "expected stale Linux exclusion finding: {findings:?}"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())

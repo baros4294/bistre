@@ -98,11 +98,6 @@ Future<Uint8List> synthesizeSpeech({
   voice: voice,
 );
 
-Future<Uint8List?> getCheckpointBlob({required String checkpointId}) =>
-    BistreNativeBridge.ensureInitialized().getCheckpointBlob(
-      checkpointId: checkpointId,
-    );
-
 Future<String> transcribeDictationAudio({required List<int> wavBytes}) =>
     BistreNativeBridge.ensureInitialized().transcribeDictationAudio(
       wavBytes: wavBytes,
@@ -215,6 +210,3 @@ Future<void> audioStartMicCapture({
 
 Future<void> audioStopMicCapture() =>
     BistreNativeBridge.ensureInitialized().audioStopMicCapture();
-
-Future<DesktopAudioProbeReport> audioProbe() =>
-    BistreNativeBridge.ensureInitialized().audioProbe();

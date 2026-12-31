@@ -36,30 +36,32 @@ const FORBIDDEN_SUPPRESSED_LINTS: &[&str] = &[
 pub(crate) fn check_attribute(
     rel: &str,
     attr: &Attribute,
-    is_prod: bool,
-    findings: &mut Vec<Finding>,
+    prod_findings: Option<&mut Vec<Finding>>,
+    always_findings: &mut Vec<Finding>,
 ) {
     let line = attr.span().start().line;
     let path_str = path_to_string(attr.path());
 
-    if is_prod && path_str == "deprecated" {
-        findings.push(Finding::error(
-            rel,
-            line,
-            "no-dead-compat-shim",
-            "Deprecated compatibility shim: `#[deprecated]` attribute found in production Rust source.",
-            "Delete dead aliases and update callers directly instead of keeping deprecated shims (see `SOUL.md`).",
-        ));
+    if path_str == "deprecated" {
+        if let Some(prod) = prod_findings {
+            prod.push(Finding::error(
+                rel,
+                line,
+                "no-dead-compat-shim",
+                "Deprecated compatibility shim: `#[deprecated]` attribute found in production Rust source.",
+                "Delete dead aliases and update callers directly instead of keeping deprecated shims (see `SOUL.md`).",
+            ));
+        }
         return;
     }
 
     if path_str == "cfg_attr" {
-        check_cfg_attr(rel, attr, line, findings);
+        check_cfg_attr(rel, attr, line, always_findings);
         return;
     }
 
     if path_str == "allow" || path_str == "expect" {
-        check_lint_meta_list(rel, attr, &path_str, line, findings);
+        check_lint_meta_list(rel, attr, &path_str, line, always_findings);
     }
 }
 

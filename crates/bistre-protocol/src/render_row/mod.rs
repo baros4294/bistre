@@ -149,7 +149,7 @@ pub struct RenderBranchPager {
     pub sibling_ids: Vec<String>,
 }
 
-/// Aggregated token and cost usage across all provider requests in one assistant turn.
+/// Aggregated token, timing, and cost usage across all provider requests in one assistant turn.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RenderTurnUsage {
     pub request_count: u32,
@@ -161,6 +161,13 @@ pub struct RenderTurnUsage {
     pub cost_micros: i64,
     pub cost_known: bool,
     pub usage_estimated: bool,
+    pub total_elapsed_ms: u64,
+    pub total_decode_ms: u64,
+    pub total_decode_tokens: u64,
+    pub total_decode_tokens_net: bool,
+    pub total_output_chunks: u64,
+    pub first_token_ms: u64,
+    pub first_visible_ms: u64,
 }
 
 /// One interleaved thinking trace or committed tool execution step in an assistant turn.

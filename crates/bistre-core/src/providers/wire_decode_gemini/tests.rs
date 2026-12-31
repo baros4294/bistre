@@ -55,7 +55,7 @@ fn wire_decode_gemini_prod_submodules_stay_within_sloc_budget() -> Result<(), St
         {
             continue;
         }
-        let src = fs::read_to_string(&path)
+        let src = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)
             .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
         let sloc = count_prod_sloc(&src);
         assert!(

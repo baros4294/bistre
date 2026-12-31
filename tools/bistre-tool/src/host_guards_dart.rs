@@ -13,6 +13,7 @@ pub(crate) const DEFAULT_DESKTOP_HOST_FILES: &[&str] = &[
     "host_bridge.dart",
     "desktop_host.dart",
     "desktop_host_helpers.dart",
+    "desktop_host_notifications.dart",
     "file_transfer_host.dart",
     "android_host_contract.dart",
 ];

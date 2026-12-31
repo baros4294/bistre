@@ -422,6 +422,36 @@ class BistreScrollBehavior extends ScrollBehavior {
     );
     expect(canonical.byRule('bistre_forbid_non_smooth_scroll'), isEmpty);
   });
+
+  test('bans direct or cascaded canvas.saveLayer calls in lib/', () {
+    final bad = analyzeLintSource(
+      '''
+void paintBad(Canvas canvas, Rect rect, Paint paint) {
+  canvas.saveLayer(rect, paint);
+  canvas
+    ..saveLayer(rect, paint)
+    ..restore();
+}
+''',
+      filePath:
+          '/repo/apps/bistre_app/lib/design/primitives/sample_painter.dart',
+    );
+    expect(resCount(bad, 'bistre_forbid_layout_animations'), 2);
+
+    final good = analyzeLintSource(
+      '''
+void paintGood(Canvas canvas, Path path, Paint paint) {
+  canvas
+    ..save()
+    ..drawPath(path, paint)
+    ..restore();
+}
+''',
+      filePath:
+          '/repo/apps/bistre_app/lib/design/primitives/sample_painter.dart',
+    );
+    expect(good.byRule('bistre_forbid_layout_animations'), isEmpty);
+  });
 }
 
 int resCount(LintResult res, String rule) => res.byRule(rule).length;

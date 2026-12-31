@@ -393,7 +393,6 @@ const BINARY_RPC_HANDLERS: &[(&str, BinRpcHandler)] = &[
     bin_entry!(slice list_background_tasks(tid: Option<String>, limit: u32) => enc_bg_tasks),
     bin_entry!(opt get_background_task_output(task_id: String) => enc_opt_bg_task),
     bin_entry!(opt get_thread_goal(tid: String) => enc_opt_goal),
-    bin_entry!(opt set_thread_goal(tid: String, objective: String) => enc_opt_goal),
     bin_entry!(slice list_agent_runs(tid: Option<String>, only_active: bool, limit: u32) => enc_agent_runs),
     bin_entry!(resolve_indeterminate_run(run_id: String, confirm_completed: bool) => enc_agent_run),
     ("synthesize_speech", dispatch_synthesize_speech),

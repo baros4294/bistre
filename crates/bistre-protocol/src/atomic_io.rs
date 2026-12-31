@@ -252,9 +252,9 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let dest = dir.path().join("state.json");
         atomic_write_bytes(&dest, b"v1")?;
-        assert_eq!(std::fs::read(&dest)?, b"v1");
+        assert_eq!(read_bounded_bytes(&dest, 64)?, b"v1");
         atomic_write_bytes(&dest, b"v2-longer")?;
-        assert_eq!(std::fs::read(&dest)?, b"v2-longer");
+        assert_eq!(read_bounded_bytes(&dest, 64)?, b"v2-longer");
         let leftovers: Vec<_> = std::fs::read_dir(dir.path())?
             .flatten()
             .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
@@ -292,7 +292,7 @@ mod tests {
         let dst = dir.path().join("dst.bin");
         atomic_write_bytes(&src, b"payload")?;
         rename_with_sharing_retry_sync(&src, &dst)?;
-        assert_eq!(std::fs::read(&dst)?, b"payload");
+        assert_eq!(read_bounded_bytes(&dst, 64)?, b"payload");
         assert_eq!(
             std::fs::metadata(&src).err().map(|e| e.kind()),
             Some(std::io::ErrorKind::NotFound)

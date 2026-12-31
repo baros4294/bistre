@@ -109,30 +109,60 @@ fn collect_native_runner_refs(
     out
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct CAbiExport {
+    pub(crate) name: String,
+    pub(crate) line: usize,
+}
+
+/// Extracts `pub extern "C" fn bistre_*` exports from non-test files under `crates/bistre-ffi/src/c_abi/`.
+pub(crate) fn extract_c_abi_exports(rel: &str, ast: &syn::File) -> Option<Vec<CAbiExport>> {
+    let c_abi_dir_prefix = format!("{C_ABI_DIR_REL}/");
+    if !rel.starts_with(&c_abi_dir_prefix)
+        || !Path::new(rel)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+        || rel.ends_with("/tests.rs")
+        || rel.ends_with("_tests.rs")
+    {
+        return None;
+    }
+
+    let mut exports = Vec::new();
+    for item in &ast.items {
+        let syn::Item::Fn(item_fn) = item else {
+            continue;
+        };
+        if checks::has_cfg_test(&item_fn.attrs)
+            || !matches!(item_fn.vis, syn::Visibility::Public(_))
+        {
+            continue;
+        }
+        let is_c_abi = item_fn
+            .sig
+            .abi
+            .as_ref()
+            .is_some_and(|abi| abi.name.as_ref().is_none_or(|lit| lit.value() == "C"));
+        if !is_c_abi {
+            continue;
+        }
+        let name = item_fn.sig.ident.to_string();
+        if !name.starts_with(SYMBOL_PREFIX) {
+            continue;
+        }
+        exports.push(CAbiExport {
+            name,
+            line: item_fn.sig.ident.span().start().line,
+        });
+    }
+    Some(exports)
+}
+
 /// Verifies bidirectional C-ABI symbol parity between `crates/bistre-ffi/src/c_abi/`
 /// and `apps/bistre_app/lib/bridge/api*.dart`: flags unreferenced Rust exports
 /// (`dead-c-abi-export`) and Dart/native C-ABI references targeting nonexistent exports
 /// (`missing-c-abi-export`).
 pub fn check_dead_c_abi_exports(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
-    let c_abi_dir_prefix = format!("{C_ABI_DIR_REL}/");
-    let parsed_asts: Vec<(&str, syn::File)> = idx
-        .files
-        .iter()
-        .filter(|(rel, _)| {
-            rel.starts_with(&c_abi_dir_prefix)
-                && Path::new(rel)
-                    .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
-                && !rel.ends_with("/tests.rs")
-                && !rel.ends_with("_tests.rs")
-        })
-        .filter_map(|(rel, src)| match syn::parse_file(src) {
-            Ok(ast) => Some((rel.as_str(), ast)),
-            Err(_) => None,
-        })
-        .collect();
-    let ast_refs: Vec<(&str, &syn::File)> =
-        parsed_asts.iter().map(|(rel, ast)| (*rel, ast)).collect();
     let dart_bridge_prefix = format!("{DART_BRIDGE_DIR_REL}/");
     let dart_sources: Vec<(&str, &str)> = idx
         .files
@@ -150,15 +180,14 @@ pub fn check_dead_c_abi_exports(idx: &WorkspaceIndex, findings: &mut Vec<Finding
         })
         .map(|(rel, src)| (rel.as_str(), src.as_str()))
         .collect();
-    if ast_refs.is_empty() || dart_sources.is_empty() {
+    if idx.c_abi_exports.is_empty() || dart_sources.is_empty() {
         return;
     }
-    check_c_abi_parity(idx, &ast_refs, &dart_sources, findings);
+    check_c_abi_parity(idx, &dart_sources, findings);
 }
 
 fn check_c_abi_parity(
     idx: &WorkspaceIndex,
-    c_abi_asts: &[(&str, &syn::File)],
     dart_sources: &[(&str, &str)],
     findings: &mut Vec<Finding>,
 ) {
@@ -174,49 +203,30 @@ fn check_c_abi_parity(
         .collect();
 
     let mut exported_symbols = BTreeSet::new();
-    for &(rel, ast) in c_abi_asts {
-        for item in &ast.items {
-            let syn::Item::Fn(item_fn) = item else {
-                continue;
-            };
-            if checks::has_cfg_test(&item_fn.attrs)
-                || !matches!(item_fn.vis, syn::Visibility::Public(_))
-            {
-                continue;
-            }
-            let is_c_abi = item_fn
-                .sig
-                .abi
-                .as_ref()
-                .is_some_and(|abi| abi.name.as_ref().is_none_or(|lit| lit.value() == "C"));
-            if !is_c_abi {
-                continue;
-            }
-            let name = item_fn.sig.ident.to_string();
-            if !name.starts_with(SYMBOL_PREFIX) {
-                continue;
-            }
-            if !referenced_symbols.contains(name.as_str()) {
-                let line = item_fn.sig.ident.span().start().line;
+    for (rel, exports) in &idx.c_abi_exports {
+        for export in exports {
+            if !referenced_symbols.contains(export.name.as_str()) {
                 findings.push(Finding::error(
                     rel,
-                    line,
+                    export.line,
                     "dead-c-abi-export",
                     format!(
-                        "Dead C-ABI export: `{name}` is not referenced in `{DART_BRIDGE_API_GLOB}` or desktop runners."
+                        "Dead C-ABI export: `{}` is not referenced in `{DART_BRIDGE_API_GLOB}` or desktop runners.",
+                        export.name
                     ),
                     format!(
-                        "Delete the unused C-ABI export and its Rust wrapper, or bind `{name}` in `{DART_BRIDGE_API_GLOB}` (see `docs/ARCHITECTURE.md`)."
+                        "Delete the unused C-ABI export and its Rust wrapper, or bind `{}` in `{DART_BRIDGE_API_GLOB}` (see `docs/ARCHITECTURE.md`).",
+                        export.name
                     ),
                 ));
             }
-            exported_symbols.insert(name);
+            exported_symbols.insert(export.name.as_str());
         }
     }
 
     for (ref_rel, refs) in dart_refs.iter().chain(native_refs.iter()) {
         for (line, symbol) in refs {
-            if !exported_symbols.contains(symbol) {
+            if !exported_symbols.contains(symbol.as_str()) {
                 findings.push(Finding::error(
                     ref_rel,
                     *line,

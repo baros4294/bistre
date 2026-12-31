@@ -43,6 +43,29 @@ check_daemon_symbols() {
   done
 }
 
+seed_ffi_target_dir() {
+  local src_base="$1" dst_base="$2" triple="$3"
+  rm -rf "$dst_base"
+  mkdir -p "$dst_base"
+  local rel_dir src_dir dst_dir sub
+  for rel_dir in "${triple}/release-daemon" "release-daemon"; do
+    src_dir="${src_base}/${rel_dir}"
+    [ -d "$src_dir" ] || continue
+    dst_dir="${dst_base}/${rel_dir}"
+    mkdir -p "$dst_dir"
+    # Copy .fingerprint metadata so concurrent Cargo runs never mutate shared inodes.
+    if [ -d "${src_dir}/.fingerprint" ]; then
+      cp -a "${src_dir}/.fingerprint" "${dst_dir}/.fingerprint"
+    fi
+    # Hardlink precompiled deps/build artifacts, falling back to copy if unsupported.
+    for sub in deps build; do
+      if [ -d "${src_dir}/${sub}" ]; then
+        cp -al "${src_dir}/${sub}" "${dst_dir}/${sub}" 2>/dev/null || cp -a "${src_dir}/${sub}" "${dst_dir}/${sub}"
+      fi
+    done
+  done
+}
+
 build_rust() {
   local platform="" ci_fast=false glibc231=false check_symbols=false
   while [ "$#" -gt 0 ]; do
@@ -76,7 +99,13 @@ build_rust() {
   local base_flags="${RUSTFLAGS:-}"
   local sqlite_flags
   sqlite_flags="$(resolve_sqlite_flags)"
+  local base_target_dir="${CARGO_TARGET_DIR:-target}"
+  local ffi_target_dir="${base_target_dir}-ffi"
+  local par_dir
+  par_dir="$(mktemp -d)"
+
   if [ "$platform" = "linux" ]; then
+    local triple="x86_64-unknown-linux-gnu"
     local extra="${LINUX_RUSTFLAGS_COMMON}"
     if [ "$glibc231" != true ]; then
       extra="${extra} -C link-arg=-Wl,-z,pack-relative-relocs"
@@ -94,30 +123,42 @@ build_rust() {
       "CFLAGS_x86_64_unknown_linux_gnu=${LINUX_CFLAGS}"
       "RUSTFLAGS=${rf}"
     )
+    seed_ffi_target_dir "$base_target_dir" "$ffi_target_dir" "$triple"
     env "${common_env[@]}" \
-      cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu \
+      cargo build --locked --profile release-daemon --target "$triple" \
         -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
-        -p bistre-daemon
-    if [ "$check_symbols" = true ]; then
-      check_daemon_symbols target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon
+        -p bistre-daemon >"${par_dir}/daemon.log" 2>&1 &
+    local pid_daemon=$!
+    # Emit cdylib only in an isolated seeded target dir so both fat-LTO links run in parallel without Cargo lock contention.
+    env "${common_env[@]}" "CARGO_TARGET_DIR=${ffi_target_dir}" \
+      cargo rustc --locked --profile release-daemon --target "$triple" \
+        -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
+        -p bistre-ffi --lib --crate-type cdylib >"${par_dir}/ffi.log" 2>&1 &
+    local pid_ffi=$!
+    local rc_daemon=0 rc_ffi=0
+    wait "$pid_daemon" || rc_daemon=$?
+    wait "$pid_ffi" || rc_ffi=$?
+    cat "${par_dir}/daemon.log"
+    cat "${par_dir}/ffi.log"
+    if [ "$rc_daemon" -ne 0 ] || [ "$rc_ffi" -ne 0 ]; then
+      rm -rf "$par_dir" "$ffi_target_dir"
+      [ "$rc_daemon" -eq 0 ] || exit "$rc_daemon"
+      exit "$rc_ffi"
     fi
-    cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release/bistre-daemon
+    cp -f "${ffi_target_dir}/${triple}/release-daemon/libbistre_ffi.so" target/release/libbistre_ffi.so
+    rm -rf "$par_dir" "$ffi_target_dir"
+    if [ "$check_symbols" = true ]; then
+      check_daemon_symbols "${base_target_dir}/${triple}/release-daemon/bistre-daemon"
+    fi
+    cp -f "${base_target_dir}/${triple}/release-daemon/bistre-daemon" target/release/bistre-daemon
     if [ "$check_symbols" = true ]; then
       strip --strip-all target/release/bistre-daemon
-    fi
-    objcopy -R .eh_frame -R .gcc_except_table target/release/bistre-daemon
-
-    # Emit cdylib only so Cargo keeps Lto::OnlyBitcode and reuses bistre-daemon's build-std deps.
-    env "${common_env[@]}" \
-      cargo rustc --locked --profile release-daemon --target x86_64-unknown-linux-gnu \
-        -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
-        -p bistre-ffi --lib --crate-type cdylib
-    cp -f target/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so target/release/libbistre_ffi.so
-    if [ "$check_symbols" = true ]; then
       strip --strip-all target/release/libbistre_ffi.so
     fi
+    objcopy -R .eh_frame -R .gcc_except_table target/release/bistre-daemon
     objcopy -R .eh_frame -R .gcc_except_table target/release/libbistre_ffi.so
   elif [ "$platform" = "windows" ]; then
+    local triple="x86_64-pc-windows-msvc"
     local rf="${base_flags:+${base_flags} }${WIN_RUSTFLAGS_COMMON}"
     local common_env=(
       RUSTC_BOOTSTRAP=1
@@ -126,18 +167,32 @@ build_rust() {
       "CFLAGS_x86_64_pc_windows_msvc=${WIN_CFLAGS}"
       "RUSTFLAGS=${rf}"
     )
+    seed_ffi_target_dir "$base_target_dir" "$ffi_target_dir" "$triple"
     env "${common_env[@]}" \
-      cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc \
+      cargo build --locked --profile release-daemon --target "$triple" \
         -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
-        -p bistre-daemon
-    cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
-
-    env "${common_env[@]}" \
-      cargo rustc --locked --profile release-daemon --target x86_64-pc-windows-msvc \
+        -p bistre-daemon >"${par_dir}/daemon.log" 2>&1 &
+    local pid_daemon=$!
+    env "${common_env[@]}" "CARGO_TARGET_DIR=${ffi_target_dir}" \
+      cargo rustc --locked --profile release-daemon --target "$triple" \
         -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
-        -p bistre-ffi --lib --crate-type cdylib
-    cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre_ffi.dll target/release/bistre_ffi.dll
+        -p bistre-ffi --lib --crate-type cdylib >"${par_dir}/ffi.log" 2>&1 &
+    local pid_ffi=$!
+    local rc_daemon=0 rc_ffi=0
+    wait "$pid_daemon" || rc_daemon=$?
+    wait "$pid_ffi" || rc_ffi=$?
+    cat "${par_dir}/daemon.log"
+    cat "${par_dir}/ffi.log"
+    if [ "$rc_daemon" -ne 0 ] || [ "$rc_ffi" -ne 0 ]; then
+      rm -rf "$par_dir" "$ffi_target_dir"
+      [ "$rc_daemon" -eq 0 ] || exit "$rc_daemon"
+      exit "$rc_ffi"
+    fi
+    cp -f "${base_target_dir}/${triple}/release-daemon/bistre-daemon.exe" target/release/bistre-daemon.exe
+    cp -f "${ffi_target_dir}/${triple}/release-daemon/bistre_ffi.dll" target/release/bistre_ffi.dll
+    rm -rf "$par_dir" "$ffi_target_dir"
   else
+    rm -rf "$par_dir"
     echo "ERROR: --platform must be linux or windows (got '${platform}')" >&2
     exit 2
   fi

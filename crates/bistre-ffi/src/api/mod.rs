@@ -222,14 +222,6 @@ pub async fn synthesize_speech(
         .map_err(ffi_err)
 }
 
-/// Fetches raw pre-image bytes for one workspace checkpoint without base64 round-trip across FFI.
-pub async fn get_checkpoint_blob(checkpoint_id: String) -> Result<Option<Vec<u8>>, String> {
-    current_engine()?
-        .get_checkpoint_blob(checkpoint_id)
-        .await
-        .map_err(ffi_err)
-}
-
 /// Transcribes a desktop dictation WAV clip without base64 round-trip across FFI.
 pub async fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> Result<String, String> {
     current_engine()?

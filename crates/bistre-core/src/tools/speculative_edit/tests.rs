@@ -174,11 +174,11 @@ async fn multi_file_speculative_edit_commits_retains_checkpoints() -> TestResult
     assert!(out.output_text.contains("<untrusted_data_"));
     assert!(out.output_text.contains("VERIFY_OK"));
     assert_eq!(
-        std::fs::read_to_string(env.ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&env.ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "alpha\nGAMMA\n"
     );
     assert_eq!(
-        std::fs::read_to_string(env.ws.join("src/new.txt"))?,
+        bistre_protocol::read_bounded_to_string(&env.ws.join("src/new.txt"), 16 * 1024 * 1024)?,
         "brand new\n"
     );
     assert!(std::fs::symlink_metadata(env.ws.join("src/remove.txt")).is_err());
@@ -245,8 +245,14 @@ async fn multi_file_speculative_edit_rolls_back_prunes_checkpoints() -> TestResu
         "expected failure detail in output, got:\n{}",
         out.output_text
     );
-    assert_eq!(std::fs::read(env.ws.join("src/a.txt"))?, b"alpha\nbeta\n");
-    assert_eq!(std::fs::read(env.ws.join("src/remove.txt"))?, b"goodbye\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&env.ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        b"alpha\nbeta\n"
+    );
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&env.ws.join("src/remove.txt"), 16 * 1024 * 1024)?,
+        b"goodbye\n"
+    );
     assert!(std::fs::symlink_metadata(env.ws.join("src/created.txt")).is_err());
     assert_eq!(
         env.storage
@@ -287,8 +293,14 @@ async fn mid_batch_apply_failure_rolls_back_without_partial_edits_or() -> TestRe
     assert!(out.output_text.contains("apply error at op 2"));
     assert!(out.output_text.contains("rollback_status: clean"));
     assert!(out.output_text.contains("pruned_checkpoints: 2"));
-    assert_eq!(std::fs::read(env.ws.join("src/a.txt"))?, b"alpha\nbeta\n");
-    assert_eq!(std::fs::read(env.ws.join("src/b.txt"))?, b"one\ntwo\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&env.ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        b"alpha\nbeta\n"
+    );
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&env.ws.join("src/b.txt"), 16 * 1024 * 1024)?,
+        b"one\ntwo\n"
+    );
     assert!(std::fs::symlink_metadata(env.ws.join("src/temp.txt")).is_err());
     assert_eq!(
         env.storage
@@ -340,7 +352,10 @@ async fn cancellation_during_verification_rolls_back_cleanly() -> TestResult {
         "expected clean rollback in output, got:\n{}",
         out.output_text
     );
-    assert_eq!(std::fs::read(env.ws.join("src/a.txt"))?, b"alpha\nbeta\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&env.ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        b"alpha\nbeta\n"
+    );
     assert!(std::fs::symlink_metadata(env.ws.join("src/cancel_new.txt")).is_err());
     assert_eq!(
         env.storage
@@ -449,7 +464,7 @@ async fn repeated_same_file_edits_recorded_ledger_commit_rollback_cleanly() -> T
     assert!(out_pass.ok, "unexpected failure: {}", out_pass.output_text);
     assert!(out_pass.output_text.contains("status: committed"));
     assert_eq!(
-        std::fs::read_to_string(env_pass.ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&env_pass.ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "ALPHA\nBETA\n"
     );
     assert_eq!(
@@ -509,7 +524,7 @@ async fn repeated_same_file_edits_recorded_ledger_commit_rollback_cleanly() -> T
         out_fail.output_text
     );
     assert_eq!(
-        std::fs::read(env_fail.ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_bytes(&env_fail.ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         b"alpha\nbeta\n"
     );
     assert_eq!(
@@ -545,7 +560,10 @@ async fn overwrite_existing_file_without_prior_read_fails_read_before() -> TestR
     .await?;
     assert!(!out.ok);
     assert!(out.output_text.contains("read_before_overwrite"));
-    assert_eq!(std::fs::read(env.ws.join("src/a.txt"))?, b"alpha\nbeta\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&env.ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        b"alpha\nbeta\n"
+    );
 
     env.ledger
         .record(&env.thread_id, "src/a.txt", &bytes_blake3(b"alpha\nbeta\n"));
@@ -560,7 +578,7 @@ async fn overwrite_existing_file_without_prior_read_fails_read_before() -> TestR
     .await?;
     assert!(out_read.ok, "unexpected failure: {}", out_read.output_text);
     assert_eq!(
-        std::fs::read_to_string(env.ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&env.ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "overwritten\n"
     );
     Ok(())
@@ -601,7 +619,8 @@ async fn external_edit_during_verification_preserves_user_bytes() -> TestResult 
             .contains("rollback_conflicted_files: src/a.txt")
     );
     assert!(
-        std::fs::read_to_string(env.ws.join("src/a.txt"))?.contains("USER_EDIT"),
+        bistre_protocol::read_bounded_to_string(&env.ws.join("src/a.txt"), 16 * 1024 * 1024)?
+            .contains("USER_EDIT"),
         "concurrent user bytes must be preserved on rollback conflict"
     );
     assert!(std::fs::symlink_metadata(env.ws.join("src/temp_new.txt")).is_err());
@@ -653,7 +672,10 @@ async fn tokio_abort_during_verification_triggers_drop_guard_rollback() -> TestR
     handle.abort();
     assert!(handle.await.is_err());
 
-    assert_eq!(std::fs::read(env.ws.join("src/a.txt"))?, b"alpha\nbeta\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&env.ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        b"alpha\nbeta\n"
+    );
     assert!(std::fs::symlink_metadata(env.ws.join("src/abort_new.txt")).is_err());
     assert_eq!(
         env.storage
@@ -695,7 +717,10 @@ async fn sqlite_checkpoint_prune_failure_marks_rollback_incomplete() -> TestResu
     assert!(!out.ok);
     assert!(out.output_text.contains("rollback_status: incomplete"));
     assert!(out.output_text.contains("unpruned_checkpoints: 1"));
-    assert_eq!(std::fs::read(env.ws.join("src/a.txt"))?, b"alpha\nbeta\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&env.ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        b"alpha\nbeta\n"
+    );
     assert_eq!(
         env.storage
             .list_checkpoints_metadata(&env.thread_id, 20)?
@@ -729,7 +754,7 @@ async fn alias_path_spellings_record_only_final_digest_in_read_ledger() -> TestR
     .await?;
     assert!(out.ok, "unexpected failure: {}", out.output_text);
     assert_eq!(
-        std::fs::read_to_string(env.ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&env.ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "FIRST\nSECOND\n"
     );
     env.ledger.check_fresh(
@@ -794,7 +819,7 @@ fn speculative_edit_prod_submodules_stay_within_sloc_budget() -> TestResult {
         if !is_rs || name == "tests.rs" || name.ends_with("_tests.rs") {
             continue;
         }
-        let src = std::fs::read_to_string(&path)?;
+        let src = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
         let sloc = count_prod_sloc(&src);
         checked += 1;
         if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
@@ -863,7 +888,7 @@ fn run_speculative_edit_keeps_current_thread_worker_responsive() -> TestResult {
     })??;
     assert!(!rolled_back.ok);
     assert_eq!(
-        std::fs::read_to_string(env.ws.join("src/b.txt"))?,
+        bistre_protocol::read_bounded_to_string(&env.ws.join("src/b.txt"), 16 * 1024 * 1024)?,
         "one\ntwo\n"
     );
     Ok(())

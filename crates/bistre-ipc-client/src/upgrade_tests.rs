@@ -692,7 +692,10 @@ async fn spawn_retry_skips_blocked_unix_socket() -> TestResult {
         elapsed < Duration::from_secs(1),
         "blocked socket path must fail fast well under start_wait ({start_wait:?}), took {elapsed:?}"
     );
-    assert_eq!(std::fs::read(&blocking_path)?, b"not-a-socket");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&blocking_path, 16 * 1024 * 1024)?,
+        b"not-a-socket"
+    );
     Ok(())
 }
 

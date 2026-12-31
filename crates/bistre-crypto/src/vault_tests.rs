@@ -59,7 +59,10 @@ fn local_vault_persists_encrypts_windows() -> TestResult {
         Some(secret.as_slice())
     );
 
-    let raw = std::fs::read_to_string(dir.path().join("bistre_vault.dpapi.json"))?;
+    let raw = bistre_protocol::read_bounded_to_string(
+        &dir.path().join("bistre_vault.dpapi.json"),
+        16 * 1024 * 1024,
+    )?;
     assert!(!raw.contains("sk-test-local-vault-secret-987654"));
     assert!(!raw.contains(&hex::encode(secret)));
 
@@ -79,7 +82,10 @@ fn sealed_vault_encrypts_survives_reopen() -> TestResult {
     let vault = sealed_vault(dir.path(), &[7_u8; 32])?;
     vault.put("provider:openai", secret)?;
 
-    let raw = std::fs::read_to_string(dir.path().join("bistre_vault.local.json"));
+    let raw = bistre_protocol::read_bounded_to_string(
+        &dir.path().join("bistre_vault.local.json"),
+        16 * 1024 * 1024,
+    );
     assert!(raw.as_ref().is_ok_and(|r| !r.contains(&hex::encode(secret))
         && !r.contains("sk-sealed-secret")
         && r.contains(sealed::SEALED_PREFIX)));

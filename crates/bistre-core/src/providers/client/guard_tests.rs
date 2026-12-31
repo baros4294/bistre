@@ -37,7 +37,7 @@ fn provider_client_has_no_too_many_lines_or_arguments_suppressions() -> std::io:
         if file.file_name().and_then(|n| n.to_str()) == Some("guard_tests.rs") {
             continue;
         }
-        let content = fs::read_to_string(&file)?;
+        let content = bistre_protocol::read_bounded_to_string(&file, 16 * 1024 * 1024)?;
         for token in forbidden {
             if content.contains(token) {
                 hits.push(format!("{}: {token}", file.display()));
@@ -69,7 +69,7 @@ fn dead_gemini_hop_guard_plumbing_is_absent_from_core() -> std::io::Result<()> {
         if file.file_name().and_then(|n| n.to_str()) == Some("guard_tests.rs") {
             continue;
         }
-        let content = fs::read_to_string(&file)?;
+        let content = bistre_protocol::read_bounded_to_string(&file, 16 * 1024 * 1024)?;
         for token in forbidden {
             if content.contains(token) {
                 hits.push(format!("{}: {token}", file.display()));
@@ -484,7 +484,7 @@ fn hot_path_raw_exchange_token_count_never_reparse_wire_body_dom() -> std::io::R
     let mut hits = Vec::new();
     for rel in guarded {
         let full = manifest_dir.join(rel);
-        let content = fs::read_to_string(&full)?;
+        let content = bistre_protocol::read_bounded_to_string(&full, 16 * 1024 * 1024)?;
         let prod = content.split("#[cfg(test)]").next().unwrap_or(&content);
         for token in forbidden {
             if prod.contains(token) {

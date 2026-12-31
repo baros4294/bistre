@@ -68,7 +68,6 @@ impl InProcessEngine {
         self.stop_live_voice_session(session_id: String) -> () => { if let Some(lv) = self.live_voice.get() { lv.stop_session(&session_id); } Ok(()) };
         self.delete_node(thread_id: String, node_id: String) -> () => off_worker(&self.storage, move |s| s.delete_node(thread_id, node_id)).await;
         self.delete_from_node(thread_id: String, node_id: String) -> () => { self.stop_previous_run(&thread_id).await?; off_worker(&self.storage, move |s| s.delete_from_node(thread_id, node_id)).await };
-        self.clear_thread_messages(thread_id: String) -> () => { self.stop_previous_run(&thread_id).await?; off_worker(&self.storage, move |s| s.clear_thread_messages(thread_id)).await };
         self.wallet_daily_spend_micros() -> MoneyMicros => off_worker(&self.storage, |s| s.sum_wallet_spend_since_micros(utc_day_start_unix_ms())).await;
         self.search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage => crate::mcp_registry::search_registry(self.web(), &query, cursor.as_deref()).await;
         self.thread_spend_micros(thread_id: String) -> MoneyMicros => off_worker(&self.storage, move |s| s.thread_spend_micros(&thread_id)).await;
@@ -76,7 +75,6 @@ impl InProcessEngine {
         self.wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown => off_worker(&self.storage, move |s| s.wallet_spend_breakdown(since_unix_ms)).await;
         self.load_draft(thread_id: String) -> Option<DraftRecord> => off_worker(&self.storage, move |s| s.load_draft(&thread_id)).await;
         self.load_settings() -> AppSettings => off_worker(&self.storage, StorageHandle::load_settings).await;
-        self.wallet_spend_micros() -> MoneyMicros => off_worker(&self.storage, StorageHandle::sum_wallet_spend_micros).await;
         self.import_threads_json(raw_json: String) -> u32 => off_worker(&self.storage, move |s| storage_files::import_threads_json(s, &raw_json)).await;
         self.export_settings_json() -> String => off_worker(&self.storage, storage_files::export_settings_json).await;
         self.export_thread(thread_id: String, format: String, branch_scope: Option<String>, include_thinking: Option<bool>, include_tools: Option<bool>) -> String => off_worker(&self.storage, move |s| s.export_thread_with_options(&thread_id, &format, bistre_storage::ThreadExportOptions::from_rpc(branch_scope.as_deref(), include_thinking, include_tools))).await;

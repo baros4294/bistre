@@ -107,7 +107,10 @@ fn write_creates_rewind_removes_but_overwrite_needs_a_fresh_read() -> TestResult
         "write",
         &json!({ "path": "new/b.txt", "content": "hello\n" }),
     )?;
-    assert_eq!(std::fs::read_to_string(ws.join("new/b.txt"))?, "hello\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("new/b.txt"), 16 * 1024 * 1024)?,
+        "hello\n"
+    );
     let cp = made.checkpoint_id.ok_or("checkpoint")?;
     tool_rewind_checkpoint(&storage, std::slice::from_ref(&ws), &cp)?;
     assert!(std::fs::symlink_metadata(ws.join("new/b.txt")).is_err());
@@ -125,7 +128,7 @@ fn write_creates_rewind_removes_but_overwrite_needs_a_fresh_read() -> TestResult
         Some("read_before_overwrite")
     );
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "one\ntwo\nthree\n"
     );
 
@@ -142,14 +145,17 @@ fn write_creates_rewind_removes_but_overwrite_needs_a_fresh_read() -> TestResult
         "write",
         &json!({ "path": "src/a.txt", "content": "new\n" }),
     )?;
-    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "new\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
+        "new\n"
+    );
     tool_rewind_checkpoint(
         &storage,
         std::slice::from_ref(&ws),
         &replaced.checkpoint_id.ok_or("checkpoint")?,
     )?;
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "one\ntwo\nthree\n"
     );
 
@@ -190,7 +196,7 @@ fn multi_edit_applies_all_edits_or_none() -> TestResult {
             .is_some_and(|d| d.starts_with("edit=1;"))
     );
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "one\ntwo\nthree\n"
     );
     call(
@@ -208,7 +214,7 @@ fn multi_edit_applies_all_edits_or_none() -> TestResult {
         }),
     )?;
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "1\ntwo\n3\n"
     );
     Ok(())
@@ -231,7 +237,10 @@ fn fs_move_never_replaces_fs_delete_rewinds() -> TestResult {
         clash.err().and_then(|e| e.detail_code).as_deref(),
         Some("move_target_exists")
     );
-    assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "keep");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/b.txt"), 16 * 1024 * 1024)?,
+        "keep"
+    );
 
     let moved = call(
         &storage,
@@ -243,7 +252,7 @@ fn fs_move_never_replaces_fs_delete_rewinds() -> TestResult {
     )?;
     assert!(std::fs::symlink_metadata(ws.join("src/a.txt")).is_err());
     assert_eq!(
-        std::fs::read_to_string(ws.join("docs/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("docs/a.txt"), 16 * 1024 * 1024)?,
         "one\ntwo\nthree\n"
     );
     tool_rewind_checkpoint(
@@ -252,7 +261,7 @@ fn fs_move_never_replaces_fs_delete_rewinds() -> TestResult {
         &moved.checkpoint_id.ok_or("checkpoint")?,
     )?;
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "one\ntwo\nthree\n"
     );
 
@@ -282,7 +291,10 @@ fn fs_move_never_replaces_fs_delete_rewinds() -> TestResult {
         std::slice::from_ref(&ws),
         &deleted.checkpoint_id.ok_or("checkpoint")?,
     )?;
-    assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "keep");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&ws.join("src/b.txt"), 16 * 1024 * 1024)?,
+        "keep"
+    );
     Ok(())
 }
 
@@ -306,7 +318,7 @@ fn rewinding_a_created_file_keeps_later_changes() -> TestResult {
     );
     assert!(rewind.is_err());
     assert_eq!(
-        std::fs::read_to_string(ws.join("c.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("c.txt"), 16 * 1024 * 1024)?,
         "the user changed this"
     );
     Ok(())
@@ -339,7 +351,7 @@ fn fs_write_checkpoint_failure_leaves_existing_file_untouched() -> TestResult {
     };
     assert_eq!(err.err().map(|e| e.key), Some(DiagnosticKey::InternalError));
     assert_eq!(
-        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        bistre_protocol::read_bounded_to_string(&ws.join("src/a.txt"), 16 * 1024 * 1024)?,
         "one\ntwo\nthree\n"
     );
     Ok(())
@@ -434,7 +446,7 @@ fn fs_move_blocks_symlinked_ancestor_escape() -> TestResult {
     );
     assert!(std::fs::symlink_metadata(outer.join("pwned.txt")).is_err());
     assert_eq!(
-        std::fs::read_to_string(outer.join("canary.txt"))?,
+        bistre_protocol::read_bounded_to_string(&outer.join("canary.txt"), 16 * 1024 * 1024)?,
         "untouched"
     );
     assert!(std::fs::symlink_metadata(ws.join("src/a.txt")).is_ok());

@@ -398,7 +398,7 @@ fn price_cache_round_trips_ignores_other_formats() -> Result<(), Box<dyn std::er
     assert!(!reloaded.sync_due());
 
     // Mutate only `format` (bytes 4..8 of the binary header) so the format guard is tested.
-    let mut cached_bytes = std::fs::read(&path)?;
+    let mut cached_bytes = bistre_protocol::read_bounded_bytes(&path, 16 * 1024 * 1024)?;
     let format_slot = cached_bytes
         .get_mut(4..8)
         .ok_or("cached binary payload shorter than header")?;
@@ -855,7 +855,7 @@ fn registry_prod_submodules_stay_within_sloc_budget() -> Result<(), Box<dyn std:
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        let src = std::fs::read_to_string(&path)?;
+        let src = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
         let sloc = count_prod_sloc(&src);
         if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
             violations.push(format!(
@@ -1338,7 +1338,7 @@ fn corrupt_cache_body_valid_header_falls_back_sync_due_lazy_load()
     writer.save_cache();
 
     // Keep the valid 16-byte header and truncate the body.
-    let raw = std::fs::read(&path)?;
+    let raw = bistre_protocol::read_bounded_bytes(&path, 16 * 1024 * 1024)?;
     let truncated = raw.get(..18).ok_or("cached payload too short")?;
     bistre_protocol::atomic_write_bytes(&path, truncated)?;
 

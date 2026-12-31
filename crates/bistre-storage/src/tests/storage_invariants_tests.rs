@@ -564,7 +564,7 @@ fn bistre_storage_prod_files_stay_within_sloc_budget() -> TestResult {
     let mut checked = std::collections::BTreeSet::new();
     let mut violations = Vec::new();
     for (rel, path) in files {
-        let src = std::fs::read_to_string(&path)?;
+        let src = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
         let sloc = count_prod_sloc(&src);
         let is_mod = path
             .file_name()
@@ -709,7 +709,7 @@ fn no_runtime_format_on_static_sql_select_constants() -> TestResult {
 
     let mut violations = Vec::new();
     for (rel, path) in &files {
-        let src = std::fs::read_to_string(path)?;
+        let src = bistre_protocol::read_bounded_to_string(path, 16 * 1024 * 1024)?;
         for (line, ident) in find_static_sql_select_format_violations(&src) {
             violations.push(format!(
                 "crates/bistre-storage/src/{rel}:{line} uses format! with static SQL constant {ident}"

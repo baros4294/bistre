@@ -65,16 +65,11 @@ _bootRealShell(
       iconSlug: 'ollama',
       customIconPath: '',
     );
-    await gateway.saveSettings(
-      EngineSettings(
-        theme: 'warm_sepia',
-        trustPreset: 'strict',
-        walletDailyCeilingMicros: null,
-        fontSizePx: 16,
-        lineHeightBps: 16500,
-        activeProviderId: provider.id,
-        activeModelId: 'shell-j3-model',
-      ),
+    await gateway.applySettingMutation(
+      EngineSettingMutation.textValue('active_provider_id', provider.id),
+    );
+    await gateway.applySettingMutation(
+      const EngineSettingMutation.textValue('active_model_id', 'shell-j3-model'),
     );
   }
 

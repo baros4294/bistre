@@ -65,7 +65,7 @@ fn bistre_daemon_prod_files_stay_within_sloc_budget() -> Result<(), Box<dyn std:
             .strip_prefix(&src_root)?
             .to_string_lossy()
             .replace('\\', "/");
-        let source = std::fs::read_to_string(&path)?;
+        let source = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
         let sloc = count_prod_sloc(&source);
         checked += 1;
         if sloc > MAX_PROD_SLOC {

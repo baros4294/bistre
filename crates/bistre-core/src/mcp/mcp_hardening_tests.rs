@@ -567,7 +567,7 @@ async fn stdio_serializes_ping_era_retry_cancel() -> TestResult {
 
     close_stdio_session(&cfg.id);
     unprotect_test_stdio_session(&cfg.id);
-    let lines = std::fs::read_to_string(&log)?;
+    let lines = bistre_protocol::read_bounded_to_string(&log, 16 * 1024 * 1024)?;
     assert_eq!(lines.lines().filter(|l| *l == "ping").count(), 1);
     assert_eq!(lines.lines().filter(|l| *l == "discover").count(), 1);
     Ok(())
