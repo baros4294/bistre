@@ -10,8 +10,8 @@ use crate::io_util::{dir_file_sizes, file_size_bytes};
 pub const TOP_FILES_LIMIT: usize = 15;
 
 /// Committed desktop artifact budgets (bytes).
-pub const DESKTOP_DAEMON_BUDGET_BYTES: u64 = 6_144 * 1024; // 6.0 MiB
-pub const DESKTOP_DAEMON_HARD_FAIL_BYTES: u64 = 6_656 * 1024; // 6.5 MiB
+pub const DESKTOP_DAEMON_BUDGET_BYTES: u64 = 5_888 * 1024; // 5.75 MiB
+pub const DESKTOP_DAEMON_HARD_FAIL_BYTES: u64 = 6_144 * 1024; // 6.0 MiB
 pub const DESKTOP_FFI_BUDGET_BYTES: u64 = 2_048 * 1024; // 2.0 MiB
 pub const DESKTOP_FFI_HARD_FAIL_BYTES: u64 = 2_560 * 1024; // 2.5 MiB
 pub const DESKTOP_APP_SO_BUDGET_BYTES: u64 = 8_192 * 1024; // 8.0 MiB

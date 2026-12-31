@@ -15,25 +15,31 @@ use bistre_storage::StorageHandle;
 
 use crate::task_spawn::{ErasedBlockingJob, spawn_blocking_raw};
 
+type ErasedValue = Box<dyn Any + Send>;
+type ErasedStorageJob = Box<dyn FnOnce(&StorageHandle) -> ErasedValue + Send>;
+
+struct AbortOnDropHandle(tokio::task::JoinHandle<ErasedValue>);
+
+impl Drop for AbortOnDropHandle {
+    #[inline(never)]
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// Future returned by [`off_worker`] and [`blocking`], avoiding per-closure async state machines.
 /// Dropping the future aborts the underlying handle so queued blocking jobs that have not started
 /// yet do not run orphaned work after caller cancellation.
 pub(crate) struct OffWorkerFuture<T> {
-    inner: tokio::task::JoinHandle<Box<dyn Any + Send>>,
+    inner: AbortOnDropHandle,
     _marker: PhantomData<fn() -> T>,
-}
-
-impl<T> Drop for OffWorkerFuture<T> {
-    fn drop(&mut self) {
-        self.inner.abort();
-    }
 }
 
 impl<T: Send + 'static> Future for OffWorkerFuture<T> {
     type Output = BistreResult<T>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        match poll_erased_join(&mut self.inner, cx) {
+        match poll_erased_join(&mut self.inner.0, cx) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(res) => Poll::Ready(downcast_result(res)),
         }
@@ -46,8 +52,11 @@ where
     T: Send + 'static,
     F: FnOnce(&StorageHandle) -> BistreResult<T> + Send + 'static,
 {
-    let storage = Arc::clone(storage);
-    blocking(move || f(&storage))
+    let job: ErasedStorageJob = Box::new(move |s| Box::new(f(s)) as ErasedValue);
+    OffWorkerFuture {
+        inner: spawn_storage_job(storage, job),
+        _marker: PhantomData,
+    }
 }
 
 /// Runs blocking work (file walks, file reads and writes) on the blocking pool.
@@ -56,18 +65,24 @@ where
     T: Send + 'static,
     F: FnOnce() -> BistreResult<T> + Send + 'static,
 {
-    let job: ErasedBlockingJob = Box::new(move || Box::new(f()) as Box<dyn Any + Send>);
+    let job: ErasedBlockingJob = Box::new(move || Box::new(f()) as ErasedValue);
     OffWorkerFuture {
-        inner: spawn_blocking_raw(job),
+        inner: AbortOnDropHandle(spawn_blocking_raw(job)),
         _marker: PhantomData,
     }
 }
 
 #[inline(never)]
+fn spawn_storage_job(storage: &Arc<StorageHandle>, job: ErasedStorageJob) -> AbortOnDropHandle {
+    let storage = Arc::clone(storage);
+    AbortOnDropHandle(spawn_blocking_raw(Box::new(move || job(&storage))))
+}
+
+#[inline(never)]
 fn poll_erased_join(
-    handle: &mut tokio::task::JoinHandle<Box<dyn Any + Send>>,
+    handle: &mut tokio::task::JoinHandle<ErasedValue>,
     cx: &mut Context<'_>,
-) -> Poll<BistreResult<Box<dyn Any + Send>>> {
+) -> Poll<BistreResult<ErasedValue>> {
     match Pin::new(handle).poll(cx) {
         Poll::Pending => Poll::Pending,
         Poll::Ready(Ok(val)) => Poll::Ready(Ok(val)),
@@ -75,7 +90,7 @@ fn poll_erased_join(
     }
 }
 
-fn downcast_result<T: Send + 'static>(raw: BistreResult<Box<dyn Any + Send>>) -> BistreResult<T> {
+fn downcast_result<T: Send + 'static>(raw: BistreResult<ErasedValue>) -> BistreResult<T> {
     match raw?.downcast::<BistreResult<T>>() {
         Ok(result) => *result,
         Err(_) => Err(blocking_downcast_err()),
