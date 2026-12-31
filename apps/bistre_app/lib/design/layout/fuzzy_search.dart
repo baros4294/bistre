@@ -1,10 +1,7 @@
 import 'package:flutter/widgets.dart' show visibleForTesting;
 
-export 'vertical_fuzzy_picker.dart'
-    show
-        VerticalFuzzyPicker,
-        buildFuzzyHighlightedLabel,
-        fuzzyMatchHighlightColors;
+export 'search_highlight_spans.dart'
+    show buildFuzzyHighlightedLabel, fuzzyMatchHighlightColors;
 
 bool _isIgnoredDiacritic(int cu) =>
     (cu >= 0x0300 && cu <= 0x036F) ||

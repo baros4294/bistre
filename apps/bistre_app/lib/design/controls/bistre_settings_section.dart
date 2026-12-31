@@ -10,9 +10,6 @@ import 'bistre_settings_anchor.dart';
 
 export 'bistre_settings_anchor.dart';
 
-/// Maximum reading column width for desktop Settings content pages.
-const double kSettingsContentMaxWidth = 780.0;
-
 /// Responsive horizontal page padding for settings views: `16 dp` on phones (`< 720 dp`) so
 /// segmented controls and input rows keep generous breathing room, `28 dp` on desktop.
 EdgeInsetsDirectional settingsPagePadding(
@@ -127,38 +124,7 @@ class BistreSettingsSection extends StatelessWidget {
   }
 }
 
-/// Row-level lazy sliver counterpart to [BistreSettingsSection] for `CustomScrollView` pages.
-Widget buildSliverSettingsSection(
-  BistreThemeData theme, {
-  String title = '',
-  String? subtitle,
-  bool? showTopDivider,
-  bool showBottomDivider = false,
-  required int itemCount,
-  required IndexedWidgetBuilder itemBuilder,
-}) {
-  final topRule = showTopDivider ?? title.isNotEmpty;
-  return SliverMainAxisGroup(
-    slivers: [
-      if (title.isNotEmpty)
-        SliverToBoxAdapter(
-          child: BistreSpacing.only(b: BistreSpacing.s8)
-              .pad(_buildSectionHeading(theme, title, subtitle)),
-        ),
-      if (itemCount > 0) ...[
-        if (topRule) const SliverToBoxAdapter(child: FolioDivider()),
-        SliverList.separated(
-          itemCount: itemCount,
-          separatorBuilder: (_, _) => const FolioDivider(),
-          itemBuilder: itemBuilder,
-        ),
-        if (showBottomDivider) const SliverToBoxAdapter(child: FolioDivider()),
-      ],
-    ],
-  );
-}
-
-/// Clean standardized row inside a `BistreSettingsSection` or `SliverSettingsSection`.
+/// Clean standardized row inside a `BistreSettingsSection`.
 class BistreSettingRow extends StatelessWidget {
   const BistreSettingRow({
     super.key,

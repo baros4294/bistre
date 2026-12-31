@@ -20,7 +20,7 @@ abstract final class ForbidHorizontalExtensibleChipsRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_horizontal_extensible_chips',
     'Unbounded horizontal selector: horizontal extensible chip rows, unapproved Axis.horizontal scrollers, or >3/dynamic segmented controls fail at scale.',
-    correctionMessage: 'Use a vertical list or BistreDropdown(searchable: true) / VerticalFuzzyPicker backed by FuzzySearchIndex; reserve horizontal chips/segments for fixed 2-3 item enums (see docs/UI_DESIGN.md).',
+    correctionMessage: 'Use a vertical list or BistreDropdown(searchable: true) / BistreSearchableLedger backed by FuzzySearchIndex; reserve horizontal chips/segments for fixed 2-3 item enums (see docs/UI_DESIGN.md).',
   );
 
   static const int _maxFixedHorizontalChoices = 3;

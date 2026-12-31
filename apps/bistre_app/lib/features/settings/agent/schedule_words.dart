@@ -134,9 +134,3 @@ String? scheduleRunStatusLabel(
   ),
   ScheduleRunStatus.failed => l10n.t(L10nKey.automationsLastFailed),
 };
-
-/// The last run's outcome in words; nothing before the first run.
-String? scheduleStatusInWords(
-  BistreLocalizationController l10n,
-  String status,
-) => scheduleRunStatusLabel(l10n, ScheduleRunStatus.fromWire(status));

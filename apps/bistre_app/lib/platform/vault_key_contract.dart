@@ -71,8 +71,6 @@ class VaultKeyHooks {
     _ensureTlsVerifier = ensureTlsVerifier;
   }
 
-  static bool get isDeferredVaultPending => _deferredVaultPending;
-
   static void markDeferredVaultPending(bool pending) {
     _deferredVaultPending = pending;
   }

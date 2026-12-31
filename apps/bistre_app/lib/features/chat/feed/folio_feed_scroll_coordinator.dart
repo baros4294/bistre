@@ -68,15 +68,8 @@ class FolioFeedScrollCoordinator {
       _suppressNextAppendReveal = false;
 
   Timer? _wheelIdleTimer;
-  double? _lastViewport, _lastMaxExtent;
   late FeedRowCursor _cursor;
   String? _lastThreadId, _appendedRowKey;
-
-  @visibleForTesting
-  double? get debugLastViewport => _lastViewport;
-
-  @visibleForTesting
-  double? get debugLastMaxExtent => _lastMaxExtent;
 
   GlobalKey _revealKey = GlobalKey();
   String? _revealNodeId;
@@ -259,8 +252,6 @@ class FolioFeedScrollCoordinator {
       return false;
     }
     final m = notification.metrics;
-    _lastViewport = m.viewportDimension;
-    _lastMaxExtent = m.maxScrollExtent;
     hasScrolledTop.value = m.pixels > 1.0;
     if (!_programmaticScroll || !_autoFollow) {
       showJumpToLatest.value =

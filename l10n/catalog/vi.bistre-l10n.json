@@ -3425,22 +3425,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.table.dimensions": {
-      "message": "{rows, plural, other{{rows} hàng}} × {cols, plural, other{{cols} cột}}",
-      "context": "Rendered Markdown table header dimensions metadata showing row and column counts",
-      "tone": "diagnostic",
-      "max_chars": 36,
-      "placeholders": {
-        "rows": {
-          "type": "int",
-          "example": "3"
-        },
-        "cols": {
-          "type": "int",
-          "example": "4"
-        }
-      }
-    },
     "chat.thinking.custom_apply": {
       "message": "Áp dụng",
       "context": "Button applying a custom thinking effort or budget",
@@ -4750,18 +4734,6 @@
       "tone": "concise_action",
       "max_chars": 20,
       "placeholders": {}
-    },
-    "memory.saved_count": {
-      "message": "{count, plural, other{{count} mục đã lưu}}",
-      "context": "Header count showing how many memories are saved",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
     },
     "memory.title": {
       "message": "Bộ nhớ đã lưu",
@@ -8126,13 +8098,6 @@
       "context": "Settings > Default models > Offline speech to text: highest accuracy model tier",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.summary_heading": {
-      "message": "Rút gọn hội thoại",
-      "context": "Summary/compaction model section heading",
-      "tone": "calm_editorial",
-      "max_chars": 30,
       "placeholders": {}
     },
     "settings.default_models.system_voice": {
@@ -11827,91 +11792,11 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "subagent.conflict.apply": {
-      "message": "Áp dụng thay đổi",
-      "context": "Button to apply a subagent worktree patch",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.conflict.apply_failed": {
-      "message": "Không thể áp dụng thay đổi trọn vẹn",
-      "context": "Status note shown in conflict sheet when applying a preserved worktree fails",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "subagent.conflict.continue_resolve": {
-      "message": "Tiếp tục xử lý",
-      "context": "Button to continue the subagent so it resolves the merge conflict",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "subagent.conflict.discard": {
-      "message": "Hủy thay đổi",
-      "context": "Button to discard a conflicted worktree and clean up stale worktrees",
-      "tone": "concise_action",
-      "max_chars": 26,
-      "placeholders": {}
-    },
-    "subagent.conflict.discard_confirm": {
-      "message": "Nhấn lại để hủy",
-      "context": "Armed second-press confirmation label for discarding a conflicted subagent worktree",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "subagent.conflict.files_changed": {
-      "message": "Tệp đã thay đổi ({count})",
-      "context": "Header showing number of files changed in a subagent worktree",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
     "subagent.conflict.no_diff": {
       "message": "Không có bản diff nào.",
       "context": "Fallback message when a worktree conflict has no unified diff text",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "subagent.conflict.open": {
-      "message": "Xem xung đột",
-      "context": "Button to open the 3-way diff and conflict preview sheet",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.conflict.test_status": {
-      "message": "Kiểm tra: {status}",
-      "context": "Label showing verification check status for a subagent worktree",
-      "tone": "diagnostic",
-      "max_chars": 40,
-      "placeholders": {
-        "status": {
-          "type": "string",
-          "example": "passed"
-        }
-      }
-    },
-    "subagent.conflict.title": {
-      "message": "Xem lại thay đổi xung đột",
-      "context": "Title of the 3-way diff and worktree conflict preview sheet",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "subagent.conflict.worktree_path": {
-      "message": "Thư mục",
-      "context": "Label for the isolated worktree path in the conflict preview sheet",
-      "tone": "calm_editorial",
-      "max_chars": 32,
       "placeholders": {}
     },
     "subagent.control.continued": {
@@ -12094,20 +11979,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "subagent.review.open": {
-      "message": "Xem trước diff",
-      "context": "Button label to open the worktree review sheet for a ReviewPending subagent",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.review.title": {
-      "message": "Xem lại thay đổi của trợ lý",
-      "context": "Title of the worktree review sheet when previewing clean pending subagent changes",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "subagent.status.awaiting_approval": {
       "message": "Chờ phê duyệt",
       "context": "Subagent lifecycle status: waiting for user tool approval",
@@ -12162,27 +12033,6 @@
       "context": "Subagent lifecycle status: paused or stopped",
       "tone": "calm_editorial",
       "max_chars": 20,
-      "placeholders": {}
-    },
-    "subagent.stop_reason.daemon_restart": {
-      "message": "Bị gián đoạn do khởi động lại",
-      "context": "Subagent stop reason label when interrupted by an app or daemon restart",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "subagent.stop_reason.unknown": {
-      "message": "Cần xem lại",
-      "context": "Fallback check status label when a subagent stop reason is unrecognized",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.stop_reason.worktree_discarded": {
-      "message": "Đã hủy thay đổi",
-      "context": "Subagent stop reason label when a preserved worktree was discarded",
-      "tone": "calm_editorial",
-      "max_chars": 36,
       "placeholders": {}
     },
     "subagent.strip.header": {
@@ -12426,20 +12276,6 @@
       "max_chars": 44,
       "placeholders": {}
     },
-    "toast.goal_cleared": {
-      "message": "Đã xóa mục tiêu",
-      "context": "Toast after the chat goal was removed",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "toast.goal_set": {
-      "message": "Đã đặt mục tiêu",
-      "context": "Toast after /goal set the chat goal",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "toast.image_attach_failed": {
       "message": "Không thể đính kèm ảnh đó.",
       "context": "Error toast when staging a keyboard-inserted image on disk fails",
@@ -12499,13 +12335,6 @@
       "context": "Toast after a message was left out of the context",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.messages_cleared": {
-      "message": "Đã xóa tin nhắn",
-      "context": "Toast after every message of the chat was deleted",
-      "tone": "calm_editorial",
-      "max_chars": 36,
       "placeholders": {}
     },
     "toast.node_deleted": {
@@ -12652,13 +12481,6 @@
       "context": "Toast confirmation after restoring archived chats",
       "tone": "calm_editorial",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "toast.undo": {
-      "message": "Hoàn tác",
-      "context": "Action button on the toast shown after deleting a chat",
-      "tone": "concise_action",
-      "max_chars": 16,
       "placeholders": {}
     },
     "toast.unpinned": {

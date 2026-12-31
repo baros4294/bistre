@@ -145,21 +145,3 @@ List<BistreDropdownOption<String>> trustPresetOptions(
   ])
     BistreDropdownOption(value: value, label: l10n.t(key)),
 ];
-
-String _twoDigits(int n) => n.toString().padLeft(2, '0');
-
-/// Formats a Unix millisecond timestamp as `HH:MM` (24-hour) or `h:MM AM/PM` (12-hour).
-String formatCompactClockTime(
-  BistreLocalizationController l10n,
-  int unixMs, {
-  bool use24Hour = true,
-}) {
-  if (unixMs <= 0) return '';
-  final dt = DateTime.fromMillisecondsSinceEpoch(unixMs).toLocal();
-  final mm = _twoDigits(dt.minute);
-  final raw = use24Hour
-      ? '${_twoDigits(dt.hour)}:$mm'
-      : '${dt.hour % 12 == 0 ? 12 : dt.hour % 12}:$mm '
-            '${l10n.t(dt.hour >= 12 ? L10nKey.appTimePm : L10nKey.appTimeAm)}';
-  return l10n.textDirection == TextDirection.rtl ? bidiIsolateLtr(raw) : raw;
-}

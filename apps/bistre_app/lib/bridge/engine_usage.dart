@@ -172,51 +172,6 @@ class TurnUsageSummary {
     outputChunks: totalOutputChunks,
     requestId: base.requestId,
   );
-
-  static TurnUsageSummary? aggregate(List<NodeUsageMeta> requests) {
-    if (requests.isEmpty) return null;
-    var input = 0, output = 0, cached = 0, cacheWrite = 0, reasoning = 0;
-    var cost = 0, elapsed = 0, decodeMs = 0, decodeTokens = 0, chunks = 0;
-    var firstTok = 0, firstVis = 0;
-    var allKnown = true, anyEst = false, allNet = true;
-    for (final m in requests) {
-      input += m.inputTokens;
-      output += m.generatedOutputTokens > 0
-          ? m.generatedOutputTokens
-          : m.outputTokens;
-      cached += m.cachedInputTokens;
-      cacheWrite += m.cacheCreationInputTokens;
-      reasoning += m.reasoningTokens;
-      cost += m.costMicros;
-      allKnown &= m.costKnown;
-      anyEst |= m.usageEstimated;
-      elapsed += m.elapsedMs;
-      decodeMs += m.decodeMs;
-      decodeTokens += m.decodeTokens;
-      allNet &= m.decodeTokensNet;
-      chunks += m.outputChunks;
-      if (firstTok == 0 && m.firstTokenMs > 0) firstTok = m.firstTokenMs;
-      if (firstVis == 0 && m.firstVisibleMs > 0) firstVis = m.firstVisibleMs;
-    }
-    return TurnUsageSummary(
-      requestCount: requests.length,
-      totalInputTokens: input,
-      totalOutputTokens: output,
-      totalCachedInputTokens: cached,
-      totalCacheCreationInputTokens: cacheWrite,
-      totalReasoningTokens: reasoning,
-      totalCostMicros: cost,
-      allCostsKnown: allKnown,
-      anyEstimated: anyEst,
-      totalElapsedMs: elapsed,
-      totalDecodeMs: decodeMs,
-      totalDecodeTokens: decodeTokens,
-      totalDecodeTokensNet: allNet,
-      totalOutputChunks: chunks,
-      firstTokenMs: firstTok,
-      firstVisibleMs: firstVis,
-    );
-  }
 }
 
 /// One settled spend bucket grouped by model, provider, or spend purpose.

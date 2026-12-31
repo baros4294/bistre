@@ -57,9 +57,6 @@ abstract class _VoiceControllerBase {
     if (!_ses.disposed) _folio.hostHandoffController.syncAndroidVoiceService();
   }
 
-  @visibleForTesting
-  void pushVoiceAmplitudeForTest(double raw) => _med.pushVoiceAmplitude(raw);
-
   void _showMicUnavailable([String? detail]) => _folio.showToast(
     L10nKey.voiceDictateMicUnavailable,
     detail: detail,

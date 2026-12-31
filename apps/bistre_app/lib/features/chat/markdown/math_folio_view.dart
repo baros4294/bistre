@@ -49,14 +49,6 @@ class MathFolioView extends StatelessWidget {
     BistreLocalizationController l10n,
   ) => serializeMathAstToSpoken(parseMathNodes(tex.trim()), l10n);
 
-  @visibleForTesting
-  static int debugCountAstNodes(String latex) =>
-      countMathAstNodes(parseMathNodes(latex.trim()));
-
-  @visibleForTesting
-  static int debugCountMatrixCells(String latex) =>
-      countMathMatrixCells(parseMathNodes(latex.trim()));
-
   @override
   Widget build(BuildContext context) {
     unawaited(LazyFontGate.math.ensureLoaded());

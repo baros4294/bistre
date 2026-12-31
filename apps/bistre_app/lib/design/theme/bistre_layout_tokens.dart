@@ -59,13 +59,6 @@ class BistreSpacing {
       ? sidebarExpandedWidth
       : sidebarWidth;
 
-  /// Clamps a breakout rail (prose `720`, code `800`, split compare `960`) inside [viewportWidth].
-  static double railWidthFor(
-    double viewportWidth, {
-    double maxWidth = readingWidthDefault,
-    double horizontalGutter = 48.0,
-  }) => math.min(maxWidth, math.max(0.0, viewportWidth - horizontalGutter));
-
   static EdgeInsetsDirectional sym(double h, [double v = 0]) =>
       EdgeInsetsDirectional.symmetric(horizontal: h, vertical: v);
   static EdgeInsetsDirectional symV(double v) =>

@@ -7,7 +7,6 @@ import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/shell/screen/shell_overlay_host.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -214,10 +213,9 @@ void main() {
             ),
             ValueListenableBuilder<bool>(
               valueListenable: surfaceVisible,
-              builder: (_, vis, _) => ShellSurfaceTransition(
+              builder: (_, vis, _) => FolioPresence(
                 visible: vis,
                 onExitComplete: () {},
-                reduceMotionOverride: false,
                 child: _InitCounter(onInit: () => surfaceInits++),
               ),
             ),

@@ -10,7 +10,7 @@ import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/controls/bistre_scrollbar.dart';
 import '../../../design/controls/bistre_search_field.dart';
 import '../../../design/controls/press_feedback.dart';
-import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/layout/bistre_searchable_ledger.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';

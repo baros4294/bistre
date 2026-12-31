@@ -397,26 +397,10 @@ class BistreMotion {
       ? Duration.zero
       : base;
 
-  static Duration pressDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) => press;
-  static Duration hoverDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) => duration(context, hover, reduceMotionOverride: reduceMotionOverride);
   static Duration microDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
   }) => duration(context, hover, reduceMotionOverride: reduceMotionOverride);
-  static Duration closeDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) => duration(context, close, reduceMotionOverride: reduceMotionOverride);
-  static Duration leaveDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) => duration(context, close, reduceMotionOverride: reduceMotionOverride);
   static Duration openDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
@@ -430,15 +414,6 @@ class BistreMotion {
     bool reduceMotionOverride = false,
   }) =>
       duration(context, accordion, reduceMotionOverride: reduceMotionOverride);
-  static Duration travellingDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) =>
-      duration(context, accordion, reduceMotionOverride: reduceMotionOverride);
-  static Duration sidebarDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) => duration(context, sidebar, reduceMotionOverride: reduceMotionOverride);
   static Duration panelDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,

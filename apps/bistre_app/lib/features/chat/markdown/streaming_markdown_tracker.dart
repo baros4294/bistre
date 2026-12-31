@@ -24,7 +24,6 @@ final class StreamingMarkdownTracker {
   int _lastLength = 0;
   String _prefixAnchor = '';
   int _sentOffset = 0;
-  int _committedOffset = 0;
   int _committedCount = 0;
   int? _handle;
   TextDirection? _contentDir;
@@ -52,7 +51,6 @@ final class StreamingMarkdownTracker {
   List<DisplayBlock> get blocks => _blocks;
   int get committedCount => _committedCount;
   TextDirection? get contentDir => _contentDir;
-  int get committedOffset => _committedOffset;
   bool get isEmpty => _blocks.isEmpty;
   bool get lastSyncChanged => _lastSyncChanged;
   int get firstMutatedIndex => _firstMutatedIndex;
@@ -63,7 +61,6 @@ final class StreamingMarkdownTracker {
     _lastLength = 0;
     _prefixAnchor = '';
     _sentOffset = 0;
-    _committedOffset = 0;
     _committedCount = 0;
     _contentDir = null;
     _lastSyncChanged = false;
@@ -197,7 +194,6 @@ final class StreamingMarkdownTracker {
     }
     _committedCount = frameDelta.committedCount.clamp(0, _blocks.length);
     if (_committedCount != prevCommitted) changed = true;
-    _committedOffset = frameDelta.committedUtf16Offset;
     _lastSyncChanged = changed;
     _firstMutatedIndex = firstMut;
     debugLastTailSliceLength = frameDelta.tailSliceLen;

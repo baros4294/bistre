@@ -22,10 +22,6 @@ import 'subagent_transcript_step.dart';
 
 export 'subagent_transcript_step.dart';
 
-/// Localizes an optional diagnostic key or raw error message, returning `''` when absent.
-String localizeSubagentErrorKey(BistreLocalizationController l, String? key) =>
-    key != null && key.isNotEmpty ? l.tRawKey(key) : '';
-
 /// Header bar for [SubagentLiveDrawer]: title, Stop/Continue, Close,
 /// live status, parent -> child handoff hierarchy, and tabular telemetry.
 Widget buildSubagentDrawerHeader(

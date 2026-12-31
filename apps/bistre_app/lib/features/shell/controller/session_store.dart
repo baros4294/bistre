@@ -8,7 +8,6 @@ import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_models.dart';
 import 'live_turn_notifier.dart';
 import 'stores/session_diagnostics_mixin.dart';
-import 'stores/session_run_helpers.dart';
 import 'stores/session_run_projection_mixin.dart';
 import 'ui_display_prefs.dart';
 
@@ -116,11 +115,6 @@ class SessionStore extends ChangeNotifier
     threadId: event.threadId,
     runId: event.runId,
   );
-
-  static List<EngineAgentRun> mergeActiveAndRecentRuns(
-    List<EngineAgentRun> active,
-    List<EngineAgentRun> recent,
-  ) => mergeAgentRuns(active, recent);
 
   static Future<EngineBootSnapshot> loadBootPayload({
     required BistreEngineGateway gateway,

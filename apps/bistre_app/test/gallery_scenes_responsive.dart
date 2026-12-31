@@ -4,11 +4,13 @@ library;
 
 import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
+import 'package:bistre_app/features/settings/providers/local_stt_settings_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'gallery_scenes_settings.dart' show seedMcpGalleryServers;
+import 'gallery_scenes_settings.dart'
+    show seedGalleryLocalSttStatus, seedMcpGalleryServers;
 import 'gallery_scenes_surfaces.dart' show seedGallerySearchHits;
 import 'gallery_sheets.dart' show seedMultiKeyProvider;
 import 'support/gallery_gateway.dart';
@@ -159,6 +161,20 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
       await s.ctrl.libraryController.ensureLibraryLoaded();
       s.ctrl.openSettingsAt(SettingsTab.agent, sectionKey: 'mcp');
       await s.tester.pumpAndSettle();
+    },
+  );
+  await g.shoot(
+    'rtl-settings-default-models-stt-ar',
+    locale: 'ar',
+    fixtures: seedGalleryLocalSttStatus,
+    prepare: (s) async {
+      s.ctrl.openSettings(SettingsTab.defaultModels);
+      await s.tester.pumpAndSettle();
+      final stt = find.byType(LocalSttSettingsSection);
+      if (stt.evaluate().isNotEmpty) {
+        await s.tester.ensureVisible(stt.first);
+        await s.tester.pumpAndSettle();
+      }
     },
   );
 }

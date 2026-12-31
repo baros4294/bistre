@@ -153,11 +153,6 @@ class PastedFileStaging {
   static Future<void> wipeOwner(Object owner, {String? dataDir}) =>
       _byOwner[owner]?.wipeAll(dataDir: dataDir) ?? Future<void>.value();
 
-  /// Waits for any queued async unlink/wipe tasks for [owner] to complete on disk.
-  @visibleForTesting
-  static Future<void> flushOwnerForTesting(Object owner) =>
-      _byOwner[owner]?.flushPendingCleanup() ?? Future<void>.value();
-
   /// Waits for any queued async unlink/wipe tasks on this staging instance to finish.
   @visibleForTesting
   Future<void> flushPendingCleanup() => _cleanupQueue;
@@ -175,14 +170,6 @@ class PastedFileStaging {
     final clean = _normalizeDataDir(dataDir);
     if (clean != null) _dataDir = clean;
   }
-
-  /// Currently tracked staged file paths managed by this instance.
-  Set<String> get trackedPaths => Set<String>.unmodifiable(_trackedPaths);
-
-  /// Active staging directory path once created, or `null` before first stage / after wipe.
-  String? get stageDirPath => _stageDirPath;
-
-  bool isStagedPath(String path) => _trackedPaths.contains(path);
 
   /// Releases the pending-attach guard once [path] has been added to composer attachments.
   void markAttached(String path) => _pendingAttach.remove(path);

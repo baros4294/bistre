@@ -122,17 +122,6 @@ abstract final class BistreContrast {
     return isDark ? pair.$2 : pair.$1;
   }
 
-  /// Linear RGB blend of opaque [a] toward [b] by [t] in `0.0..1.0`.
-  static int lerpArgb(int a, int b, double t) {
-    final ct = t.clamp(0.0, 1.0);
-    int ch(int shift) =>
-        (((a >> shift) & 0xFF) +
-                (((b >> shift) & 0xFF) - ((a >> shift) & 0xFF)) * ct)
-            .round()
-            .clamp(0, 255);
-    return (0xFF << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
-  }
-
   /// Picks high-contrast ink for filled accent controls (`>= minRatio`).
   /// Prefers warm off-white or dark brown ink and falls back to pure white or black only if needed.
   static int bestOnFill(int bgArgb, {double minRatio = 4.5}) {

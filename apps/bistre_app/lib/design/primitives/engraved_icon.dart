@@ -52,10 +52,6 @@ class EngravedIcon extends StatefulWidget {
   /// Releases cached vector pictures (called on idle or OS memory pressure).
   static void clearPictureCache() => clearEngravedVectorPictureCache();
 
-  /// Returns a previously loaded `.vec` [PictureInfo] synchronously if cached.
-  static PictureInfo? cachedPicture(String assetPath) =>
-      _EngravedIconState._pictureCache.peek(assetPath);
-
   /// Loads and caches a `.vec` [PictureInfo] for direct `RenderBox` canvas painting.
   static Future<PictureInfo?> loadPicture(
     String assetPath, [
@@ -65,41 +61,6 @@ class EngravedIcon extends StatefulWidget {
   /// Waits for any currently in-flight `.vec` asset decodes to complete.
   static Future<void> waitForPendingLoads() =>
       _EngravedIconState.waitForPendingLoads();
-
-  /// Paints a loaded `.vec` [PictureInfo] directly into [rect].
-  static void paintPicture(
-    Canvas canvas,
-    Rect rect, {
-    required String assetPath,
-    required PictureInfo pictureInfo,
-    required double devicePixelRatio,
-    Color? color,
-    bool flipX = false,
-  }) {
-    if (!rect.isFinite || rect.isEmpty) return;
-    canvas.save();
-    if (flipX) {
-      canvas
-        ..translate(rect.right, rect.top)
-        ..scale(-1.0, 1.0);
-    } else {
-      canvas.translate(rect.left, rect.top);
-    }
-    _paintVectorPicture(
-      canvas,
-      rect.size,
-      assetPath: assetPath,
-      pictureInfo: pictureInfo,
-      pictureGeneration: _EngravedIconState._pictureGeneration,
-      devicePixelRatio: devicePixelRatio,
-      color: color,
-    );
-    canvas.restore();
-  }
-
-  @visibleForTesting
-  static int get pictureCacheLengthForTest =>
-      _EngravedIconState.pictureCacheLength;
 
   @override
   State<EngravedIcon> createState() => _EngravedIconState();
@@ -148,8 +109,6 @@ class _EngravedIconState extends State<EngravedIcon> {
   static void _evictUnmountedPictures() {
     _pictureCache.removeWhere((path) => (_mountedPathCounts[path] ?? 0) <= 0);
   }
-
-  static int get pictureCacheLength => _pictureCache.length;
 
   static void _runWhenIdle(VoidCallback action) {
     if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {

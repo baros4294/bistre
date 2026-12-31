@@ -68,9 +68,6 @@ class DictationVadSegmenter {
   int _lastSpeechChunkIndex = -1;
   bool _inSpeech = false;
 
-  /// Whether the active tail buffer currently holds enough speech to transcribe.
-  bool get hasPendingSpeech => _inSpeech && _speechBytes >= minSpeechBytes;
-
   /// Clears all buffered audio without emitting a segment.
   void reset() {
     _preRoll.clear();

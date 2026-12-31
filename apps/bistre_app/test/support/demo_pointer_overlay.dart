@@ -339,30 +339,6 @@ class DemoPointerController extends ChangeNotifier {
     }
   }
 
-  /// Moves to [target], transitions to [hoverVariant], clicks, and optionally restores [DemoPointerVariant.arrow].
-  Future<void> moveAndClick(
-    Offset target, {
-    int moveFrames = 24,
-    int downFrames = 5,
-    int settleFrames = 14,
-    DemoPointerVariant hoverVariant = DemoPointerVariant.hand,
-    bool restoreArrow = true,
-    Color? ringColor,
-    DemoFrameCallback? onFrame,
-  }) async {
-    await moveTo(target, frames: moveFrames, onFrame: onFrame);
-    setVariant(hoverVariant);
-    await click(
-      downFrames: downFrames,
-      settleFrames: settleFrames,
-      ringColor: ringColor,
-      onFrame: onFrame,
-    );
-    if (restoreArrow) {
-      setVariant(DemoPointerVariant.arrow);
-    }
-  }
-
   /// Performs a mobile tap (touch-down compression + hold + crisp micro-pulse release).
   Future<void> tap(
     Offset at, {

@@ -153,30 +153,6 @@ class BistreLocalizationController extends ChangeNotifier {
     }
   }
 
-  /// Switches locale and awaits lazy decompression when a non-English asset is needed.
-  Future<void> setLocaleAndLoad(String locale) {
-    if (_disposed) return Future<void>.value();
-    final norm = normalizeLocaleCode(locale);
-    setLocale(norm);
-    if (_catalogs.containsKey(norm) || !kLazyLocaleAssets.contains(norm)) {
-      return Future<void>.value();
-    }
-    return _hydrateLocale(norm);
-  }
-
-  /// Hydrates [desiredLocale] (and English fallback) if not yet loaded in memory.
-  Future<void> ensureDesiredLocaleLoaded() {
-    final loads = <Future<void>>[
-      if (!_catalogs.containsKey('en') && kLazyLocaleAssets.contains('en'))
-        _hydrateLocale('en'),
-      if (_desiredLocale != 'en' &&
-          !_catalogs.containsKey(_desiredLocale) &&
-          kLazyLocaleAssets.contains(_desiredLocale))
-        _hydrateLocale(_desiredLocale),
-    ];
-    return loads.isEmpty ? Future<void>.value() : Future.wait(loads);
-  }
-
   Future<void> _hydrateLocale(String norm) =>
       _inFlightLoads[norm] ??= _runHydrate(norm);
 

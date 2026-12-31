@@ -44,7 +44,7 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
       open: _openFilterMenu == id,
       reduceMotionOverride: _ctrl.reduceMotionOverride,
       childBuilder: (_) => BistreSpacing.only(t: 6).pad(
-        VerticalFuzzyPicker<(String, String, int)>(
+        BistreSearchableLedger<(String, String, int)>(
           searchFieldKey: ValueKey('model_picker_${id}_search'),
           items: buildItems(),
           maxHeight: 140,

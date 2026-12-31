@@ -2,8 +2,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/layout/content_direction.dart';
-import '../../../design/layout/fuzzy_search.dart'
-    show fuzzyMatchHighlightColors;
 import '../../../design/layout/search_highlight_spans.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';

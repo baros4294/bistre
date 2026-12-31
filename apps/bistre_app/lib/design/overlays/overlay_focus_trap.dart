@@ -250,9 +250,6 @@ abstract final class AnchoredPopoverRegistry {
     _stack.remove(onDismiss);
   }
 
-  /// Whether at least one anchored popover is currently open.
-  static bool get hasOpen => _stack.isNotEmpty;
-
   /// Dismisses any active hover hint or the topmost open popover and returns `true`.
   static bool dismissTop() {
     if (HoverHint.dismissActive()) return true;

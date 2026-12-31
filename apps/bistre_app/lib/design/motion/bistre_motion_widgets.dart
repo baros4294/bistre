@@ -371,7 +371,6 @@ class FolioSwitchTransition extends StatefulWidget {
     required this.transitionKey,
     required this.child,
     this.beginOffset = const Offset(0, 0.012),
-    this.beginOpacity,
     this.duration,
     this.reduceMotionOverride = false,
   });
@@ -379,10 +378,6 @@ class FolioSwitchTransition extends StatefulWidget {
   final Object? transitionKey;
   final Widget child;
   final Offset beginOffset;
-
-  /// Retained for API compatibility; single-child transitions hold `1.0` opacity
-  /// to prevent single-layer canvas flash blinks.
-  final double? beginOpacity;
   final Duration? duration;
   final bool reduceMotionOverride;
 

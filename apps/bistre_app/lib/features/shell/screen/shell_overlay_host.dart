@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/theme/bistre_theme.dart';
 
 /// Retains a shell overlay payload [T] through its critically damped exit
@@ -113,34 +112,5 @@ class PaletteOverlayHost extends StatelessWidget {
     resolvePayload: () => isOpen() ? true : null,
     reduceMotionOverride: reduceMotionOverride,
     builder: (_, visible, onExitComplete) => builder(visible, onExitComplete),
-  );
-}
-
-/// Critically damped GPU-composited open/close transition (`140 ms` in / `100 ms`
-/// out, `0 ms` snap under reduced motion) delegated to [FolioPresence].
-class ShellSurfaceTransition extends StatelessWidget {
-  const ShellSurfaceTransition({
-    super.key,
-    required this.visible,
-    required this.onExitComplete,
-    required this.reduceMotionOverride,
-    required this.child,
-    this.animateEntrance = true,
-    this.beginOffset = const Offset(0, 0.015),
-  });
-
-  final bool visible, reduceMotionOverride, animateEntrance;
-  final VoidCallback onExitComplete;
-  final Offset beginOffset;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => FolioPresence(
-    visible: visible,
-    animateEntrance: animateEntrance,
-    beginOffset: beginOffset,
-    reduceMotionOverride: reduceMotionOverride,
-    onExitComplete: onExitComplete,
-    child: child,
   );
 }

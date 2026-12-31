@@ -196,9 +196,6 @@ abstract final class CalmChime {
     _ => NotificationCue.complete,
   };
 
-  /// Duration in milliseconds of the synthesized clip for [cue].
-  static int durationMsFor(NotificationCue cue) => _specs[cue]!.durationMs;
-
   /// Returns the cached 16-bit mono PCM WAV bytes for [cue].
   static Uint8List wavBytes([NotificationCue cue = NotificationCue.complete]) {
     if (_cache.get(cue) case final cached?) return cached;

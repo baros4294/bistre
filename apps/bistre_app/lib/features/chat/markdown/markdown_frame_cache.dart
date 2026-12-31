@@ -19,18 +19,8 @@ abstract final class MarkdownFrameCache {
         maxEntries: kMaxCacheEntries,
         maxBytes: kMaxCacheBytes,
       );
-  static int _ffiProjectionCount = 0;
 
-  static int get debugEntries => _frameCache.length;
-
-  static int get debugBytes => _frameCache.currentBytes;
-
-  static int get debugFfiProjectionCount => _ffiProjectionCount;
-
-  static void clear() {
-    _frameCache.clear();
-    _ffiProjectionCount = 0;
-  }
+  static void clear() => _frameCache.clear();
 
   /// Hydrates the cache from pre-projected `DisplayFrame` binary payloads
   /// attached to [projection] rows so the first ready frame performs zero
@@ -61,7 +51,6 @@ abstract final class MarkdownFrameCache {
       final cached = _frameCache.get(source);
       if (cached != null) return cached;
     }
-    _ffiProjectionCount++;
     final frame = projectDisplayFrame(source);
     if (cacheResult && source.length <= _kMaxCacheableSourceChars) {
       _insert(source, frame);
@@ -181,8 +170,6 @@ abstract final class MarkdownTableColumnCache {
         maxEntries: _kMaxCacheEntries,
         maxBytes: _kMaxCacheBytes,
       );
-
-  static int get debugEntries => _cache.length;
 
   static void clear() => _cache.clear();
 

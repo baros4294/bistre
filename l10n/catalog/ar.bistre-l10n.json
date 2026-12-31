@@ -3425,22 +3425,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.table.dimensions": {
-      "message": "{rows, plural, zero{0 صفوف} one{صف واحد} two{صفان} few{{rows} صفوف} many{{rows} صفًا} other{{rows} صف}} × {cols, plural, zero{0 أعمدة} one{عمود واحد} two{عمودان} few{{cols} أعمدة} many{{cols} عمودًا} other{{cols} عمود}}",
-      "context": "Rendered Markdown table header dimensions metadata showing row and column counts",
-      "tone": "diagnostic",
-      "max_chars": 48,
-      "placeholders": {
-        "rows": {
-          "type": "int",
-          "example": "3"
-        },
-        "cols": {
-          "type": "int",
-          "example": "4"
-        }
-      }
-    },
     "chat.thinking.custom_apply": {
       "message": "تطبيق",
       "context": "Button applying a custom thinking effort or budget",
@@ -4750,18 +4734,6 @@
       "tone": "concise_action",
       "max_chars": 20,
       "placeholders": {}
-    },
-    "memory.saved_count": {
-      "message": "{count, plural, zero{0 ذكريات محفوظة} one{ذكرى واحدة محفوظة} two{ذكريان محفوظتان} few{{count} ذكريات محفوظة} many{{count} ذكرى محفوظة} other{{count} ذكرى محفوظة}}",
-      "context": "Header count showing how many memories are saved",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
     },
     "memory.title": {
       "message": "الذاكرة المحفوظة",
@@ -8126,13 +8098,6 @@
       "context": "Settings > Default models > Offline speech to text: highest accuracy model tier",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.summary_heading": {
-      "message": "اختصار المحادثة",
-      "context": "Summary/compaction model section heading",
-      "tone": "calm_editorial",
-      "max_chars": 30,
       "placeholders": {}
     },
     "settings.default_models.system_voice": {
@@ -11827,91 +11792,11 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "subagent.conflict.apply": {
-      "message": "تطبيق التغييرات",
-      "context": "Button to apply a subagent worktree patch",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.conflict.apply_failed": {
-      "message": "تعذر تطبيق التغييرات بسلاسة",
-      "context": "Status note shown in conflict sheet when applying a preserved worktree fails",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "subagent.conflict.continue_resolve": {
-      "message": "متابعة لحل التعارض",
-      "context": "Button to continue the subagent so it resolves the merge conflict",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "subagent.conflict.discard": {
-      "message": "تجاهل التغييرات",
-      "context": "Button to discard a conflicted worktree and clean up stale worktrees",
-      "tone": "concise_action",
-      "max_chars": 26,
-      "placeholders": {}
-    },
-    "subagent.conflict.discard_confirm": {
-      "message": "اضغط مجددًا للتجاهل",
-      "context": "Armed second-press confirmation label for discarding a conflicted subagent worktree",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "subagent.conflict.files_changed": {
-      "message": "الملفات المتغيرة ({count})",
-      "context": "Header showing number of files changed in a subagent worktree",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
     "subagent.conflict.no_diff": {
       "message": "لا يوجد فرق موحد متاح.",
       "context": "Fallback message when a worktree conflict has no unified diff text",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "subagent.conflict.open": {
-      "message": "مراجعة التعارض",
-      "context": "Button to open the 3-way diff and conflict preview sheet",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.conflict.test_status": {
-      "message": "الفحوصات: {status}",
-      "context": "Label showing verification check status for a subagent worktree",
-      "tone": "diagnostic",
-      "max_chars": 40,
-      "placeholders": {
-        "status": {
-          "type": "string",
-          "example": "passed"
-        }
-      }
-    },
-    "subagent.conflict.title": {
-      "message": "مراجعة التغييرات المتعارضة",
-      "context": "Title of the 3-way diff and worktree conflict preview sheet",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "subagent.conflict.worktree_path": {
-      "message": "المجلد",
-      "context": "Label for the isolated worktree path in the conflict preview sheet",
-      "tone": "calm_editorial",
-      "max_chars": 32,
       "placeholders": {}
     },
     "subagent.control.continued": {
@@ -12094,20 +11979,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "subagent.review.open": {
-      "message": "مراجعة الفرق",
-      "context": "Button label to open the worktree review sheet for a ReviewPending subagent",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.review.title": {
-      "message": "مراجعة تغييرات المساعد",
-      "context": "Title of the worktree review sheet when previewing clean pending subagent changes",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "subagent.status.awaiting_approval": {
       "message": "بانتظار الموافقة",
       "context": "Subagent lifecycle status: waiting for user tool approval",
@@ -12162,27 +12033,6 @@
       "context": "Subagent lifecycle status: paused or stopped",
       "tone": "calm_editorial",
       "max_chars": 20,
-      "placeholders": {}
-    },
-    "subagent.stop_reason.daemon_restart": {
-      "message": "توقف بسبب إعادة التشغيل",
-      "context": "Subagent stop reason label when interrupted by an app or daemon restart",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "subagent.stop_reason.unknown": {
-      "message": "يحتاج إلى مراجعة",
-      "context": "Fallback check status label when a subagent stop reason is unrecognized",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.stop_reason.worktree_discarded": {
-      "message": "تم تجاهل التغييرات",
-      "context": "Subagent stop reason label when a preserved worktree was discarded",
-      "tone": "calm_editorial",
-      "max_chars": 36,
       "placeholders": {}
     },
     "subagent.strip.header": {
@@ -12426,20 +12276,6 @@
       "max_chars": 44,
       "placeholders": {}
     },
-    "toast.goal_cleared": {
-      "message": "مُسح الهدف",
-      "context": "Toast after the chat goal was removed",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "toast.goal_set": {
-      "message": "عُيّن الهدف",
-      "context": "Toast after /goal set the chat goal",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "toast.image_attach_failed": {
       "message": "تعذّر إرفاق تلك الصورة.",
       "context": "Error toast when staging a keyboard-inserted image on disk fails",
@@ -12499,13 +12335,6 @@
       "context": "Toast after a message was left out of the context",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.messages_cleared": {
-      "message": "مُسحت الرسائل",
-      "context": "Toast after every message of the chat was deleted",
-      "tone": "calm_editorial",
-      "max_chars": 36,
       "placeholders": {}
     },
     "toast.node_deleted": {
@@ -12652,13 +12481,6 @@
       "context": "Toast confirmation after restoring archived chats",
       "tone": "calm_editorial",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "toast.undo": {
-      "message": "تراجع",
-      "context": "Action button on the toast shown after deleting a chat",
-      "tone": "concise_action",
-      "max_chars": 16,
       "placeholders": {}
     },
     "toast.unpinned": {

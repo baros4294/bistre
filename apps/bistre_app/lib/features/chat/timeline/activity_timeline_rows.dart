@@ -14,7 +14,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../subagents/subagent_overlay_coordinator.dart'
-    show SubagentActionsScope, SubagentRowActions, buildSubagentInspectButtons;
+    show SubagentActionsScope, buildSubagentInspectButton;
 import 'activity_timeline_helpers.dart';
 import 'inline_sources_drawer.dart' show ActivityRowTap;
 import 'tool_approval_controls.dart';
@@ -47,7 +47,7 @@ class ToolTimelineRow extends StatefulWidget {
     this.onStop,
     this.onRewindCheckpoint,
     this.onOpenLink,
-    this.subagentActions,
+    this.onInspectSubagent,
   });
 
   final ToolActivityEntry entry;
@@ -58,7 +58,7 @@ class ToolTimelineRow extends StatefulWidget {
       onDeny,
       onStop;
   final ValueChanged<String>? onRewindCheckpoint, onOpenLink;
-  final SubagentRowActions? subagentActions;
+  final VoidCallback? onInspectSubagent;
 
   @override
   State<ToolTimelineRow> createState() => ToolTimelineRowState();
@@ -265,14 +265,10 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             max: true,
           ),
         ).exp,
-        if (widget.subagentActions ??
-                SubagentActionsScope.actionsFor(context, e)
-            case final actions?)
-          ...buildSubagentInspectButtons(
-            l10n,
-            actions.onInspect,
-            onReviewConflict: actions.onReviewConflict,
-          ),
+        if (widget.onInspectSubagent ??
+                SubagentActionsScope.inspectFor(context, e)
+            case final onInspect?)
+          buildSubagentInspectButton(l10n, onInspect),
         if (e.checkpointId case final cpId?
             when widget.onRewindCheckpoint != null)
           EngravedButton(

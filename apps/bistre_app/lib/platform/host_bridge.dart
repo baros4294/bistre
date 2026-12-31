@@ -87,7 +87,6 @@ class BistreHostBridge {
   static final List<Future<void> Function(MethodCall call)> _extraHandlers = [];
   static final _micPcmListeners = <void Function(String)>{};
   static final _dictationPartialListeners = <void Function(String)>{};
-  static final _micErrorListeners = <void Function(String)>{};
   static final _filesDroppedListeners = <void Function(List<String>)>{};
   static final _mediaPlaybackFailedListeners = <VoidCallback>{};
   static double _lastMicInputLevel = 0.0;
@@ -230,19 +229,6 @@ class BistreHostBridge {
   static VoidCallback attachDictationPartialListener(
     void Function(String partialText) cb,
   ) => _attachListener(_dictationPartialListeners, cb);
-
-  static void detachDictationPartialListener([void Function(String)? cb]) =>
-      cb == null
-      ? _dictationPartialListeners.clear()
-      : _dictationPartialListeners.remove(cb);
-
-  static VoidCallback attachMicErrorListener(void Function(String error) cb) {
-    _micErrorListeners.add(cb);
-    return () => _micErrorListeners.remove(cb);
-  }
-
-  static void detachMicErrorListener([void Function(String)? cb]) =>
-      cb == null ? _micErrorListeners.clear() : _micErrorListeners.remove(cb);
 
   static Uint8List? _boundedBytes(Uint8List bytes) =>
       bytes.isEmpty || bytes.length > kMaxPastedImageBytes ? null : bytes;
@@ -473,11 +459,7 @@ class BistreHostBridge {
           }
         },
         onLevel: (level) => _lastMicInputLevel = level,
-        onError: (err) {
-          for (final listener in List.of(_micErrorListeners)) {
-            listener(err);
-          }
-        },
+        onError: (err) => _logNonFatal('mic_capture', err),
       );
     }
     return invokeBool('startMicCapture');

@@ -45,30 +45,6 @@ class RenderCodeBlockSurface extends RenderBox
   int debugLastPaintedCodeBands = 0;
   @visibleForTesting
   int debugLastPaintedGutterBands = 0;
-  @visibleForTesting
-  int get debugGutterBandLayoutCount => _gutter.layoutCount;
-  @visibleForTesting
-  int debugGutterBandCount() => _gutter.bands.length;
-  @visibleForTesting
-  int get debugPainterDisposeCount => _bandStore.painterDisposeCount;
-  @visibleForTesting
-  int debugBandCount() => _bandStore.bands.length;
-  @visibleForTesting
-  String debugActiveLineText() => _bandStore.activeLineText;
-  @visibleForTesting
-  int debugLineCount() => _bandStore.totalLineCount;
-  @visibleForTesting
-  double debugGutterWidth() => _gutter.width;
-  @visibleForTesting
-  double debugMaxScrollExtentX() => _hScroll.maxScrollExtentX;
-  @visibleForTesting
-  double debugScrollOffsetX() => _hScroll.scrollOffsetX;
-  @visibleForTesting
-  bool debugHasSelectionRegistrar() => _selection.registrar != null;
-  @visibleForTesting
-  bool debugWrapped() => _config.wrap;
-  @visibleForTesting
-  String debugPlainText() => _controller.resolveFullCode();
 
   @override
   bool get hasCodeContent => _bandStore.hasContent;

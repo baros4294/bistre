@@ -58,6 +58,10 @@ const String kDemoPrompt = 'Compare SQLite WAL checkpoint modes';
 
 const double _kBlankStddevThreshold = 4.0;
 const double _kMaxLoopWrapDiffMean = 1.0;
+const double _kMaxUiNearBlackFraction = 0.005;
+const double _kMinUiLumaDipRatio = 0.85;
+const double _kMinUiLumaDipDelta = 18.0;
+const int _kMaxUiFlashWindowFrames = 8;
 
 const Set<String> _kFastDigraphs = <String>{
   'th',
@@ -806,9 +810,11 @@ Future<void> runDemoShowcaseTest(
   final recorder = DemoRecorder(
     tester: tester,
     boundaryKey: GlobalKey(),
+    uiBoundaryKey: GlobalKey(),
     l10n: l10n,
     pointer: pointer,
     caption: caption,
+    resolveThemeId: () => ctrl.settings.theme,
     presetName: presetName,
     mp4OutputName: mp4OutputName,
     physicalSize: physicalSize,
@@ -822,7 +828,10 @@ Future<void> runDemoShowcaseTest(
       themeListenable: ctrl,
       resolveTheme: () => resolveDemoTheme(ctrl),
       compact: isMobile,
-      child: BistreApp(l10nController: l10n, folioController: ctrl),
+      child: RepaintBoundary(
+        key: recorder.uiBoundaryKey,
+        child: BistreApp(l10nController: l10n, folioController: ctrl),
+      ),
     );
     await tester.pumpWidget(
       RepaintBoundary(
@@ -1259,24 +1268,28 @@ class DemoRecorder {
   DemoRecorder({
     required this.tester,
     required this.boundaryKey,
+    required this.uiBoundaryKey,
     required this.l10n,
     required this.presetName,
     required this.mp4OutputName,
     required this.physicalSize,
     required this.devicePixelRatio,
     required this.writeDisk,
+    this.resolveThemeId,
     this.pointer,
     this.caption,
   }) : outDir = Directory('build/demo_mp4/$presetName');
 
   final WidgetTester tester;
   final GlobalKey boundaryKey;
+  final GlobalKey uiBoundaryKey;
   final BistreLocalizationController l10n;
   final String presetName;
   final String mp4OutputName;
   final Size physicalSize;
   final double devicePixelRatio;
   final bool writeDisk;
+  final String Function()? resolveThemeId;
   final DemoPointerController? pointer;
   final DemoCaptionController? caption;
   final Directory outDir;
@@ -1296,6 +1309,10 @@ class DemoRecorder {
   int? _midFrameIndex;
   bool _captureMidNext = false;
   double _minFrameStddev = double.infinity;
+  double _maxUiNearBlackFraction = 0.0;
+  double _minUiLuma = double.infinity;
+  final List<({int frame, double luma, String themeId})> _uiLumaTrace =
+      <({int frame, double luma, String themeId})>[];
   int _bufferedPipeFrames = 0;
 
   int get _width => physicalSize.width.round();
@@ -1476,6 +1493,7 @@ class DemoRecorder {
             'FAIL-CLOSED: detected blank source frame $idx (maxRgbStddev=${stddev.toStringAsFixed(2)} < $_kBlankStddevThreshold)',
           );
         }
+        await _auditRawUiBounds(idx);
 
         if (idx == 0) {
           _firstRgba = bytes;
@@ -1582,6 +1600,7 @@ class DemoRecorder {
           'FAIL-CLOSED: source loop_wrap_diff_mean=${loopDiff.toStringAsFixed(4)} >= $_kMaxLoopWrapDiffMean',
         );
       }
+      _verifyRawUiLumaContinuity();
 
       final payload = <String, Object?>{
         'preset': presetName,
@@ -1598,6 +1617,8 @@ class DemoRecorder {
         'min_frame_rgb_stddev': _minFrameStddev.isFinite
             ? _minFrameStddev
             : 0.0,
+        'max_ui_near_black_fraction': _maxUiNearBlackFraction,
+        'min_ui_luma': _minUiLuma.isFinite ? _minUiLuma : 0.0,
         'captions': captionSpans
             .map(
               (s) => <String, Object?>{
@@ -1623,6 +1644,65 @@ class DemoRecorder {
       proc.kill();
       await proc.exitCode;
     });
+  }
+
+  Future<void> _auditRawUiBounds(int idx) async {
+    final ctx = uiBoundaryKey.currentContext;
+    if (ctx == null) return;
+    final ro = ctx.findRenderObject()! as RenderRepaintBoundary;
+    final img = await ro.toImage(pixelRatio: 0.25);
+    try {
+      final raw = await img.toByteData();
+      if (raw == null) return;
+      final bytes = raw.buffer.asUint8List(
+        raw.offsetInBytes,
+        raw.lengthInBytes,
+      );
+      final stats = _computeRgbaFlashStats(bytes);
+      if (stats.nearBlackFraction > _maxUiNearBlackFraction) {
+        _maxUiNearBlackFraction = stats.nearBlackFraction;
+      }
+      if (stats.meanLuma < _minUiLuma) _minUiLuma = stats.meanLuma;
+      if (stats.nearBlackFraction > _kMaxUiNearBlackFraction) {
+        throw StateError(
+          'FAIL-CLOSED: raw UI black-pixel spike at frame $idx '
+          '(nearBlack=${stats.nearBlackFraction.toStringAsFixed(4)} > $_kMaxUiNearBlackFraction)',
+        );
+      }
+      _uiLumaTrace.add((
+        frame: idx,
+        luma: stats.meanLuma,
+        themeId: resolveThemeId?.call() ?? '',
+      ));
+    } finally {
+      img.dispose();
+    }
+  }
+
+  void _verifyRawUiLumaContinuity() {
+    final n = _uiLumaTrace.length;
+    for (var i = 1; i + 1 < n; i++) {
+      final before = _uiLumaTrace[i - 1];
+      final cur = _uiLumaTrace[i];
+      if (cur.themeId != before.themeId) continue;
+      if (cur.luma >= before.luma - _kMinUiLumaDipDelta) continue;
+      var minSample = cur;
+      final maxEnd = math.min(n - 1, i + _kMaxUiFlashWindowFrames);
+      for (var j = i + 1; j <= maxEnd; j++) {
+        final after = _uiLumaTrace[j];
+        if (after.themeId != before.themeId) break;
+        if (after.luma < minSample.luma) minSample = after;
+        final floor = math.min(before.luma, after.luma);
+        if (minSample.luma < floor * _kMinUiLumaDipRatio &&
+            floor - minSample.luma >= _kMinUiLumaDipDelta) {
+          throw StateError(
+            'FAIL-CLOSED: raw UI luminance dip at frame ${minSample.frame} '
+            '(luma=${minSample.luma.toStringAsFixed(1)} vs neighbors '
+            '${before.luma.toStringAsFixed(1)}/${after.luma.toStringAsFixed(1)})',
+          );
+        }
+      }
+    }
   }
 
   static Future<void> _writeAuditPngFromImage(ui.Image img, String path) async {
@@ -1680,6 +1760,24 @@ double _computeRgbaMaxStddev(Uint8List rgba) {
   final stdG = channelStd(sumG, sumG2);
   final stdB = channelStd(sumB, sumB2);
   return math.max(stdR, math.max(stdG, stdB));
+}
+
+({double nearBlackFraction, double meanLuma}) _computeRgbaFlashStats(
+  Uint8List rgba,
+) {
+  final pixelCount = rgba.length >> 2;
+  if (pixelCount == 0) return (nearBlackFraction: 1.0, meanLuma: 0.0);
+  var nearBlack = 0;
+  var lumaSum = 0.0;
+  for (var i = 0; i < rgba.length; i += 4) {
+    final r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+    if (r < 16 && g < 16 && b < 16) nearBlack++;
+    lumaSum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  return (
+    nearBlackFraction: nearBlack / pixelCount,
+    meanLuma: lumaSum / pixelCount,
+  );
 }
 
 /// Computes exact mean per-channel RGB absolute difference between two RGBA buffers.

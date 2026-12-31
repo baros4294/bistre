@@ -231,53 +231,59 @@ void main() {
     },
   );
 
-  testWidgets('Guard 22: mobile composer stays single-row across phone widths', (
-    tester,
-  ) async {
-    final phone = await ShellHarness.pump(
-      tester,
-      layout: ShellLayout.phone,
-      gateway: seedBranchedGateway(),
-    );
-    addTearDown(phone.dispose);
-
-    final controls = <Finder>[
-      find.byKey(const Key('composer_add_button')),
-      find.byKey(const Key('composer_model_switcher')),
-      find.byType(ContextGaugeRing),
-      find.byKey(const ValueKey('composer_send')),
-    ];
-
-    for (final size in const <Size>[Size(360, 780), Size(320, 640)]) {
-      configureTestView(tester, size);
-      await tester.pumpAndSettle();
-      expectHorizontalCenterAlignment(
+  testWidgets(
+    'Guard 22: mobile composer fits one row at 100%, clean 2-row at 200%',
+    (tester) async {
+      final phone = await ShellHarness.pump(
         tester,
-        controls,
-        reason:
-            'Mobile composer bar at ${size.width.toInt()} dp must fit one row',
+        layout: ShellLayout.phone,
+        gateway: seedBranchedGateway(),
       );
-    }
+      addTearDown(phone.dispose);
 
-    configureTestView(tester, const Size(390, 844), textScale: 2.0);
-    await tester.pumpAndSettle();
-    expectHorizontalCenterAlignment(
-      tester,
-      controls,
-      reason: 'Mobile composer bar at 390 dp / 200% text must fit one row',
-    );
+      final controls = <Finder>[
+        find.byKey(const Key('composer_add_button')),
+        find.byKey(const Key('composer_model_switcher')),
+        find.byType(ContextGaugeRing),
+        find.byKey(const ValueKey('composer_send')),
+      ];
 
-    configureTestView(tester, const Size(320, 640), textScale: 2.0);
-    await tester.pumpAndSettle();
-    final addRect = tester.getRect(controls[0]);
-    final gaugeRect = tester.getRect(controls[2]);
-    final sendRect = tester.getRect(controls[3]);
-    expect(gaugeRect.top, greaterThan(addRect.bottom - 2.0));
-    expect(
-      (gaugeRect.center.dy - sendRect.center.dy).abs(),
-      lessThanOrEqualTo(1.5),
-    );
-    expect((gaugeRect.left - addRect.left).abs(), lessThanOrEqualTo(2.0));
-    expect(tester.takeException(), isNull);
-  });
+      for (final size in const <Size>[Size(360, 780), Size(320, 640)]) {
+        configureTestView(tester, size);
+        await tester.pumpAndSettle();
+        expectHorizontalCenterAlignment(
+          tester,
+          controls,
+          reason:
+              'Mobile composer bar at ${size.width.toInt()} dp must fit one row',
+        );
+      }
+
+      for (final (size, minModelW) in const <(Size, double)>[
+        (Size(390, 844), 100.0),
+        (Size(320, 640), 72.0),
+      ]) {
+        configureTestView(tester, size, textScale: 2.0);
+        await tester.pumpAndSettle();
+        final addRect = tester.getRect(controls[0]);
+        final modelRect = tester.getRect(controls[1]);
+        final gaugeRect = tester.getRect(controls[2]);
+        final sendRect = tester.getRect(controls[3]);
+        expect(
+          (addRect.center.dy - modelRect.center.dy).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        expect(modelRect.left, greaterThanOrEqualTo(addRect.right - 0.5));
+        expect(modelRect.width, greaterThanOrEqualTo(minModelW));
+        expect(gaugeRect.top, greaterThan(addRect.bottom - 2.0));
+        expect(
+          (gaugeRect.center.dy - sendRect.center.dy).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        expect((gaugeRect.left - addRect.left).abs(), lessThanOrEqualTo(2.0));
+        expect(gaugeRect.right, lessThanOrEqualTo(sendRect.left + 0.5));
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

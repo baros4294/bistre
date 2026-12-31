@@ -123,14 +123,6 @@ abstract final class BistreFocusModality {
     }
   }
 
-  /// Called when keyboard traversal occurs to immediately reveal focus rings.
-  static void markKeyboard() {
-    ensureInitialized();
-    if (pointerSuppressed.value) {
-      pointerSuppressed.value = false;
-    }
-  }
-
   @visibleForTesting
   static void reset() {
     pointerSuppressed.value = false;

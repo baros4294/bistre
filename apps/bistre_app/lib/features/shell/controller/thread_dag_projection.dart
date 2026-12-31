@@ -72,10 +72,6 @@ class ThreadDagProjection {
   int get totalBranches => branches.length;
   bool get hasMultipleBranches => forkPoints.isNotEmpty || branches.length > 1;
 
-  ThreadDagBranch? get activeBranch => branches.isEmpty
-      ? null
-      : branches[activeBranchIndex.clamp(0, branches.length - 1)];
-
   String? get latestActiveForkParentKey {
     for (var i = forkPoints.length - 1; i >= 0; i--) {
       if (forkPoints[i].onActivePath) return forkPoints[i].parentKey;

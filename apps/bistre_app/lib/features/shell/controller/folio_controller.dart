@@ -167,9 +167,6 @@ class FolioController extends FolioControllerBase
   VoiceController get voiceController =>
       _lazy('voiceController', VoiceController.new);
 
-  @visibleForTesting
-  Set<String> get instantiatedControllers => _lazyControllers.keys.toSet();
-
   /// Parses user USD text (e.g. `"12.50"` or `"$0.75"`) into exact integer micro-USD (`<= 1e15`),
   /// rejecting negative, overflow, and ambiguous comma-decimal inputs.
   static int? parseUsdToMicros(String raw) {
@@ -201,8 +198,6 @@ class FolioController extends FolioControllerBase
   bool get installingUpdate => catalog.installingUpdate;
   String? get pendingUpdateVersion => catalog.pendingUpdateVersion;
   bool get showUpdateBanner => catalog.showUpdateBanner;
-  int get readyProviderCount =>
-      catalog.providers.where((p) => p.isReady).length;
   bool get hasConfiguredProvider => catalog.providers.any((p) => p.isReady);
   int get activeThreadSpendMicros =>
       threadStore.partialThreadSpendMicros ??

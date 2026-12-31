@@ -15,7 +15,6 @@ const int kMaxPreviewDecodePx = 2560;
 /// Minimum and maximum settled zoom factors for image inspection.
 const double kLightboxMinScale = 1.0;
 const double kLightboxMaxScale = 4.0;
-const double kLightboxZoomStep = 0.25;
 
 /// Imperative handle forwarding zoom/reset controls from [AttachmentViewerModal]
 /// to the stage's [BistreViewportZoomController].

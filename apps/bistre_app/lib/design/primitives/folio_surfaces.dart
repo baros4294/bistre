@@ -27,9 +27,6 @@ class BistreScaffoldBody extends StatelessWidget {
     return bounds;
   }
 
-  /// Global top `dy` of the nearest ancestor [BistreScaffoldBody], if laid out.
-  static double? topOf(BuildContext context) => boundsOf(context)?.top;
-
   @override
   Widget build(BuildContext context) => child;
 }

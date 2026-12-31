@@ -1,7 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
-
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
 import '../../../bridge/display_frame.dart'
     show
@@ -75,10 +73,6 @@ const String kThinkingRow = 'thinking';
 /// Effective width (logical px / text scale) from which wide layouts offer the Split diff toggle.
 const double kSplitDiffMinWidth = BistreBreakpoints.splitDiffMin;
 
-/// One side-by-side diff row: `left` is the old line (context or removal), `right` the new line
-/// (context or addition); file and hunk headers span both columns.
-typedef SplitDiffRow = ({String? left, String? right, bool header});
-
 DiffLineKind _fallbackKind(String line) {
   if (line.startsWith('@@')) return DiffLineKind.hunk;
   if (line.startsWith('+++') ||
@@ -126,12 +120,6 @@ DiffDisplayFrame projectDiffFrame(String diffText) {
   );
 }
 
-/// Pairs a unified diff into side-by-side rows via Rust's diff projector.
-List<SplitDiffRow> pairSplitDiffRows(String diffText) => <SplitDiffRow>[
-  for (final r in projectDiffFrame(diffText).splitRows)
-    (left: r.left, right: r.right, header: r.isHeader),
-];
-
 /// Formats the new-file line span from unified diff hunk headers (for example `L120-128`),
 /// or `null` when no hunk header is present.
 String? diffLineRangeLabel(String? diffText) =>
@@ -162,32 +150,13 @@ V _resolveMemo<V>(
   return value;
 }
 
-int _debugDiffParseCount = 0;
-int _debugArgsDecodeCount = 0;
-
-@visibleForTesting
-int get debugDiffParseCount => _debugDiffParseCount;
-
-@visibleForTesting
-int get debugArgsDecodeCount => _debugArgsDecodeCount;
-
-@visibleForTesting
-int get debugTimelineMemoEntries => _timelineMemo.length;
-
-@visibleForTesting
-int get debugTimelineMemoBytes => _timelineMemo.currentBytes;
-
 /// Clears bounded timeline JSON/diff memoization caches (called on OS memory pressure).
-void clearTimelineMemoCaches() {
-  _timelineMemo.clear();
-  _debugDiffParseCount = _debugArgsDecodeCount = 0;
-}
+void clearTimelineMemoCaches() => _timelineMemo.clear();
 
 /// Memoized JSON decode of tool call `argumentsJson` keyed by `(callId, payloadHash)`.
 Map<String, Object?> memoizedDecodeToolArgs(String callId, String raw) {
   if (raw.trim().isEmpty) return const <String, Object?>{};
   return _resolveMemo(0, callId, raw, (s) {
-    _debugArgsDecodeCount++;
     try {
       final v = jsonDecode(s);
       return v is Map<String, Object?> ? v : const <String, Object?>{};
@@ -203,10 +172,13 @@ V memoizedToolOutput<V>(String callId, String raw, V Function(String) parse) =>
 
 /// Memoized Rust-projected [DiffDisplayFrame] keyed by `(callId, payloadHash)`.
 DiffDisplayFrame memoizedDiffFrame(String callId, String diffText) =>
-    _resolveMemo(2, callId, diffText, (s) {
-      _debugDiffParseCount++;
-      return projectDiffFrame(s);
-    }, (frame) => frame.lines.length * 48 + frame.splitRows.length * 64);
+    _resolveMemo(
+      2,
+      callId,
+      diffText,
+      projectDiffFrame,
+      (frame) => frame.lines.length * 48 + frame.splitRows.length * 64,
+    );
 
 ({int added, int removed}) memoizedDiffLineCounts(
   String callId,

@@ -259,7 +259,10 @@ Widget buildPassageBranchPager(
     builder: (context) {
       final rtl = Directionality.of(context) == TextDirection.rtl;
       final touch = isTouchErgonomicsFor(context);
-      final btnDim = touch ? 32.0 : 24.0;
+      final tightScale =
+          MediaQuery.sizeOf(context).width < 360 && textScaleOf(context) >= 1.5;
+      final btnDim = tightScale ? 26.0 : (touch ? 32.0 : 24.0);
+      final rowGap = tightScale ? 2.0 : (touch ? 8.0 : 0.0);
       Widget navBtn(BistreUiIcon icon, L10nKey key, VoidCallback? onPressed) =>
           BistreIconButton(
             icon: icon,
@@ -291,14 +294,14 @@ Widget buildPassageBranchPager(
                 L10nKey.chatBranchPrev,
                 canPrev ? () => onDelta(-1) : null,
               ),
-              counter,
+              counter.flexible,
               navBtn(
                 BistreUiIcon.chevronEnd,
                 L10nKey.chatBranchNext,
                 canNext ? () => onDelta(1) : null,
               ),
               if (onToggleCompare != null) ...[
-                BistreSpacing.sym(2).pad(
+                BistreSpacing.sym(tightScale ? 1 : 2).pad(
                   ColoredBox(
                     color: hairline,
                     child: const SizedBox(width: 1, height: 14),
@@ -319,7 +322,7 @@ Widget buildPassageBranchPager(
                   onPressed: onToggleCompare,
                 ),
               ],
-            ], spacing: touch ? 8.0 : 0.0),
+            ], spacing: rowGap),
           ),
         ),
       );

@@ -4,8 +4,6 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
-
 part 'api_audio.dart';
 part 'api_entrypoints.dart';
 part 'api_ffi_types.dart';
@@ -23,18 +21,6 @@ class BistreNativeBridge {
 
   static bool get isInitialized => _instance != null;
   static bool get isRuntimeInitialized => _runtimeInitialized;
-
-  @visibleForTesting
-  static void resetForTesting() {
-    _instance?._streamScratch?.dispose();
-    _instance = null;
-    _probeFailed = false;
-    _runtimeInitialized = false;
-  }
-
-  @visibleForTesting
-  static int get debugStreamProjectorAllocCount =>
-      _instance?._streamScratch?.allocCount ?? 0;
 
   final DynamicLibrary _lib;
   final Map<String, Function> _symCache = <String, Function>{};

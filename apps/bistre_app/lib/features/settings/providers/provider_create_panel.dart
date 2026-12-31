@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/layout/bistre_searchable_ledger.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -15,8 +15,27 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart';
 import '../shared/settings_rows.dart';
-import 'provider_presets.dart';
 import 'provider_verify_helper.dart';
+
+/// Builds the searchable preset picker backed by core's canonical FFI catalog.
+Widget buildProviderPresetPicker(
+  BistreLocalizationController l10n,
+  List<EngineProviderPreset> presets, {
+  required String selectedDialect,
+  required String selectedIconSlug,
+  required ValueChanged<EngineProviderPreset> onSelected,
+}) => BistreSearchableLedger<EngineProviderPreset>(
+  items: presets,
+  maxHeight: 210,
+  searchFieldKey: const ValueKey('provider_preset_search'),
+  searchPlaceholder: l10n.t(L10nKey.settingsProvidersSearchPresets),
+  labelOf: (tpl) => tpl.name,
+  searchFieldsOf: (tpl) => <String>[tpl.name, tpl.dialect, tpl.iconSlug],
+  leadingOf: (tpl, _) => LabIcon(iconSlug: tpl.iconSlug, size: 18),
+  isSelected: (tpl) =>
+      selectedIconSlug == tpl.iconSlug && selectedDialect == tpl.dialect,
+  onSelected: onSelected,
+);
 
 /// Shared icon selector row for both creating and editing providers.
 class ProviderIconRow extends StatelessWidget {
@@ -49,7 +68,7 @@ class ProviderIconRow extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     Widget buildPicker() {
-      final picker = VerticalFuzzyPicker<LabIconEntry>(
+      final picker = BistreSearchableLedger<LabIconEntry>(
         searchFieldKey: searchFieldKey,
         items: LabIconCatalog.all,
         maxHeight: maxHeight,

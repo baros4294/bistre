@@ -45,12 +45,6 @@ int get debugPlainPreviewComputeCount => _plainPreviewComputeCount;
 /// Clears cached plain-text previews on idle or OS memory pressure.
 void clearPlainPreviewCache() => _plainPreviewCache.clear();
 
-@visibleForTesting
-void resetPlainPreviewCacheForTest() {
-  _plainPreviewCache.clear();
-  _plainPreviewComputeCount = 0;
-}
-
 /// Single-line plain-text summary of a Markdown message for tree and sidebar previews.
 String plainPreview(String markdown, {int maxChars = 108}) {
   final source = markdown.length > 4096

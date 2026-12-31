@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -106,25 +108,76 @@ void main() {
       expect(buttons, findsWidgets);
       var minVisualDim = double.infinity;
       var minHitDim = double.infinity;
+      final mobileTargets = <({Rect visual, Rect hit})>[];
       for (final elem in buttons.evaluate()) {
         final box = elem.renderObject as RenderBox?;
         if (box == null || !box.hasSize || box.size.isEmpty) continue;
+        final visual = box.localToGlobal(Offset.zero) & box.size;
+        if (visual.right <= 0 || visual.left >= 390) continue;
         final d = box.size.shortestSide;
         if (d < minVisualDim) minVisualDim = d;
         final expander = find.descendant(
           of: find.byElementPredicate((e) => identical(e, elem)),
           matching: find.byType(TapTargetExpander),
         );
+        var hit = visual;
         if (expander.evaluate().isNotEmpty) {
           final hitBox = expander.evaluate().first.renderObject as RenderBox?;
           if (hitBox != null && hitBox.hasSize) {
             final hd = hitBox.semanticBounds.shortestSide;
             if (hd < minHitDim) minHitDim = hd;
+            hit = hitBox.semanticBounds.shift(
+              hitBox.localToGlobal(Offset.zero),
+            );
           }
+        }
+        mobileTargets.add((visual: visual, hit: hit));
+      }
+      final rows = <List<({Rect visual, Rect hit})>>[];
+      for (final t in mobileTargets) {
+        final row = rows
+            .where(
+              (r) =>
+                  (r.first.visual.center.dy - t.visual.center.dy).abs() <= 20.0,
+            )
+            .firstOrNull;
+        row != null ? row.add(t) : rows.add([t]);
+      }
+      final overlapViolations = <String>[];
+      var minEffectiveTapWidth = double.infinity;
+      for (final row in rows) {
+        row.sort((a, b) => a.visual.center.dx.compareTo(b.visual.center.dx));
+        for (var i = 0; i < row.length; i++) {
+          final cur = row[i];
+          var effLeft = cur.hit.left;
+          var effRight = cur.hit.right;
+          if (i > 0) {
+            final prev = row[i - 1];
+            if (cur.visual.left < prev.visual.right - 0.5) {
+              overlapViolations.add(
+                'visual overlap ${prev.visual} vs ${cur.visual}',
+              );
+            }
+            effLeft = math.max(
+              effLeft,
+              (prev.visual.right + cur.visual.left) / 2,
+            );
+          }
+          if (i + 1 < row.length) {
+            final next = row[i + 1];
+            effRight = math.min(
+              effRight,
+              (cur.visual.right + next.visual.left) / 2,
+            );
+          }
+          final effW = effRight - effLeft;
+          if (effW < minEffectiveTapWidth) minEffectiveTapWidth = effW;
         }
       }
       expect(minVisualDim, greaterThanOrEqualTo(24.0));
       expect(minHitDim, greaterThanOrEqualTo(44.0));
+      expect(overlapViolations, isEmpty);
+      expect(minEffectiveTapWidth, greaterThanOrEqualTo(36.0));
     },
   );
 

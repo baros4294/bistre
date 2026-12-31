@@ -95,9 +95,6 @@ mixin InlineEditCardMixin<T extends StatefulWidget>
   TextEditingController get editCtrl => _editCtrl ??= TextEditingController();
   FocusNode get editFocus => _editFocus ??= FocusNode();
 
-  @visibleForTesting
-  bool get debugHasEditControllers => _editCtrl != null || _editFocus != null;
-
   @override
   bool get wantKeepAlive => editing;
 

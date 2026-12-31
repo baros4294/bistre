@@ -329,9 +329,6 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         }
       }
     }),
-    'clearThreadMessages' => g<void>(
-      () => gw.nodes.removeWhere((n) => n.threadId == c.arg(0)),
-    ),
     'sendAndStreamReply' ||
     'sendAndStreamReplyWithAttachments' ||
     'sendAndStreamReplyWithContext' => g(() => _send(gw, c)),

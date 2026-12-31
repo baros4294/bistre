@@ -226,22 +226,6 @@ L10nKey subagentEventTypeKey(String eventType) =>
       _ => L10nKey.subagentEventStep,
     };
 
-L10nKey? _tryStopReasonKey(String? raw) => switch (raw?.trim().toLowerCase()) {
-  null || '' => null,
-  'daemon_restart' => L10nKey.subagentStopReasonDaemonRestart,
-  'worktree_discarded' => L10nKey.subagentStopReasonWorktreeDiscarded,
-  final n =>
-    _tryControlKey(n) ??
-        switch (EngineRunStatus.tryParse(n)) {
-          final parsed? => subagentStatusKey(parsed),
-          null => null,
-        },
-};
-
-/// Maps a subagent stop reason or status to a localized [L10nKey].
-L10nKey subagentStopReasonKey(String? raw) =>
-    _tryStopReasonKey(raw) ?? L10nKey.subagentStopReasonUnknown;
-
 /// Resolves a caught error's diagnostic key through [L10nKey.tryFromKey].
 L10nKey subagentDiagKey(Object error) =>
     L10nKey.tryFromKey(FolioControllerBase.extractDiagKey(error).trim()) ??

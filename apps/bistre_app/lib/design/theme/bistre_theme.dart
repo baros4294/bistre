@@ -219,9 +219,6 @@ class BistreThemeData {
     return shadows;
   }
 
-  List<BoxShadow> get cardShadow =>
-      _cachedShadow(false, (0.34, 10, 3), (0.06, 10, 3));
-
   List<BoxShadow> get floatingShadow =>
       _cachedShadow(true, (0.36, 16, 6), (0.09, 16, 6));
 
@@ -457,9 +454,6 @@ class BistreThemePreset {
     'day' || 'sepia' || 'night' || 'pure_black' => id,
     _ => 'day',
   };
-
-  static String normalizeSettingTheme(String id) =>
-      id == 'system' ? 'system' : migratePresetId(id);
 
   static BistreThemePreset? tryById(String id) =>
       presets.where((p) => p.id == id).firstOrNull;

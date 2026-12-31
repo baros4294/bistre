@@ -414,19 +414,3 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     );
   }
 }
-
-/// The models the picker lists: every visible model, or those matching [query] by id,
-/// name, or capability tokens. No cap: the list is built lazily, so a provider with
-/// hundreds of models shows them all.
-List<EngineProviderModel> modelPickerMatches(
-  List<EngineProviderModel> models,
-  Set<String> hidden,
-  String query,
-) => fuzzyFilter<EngineProviderModel>(
-  [
-    for (final m in models)
-      if (!hidden.contains(m.id)) m,
-  ],
-  query,
-  _modelSearchFields,
-);

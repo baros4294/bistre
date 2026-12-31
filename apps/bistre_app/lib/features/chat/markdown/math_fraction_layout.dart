@@ -294,42 +294,6 @@ int readMathCommandEnd(String s, int start) {
   return pos == start + 1 && pos < s.length ? pos + 1 : pos;
 }
 
-int _countMathNode(MathNode n, {required bool cellsOnly}) => switch (n) {
-  MathTextNode() => 0,
-  MathFracNode(:final num, :final den) =>
-    _countMathNodes(num, cellsOnly: cellsOnly) +
-        _countMathNodes(den, cellsOnly: cellsOnly),
-  MathSqrtNode(:final body) => _countMathNodes(body, cellsOnly: cellsOnly),
-  MathScriptNode(:final base, :final sup, :final sub) =>
-    _countMathNodes(<MathNode>[base], cellsOnly: cellsOnly) +
-        (sup == null ? 0 : _countMathNodes(sup, cellsOnly: cellsOnly)) +
-        (sub == null ? 0 : _countMathNodes(sub, cellsOnly: cellsOnly)),
-  MathMatrixNode(:final rows) => rows.fold<int>(
-    0,
-    (acc, row) =>
-        acc +
-        (cellsOnly ? row.length : 0) +
-        row.fold<int>(
-          0,
-          (c, cell) => c + _countMathNodes(cell, cellsOnly: cellsOnly),
-        ),
-  ),
-};
-
-int _countMathNodes(List<MathNode> nodes, {required bool cellsOnly}) {
-  var total = cellsOnly ? 0 : nodes.length;
-  for (final n in nodes) {
-    total += _countMathNode(n, cellsOnly: cellsOnly);
-  }
-  return total;
-}
-
-int countMathAstNodes(List<MathNode> nodes) =>
-    _countMathNodes(nodes, cellsOnly: false);
-
-int countMathMatrixCells(List<MathNode> nodes) =>
-    _countMathNodes(nodes, cellsOnly: true);
-
 /// Shared TeX command to Unicode symbol table rendered in `NotoSansMath`.
 const Map<String, String> kMathSymbols = {
   r'\alpha': 'α',
