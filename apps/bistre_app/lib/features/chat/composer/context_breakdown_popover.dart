@@ -45,6 +45,7 @@ class ContextBreakdownPanel extends StatefulWidget {
     this.onOpenPrices,
     this.skillsState = const <EngineSkillStateEntry>[],
     this.onToggleMcpTool,
+    this.onToggleSkill,
   });
 
   final EngineContextBreakdown breakdown;
@@ -56,6 +57,7 @@ class ContextBreakdownPanel extends StatefulWidget {
   final VoidCallback? onOpenPrices;
   final List<EngineSkillStateEntry> skillsState;
   final ContextMcpToolToggle? onToggleMcpTool;
+  final ContextSkillToggle? onToggleSkill;
 
   @override
   State<ContextBreakdownPanel> createState() => _ContextBreakdownPanelState();
@@ -175,7 +177,11 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         onHoverBarIndex: _setHoveredBar,
       ),
       if (widget.skillsState.isNotEmpty)
-        ContextNotSentSkillsSection(skillsState: widget.skillsState),
+        ContextNotSentSkillsSection(
+          skillsState: widget.skillsState,
+          onToggleSkill: widget.onToggleSkill,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        ),
       if (widget.uploadedFilesCount > 0) ...[
         const FolioDivider(),
         BistreSpacing.symV(6).pad(

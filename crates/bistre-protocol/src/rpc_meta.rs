@@ -128,7 +128,6 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "wallet_daily_spend_micros",
     "search_mcp_registry",
     "thread_spend_micros",
-    "wallet_usage_by_purpose",
     "wallet_spend_breakdown",
     "export_wallet_ledger",
     "check_for_updates",

@@ -206,10 +206,7 @@ pub(crate) fn list_skills_state_entries(
                 enabled_global,
                 enabled_thread,
                 effective_enabled,
-                loaded: false,
                 not_sent: !effective_enabled,
-                read_only: false,
-                disable_model_invocation: false,
             }
         })
         .collect()
@@ -244,9 +241,6 @@ pub(crate) fn set_skill_enabled_state(
         enabled_global: if thread_id.is_none() { enabled } else { true },
         enabled_thread: thread_id.map(|_| enabled),
         effective_enabled: enabled,
-        loaded: false,
         not_sent: !enabled,
-        read_only: false,
-        disable_model_invocation: false,
     })
 }

@@ -125,16 +125,6 @@ mixin FrbModelCatalogRpcMixin {
     ),
   );
 
-  Future<List<WalletUsageBucket>> walletUsageByPurpose({
-    required int sinceUnixMs,
-  }) async {
-    final raw = await frbRpcJson('wallet_usage_by_purpose', [sinceUnixMs]);
-    if (raw is! List<Object?>) {
-      throw const FormatException('wallet_usage_by_purpose: expected list');
-    }
-    return decodeWalletUsageBuckets(raw);
-  }
-
   Future<WalletSpendBreakdown> walletSpendBreakdown({
     required int sinceUnixMs,
   }) async {

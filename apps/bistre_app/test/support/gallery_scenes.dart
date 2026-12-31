@@ -388,10 +388,7 @@ void seedContextAndSkills(GalleryGateway gw) {
       source: 'app',
       enabledGlobal: true,
       effectiveEnabled: true,
-      loaded: true,
       notSent: false,
-      readOnly: false,
-      disableModelInvocation: false,
     ),
     EngineSkillStateEntry(
       slug: 'release-notes',
@@ -400,10 +397,7 @@ void seedContextAndSkills(GalleryGateway gw) {
       source: 'app',
       enabledGlobal: true,
       effectiveEnabled: true,
-      loaded: false,
       notSent: true,
-      readOnly: false,
-      disableModelInvocation: true,
     ),
   ];
   gw.on<List<EngineSkillStateEntry>>('listSkillsState', (_) => skills);

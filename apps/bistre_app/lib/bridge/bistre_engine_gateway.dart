@@ -167,9 +167,6 @@ abstract interface class EngineCatalogGateway
   Future<bool> cancelDataWipe();
   Future<bool> dataWipePending();
   Future<int> getWalletDailySpendMicros();
-  Future<List<WalletUsageBucket>> walletUsageByPurpose({
-    required int sinceUnixMs,
-  });
   Future<WalletSpendBreakdown> walletSpendBreakdown({required int sinceUnixMs});
   Future<String> exportWalletLedger({
     required int sinceUnixMs,

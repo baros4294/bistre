@@ -29,7 +29,9 @@ class WalletSpendBreakdownSection extends StatefulWidget {
 
 class _WalletSpendBreakdownSectionState
     extends State<WalletSpendBreakdownSection> {
-  static const int _kWindowMs = 30 * 24 * 60 * 60 * 1000, _kMaxBuckets = 6;
+  static const int _kWindowMs = 30 * 24 * 60 * 60 * 1000,
+      _kMaxBuckets = 6,
+      _kMaxDailyBuckets = 7;
 
   WalletSpendBreakdown? _breakdown;
   bool _loading = false, _exporting = false;
@@ -93,13 +95,26 @@ class _WalletSpendBreakdownSectionState
         }),
       ]);
 
-  Widget _group(
+  String _purposeLabel(BistreLocalizationController l, String key) =>
+      switch (key) {
+        'chat' => l.t(L10nKey.settingsSafetySpendPurposeChat),
+        'helper' => l.t(L10nKey.settingsSafetySpendPurposeHelper),
+        'title' => l.t(L10nKey.settingsSafetySpendPurposeTitle),
+        'summary' => l.t(L10nKey.settingsSafetySpendPurposeSummary),
+        'translation' => l.t(L10nKey.settingsSafetySpendPurposeTranslation),
+        'voice' => l.t(L10nKey.settingsSafetySpendPurposeVoice),
+        _ => key,
+      };
+
+  Widget _rowsGroup<T>(
     BistreThemeData t,
     BistreLocalizationController l,
     Key key,
     L10nKey headingKey,
-    List<WalletUsageBucket> buckets,
-    String Function(WalletUsageBucket) labelOf, {
+    Iterable<T> items, {
+    required String Function(T) labelOf,
+    required String Function(T) metaOf,
+    required int Function(T) costOf,
     required bool ltr,
   }) => KeyedSubtree(
     key: key,
@@ -112,7 +127,7 @@ class _WalletSpendBreakdownSectionState
           isHeader: true,
         ),
       ),
-      for (final (i, b) in buckets.take(_kMaxBuckets).indexed) ...[
+      for (final (i, item) in items.indexed) ...[
         if (i > 0) const FolioDivider(),
         BistreSpacing.xy(BistreSpacing.s4, 9).pad(
           LabelControlLayout(
@@ -120,21 +135,18 @@ class _WalletSpendBreakdownSectionState
             label: bistreColumn(
               [
                 InkText.compact(
-                  labelOf(b),
+                  labelOf(item),
                   color: t.inkPrimary,
                   singleLine: true,
                   textDirection: ltr ? TextDirection.ltr : null,
                 ),
-                SettingsLtrMetricText(
-                  _meta(l, b.requests, b.inputTokens, b.outputTokens),
-                  color: t.inkMuted,
-                ),
+                SettingsLtrMetricText(metaOf(item), color: t.inkMuted),
               ],
               spacing: 2,
               start: true,
             ),
             control: SettingsLtrMetricText(
-              formatLocalizedUsd(l, b.costMicros),
+              formatLocalizedUsd(l, costOf(item)),
               color: t.inkPrimary,
               fontWeight: FontWeight.w500,
             ),
@@ -142,6 +154,26 @@ class _WalletSpendBreakdownSectionState
         ),
       ],
     ]),
+  );
+
+  Widget _group(
+    BistreThemeData t,
+    BistreLocalizationController l,
+    Key key,
+    L10nKey headingKey,
+    List<WalletUsageBucket> buckets,
+    String Function(WalletUsageBucket) labelOf, {
+    required bool ltr,
+  }) => _rowsGroup<WalletUsageBucket>(
+    t,
+    l,
+    key,
+    headingKey,
+    buckets.take(_kMaxBuckets),
+    labelOf: labelOf,
+    metaOf: (b) => _meta(l, b.requests, b.inputTokens, b.outputTokens),
+    costOf: (b) => b.costMicros,
+    ltr: ltr,
   );
 
   @override
@@ -217,6 +249,29 @@ class _WalletSpendBreakdownSectionState
                       ?.name ??
                   b.key,
               ltr: false,
+            ),
+          if (data.byPurpose.isNotEmpty)
+            _group(
+              t,
+              l,
+              const Key('safety_spend_by_purpose'),
+              L10nKey.settingsSafetySpendByPurpose,
+              data.byPurpose,
+              (b) => _purposeLabel(l, b.key),
+              ltr: false,
+            ),
+          if (data.byDay.isNotEmpty)
+            _rowsGroup<WalletDailyUsage>(
+              t,
+              l,
+              const Key('safety_spend_by_day'),
+              L10nKey.settingsSafetySpendByDay,
+              data.byDay.reversed.take(_kMaxDailyBuckets),
+              labelOf: (d) => d.dayUtc,
+              metaOf: (d) =>
+                  _meta(l, d.requests, d.inputTokens, d.outputTokens),
+              costOf: (d) => d.costMicros,
+              ltr: true,
             ),
         ],
         BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12).pad(

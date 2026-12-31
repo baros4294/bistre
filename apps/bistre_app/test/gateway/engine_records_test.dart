@@ -425,8 +425,7 @@ void main() {
       final spend = await galleryCtrl.walletSpendBreakdown(sinceUnixMs: 0);
       expect(spend.totalRequests, 48);
       expect(spend.byModel.first.key, kTestChatModel);
-      final purpose = await galleryCtrl.walletUsageByPurpose(sinceUnixMs: 0);
-      expect(purpose.first.key, 'chat');
+      expect(spend.byPurpose.first.key, 'chat');
       final csv = await galleryCtrl.exportWalletLedger(
         sinceUnixMs: 0,
         format: 'csv',

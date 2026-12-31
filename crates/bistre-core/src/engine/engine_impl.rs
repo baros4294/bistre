@@ -26,7 +26,7 @@ use crate::{
 #[cfg(feature = "desktop-host")]
 use crate::{ota, ota_install};
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, ContextMentionRequest, CreateTodoInput, PurposeUsage,
+    BackgroundTaskRecord, BootSnapshot, ContextMentionRequest, CreateTodoInput,
     ResolveContextResponse, RestoreDatabaseResult, SkillStateEntry, TodoItemRecord,
     ToolApprovalDecision, ToolApprovalResponse, UpdateTodoPatch, WalletSpendBreakdown,
 };
@@ -70,7 +70,6 @@ impl InProcessEngine {
         self.wallet_daily_spend_micros() -> MoneyMicros => off_worker(&self.storage, |s| s.sum_wallet_spend_since_micros(utc_day_start_unix_ms())).await;
         self.search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage => crate::mcp_registry::search_registry(self.web(), &query, cursor.as_deref()).await;
         self.thread_spend_micros(thread_id: String) -> MoneyMicros => off_worker(&self.storage, move |s| s.thread_spend_micros(&thread_id)).await;
-        self.wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage> => off_worker(&self.storage, move |s| s.wallet_usage_by_purpose(since_unix_ms)).await;
         self.wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown => off_worker(&self.storage, move |s| s.wallet_spend_breakdown(since_unix_ms)).await;
         self.load_draft(thread_id: String) -> Option<DraftRecord> => off_worker(&self.storage, move |s| s.load_draft(&thread_id)).await;
         self.load_settings() -> AppSettings => off_worker(&self.storage, StorageHandle::load_settings).await;

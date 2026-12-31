@@ -86,20 +86,13 @@ struct ExportedLedgerRow {
 }
 
 impl StorageHandle {
-    /// Settled spend since `since_unix_ms`, one entry per purpose that has any rows, in
-    /// [`SpendPurpose::ALL`] order. Open reservations are left out; a row whose purpose this
-    /// build does not know fails the read rather than being counted as something else.
-    pub fn wallet_usage_by_purpose(&self, since_unix_ms: i64) -> BistreResult<Vec<PurposeUsage>> {
-        wallet_usage_by_purpose_on(&*self.open_reader()?, since_unix_ms)
-    }
-
     /// Unified settled spend breakdown since `since_unix_ms` grouped by model, provider,
     /// purpose (each sorted by highest cost first), and UTC day (chronological). Open
     /// reservations are excluded.
     pub fn wallet_spend_breakdown(&self, since_unix_ms: i64) -> BistreResult<WalletSpendBreakdown> {
         let conn = self.open_reader()?;
         // Tie-break on canonical `SpendPurpose::ALL` order so `sort_unstable_by` is deterministic.
-        let mut by_purpose = wallet_usage_by_purpose_on(&conn, since_unix_ms)?;
+        let mut by_purpose = query_purpose_spend_rows(&conn, since_unix_ms)?;
         bistre_protocol::sort_by_thin(&mut by_purpose, &mut |a, b| {
             b.cost
                 .cmp(&a.cost)
@@ -246,7 +239,7 @@ fn map_breakdown_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SpendBreakdown
     })
 }
 
-fn wallet_usage_by_purpose_on(
+fn query_purpose_spend_rows(
     conn: &rusqlite::Connection,
     since_unix_ms: i64,
 ) -> BistreResult<Vec<PurposeUsage>> {

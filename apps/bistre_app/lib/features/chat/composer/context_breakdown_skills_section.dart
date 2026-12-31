@@ -1,18 +1,31 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_search_field.dart';
+import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
-/// Stateful hairline ledger for not-sent/disabled skills with built-in fuzzy search.
+/// Callback fired when a user toggles a skill on or off for the active thread.
+typedef ContextSkillToggle = Future<void> Function(String slug, bool enabled);
+
+/// Stateful hairline ledger for thread skills with built-in fuzzy search and
+/// per-thread enable/disable toggles.
 class ContextNotSentSkillsSection extends StatefulWidget {
-  const ContextNotSentSkillsSection({super.key, required this.skillsState});
+  const ContextNotSentSkillsSection({
+    super.key,
+    required this.skillsState,
+    this.onToggleSkill,
+    this.reduceMotionOverride = false,
+  });
 
   final List<EngineSkillStateEntry> skillsState;
+  final ContextSkillToggle? onToggleSkill;
+  final bool reduceMotionOverride;
 
   @override
   State<ContextNotSentSkillsSection> createState() =>
@@ -25,7 +38,7 @@ class _ContextNotSentSkillsSectionState
 
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode(debugLabel: 'context_skills_search');
-  late List<EngineSkillStateEntry> _skipped;
+  late List<EngineSkillStateEntry> _entries;
   late FuzzySearchIndex<EngineSkillStateEntry> _index;
   String _query = '';
 
@@ -38,7 +51,10 @@ class _ContextNotSentSkillsSectionState
   @override
   void didUpdateWidget(covariant ContextNotSentSkillsSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.skillsState != widget.skillsState) _rebuild();
+    if (oldWidget.skillsState != widget.skillsState ||
+        (oldWidget.onToggleSkill == null) != (widget.onToggleSkill == null)) {
+      _rebuild();
+    }
   }
 
   @override
@@ -49,29 +65,35 @@ class _ContextNotSentSkillsSectionState
   }
 
   void _rebuild() {
-    _skipped = widget.skillsState
-        .where((s) => s.notSent || !s.effectiveEnabled)
-        .toList();
+    _entries = widget.onToggleSkill != null
+        ? List<EngineSkillStateEntry>.of(widget.skillsState)
+        : widget.skillsState
+              .where((s) => s.notSent || !s.effectiveEnabled)
+              .toList();
     _index = FuzzySearchIndex<EngineSkillStateEntry>(
-      _skipped,
+      _entries,
       fieldsOf: (s) => <String>[s.name, s.description],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_skipped.isEmpty) return const SizedBox.shrink();
+    if (_entries.isEmpty) return const SizedBox.shrink();
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final showSearch =
-        _skipped.length >= _kSearchThreshold || _query.isNotEmpty;
+        _entries.length >= _kSearchThreshold || _query.isNotEmpty;
     final trimmed = _query.trim();
-    final visible = trimmed.isEmpty ? _skipped : _index.search(trimmed);
+    final visible = trimmed.isEmpty ? _entries : _index.search(trimmed);
+    final toggle = widget.onToggleSkill;
+    final headingKey = toggle != null
+        ? L10nKey.chatContextSkills
+        : L10nKey.chatContextNotSentSkills;
     return bistreColumn([
       const FolioDivider(),
       BistreSpacing.only(t: 10, b: 4).pad(
         InkText(
-          l10n.t(L10nKey.chatContextNotSentSkills, {'count': _skipped.length}),
+          l10n.t(headingKey, {'count': _entries.length}),
           role: InkTextRole.sectionEyebrow,
           color: theme.inkMuted,
           isHeader: true,
@@ -104,18 +126,36 @@ class _ContextNotSentSkillsSectionState
               [
                 InkText.compact(
                   l10n.isolate(visible[i].name),
-                  color: theme.inkSecondary,
+                  color: visible[i].effectiveEnabled
+                      ? theme.inkPrimary
+                      : theme.inkSecondary,
                   singleLine: true,
                 ).exp,
-                InkText.caption(
-                  l10n.t(
-                    !visible[i].effectiveEnabled
-                        ? L10nKey.skillsStateDisabled
-                        : L10nKey.skillsStateNotSent,
+                if (!visible[i].effectiveEnabled || visible[i].notSent)
+                  InkText.caption(
+                    l10n.t(
+                      !visible[i].effectiveEnabled
+                          ? L10nKey.skillsStateDisabled
+                          : L10nKey.skillsStateNotSent,
+                    ),
+                    color: theme.inkMuted,
+                    singleLine: true,
                   ),
-                  color: theme.inkMuted,
-                  singleLine: true,
-                ),
+                if (toggle != null)
+                  BistreSwitch(
+                    key: ValueKey<String>(
+                      'context_skill_toggle_${visible[i].slug}',
+                    ),
+                    value: visible[i].effectiveEnabled,
+                    enabled: visible[i].enabledGlobal,
+                    semanticsLabel: l10n.t(
+                      L10nKey.skillsToggleThreadSemantics,
+                      {'name': visible[i].name},
+                    ),
+                    reduceMotionOverride: widget.reduceMotionOverride,
+                    onChanged: (enabled) =>
+                        unawaited(toggle(visible[i].slug, enabled)),
+                  ),
               ],
               spacing: BistreSpacing.s12,
               max: true,

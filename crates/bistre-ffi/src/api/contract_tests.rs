@@ -705,10 +705,8 @@ mod in_process_contract {
             let breakdown: bistre_protocol::WalletSpendBreakdown =
                 serde_json::from_str(&breakdown_json)?;
             assert_eq!(breakdown.total_requests, 0);
-            let usage_json =
-                rpc_call("wallet_usage_by_purpose".to_owned(), "[0]".to_owned()).await?;
-            let usage: Vec<bistre_protocol::PurposeUsage> = serde_json::from_str(&usage_json)?;
-            assert_eq!(usage, Vec::new());
+            assert_eq!(breakdown.by_purpose, Vec::new());
+            assert_eq!(breakdown.by_day, Vec::new());
             let csv_json =
                 rpc_call("export_wallet_ledger".to_owned(), r#"[0,"csv"]"#.to_owned()).await?;
             let csv: String = serde_json::from_str(&csv_json)?;

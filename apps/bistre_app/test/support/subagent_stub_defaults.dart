@@ -22,10 +22,7 @@ Object? dispatchSubagentStubDefault(
         enabledGlobal: !hasThread ? enabled : true,
         enabledThread: hasThread ? enabled : null,
         effectiveEnabled: enabled,
-        loaded: false,
-        notSent: false,
-        readOnly: false,
-        disableModelInvocation: false,
+        notSent: !enabled,
       );
     }),
     _ => null,

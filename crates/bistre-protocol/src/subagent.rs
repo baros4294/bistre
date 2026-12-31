@@ -43,10 +43,6 @@ pub struct AgentRunRecord {
 }
 
 /// Unified skill state entry surfaced across global + per-thread toggle APIs (`agentskills.io`).
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "Flat DTO exposing independent skill enablement, loaded, not_sent, and lock flags."
-)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SkillStateEntry {
     pub slug: String,
@@ -56,8 +52,5 @@ pub struct SkillStateEntry {
     pub enabled_global: bool,
     pub enabled_thread: Option<bool>,
     pub effective_enabled: bool,
-    pub loaded: bool,
     pub not_sent: bool,
-    pub read_only: bool,
-    pub disable_model_invocation: bool,
 }
