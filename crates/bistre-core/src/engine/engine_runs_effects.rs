@@ -3,52 +3,27 @@
 use bistre_protocol::BistreResult;
 
 use super::engine_runs::{DurableRun, PendingSteering};
+use crate::agent;
 use crate::engine::run_machine::{
     RunEffect, RunEvent, RunMachineState, ToolBatchResult,
     interpreter::{LiveRunStepper, RunEffectAdapter, persist_live_status, wait_persisted_backoff},
     transitions::record_step_advance_metadata,
 };
-use crate::events::{emit_logged, note_write};
+use crate::events::note_write;
 use crate::provider_backoff::ProviderBackoff;
 use crate::replay_policy::StoredToolCall;
-use crate::{EngineEvent, Uuid, agent};
-
-#[derive(serde::Serialize)]
-struct LlmStepInput<'a> {
-    model: &'a str,
-    provider: &'a str,
-}
 
 impl DurableRun<'_> {
-    pub(super) async fn sync_ui_step(&mut self, step_index: u32) {
-        if step_index <= self.last_ui_step_index {
-            return;
-        }
-        self.last_ui_step_index = step_index;
-        self.reset_turn_wal();
-        self.current_stream_node_id = Uuid::now_v7().to_string();
-        let ev = EngineEvent::RunStarted {
-            thread_id: self.thread_id.to_owned(),
-            node_id: self.current_stream_node_id.clone(),
-        };
-        let events_tx = self.events_tx.clone();
-        let thread_id = self.thread_id.to_owned();
-        let res = crate::off_worker::off_worker(self.storage, move |st| {
-            emit_logged(st, &events_tx, Some(thread_id), ev);
-            Ok(())
-        })
-        .await;
-        note_write("run_started_emit", res);
-    }
-
     pub(super) async fn invoke_llm_effect(
         &mut self,
         state: &RunMachineState,
         request_id: String,
         step_index: u32,
     ) -> RunEvent {
-        self.sync_ui_step(step_index).await;
-        let mut step = match self.prepare_step().await {
+        let mut step = match self
+            .prepare_llm_step(step_index, state.run_step_seq, request_id.clone())
+            .await
+        {
             super::engine_runs::StepPrep::Ready(s) => s,
             super::engine_runs::StepPrep::Cancelled => return RunEvent::CancelRequested,
             super::engine_runs::StepPrep::Fatal(err, detail) => {
@@ -58,48 +33,20 @@ impl DurableRun<'_> {
                 };
             }
         };
-        let input = match serde_json::to_string(&LlmStepInput {
-            model: self.model,
-            provider: &self.provider.id,
-        }) {
-            Ok(json) => json,
-            Err(err) => {
-                tracing::warn!(%err, "failed to serialize llm step input");
-                "{}".to_owned()
-            }
-        };
-        let run_id = self.run_id.to_owned();
-        let step_seq = state.run_step_seq;
-        let model = self.model.to_owned();
-        let req_id = request_id.clone();
-        let step_rec = note_write(
-            "run_step_record",
-            crate::off_worker::off_worker(self.storage, move |st| {
-                st.record_run_step(
-                    run_id,
-                    step_seq,
-                    crate::RunStepKind::LlmCall,
-                    model,
-                    crate::ToolRiskTier::Tier0ReadOnly,
-                    req_id,
-                    bistre_protocol::RunStepStatus::Running,
-                    input,
-                    "{}".to_owned(),
-                    0,
-                    None,
-                )
-            })
-            .await,
-        );
-        let step_id = step_rec.as_ref().map(|s| s.id.as_str());
+        let step_id = step.step_rec_id.take();
         let (outcome, ms) = self.stream_one_llm_call(&mut step, &request_id).await;
         match outcome {
             Ok(res) => {
-                let ev = self.handle_stream_ok(state, &mut step, (&request_id, step_id, ms), res);
+                let ev = self
+                    .handle_stream_ok(state, &mut step, (&request_id, step_id.as_deref(), ms), res)
+                    .await;
                 self.services.host_actions.clear_run(self.run_id);
                 ev
             }
-            Err(err) => self.handle_stream_err(state, &mut step, (&request_id, step_id, ms), err),
+            Err(err) => {
+                self.handle_stream_err(state, &mut step, (&request_id, step_id.as_deref(), ms), err)
+                    .await
+            }
         }
     }
 
@@ -232,7 +179,7 @@ impl DurableRun<'_> {
             return RunEvent::steering(false, false, None);
         };
         match pending {
-            PendingSteering::ToolSteer => self.resolve_tool_steer(state),
+            PendingSteering::ToolSteer => self.resolve_tool_steer(state).await,
             PendingSteering::AfterReply {
                 committed_assistant_id,
                 goal_offered,

@@ -13,6 +13,7 @@ use super::engine_runs_step_budget::{lookup_cached_exact_step_tokens, reserve_st
 use super::prefix::FrozenPrefixState;
 use crate::agent_tools::ActiveToolCatalog;
 use crate::compaction;
+use crate::events::{emit_logged, note_write};
 use crate::provider_prefs::{
     ProviderAdvancedPrefs, ProviderRequestOverrides, load_provider_overrides,
 };
@@ -75,6 +76,23 @@ enum PrepPhaseOutcome {
     NeedsMediaFallback(Box<PendingMediaPrep>),
 }
 
+#[derive(serde::Serialize)]
+struct LlmStepInput<'a> {
+    model: &'a str,
+    provider: &'a str,
+}
+
+struct LlmStepRecord {
+    step_seq: u32,
+    request_id: String,
+}
+
+struct PreStreamPersist {
+    events_tx: crate::broadcast::Sender<crate::BroadcastEvent>,
+    run_started: Option<crate::EngineEvent>,
+    record_step: LlmStepRecord,
+}
+
 impl DurableRun<'_> {
     pub(super) fn step_prep_input(&self, turn_step: u32) -> StepPrepInput {
         StepPrepInput {
@@ -119,20 +137,71 @@ impl DurableRun<'_> {
         self.disable_chain_next_step = state.disable_chain_next_step;
     }
 
+    fn advance_ui_step(&mut self, step_index: u32) -> Option<crate::EngineEvent> {
+        if step_index <= self.last_ui_step_index {
+            return None;
+        }
+        self.last_ui_step_index = step_index;
+        self.reset_turn_wal();
+        self.current_stream_node_id = crate::Uuid::now_v7().to_string();
+        Some(crate::EngineEvent::RunStarted {
+            thread_id: self.thread_id.to_owned(),
+            node_id: self.current_stream_node_id.clone(),
+        })
+    }
+
+    pub(super) async fn prepare_llm_step(
+        &mut self,
+        step_index: u32,
+        step_seq: u32,
+        request_id: String,
+    ) -> StepPrep {
+        let run_started = self.advance_ui_step(step_index);
+        self.prepare_step_inner(Some(PreStreamPersist {
+            events_tx: self.events_tx.clone(),
+            run_started,
+            record_step: LlmStepRecord {
+                step_seq,
+                request_id,
+            },
+        }))
+        .await
+    }
+
+    #[cfg(test)]
     pub(super) async fn prepare_step(&mut self) -> StepPrep {
+        self.prepare_step_inner(None).await
+    }
+
+    async fn prepare_step_inner(&mut self, mut persist: Option<PreStreamPersist>) -> StepPrep {
         if !self.wait_shared_provider_backoff().await {
             return StepPrep::Cancelled;
         }
         let input = self.step_prep_input(self.last_ui_step_index);
         let mut state = self.take_prep_state();
         let joined = crate::off_worker::blocking(move || {
-            let outcome = run_with_step_thread_id(&input.thread_id, || {
+            if let Some(p) = persist.as_mut()
+                && let Some(ev) = p.run_started.take()
+            {
+                emit_logged(
+                    &input.storage,
+                    &p.events_tx,
+                    Some(input.thread_id.clone()),
+                    ev,
+                );
+            }
+            let mut outcome = run_with_step_thread_id(&input.thread_id, || {
                 prepare_step_blocking(&input, &mut state)
             });
-            Ok((outcome, state, input))
+            if let Ok(PrepPhaseOutcome::Ready(step)) = &mut outcome
+                && let Some(p) = persist.take()
+            {
+                step.step_rec_id = record_llm_step_sync(&input, p.record_step);
+            }
+            Ok((outcome, state, input, persist))
         })
         .await;
-        let (outcome, state, input) = match joined {
+        let (outcome, state, input, persist) = match joined {
             Ok(v) => v,
             Err(err) => return StepPrep::Fatal(err, None),
         };
@@ -152,9 +221,14 @@ impl DurableRun<'_> {
         .await;
         let mut state = self.take_prep_state();
         let joined = crate::off_worker::blocking(move || {
-            let outcome = run_with_step_thread_id(&input.thread_id, || {
+            let mut outcome = run_with_step_thread_id(&input.thread_id, || {
                 finish_prepare_step_sync(&input, &mut state, *pending)
             });
+            if let Ok(step) = &mut outcome
+                && let Some(p) = persist
+            {
+                step.step_rec_id = record_llm_step_sync(&input, p.record_step);
+            }
             Ok((outcome, state))
         })
         .await;
@@ -418,7 +492,38 @@ fn finish_prepare_step_sync(
         surcharge_reservation,
         hop_is_continuation: false,
         stream_prefs,
+        step_rec_id: None,
     })
+}
+
+fn record_llm_step_sync(input: &StepPrepInput, rec: LlmStepRecord) -> Option<String> {
+    let payload = match serde_json::to_string(&LlmStepInput {
+        model: &input.model,
+        provider: &input.provider.id,
+    }) {
+        Ok(json) => json,
+        Err(err) => {
+            tracing::warn!(%err, "failed to serialize llm step input");
+            "{}".to_owned()
+        }
+    };
+    let step = note_write(
+        "run_step_record",
+        input.storage.record_run_step(
+            input.run_id.clone(),
+            rec.step_seq,
+            crate::RunStepKind::LlmCall,
+            input.model.clone(),
+            crate::ToolRiskTier::Tier0ReadOnly,
+            rec.request_id,
+            bistre_protocol::RunStepStatus::Running,
+            payload,
+            "{}".to_owned(),
+            0,
+            None,
+        ),
+    );
+    step.map(|s| s.id)
 }
 
 fn load_step_stream_prefs_sync(

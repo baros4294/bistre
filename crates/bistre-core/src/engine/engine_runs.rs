@@ -95,6 +95,7 @@ pub(super) struct PreparedStep {
     pub(super) surcharge_reservation: Option<SpendReservation>,
     pub(super) hop_is_continuation: bool,
     pub(super) stream_prefs: StepStreamPrefs,
+    pub(super) step_rec_id: Option<String>,
 }
 
 pub(super) enum StepPrep {

@@ -193,9 +193,9 @@ impl WriterActor {
         }
     }
 
-    pub(crate) fn try_enqueue(
+    pub(crate) fn try_enqueue_with(
         self: &Arc<Self>,
-        task: WriteTask,
+        make_task: impl FnOnce() -> WriteTask,
         db_path: &Arc<Path>,
         read_pool: &ReadPool,
     ) -> BistreResult<bool> {
@@ -206,7 +206,7 @@ impl WriterActor {
         if state.queue.len() >= WRITER_QUEUE_CAPACITY {
             return Ok(false);
         }
-        self.push_task_locked(&mut state, task, db_path, read_pool)?;
+        self.push_task_locked(&mut state, make_task(), db_path, read_pool)?;
         Ok(true)
     }
 

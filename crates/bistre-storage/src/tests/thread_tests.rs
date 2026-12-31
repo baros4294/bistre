@@ -87,12 +87,14 @@ fn deleting_chat_removes_event_run_journal() -> TestResult {
         worktree_path: None,
     })?;
     assert!(
-        storage.append_agent_run_chunks_queued(vec![wal_maintenance::StagedChunkWrite {
-            run_id: run.id.clone(),
-            kind: wal_maintenance::ChunkKind::Text,
-            seq: 0,
-            payload: "partial secret".to_owned(),
-        }])?
+        storage
+            .append_agent_run_chunks_queued(vec![wal_maintenance::StagedChunkWrite {
+                run_id: run.id.clone(),
+                kind: wal_maintenance::ChunkKind::Text,
+                seq: 0,
+                payload: "partial secret".to_owned(),
+            }])?
+            .is_none()
     );
 
     storage.delete_thread(thread.id.clone())?;

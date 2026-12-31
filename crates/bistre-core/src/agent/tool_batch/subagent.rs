@@ -74,7 +74,11 @@ impl BatchAdapter for SubagentBatchAdapter<'_> {
         CallGate::Proceed
     }
 
-    fn record_outcome(&mut self, call: &StoredToolCall, outcome: CallOutcome<'_>) {
+    fn record_outcome<'a>(
+        &'a mut self,
+        call: &'a StoredToolCall,
+        outcome: CallOutcome<'a>,
+    ) -> crate::BoxFuture<'a, ()> {
         match outcome {
             CallOutcome::InvalidArgs => self.push_outcome(
                 call,
@@ -115,5 +119,6 @@ impl BatchAdapter for SubagentBatchAdapter<'_> {
                 );
             }
         }
+        Box::pin(std::future::ready(()))
     }
 }

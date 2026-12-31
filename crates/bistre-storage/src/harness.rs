@@ -107,17 +107,20 @@ impl StorageHandle {
     }
 
     /// Non-blocking FIFO group-commit chunk writer for SSE streaming checkpoints (`Schema v15`).
-    /// Returns `Ok(true)` if accepted into the writer queue.
+    /// Returns `Ok(None)` when accepted into the writer queue, or `Ok(Some(batch))` when the
+    /// queue is full so the caller can restage without cloning on the happy path.
     pub fn append_agent_run_chunks_queued(
         &self,
-        batch: Vec<crate::wal_maintenance::StagedChunkWrite>,
-    ) -> BistreResult<bool> {
+        mut batch: Vec<crate::wal_maintenance::StagedChunkWrite>,
+    ) -> BistreResult<Option<Vec<crate::wal_maintenance::StagedChunkWrite>>> {
         if batch.is_empty() {
-            return Ok(true);
+            return Ok(None);
         }
-        self.try_write_queued("agent_run_chunks", move |c| {
-            crate::wal_maintenance::write_staged_chunks(c, &batch, now_unix_ms())
-        })
+        let accepted = self.try_write_queued_with("agent_run_chunks", || {
+            let chunks = std::mem::take(&mut batch);
+            move |c| crate::wal_maintenance::write_staged_chunks(c, &chunks, now_unix_ms())
+        })?;
+        Ok((!accepted).then_some(batch))
     }
 
     /// Blocking group-commit flush for final streaming chunks before step completion.
