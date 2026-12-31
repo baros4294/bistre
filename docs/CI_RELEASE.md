@@ -50,7 +50,7 @@ Bistre enforces static guards, lints, dependency audits, and cross-platform test
 
 ## CI Tiers and Workflows
 
-`.github/scripts/ci_planner.py` routes `.github/workflows/ci.yml` across 11 jobs (`plan`, `linux-rust-lint`, 2-way sharded `linux-rust-test`, `linux-flutter`, `linux-android`, `linux-callgrind`, `windows-rust`, `windows-desktop`, `nightly-release-audit`, `ci-gate`, `post-ci`, with `ci-gate` as the sole required status check on `main`) using `.github/actions/setup-rust`, `.github/actions/setup-flutter`, `.github/scripts/ci-helpers.sh`, `.github/scripts/build-desktop-release.sh`, `.github/scripts/build-android-ffi.sh`, and `.github/scripts/exclude-windows-defender.ps1`.
+`.github/scripts/ci_planner.py` routes `.github/workflows/ci.yml` across 11 jobs (`plan`, `linux-rust-lint`, 2-way sharded `linux-rust-test`, `linux-flutter`, `linux-android`, `linux-callgrind`, `windows-rust`, `windows-desktop`, `nightly-release-audit`, `ci-gate`, `post-ci`, with `ci-gate` as the sole required status check on `main`) using `.github/actions/setup-rust`, `.github/actions/setup-flutter`, `.github/scripts/ci-helpers.sh`, `.github/scripts/build-desktop-release.sh`, `.github/scripts/build-android-ffi.sh`, `.github/scripts/exclude-windows-defender.ps1`, and `.github/scripts/prefer-windows-bsdtar.sh` (which disables MSYS2 `tar.exe` and shims native Windows `bsdtar` into `bistre-shims` before `subosito/flutter-action` so `actions/cache` uses Win32 I/O without placing `C:\Windows\System32` ahead of GNU `find`/`sort` in `PATH`).
 
 | Trigger | Planning Mode | Jobs and Checks Executed |
 |---|---|---|
