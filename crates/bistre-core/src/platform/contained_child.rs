@@ -23,6 +23,7 @@ pub use tokio::process::{
 pub struct ContainedStdioConfig(pub [bool; 3]);
 
 impl ContainedStdioConfig {
+    pub const NULL: Self = Self([false, false, false]);
     pub const PIPED_OUTPUT: Self = Self([false, true, true]);
     pub const ALL_PIPED: Self = Self([true, true, true]);
 }
@@ -154,7 +155,7 @@ impl ChildContainment {
 pub fn spawn_contained(cmd: &mut Command) -> std::io::Result<(ContainedChild, ChildContainment)> {
     #[cfg(windows)]
     {
-        spawn_contained_with_stdio(cmd, ContainedStdioConfig([false, false, false]))
+        spawn_contained_with_stdio(cmd, ContainedStdioConfig::NULL)
     }
     #[cfg(not(windows))]
     {

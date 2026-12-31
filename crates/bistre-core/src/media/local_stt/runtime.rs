@@ -1,13 +1,14 @@
 //! On-demand SHA-256-verified `whisper-server` runtime provisioning and safe archive extraction.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use bistre_crypto::Sha256Stream;
 use flate2::read::GzDecoder;
+use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 use crate::http_clients::{HttpClient, HttpResponse};
 use crate::platform::mini_zip::MiniZipArchive;
@@ -15,10 +16,10 @@ use crate::tools::secret_paths::is_windows_reserved_device_name;
 
 use super::LocalSttError;
 use super::catalog::{
-    LocalSttRuntimeSpec, MODELS_STT_BIN_REL_DIR, MODELS_STT_REL_ROOT, RuntimeArchiveKind,
+    LocalSttRuntimeSpec, MODELS_STT_REL_ROOT, MODELS_STT_RUNTIMES_REL_DIR, RuntimeArchiveKind,
     whisper_server_bin_name,
 };
-use super::download::{next_chunk_cancellable, remove_file_async, validate_model_url};
+use super::download::{next_chunk_cancellable, validate_model_url};
 
 /// Hard ceiling on a single downloaded runtime archive (128 MiB).
 const MAX_RUNTIME_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
@@ -32,50 +33,173 @@ const MAX_ARCHIVE_ENTRIES: usize = 1024;
 const MAX_TAR_META_BYTES: u64 = 64 * 1024;
 /// Logical identifier used in cancellation and integrity errors for runtime downloads.
 const RUNTIME_ARTIFACT_ID: &str = "whisper-server-runtime";
+/// Filename of the completion manifest written inside each immutable runtime directory.
+pub(super) const RUNTIME_MANIFEST_FILENAME: &str = "runtime-manifest.json";
+/// Prefix for isolated archive extraction staging directories under `models/stt/runtimes/`.
+const RUNTIME_STAGING_PREFIX: &str = ".staging-";
+/// Hex prefix length used for content-addressed runtime directory names.
+const RUNTIME_DIGEST_PREFIX_LEN: usize = 16;
+/// Maximum size for a runtime completion manifest file (64 KiB).
+const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 
-/// Returns the managed `whisper-server` binary path under `<data_dir>/models/stt/bin/`.
-pub(super) fn runtime_binary_path(data_dir: &Path) -> PathBuf {
+/// Completion manifest written inside an immutable content-addressed runtime directory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct RuntimeManifest {
+    pub(super) sha256: String,
+    pub(super) files: Vec<String>,
+}
+
+/// Returns the content-addressed directory name `<sha256_prefix>` for `spec`.
+pub(super) fn runtime_dir_name(spec: &LocalSttRuntimeSpec) -> &str {
+    spec.sha256
+        .get(..RUNTIME_DIGEST_PREFIX_LEN)
+        .unwrap_or(spec.sha256)
+}
+
+/// Returns the immutable runtime directory path `<data_dir>/models/stt/runtimes/<sha256_prefix>`.
+pub(super) fn runtime_dir_path(data_dir: &Path, spec: &LocalSttRuntimeSpec) -> PathBuf {
     data_dir
-        .join(MODELS_STT_BIN_REL_DIR)
-        .join(whisper_server_bin_name())
+        .join(MODELS_STT_RUNTIMES_REL_DIR)
+        .join(runtime_dir_name(spec))
 }
 
-/// Returns `true` when `<data_dir>/models/stt/bin/whisper-server[.exe]` is a non-empty regular file.
-pub(super) fn is_managed_runtime_installed(data_dir: &Path) -> bool {
-    let bin = runtime_binary_path(data_dir);
-    if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&bin).unwrap_or(true) {
-        return false;
+/// Returns the managed `whisper-server` binary path inside the immutable digest directory.
+#[cfg(test)]
+pub(super) fn runtime_binary_path(data_dir: &Path, spec: &LocalSttRuntimeSpec) -> PathBuf {
+    runtime_dir_path(data_dir, spec).join(whisper_server_bin_name())
+}
+
+/// Verifies the completion manifest and every listed regular payload file inside the active
+/// `spec` digest directory, returning the resolved `whisper-server[.exe]` path if valid.
+pub(super) fn verified_runtime_binary_path(
+    data_dir: &Path,
+    spec: &LocalSttRuntimeSpec,
+) -> Option<PathBuf> {
+    let dir = runtime_dir_path(data_dir, spec);
+    if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&dir).unwrap_or(true) {
+        return None;
     }
-    match std::fs::symlink_metadata(&bin) {
-        Ok(meta) => meta.is_file() && meta.len() > 0,
-        Err(_) => false,
+    let Ok(dir_meta) = std::fs::symlink_metadata(&dir) else {
+        return None;
+    };
+    if !dir_meta.is_dir() {
+        return None;
+    }
+    let manifest_path = dir.join(RUNTIME_MANIFEST_FILENAME);
+    if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&manifest_path).unwrap_or(true) {
+        return None;
+    }
+    let Ok(raw) = bistre_protocol::read_bounded_bytes(&manifest_path, MAX_MANIFEST_BYTES) else {
+        return None;
+    };
+    let Ok(text) = std::str::from_utf8(&raw) else {
+        return None;
+    };
+    let Ok(manifest) = serde_json::from_str::<RuntimeManifest>(text) else {
+        return None;
+    };
+    if manifest.sha256 != spec.sha256 || manifest.files.is_empty() {
+        return None;
+    }
+    let expected_bin = whisper_server_bin_name();
+    let mut saw_bin = false;
+    for file_name in &manifest.files {
+        if !is_safe_manifest_filename(file_name) {
+            return None;
+        }
+        let path = dir.join(file_name);
+        if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&path).unwrap_or(true) {
+            return None;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            return None;
+        };
+        if !meta.is_file() || meta.len() == 0 {
+            return None;
+        }
+        if file_name == expected_bin {
+            saw_bin = true;
+        }
+    }
+    if !saw_bin {
+        return None;
+    }
+    Some(dir.join(expected_bin))
+}
+
+/// Returns `true` when the active `spec` immutable runtime directory passes manifest and file verification.
+pub(super) fn is_managed_runtime_installed(data_dir: &Path, spec: &LocalSttRuntimeSpec) -> bool {
+    verified_runtime_binary_path(data_dir, spec).is_some()
+}
+
+/// Removes stale `.staging-*` directories, obsolete runtime digest directories, and any
+/// unverified directory under `<data_dir>/models/stt/runtimes/`. Call only when no worker is active.
+pub(super) fn cleanup_stale_runtime_dirs(
+    data_dir: &Path,
+    active_spec: Option<&LocalSttRuntimeSpec>,
+) {
+    let runtimes_root = data_dir.join(MODELS_STT_RUNTIMES_REL_DIR);
+    let entries = match std::fs::read_dir(&runtimes_root) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
+        Err(err) => {
+            tracing::debug!(error = %err, "failed to scan local STT runtimes directory");
+            return;
+        }
+    };
+    let keep_name = active_spec
+        .filter(|spec| is_managed_runtime_installed(data_dir, spec))
+        .map(runtime_dir_name);
+    for entry in entries {
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        let is_staging = name_str.starts_with(RUNTIME_STAGING_PREFIX);
+        let is_active = keep_name.is_some_and(|keep| name_str == keep);
+        if is_staging || !is_active {
+            remove_entry_unconfined_quiet(&entry.path());
+        }
     }
 }
 
-/// Downloads, SHA-256-verifies, and safely extracts `spec` into `<data_dir>/models/stt/bin/`.
+/// Downloads, SHA-256-verifies, and atomically installs `spec` into `<data_dir>/models/stt/runtimes/<sha256_prefix>/`.
 pub(super) async fn download_and_install_runtime(
     data_dir: &Path,
     http: &HttpClient,
     spec: &LocalSttRuntimeSpec,
-    cancel_flag: &AtomicBool,
+    cancel_rx: &mut watch::Receiver<bool>,
 ) -> Result<PathBuf, LocalSttError> {
-    if is_managed_runtime_installed(data_dir) {
-        return Ok(runtime_binary_path(data_dir));
+    if let Some(bin) = verified_runtime_binary_path(data_dir, spec) {
+        return Ok(bin);
     }
     validate_model_url(spec.download_url)?;
-    if cancel_flag.load(Ordering::SeqCst) {
+    if *cancel_rx.borrow() {
         return Err(LocalSttError::DownloadCancelled(
             RUNTIME_ARTIFACT_ID.to_owned(),
         ));
     }
 
-    let bin_dir = data_dir.join(MODELS_STT_BIN_REL_DIR);
-    let part_path = bin_dir.join(format!("{}.part", spec.filename));
     let stt_root = data_dir.join(MODELS_STT_REL_ROOT);
-    let bin_dir_prep = bin_dir.clone();
-    let part_prep = part_path.clone();
+    let runtimes_root = data_dir.join(MODELS_STT_RUNTIMES_REL_DIR);
+    let staging_dir = runtimes_root.join(format!(
+        "{RUNTIME_STAGING_PREFIX}{}",
+        uuid::Uuid::now_v7().simple()
+    ));
+    let part_path = staging_dir.join(format!("{}.part", spec.filename));
+
+    let prep_stt_root = stt_root.clone();
+    let prep_runtimes_root = runtimes_root.clone();
+    let prep_staging = staging_dir.clone();
+    let prep_part = part_path.clone();
     let file = crate::task_spawn::spawn_blocking_erased(move || {
-        prepare_runtime_part_file(&stt_root, &bin_dir_prep, &part_prep)
+        prepare_runtime_part_file(
+            &prep_stt_root,
+            &prep_runtimes_root,
+            &prep_staging,
+            &prep_part,
+        )
     })
     .await
     .map_err(|_| LocalSttError::Io("runtime_prepare_aborted".to_owned()))??;
@@ -83,63 +207,150 @@ pub(super) async fn download_and_install_runtime(
     let mut resp = match http.get(spec.download_url).send().await {
         Ok(resp) => resp,
         Err(err) => {
-            cleanup_part_quiet(&part_path).await;
+            cleanup_dir_quiet(&staging_dir).await;
             return Err(LocalSttError::DownloadFailed(err.to_string()));
         }
     };
     if !resp.status().is_success() {
-        cleanup_part_quiet(&part_path).await;
+        cleanup_dir_quiet(&staging_dir).await;
         return Err(LocalSttError::DownloadFailed(format!(
             "http_{}",
             resp.status().as_u16()
         )));
     }
 
-    if let Err(err) = stream_and_verify_runtime(&mut resp, file, spec, cancel_flag).await {
-        cleanup_part_quiet(&part_path).await;
+    if let Err(err) = stream_and_verify_runtime(&mut resp, file, spec, cancel_rx).await {
+        cleanup_dir_quiet(&staging_dir).await;
         return Err(err);
     }
 
-    let archive_path = part_path.clone();
-    let dest_dir = bin_dir.clone();
-    let kind = spec.archive_kind;
-    let extract_res = crate::task_spawn::spawn_blocking_erased(move || {
-        extract_runtime_archive(&archive_path, kind, &dest_dir)
+    let data_dir_owned = data_dir.to_path_buf();
+    let staging_owned = staging_dir.clone();
+    let part_owned = part_path.clone();
+    let spec_copy = *spec;
+    let commit_res = crate::task_spawn::spawn_blocking_erased(move || {
+        extract_and_commit_runtime(&data_dir_owned, &staging_owned, &part_owned, &spec_copy)
     })
     .await
     .map_err(|_| LocalSttError::Io("runtime_extract_aborted".to_owned()))?;
-    cleanup_part_quiet(&part_path).await;
-    extract_res?;
 
-    if !is_managed_runtime_installed(data_dir) {
+    match commit_res {
+        Ok(bin_path) => Ok(bin_path),
+        Err(err) => {
+            cleanup_dir_quiet(&staging_dir).await;
+            Err(err)
+        }
+    }
+}
+
+fn extract_and_commit_runtime(
+    data_dir: &Path,
+    staging_dir: &Path,
+    part_path: &Path,
+    spec: &LocalSttRuntimeSpec,
+) -> Result<PathBuf, LocalSttError> {
+    let extracted = extract_runtime_archive(part_path, spec.archive_kind, staging_dir)?;
+    if let Err(err) = std::fs::remove_file(part_path)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::debug!(error = %err, "failed to remove runtime archive part file in staging");
+    }
+
+    let unique_files: Vec<String> = extracted
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let expected_bin = whisper_server_bin_name();
+    if !unique_files.iter().any(|name| name == expected_bin) {
         return Err(LocalSttError::RuntimeUnavailable(
             "runtime_binary_missing_in_archive".to_owned(),
         ));
     }
-    Ok(runtime_binary_path(data_dir))
+
+    let manifest = RuntimeManifest {
+        sha256: spec.sha256.to_owned(),
+        files: unique_files,
+    };
+    let manifest_bytes =
+        serde_json::to_vec(&manifest).map_err(|err| LocalSttError::Io(err.to_string()))?;
+    bistre_protocol::atomic_write_bytes_private(
+        &staging_dir.join(RUNTIME_MANIFEST_FILENAME),
+        &manifest_bytes,
+    )
+    .map_err(|err| LocalSttError::Io(err.to_string()))?;
+
+    if let Some(existing) = verified_runtime_binary_path(data_dir, spec) {
+        remove_entry_unconfined_quiet(staging_dir);
+        return Ok(existing);
+    }
+
+    let target_dir = runtime_dir_path(data_dir, spec);
+    if std::fs::symlink_metadata(&target_dir).is_ok() {
+        remove_entry_unconfined_quiet(&target_dir);
+    }
+    std::fs::rename(staging_dir, &target_dir).map_err(|err| LocalSttError::Io(err.to_string()))?;
+
+    verified_runtime_binary_path(data_dir, spec).ok_or_else(|| {
+        LocalSttError::RuntimeUnavailable("runtime_verification_failed_after_commit".to_owned())
+    })
 }
 
-async fn cleanup_part_quiet(path: &Path) {
-    if let Err(err) = remove_file_async(path.to_path_buf()).await {
-        tracing::debug!(error = %err, "failed to clean up runtime archive part file");
+async fn cleanup_dir_quiet(path: &Path) {
+    let owned = path.to_path_buf();
+    if let Err(err) = crate::task_spawn::spawn_blocking_erased(move || {
+        remove_entry_unconfined_quiet(&owned);
+    })
+    .await
+    {
+        tracing::debug!(error = %err, "failed to join runtime staging cleanup task");
     }
+}
+
+fn remove_entry_unconfined_quiet(path: &Path) {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    let res = if meta.file_type().is_symlink() || !meta.is_dir() {
+        std::fs::remove_file(path)
+    } else {
+        std::fs::remove_dir_all(path)
+    };
+    if let Err(err) = res
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::debug!(error = %err, path = %path.display(), "failed to clean up runtime directory entry");
+    }
+}
+
+fn is_safe_manifest_filename(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains(':')
+        && !name.bytes().any(|b| b < 0x20 || b == 0x7f)
 }
 
 fn prepare_runtime_part_file(
     stt_root: &Path,
-    bin_dir: &Path,
+    runtimes_root: &Path,
+    staging_dir: &Path,
     part_path: &Path,
 ) -> Result<File, LocalSttError> {
     bistre_protocol::ensure_private_dir(stt_root)
         .map_err(|err| LocalSttError::Io(err.to_string()))?;
-    bistre_protocol::ensure_private_dir(bin_dir)
+    bistre_protocol::ensure_private_dir(runtimes_root)
         .map_err(|err| LocalSttError::Io(err.to_string()))?;
     if matches!(
-        bistre_crypto::fs_confinement::is_path_reparse_or_symlink(bin_dir),
+        bistre_crypto::fs_confinement::is_path_reparse_or_symlink(runtimes_root),
         Ok(true)
     ) {
-        return Err(LocalSttError::Io("runtime_bin_dir_symlink".to_owned()));
+        return Err(LocalSttError::Io("runtime_root_dir_symlink".to_owned()));
     }
+    bistre_protocol::ensure_private_dir(staging_dir)
+        .map_err(|err| LocalSttError::Io(err.to_string()))?;
     let mut opts = OpenOptions::new();
     opts.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -155,11 +366,11 @@ async fn stream_and_verify_runtime(
     resp: &mut HttpResponse,
     mut file: File,
     spec: &LocalSttRuntimeSpec,
-    cancel_flag: &AtomicBool,
+    cancel_rx: &mut watch::Receiver<bool>,
 ) -> Result<(), LocalSttError> {
     let mut hasher = Sha256Stream::new();
     let mut written = 0_u64;
-    while let Some(chunk) = next_chunk_cancellable(resp, cancel_flag, RUNTIME_ARTIFACT_ID).await? {
+    while let Some(chunk) = next_chunk_cancellable(resp, cancel_rx, RUNTIME_ARTIFACT_ID).await? {
         written = written.saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
         if written > MAX_RUNTIME_ARCHIVE_BYTES || (spec.size_bytes > 0 && written > spec.size_bytes)
         {
@@ -179,7 +390,7 @@ async fn stream_and_verify_runtime(
         .map_err(|_| LocalSttError::Io("runtime_write_aborted".to_owned()))??;
     }
 
-    if cancel_flag.load(Ordering::SeqCst) {
+    if *cancel_rx.borrow() {
         return Err(LocalSttError::DownloadCancelled(
             RUNTIME_ARTIFACT_ID.to_owned(),
         ));
