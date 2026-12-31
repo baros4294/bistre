@@ -1,4 +1,6 @@
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'dart:typed_data' show Uint8List;
+
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/painting.dart'
     show TextDirection, TextPainter, TextScaler, TextSpan, TextStyle;
 
@@ -7,10 +9,13 @@ import '../../../bridge/engine_render_projection.dart'
     show EngineRenderProjection;
 import '../../../platform/host_memory.dart' show BoundedByteLruCache;
 
-/// Bounded LRU cache for Rust-projected [DisplayFrame] values.
+/// Bounded LRU cache for Rust-projected [DisplayFrame] values and lazily
+/// decoded pre-projected binary frame payloads.
 abstract final class MarkdownFrameCache {
   static const int kMaxCacheEntries = 24;
   static const int kMaxCacheBytes = 256 * 1024;
+  static const int kMaxRawCacheEntries = 48;
+  static const int kMaxRawCacheBytes = 128 * 1024;
   static const int _kMaxCacheableSourceChars = 32768;
 
   static final BoundedByteLruCache<String, DisplayFrame> _frameCache =
@@ -20,28 +25,53 @@ abstract final class MarkdownFrameCache {
         maxBytes: kMaxCacheBytes,
       );
 
-  static void clear() => _frameCache.clear();
+  static final BoundedByteLruCache<String, Uint8List> _rawFrameCache =
+      BoundedByteLruCache<String, Uint8List>(
+        name: 'markdown_raw_frame',
+        maxEntries: kMaxRawCacheEntries,
+        maxBytes: kMaxRawCacheBytes,
+      );
 
-  /// Hydrates the cache from pre-projected `DisplayFrame` binary payloads
-  /// attached to [projection] rows so the first ready frame performs zero
-  /// synchronous FFI projections.
+  @visibleForTesting
+  static DisplayFrame Function(Uint8List bytes)? debugDecodeOverride;
+
+  @visibleForTesting
+  static DisplayFrame Function(String source)? debugProjectOverride;
+
+  @visibleForTesting
+  static int get debugFrameCacheLength => _frameCache.length;
+
+  @visibleForTesting
+  static int get debugRawFrameCacheLength => _rawFrameCache.length;
+
+  @visibleForTesting
+  static int get debugRawFrameCacheBytes => _rawFrameCache.currentBytes;
+
+  static void clear() {
+    _frameCache.clear();
+    _rawFrameCache.clear();
+  }
+
+  /// Stages pre-projected `DisplayFrame` binary payloads attached to
+  /// [projection] rows into [_rawFrameCache] and detaches them from each row
+  /// so rows never pin binary blobs outside `IdleMemoryManager`. Payloads
+  /// decode lazily on first [resolve].
   static void hydrateFromProjection(EngineRenderProjection projection) {
     for (final row in projection.rows) {
-      final raw = row.displayFrameBin;
+      final raw = row.takeDisplayFrameBin();
       if (raw == null || raw.isEmpty) continue;
       final source = row.body;
       if (source.isEmpty ||
           source.length > _kMaxCacheableSourceChars ||
-          _frameCache.containsKey(source)) {
+          _frameCache.containsKey(source) ||
+          _rawFrameCache.containsKey(source)) {
         continue;
       }
-      try {
-        _insert(source, decodeDisplayFrameBin(raw));
-      } on FormatException catch (err) {
-        debugPrint(
-          'MarkdownFrameCache.hydrateFromProjection skipped invalid frame: $err',
-        );
-      }
+      _rawFrameCache.put(
+        source,
+        raw,
+        bytes: source.length * 2 + raw.length + 64,
+      );
     }
   }
 
@@ -51,7 +81,21 @@ abstract final class MarkdownFrameCache {
       final cached = _frameCache.get(source);
       if (cached != null) return cached;
     }
-    final frame = projectDisplayFrame(source);
+    final staged = _rawFrameCache.remove(source);
+    if (staged != null) {
+      try {
+        final frame = (debugDecodeOverride ?? decodeDisplayFrameBin)(staged);
+        if (cacheResult && source.length <= _kMaxCacheableSourceChars) {
+          _insert(source, frame);
+        }
+        return frame;
+      } on FormatException catch (err) {
+        debugPrint(
+          'MarkdownFrameCache.resolve skipped invalid staged frame: $err',
+        );
+      }
+    }
+    final frame = (debugProjectOverride ?? projectDisplayFrame)(source);
     if (cacheResult && source.length <= _kMaxCacheableSourceChars) {
       _insert(source, frame);
     }

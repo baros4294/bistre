@@ -123,6 +123,15 @@ final class BoundedByteLruCache<K, V> implements ManagedMemoryCache {
     return entry.value;
   }
 
+  /// Removes and returns the cached value for [key] without invoking [onEvict],
+  /// transferring ownership to the caller and updating byte accounting.
+  V? remove(K key) {
+    final removed = _entries.remove(key);
+    if (removed == null) return null;
+    _currentBytes -= removed.bytes;
+    return removed.value;
+  }
+
   /// Inserts or updates [key] with estimated weight [bytes].
   /// Returns `false` if [bytes] exceeds this cache's cap or the global pool cap.
   bool put(K key, V value, {required int bytes}) {

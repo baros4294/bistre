@@ -189,7 +189,6 @@ extension _FolioShellPanes on _FolioShellScreenState {
             child: mainArea,
             builder: (context, open, child) => SidebarDock(
               open: open,
-              prewarmWhenClosed: true,
               reduceMotionOverride: ctrl.reduceMotionOverride,
               minDockedContentWidth: 560.0,
               onDismissOverlay: ctrl.dismissSidebarOverlay,
@@ -210,7 +209,6 @@ extension _FolioShellPanes on _FolioShellScreenState {
             controller: _nav.mobileDrawer,
             gestureEnabled: m.$1,
             reduceMotionOverride: m.$2,
-            prewarmWhenClosed: true,
             sidebarBuilder: (_) => ListenableBuilder(
               listenable: ctrl.stores.sidebar,
               builder: (_, _) => FolioSidebar(
