@@ -7,7 +7,7 @@ import 'history_bin.dart' show readContextChipsBin, readProjectedNodes;
 
 part 'engine_render_projection_bin.dart';
 
-const int _kRenderBinVersion = 2;
+const int _kRenderBinVersion = 3;
 
 typedef _J = Map<String, Object?>;
 
@@ -134,6 +134,7 @@ class EngineRenderBranchPager {
 class EngineRenderRow {
   EngineRenderRow({
     required this.key,
+    String? slotKey,
     required this.kind,
     this.nodeId,
     this.parentId,
@@ -157,9 +158,10 @@ class EngineRenderRow {
     this.branchFold,
     Uint8List? displayFrameBin,
     this.contentHash = 0,
-  }) : _displayFrameBin = displayFrameBin;
+  }) : slotKey = slotKey ?? key,
+       _displayFrameBin = displayFrameBin;
 
-  final String key, kind, role, body;
+  final String key, slotKey, kind, role, body;
   String get id => key;
   final String? nodeId, parentId, title, providerMetaJson;
   final String? askQuestion, planTitle, planSummary;

@@ -406,10 +406,11 @@ void main() {
 
     final payload = Uint8List.fromList(<int>[10, 20, 30, 40, 50, 60, 70, 80]);
     final w = BinWriter()
-      ..writeU8(2) // render wire version
+      ..writeU8(3) // render wire version
       ..writeU32(1) // schema_version
       ..writeString('t-owned')
       ..writeU32(1) // 1 row
+      ..writeString('row:node:n1')
       ..writeString('row:node:n1')
       ..writeU8(1) // assistant_turn
       ..writeOptString('n1')

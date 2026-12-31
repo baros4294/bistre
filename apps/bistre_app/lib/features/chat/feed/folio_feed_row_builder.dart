@@ -275,7 +275,8 @@ Widget _buildPassageRow(
         key:
             (rowCtx.revealCompare &&
                 rowCtx.revealNodeId != null &&
-                row.matchesNodeId(rowCtx.revealNodeId!))
+                (row.matchesNodeId(rowCtx.revealNodeId!) ||
+                    pager!.siblingIds.contains(rowCtx.revealNodeId)))
             ? rowCtx.revealKey
             : null,
         beginOffset: const Offset(0, -0.025),

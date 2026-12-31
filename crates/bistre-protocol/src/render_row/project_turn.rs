@@ -6,7 +6,7 @@ use super::meta::{
     ParsedNodeMeta, SingleUsage, aggregate_turn_usage, find_matching_call, is_tool_step_node,
     tool_call_summary,
 };
-use super::project::{TurnBuildCtx, is_standalone_tool_card};
+use super::project::{TurnBuildCtx, compute_slot_key, is_standalone_tool_card};
 use super::{
     RenderBadgeKind, RenderProjectionRequest, RenderRow, RenderRowAction, RenderRowBadge,
     RenderRowKind, RenderRowRole, RenderRowStyle, RenderStepKind, RenderTimelineStep, RenderTone,
@@ -183,8 +183,12 @@ fn finalize_collected_turn(
     let has_body = !anchor.content.trim().is_empty();
     let actions = assistant_actions(kind, style, !req.is_streaming, has_pager, has_body);
 
+    let key = format!("row:node:{}", anchor.id);
+    let branch_pager = ctx.branch.pagers.get(anchor_idx).cloned().flatten();
+    let slot_key = compute_slot_key(&key, branch_pager.as_ref());
     let row = RenderRow {
-        key: format!("row:node:{}", anchor.id),
+        key,
+        slot_key,
         kind,
         node_id: Some(anchor.id.clone()),
         parent_id: anchor.parent_id.clone(),
@@ -200,7 +204,7 @@ fn finalize_collected_turn(
         provider_meta_json: anchor_meta.slim_meta_json.clone(),
         actions,
         style,
-        branch_pager: ctx.branch.pagers.get(anchor_idx).cloned().flatten(),
+        branch_pager,
         turn: Some(RenderTurnPayload {
             steps: acc.steps,
             total_duration_ms: acc.total_duration_ms,
@@ -267,8 +271,10 @@ pub(super) fn build_streaming_row(
             .count(),
     )
     .unwrap_or(u32::MAX);
+    let key = format!("row:streaming:{}", req.thread_id);
     RenderRow {
-        key: format!("row:streaming:{}", req.thread_id),
+        slot_key: key.clone(),
+        key,
         kind: RenderRowKind::StreamingTurn,
         node_id: None,
         parent_id: None,

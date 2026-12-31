@@ -19,6 +19,13 @@ use super::{
 
 const ROOT_PARENT_KEY: &str = "__root__";
 
+pub(super) fn compute_slot_key(key: &str, branch_pager: Option<&RenderBranchPager>) -> String {
+    match branch_pager {
+        Some(pager) => format!("row:fork:{}", pager.parent_key),
+        None => key.to_owned(),
+    }
+}
+
 pub(super) struct VisibleBranch<'a> {
     pub(super) nodes: Vec<&'a NodeRecord>,
     pub(super) pagers: Vec<Option<RenderBranchPager>>,
@@ -245,8 +252,10 @@ fn build_branch_fold_banner(dag_node: &DagNode) -> Option<RenderRow> {
         return None;
     };
     let id_hex = dag_node.id.to_hex();
+    let key = format!("row:fold:{id_hex}");
     Some(RenderRow {
-        key: format!("row:fold:{id_hex}"),
+        slot_key: key.clone(),
+        key,
         kind: RenderRowKind::BranchFoldBanner,
         node_id: Some(id_hex.as_str().to_owned()),
         parent_id: None,
@@ -326,8 +335,12 @@ fn build_standalone_row(
 ) -> RenderRow {
     let can_act = idx + 1 == ctx.branch.nodes.len() && !ctx.input.request.is_streaming;
     if let Some(asked) = ask_user_of(&ctx.branch.nodes, ctx.metas, idx) {
+        let key = format!("row:node:{}", node.id);
+        let branch_pager = ctx.branch.pagers.get(idx).cloned().flatten();
+        let slot_key = compute_slot_key(&key, branch_pager.as_ref());
         return RenderRow {
-            key: format!("row:node:{}", node.id),
+            key,
+            slot_key,
             kind: RenderRowKind::AskUserPrompt,
             node_id: Some(node.id.clone()),
             parent_id: node.parent_id.clone(),
@@ -350,7 +363,7 @@ fn build_standalone_row(
                 can_act,
                 ..RenderRowStyle::default()
             },
-            branch_pager: ctx.branch.pagers.get(idx).cloned().flatten(),
+            branch_pager,
             turn: None,
             ask_user: Some(asked),
             plan_approval: None,
@@ -359,8 +372,12 @@ fn build_standalone_row(
         };
     }
     if let Some(plan) = plan_approval_of(&ctx.branch.nodes, ctx.metas, idx) {
+        let key = format!("row:node:{}", node.id);
+        let branch_pager = ctx.branch.pagers.get(idx).cloned().flatten();
+        let slot_key = compute_slot_key(&key, branch_pager.as_ref());
         return RenderRow {
-            key: format!("row:node:{}", node.id),
+            key,
+            slot_key,
             kind: RenderRowKind::PlanApproval,
             node_id: Some(node.id.clone()),
             parent_id: node.parent_id.clone(),
@@ -387,7 +404,7 @@ fn build_standalone_row(
                 can_act,
                 ..RenderRowStyle::default()
             },
-            branch_pager: ctx.branch.pagers.get(idx).cloned().flatten(),
+            branch_pager,
             turn: None,
             ask_user: None,
             plan_approval: Some(plan),
@@ -436,8 +453,12 @@ fn build_basic_node_row(
     } else {
         (Vec::new(), node.content.clone())
     };
+    let key = format!("row:node:{}", node.id);
+    let branch_pager = ctx.branch.pagers.get(idx).cloned().flatten();
+    let slot_key = compute_slot_key(&key, branch_pager.as_ref());
     RenderRow {
-        key: format!("row:node:{}", node.id),
+        key,
+        slot_key,
         kind,
         node_id: Some(node.id.clone()),
         parent_id: node.parent_id.clone(),
@@ -453,7 +474,7 @@ fn build_basic_node_row(
         provider_meta_json: meta.slim_meta_json.clone(),
         actions,
         style,
-        branch_pager: ctx.branch.pagers.get(idx).cloned().flatten(),
+        branch_pager,
         turn: None,
         ask_user: None,
         plan_approval: None,

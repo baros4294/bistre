@@ -749,6 +749,7 @@ fn multi_request_turn_aggregates_and_round_trips_all_16_usage_fields() -> crate:
 fn sample_full_wire_row() -> super::RenderRow {
     super::RenderRow {
         key: "row:n-1".to_owned(),
+        slot_key: "row:fork:n-0".to_owned(),
         kind: RenderRowKind::AssistantTurn,
         node_id: Some("n-1".to_owned()),
         parent_id: Some("n-0".to_owned()),
@@ -848,8 +849,9 @@ fn row_content_hash_changes_when_any_wire_field_mutates() -> crate::BistreResult
     let base = sample_full_wire_row();
     let base_hash = super::binary::encode_row_content_hash(&base)?;
 
-    let mutations: [RowMutator; 21] = [
+    let mutations: [RowMutator; 22] = [
         ("key", |r| r.key.push_str(":v2")),
+        ("slot_key", |r| r.slot_key.push_str(":alt")),
         ("kind", |r| r.kind = RenderRowKind::UserMessage),
         ("node_id", |r| r.node_id = Some("n-9".to_owned())),
         ("parent_id", |r| r.parent_id = None),
@@ -910,12 +912,14 @@ fn row_content_hash_changes_when_any_wire_field_mutates() -> crate::BistreResult
 }
 
 #[test]
-fn render_binary_codecs_use_wire_version_2_and_reject_v1() -> crate::BistreResult<()> {
+fn render_binary_codecs_use_wire_version_3_and_reject_v2() -> crate::BistreResult<()> {
     let u = make_node("u1", None, NodeRole::User, "Hi", None);
+    let a1 = make_node("a1", Some("u1"), NodeRole::Assistant, "Draft 1", None);
+    let a2 = make_node("a2", Some("u1"), NodeRole::Assistant, "Draft 2", None);
     let req = default_request(false);
     let proj = project_thread_render_rows(&RenderProjectionInput {
         request: &req,
-        nodes: std::slice::from_ref(&u),
+        nodes: &[u.clone(), a1, a2],
         branch_folds: &[],
         excluded_node_ids: &[],
         pinned_context_node_id: None,
@@ -923,12 +927,21 @@ fn render_binary_codecs_use_wire_version_2_and_reject_v1() -> crate::BistreResul
         has_earlier: false,
     });
     let proj_bytes = super::encode_render_projection(&proj)?;
-    assert_eq!(proj_bytes.first().copied(), Some(2));
-    let mut v1_proj = proj_bytes;
-    if let Some(ver) = v1_proj.first_mut() {
-        *ver = 1;
+    assert_eq!(proj_bytes.first().copied(), Some(3));
+    let decoded_proj = super::decode_render_projection(&proj_bytes)?;
+    assert_eq!(
+        decoded_proj.rows.first().map(|r| r.slot_key.as_str()),
+        Some("row:node:u1")
+    );
+    assert_eq!(
+        decoded_proj.rows.get(1).map(|r| r.slot_key.as_str()),
+        Some("row:fork:u1")
+    );
+    let mut v2_proj = proj_bytes;
+    if let Some(ver) = v2_proj.first_mut() {
+        *ver = 2;
     }
-    assert!(super::decode_render_projection(&v1_proj).is_err());
+    assert!(super::decode_render_projection(&v2_proj).is_err());
 
     let unfold = super::UnfoldBranchResponse {
         thread_id: "t1".to_owned(),
@@ -938,11 +951,191 @@ fn render_binary_codecs_use_wire_version_2_and_reject_v1() -> crate::BistreResul
         rows: proj.rows,
     };
     let unfold_bytes = super::encode_unfold_branch_response(&unfold)?;
-    assert_eq!(unfold_bytes.first().copied(), Some(2));
-    let mut v1_unfold = unfold_bytes;
-    if let Some(ver) = v1_unfold.first_mut() {
-        *ver = 1;
+    assert_eq!(unfold_bytes.first().copied(), Some(3));
+    let decoded_unfold = super::decode_unfold_branch_response(&unfold_bytes)?;
+    assert_eq!(
+        decoded_unfold.rows.get(1).map(|r| r.slot_key.as_str()),
+        Some("row:fork:u1")
+    );
+    let mut v2_unfold = unfold_bytes;
+    if let Some(ver) = v2_unfold.first_mut() {
+        *ver = 2;
     }
-    assert!(super::decode_unfold_branch_response(&v1_unfold).is_err());
+    assert!(super::decode_unfold_branch_response(&v2_unfold).is_err());
+    Ok(())
+}
+
+#[test]
+fn forked_siblings_share_slot_key_with_distinct_keys_and_hashes() -> crate::BistreResult<()> {
+    let u_a = make_node("u_a", None, NodeRole::User, "Root prompt A", None);
+    let u_b = make_node("u_b", None, NodeRole::User, "Root prompt B", None);
+    let a1 = make_node("a1", Some("u_b"), NodeRole::Assistant, "Reply 1", None);
+    let a2 = make_node("a2", Some("u_b"), NodeRole::Assistant, "Reply 2", None);
+    let nodes = [u_a, u_b, a1, a2];
+
+    let mut req0 = default_request(true);
+    req0.selected_children.insert("__root__".to_owned(), 0);
+    let proj_root_a = project_thread_render_rows(&RenderProjectionInput {
+        request: &req0,
+        nodes: &nodes,
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    });
+
+    let mut req1 = default_request(false);
+    req1.selected_children.insert("__root__".to_owned(), 1);
+    req1.selected_children.insert("u_b".to_owned(), 0);
+    let proj_b_a1 = project_thread_render_rows(&RenderProjectionInput {
+        request: &req1,
+        nodes: &nodes,
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    });
+
+    let mut req2 = default_request(false);
+    req2.selected_children.insert("__root__".to_owned(), 1);
+    req2.selected_children.insert("u_b".to_owned(), 1);
+    let proj_b_a2 = project_thread_render_rows(&RenderProjectionInput {
+        request: &req2,
+        nodes: &nodes,
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    });
+
+    let root_row_a = proj_root_a
+        .rows
+        .first()
+        .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::InternalError))?;
+    let root_row_b = proj_b_a1
+        .rows
+        .first()
+        .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::InternalError))?;
+    assert_eq!(root_row_a.key, "row:node:u_a");
+    assert_eq!(root_row_b.key, "row:node:u_b");
+    assert_eq!(root_row_a.slot_key, "row:fork:__root__");
+    assert_eq!(root_row_b.slot_key, "row:fork:__root__");
+    assert_ne!(
+        super::binary::encode_row_content_hash(root_row_a)?,
+        super::binary::encode_row_content_hash(root_row_b)?
+    );
+
+    let stream_row = proj_root_a
+        .rows
+        .get(1)
+        .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::InternalError))?;
+    assert_eq!(stream_row.kind, RenderRowKind::StreamingTurn);
+    assert_eq!(stream_row.slot_key, stream_row.key);
+
+    let reply_row_1 = proj_b_a1
+        .rows
+        .get(1)
+        .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::InternalError))?;
+    let reply_row_2 = proj_b_a2
+        .rows
+        .get(1)
+        .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::InternalError))?;
+    assert_eq!(reply_row_1.key, "row:node:a1");
+    assert_eq!(reply_row_2.key, "row:node:a2");
+    assert_eq!(reply_row_1.slot_key, "row:fork:u_b");
+    assert_eq!(reply_row_2.slot_key, "row:fork:u_b");
+    assert_ne!(
+        super::binary::encode_row_content_hash(reply_row_1)?,
+        super::binary::encode_row_content_hash(reply_row_2)?
+    );
+    Ok(())
+}
+
+#[test]
+fn forked_ask_user_and_plan_approval_rows_emit_fork_slot_key() -> crate::BistreResult<()> {
+    let u = make_node("u1", None, NodeRole::User, "Decide", None);
+    let ask_call = make_node(
+        "a_ask",
+        Some("u1"),
+        NodeRole::Assistant,
+        "",
+        Some(json!({
+            "tool_calls": [{
+                "call_id": "q1",
+                "name": "ask_user",
+                "arguments_json": "{\"question\":\"Which path?\",\"options\":[\"A\",\"B\"]}"
+            }]
+        })),
+    );
+    let ask_1 = make_node(
+        "t_ask_1",
+        Some("a_ask"),
+        NodeRole::Tool,
+        "Asked 1",
+        Some(json!({"tool_result": {"call_id": "q1", "name": "ask_user", "is_error": false}})),
+    );
+    let ask_2 = make_node(
+        "t_ask_2",
+        Some("a_ask"),
+        NodeRole::Tool,
+        "Asked 2",
+        Some(json!({"tool_result": {"call_id": "q1", "name": "ask_user", "is_error": false}})),
+    );
+    let plan_call = make_node(
+        "a_plan",
+        Some("t_ask_2"),
+        NodeRole::Assistant,
+        "",
+        Some(json!({
+            "tool_calls": [{
+                "call_id": "p1",
+                "name": "exit_plan_mode",
+                "arguments_json": "{\"title\":\"Rollout\",\"summary\":\"Step 1\"}"
+            }]
+        })),
+    );
+    let plan_1 = make_node(
+        "t_plan_1",
+        Some("a_plan"),
+        NodeRole::Tool,
+        "Plan 1",
+        Some(
+            json!({"tool_result": {"call_id": "p1", "name": "exit_plan_mode", "is_error": false}}),
+        ),
+    );
+    let plan_2 = make_node(
+        "t_plan_2",
+        Some("a_plan"),
+        NodeRole::Tool,
+        "Plan 2",
+        Some(
+            json!({"tool_result": {"call_id": "p1", "name": "exit_plan_mode", "is_error": false}}),
+        ),
+    );
+    let req = default_request(false);
+    let proj = project_thread_render_rows(&RenderProjectionInput {
+        request: &req,
+        nodes: &[u, ask_call, ask_1, ask_2, plan_call, plan_1, plan_2],
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    });
+    let ask_row = proj
+        .rows
+        .iter()
+        .find(|r| r.kind == RenderRowKind::AskUserPrompt)
+        .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::InternalError))?;
+    let plan_row = proj
+        .rows
+        .iter()
+        .find(|r| r.kind == RenderRowKind::PlanApproval)
+        .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::InternalError))?;
+    assert_eq!(ask_row.slot_key, "row:fork:a_ask");
+    assert_eq!(plan_row.slot_key, "row:fork:a_plan");
     Ok(())
 }

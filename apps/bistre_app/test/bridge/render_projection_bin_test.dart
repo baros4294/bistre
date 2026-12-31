@@ -67,9 +67,14 @@ final class _BinWriter {
 
 const int _kSampleRowHash = 0x123456789ABCDEF0;
 
-void _writeSampleRow(_BinWriter w, {int contentHash = _kSampleRowHash}) {
+void _writeSampleRow(
+  _BinWriter w, {
+  String slotKey = 'row:node:n-1',
+  int contentHash = _kSampleRowHash,
+}) {
   w
     ..str('row:node:n-1')
+    ..str(slotKey)
     ..u8(4) // branch_fold_banner
     ..optStr('n-1')
     ..optStr(null)
@@ -92,13 +97,16 @@ void _writeSampleRow(_BinWriter w, {int contentHash = _kSampleRowHash}) {
     ..u64(contentHash);
 }
 
-Uint8List _sampleProjectionBin({int contentHash = _kSampleRowHash}) {
+Uint8List _sampleProjectionBin({
+  String slotKey = 'row:node:n-1',
+  int contentHash = _kSampleRowHash,
+}) {
   final w = _BinWriter()
-    ..u8(2) // version
+    ..u8(3) // version
     ..u32(1) // schema_version
     ..str('t-1')
     ..u32(1); // 1 row
-  _writeSampleRow(w, contentHash: contentHash);
+  _writeSampleRow(w, slotKey: slotKey, contentHash: contentHash);
   w
     ..u32(1) // visible_node_count
     ..u32(1) // nav_turn_count
@@ -113,7 +121,7 @@ Uint8List _sampleProjectionBin({int contentHash = _kSampleRowHash}) {
 
 Uint8List _sampleUnfoldBin({int contentHash = _kSampleRowHash}) {
   final w = _BinWriter()
-    ..u8(2) // version
+    ..u8(3) // version
     ..str('t-1')
     ..str('n-head')
     ..optStr('fold-1')
@@ -135,19 +143,25 @@ Uint8List _sampleUnfoldBin({int contentHash = _kSampleRowHash}) {
 }
 
 void main() {
-  test('EngineRenderProjection.fromBin decodes v2 rows with contentHash', () {
-    final proj = EngineRenderProjection.fromBin(_sampleProjectionBin());
-    expect(proj.threadId, 't-1');
-    expect(proj.rows, hasLength(1));
-    final row = proj.rows.single;
-    expect(row.key, 'row:node:n-1');
-    expect(row.contentHash, _kSampleRowHash);
-    expect(row.branchFold?.foldedCount, 3);
-  });
+  test(
+    'EngineRenderProjection.fromBin decodes v3 rows with slotKey, contentHash',
+    () {
+      final proj = EngineRenderProjection.fromBin(
+        _sampleProjectionBin(slotKey: 'row:fork:p-0'),
+      );
+      expect(proj.threadId, 't-1');
+      expect(proj.rows, hasLength(1));
+      final row = proj.rows.single;
+      expect(row.key, 'row:node:n-1');
+      expect(row.slotKey, 'row:fork:p-0');
+      expect(row.contentHash, _kSampleRowHash);
+      expect(row.branchFold?.foldedCount, 3);
+    },
+  );
 
-  test('EngineRenderProjection.fromBin rejects v1 frames', () {
-    final v1 = Uint8List.fromList(_sampleProjectionBin())..[0] = 1;
-    expect(() => EngineRenderProjection.fromBin(v1), throwsFormatException);
+  test('EngineRenderProjection.fromBin rejects v2 frames', () {
+    final v2 = Uint8List.fromList(_sampleProjectionBin())..[0] = 2;
+    expect(() => EngineRenderProjection.fromBin(v2), throwsFormatException);
   });
 
   test('EngineUnfoldBranchResult.fromBin decodes nodes, render rows', () {
@@ -261,10 +275,11 @@ void main() {
     'EngineRenderProjection.fromBin decodes all 16 RenderTurnUsage fields',
     () {
       final w = _BinWriter()
-        ..u8(2) // render wire version
+        ..u8(3) // render wire version
         ..u32(1) // schema_version
         ..str('t-usage')
         ..u32(1) // 1 row
+        ..str('row:node:a2')
         ..str('row:node:a2')
         ..u8(1) // assistant_turn
         ..optStr('a2')

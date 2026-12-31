@@ -92,9 +92,11 @@ EngineRenderProjection buildStubRenderProjection(
           isLast: end == visible.length - 1,
           isStreaming: req.isStreaming,
         );
+        final pager = pagers[ans.id];
         rows.add(
           EngineRenderRow(
             key: 'turn:${ans.id}',
+            slotKey: pager != null ? 'row:fork:${pager.parentKey}' : null,
             kind: 'assistant_turn',
             nodeId: ans.id,
             nodeIndex: end,
@@ -108,10 +110,10 @@ EngineRenderProjection buildStubRenderProjection(
             actions: _assistantActions(
               idle: !req.isStreaming,
               isIncomplete: style.isIncomplete,
-              hasPager: pagers[ans.id] != null,
+              hasPager: pager != null,
               hasBody: ans.content.trim().isNotEmpty,
             ),
-            branchPager: pagers[ans.id],
+            branchPager: pager,
             style: style,
             turn: EngineRenderTurn(
               steps: steps,
@@ -129,10 +131,12 @@ EngineRenderProjection buildStubRenderProjection(
         trailingSig = hasSig;
       } else if (steps.isNotEmpty) {
         final anchor = visible[start];
+        final pager = pagers[anchor.id];
         final toolCount = steps.where((s) => s.kind == 'tool_call').length;
         rows.add(
           EngineRenderRow(
             key: 'group:${anchor.id}',
+            slotKey: pager != null ? 'row:fork:${pager.parentKey}' : null,
             kind: 'tool_activity_group',
             nodeId: anchor.id,
             nodeIndex: start,
@@ -141,7 +145,7 @@ EngineRenderProjection buildStubRenderProjection(
             createdAtMs: anchor.createdAtMs,
             parentId: anchor.parentId,
             providerMetaJson: anchor.providerMetaJson,
-            branchPager: pagers[anchor.id],
+            branchPager: pager,
             style: _styleOf(
               anchor,
               parsed[start],
@@ -216,10 +220,13 @@ EngineRenderRow _singleRow(
     isStreaming: req.isStreaming,
     canAct: !req.isStreaming && isLast,
   );
+  final pager = pagers[n.id];
+  final slotKey = pager != null ? 'row:fork:${pager.parentKey}' : null;
   if (n.role == 'tool' && m.toolResultName == 'ask_user') {
     final args = _decodeMap(callsById[m.toolResultId]?.argsJson);
     return EngineRenderRow(
       key: 'ask:${n.id}',
+      slotKey: slotKey,
       kind: 'ask_user_prompt',
       nodeId: n.id,
       nodeIndex: idx,
@@ -229,7 +236,7 @@ EngineRenderRow _singleRow(
       parentId: n.parentId,
       body: n.content,
       providerMetaJson: n.providerMetaJson,
-      branchPager: pagers[n.id],
+      branchPager: pager,
       style: style,
       askQuestion: args['question'] as String? ?? n.content,
       askOptions: [
@@ -242,6 +249,7 @@ EngineRenderRow _singleRow(
     final args = _decodeMap(callsById[m.toolResultId]?.argsJson);
     return EngineRenderRow(
       key: 'plan:${n.id}',
+      slotKey: slotKey,
       kind: 'plan_approval',
       nodeId: n.id,
       nodeIndex: idx,
@@ -251,7 +259,7 @@ EngineRenderRow _singleRow(
       parentId: n.parentId,
       body: n.content,
       providerMetaJson: n.providerMetaJson,
-      branchPager: pagers[n.id],
+      branchPager: pager,
       style: style,
       planTitle: args['title'] as String?,
       planSummary: args['summary'] as String? ?? n.content,
@@ -289,7 +297,7 @@ EngineRenderRow _singleRow(
   final body = n.content;
   final contextChips = n.contextChips;
   final hasBody = body.trim().isNotEmpty;
-  final hasPager = pagers[n.id] != null;
+  final hasPager = pager != null;
   final actions = switch (kind) {
     'user_message' => _userActions(
       idle: !req.isStreaming,
@@ -306,6 +314,7 @@ EngineRenderRow _singleRow(
   };
   return EngineRenderRow(
     key: 'node:${n.id}',
+    slotKey: slotKey,
     kind: kind,
     nodeId: n.id,
     nodeIndex: idx,
@@ -318,7 +327,7 @@ EngineRenderRow _singleRow(
     attachments: n.attachments,
     providerMetaJson: n.providerMetaJson,
     actions: actions,
-    branchPager: pagers[n.id],
+    branchPager: pager,
     style: style,
     turn: turn,
   );
