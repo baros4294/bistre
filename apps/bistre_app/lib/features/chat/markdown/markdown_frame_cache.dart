@@ -1,3 +1,4 @@
+import 'dart:math' show min;
 import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
@@ -7,7 +8,8 @@ import 'package:flutter/painting.dart'
 import '../../../bridge/display_frame.dart';
 import '../../../bridge/engine_render_projection.dart'
     show EngineRenderProjection;
-import '../../../platform/host_memory.dart' show BoundedByteLruCache;
+import '../../../platform/host_memory.dart'
+    show BoundedByteLruCache, IdleMemoryManager;
 
 /// Bounded LRU cache for Rust-projected [DisplayFrame] values and lazily
 /// decoded pre-projected binary frame payloads.
@@ -53,25 +55,46 @@ abstract final class MarkdownFrameCache {
   }
 
   /// Stages pre-projected `DisplayFrame` binary payloads attached to
-  /// [projection] rows into [_rawFrameCache] and detaches them from each row
-  /// so rows never pin binary blobs outside `IdleMemoryManager`. Payloads
-  /// decode lazily on first [resolve].
+  /// [projection] rows into [_rawFrameCache] newest-first and detaches them
+  /// from every row so uncached rows never pin binary blobs outside
+  /// `IdleMemoryManager`. Payloads decode lazily on first [resolve].
   static void hydrateFromProjection(EngineRenderProjection projection) {
-    for (final row in projection.rows) {
-      final raw = row.takeDisplayFrameBin();
-      if (raw == null || raw.isEmpty) continue;
-      final source = row.body;
+    final rows = projection.rows;
+    if (rows.isEmpty) return;
+    final byteBudget = min(
+      kMaxRawCacheBytes,
+      IdleMemoryManager.instance.effectiveTransientPoolMaxBytes,
+    );
+    final staged = <({String source, Uint8List raw, int bytes})>[];
+    final seenSources = <String>{};
+    var stagedBytes = 0;
+    var budgetExhausted = false;
+
+    for (var i = rows.length - 1; i >= 0; i--) {
+      final raw = rows[i].takeDisplayFrameBin();
+      if (budgetExhausted || raw == null || raw.isEmpty) continue;
+      final source = rows[i].body;
       if (source.isEmpty ||
           source.length > _kMaxCacheableSourceChars ||
           _frameCache.containsKey(source) ||
-          _rawFrameCache.containsKey(source)) {
+          _rawFrameCache.containsKey(source) ||
+          !seenSources.add(source)) {
         continue;
       }
-      _rawFrameCache.put(
-        source,
-        raw,
-        bytes: source.length * 2 + raw.length + 64,
-      );
+      final entryBytes = raw.length + 64;
+      if (entryBytes > byteBudget) continue;
+      if (staged.length >= kMaxRawCacheEntries ||
+          stagedBytes + entryBytes > byteBudget) {
+        budgetExhausted = true;
+        continue;
+      }
+      staged.add((source: source, raw: raw, bytes: entryBytes));
+      stagedBytes += entryBytes;
+    }
+
+    for (var i = staged.length - 1; i >= 0; i--) {
+      final entry = staged[i];
+      _rawFrameCache.put(entry.source, entry.raw, bytes: entry.bytes);
     }
   }
 
