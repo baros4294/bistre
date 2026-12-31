@@ -333,7 +333,6 @@ class SessionLifecycleController extends _SessionLifecycleBase
             historyRev: pending?.threadId == threadId ? pending!.rev : null,
           ),
         );
-        _folio.agentRunController.maybeEnsureSubagentRunsLoaded();
       }
       unawaited(_probeLowMemoryHost());
       final desktop = BistreHostBridge.desktop;

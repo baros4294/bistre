@@ -27,9 +27,8 @@ use crate::{
 use crate::{ota, ota_install};
 use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, ContextMentionRequest, CreateTodoInput, PurposeUsage,
-    ResolveContextResponse, RestoreDatabaseResult, SkillStateEntry, SubagentControlRequest,
-    SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, TodoItemRecord,
-    ToolApprovalResponse, UpdateTodoPatch, WalletSpendBreakdown,
+    ResolveContextResponse, RestoreDatabaseResult, SkillStateEntry, TodoItemRecord,
+    ToolApprovalDecision, ToolApprovalResponse, UpdateTodoPatch, WalletSpendBreakdown,
 };
 
 use bistre_storage::StorageHandle;
@@ -107,6 +106,9 @@ impl InProcessEngine {
         self.export_provider_share_code(provider_id: String, include_api_key: bool) -> String => self.export_provider_share_code_inner(provider_id, include_api_key).await;
         self.import_provider_share_code(code: String) -> ProviderProfile => self.import_provider_share_code_inner(code).await;
         self.check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult => self.check_for_updates_inner(feed_url_override).await;
+        self.respond_tool_approval_scoped(thread_id: String, run_id: String, call_id: String, decision: ToolApprovalDecision) -> bool => self.respond_tool_approval(thread_id, run_id, call_id, decision.into()).await;
+        self.list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry> => { let data_dir = self.data_dir.clone(); off_worker(&self.storage, move |s| Ok(skills::list_skills_state_entries(s, &data_dir, thread_id.as_deref()))).await };
+        self.set_skill_enabled(slug: String, enabled: bool, thread_id: Option<String>) -> SkillStateEntry => { let tx = self.events_tx.clone(); off_worker(&self.storage, move |s| { let u = skills::set_skill_enabled_state(s, &slug, enabled, thread_id.as_deref())?; emit(&tx, EngineEvent::ContextStateInvalidated { thread_id, domain: "skills".to_owned() }); Ok(u) }).await };
     }
 
     async fn pending_update_version_inner(&self) -> BistreResult<Option<String>> {

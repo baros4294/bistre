@@ -22,8 +22,6 @@ import '../../chat/feed/folio_message_feed.dart';
 import '../../settings/shell/settings_workspace.dart';
 import '../../sidebar/folio_sidebar.dart';
 import '../../studio/runs_dock_panel.dart';
-import '../../subagents/subagent_live_drawer.dart';
-import '../../subagents/subagent_overlay_coordinator.dart';
 import '../chrome/chat_header_actions.dart';
 import '../chrome/shortcut_combo.dart';
 import '../controller/folio_controller.dart';
@@ -370,9 +368,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               selector: () =>
                   CodeHighlightGate.isReady ||
                   hasShellModalOverlayOpen(ctrl) ||
-                  (!canDock &&
-                      (ctrl.workbenchOpen ||
-                          ctrl.inspectedSubagentRun != null)),
+                  (!canDock && ctrl.workbenchOpen),
               builder: (_, mountedOverlays, _) => mountedOverlays
                   ? buildFolioModalOverlays(
                       controller: ctrl,
@@ -393,13 +389,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     return _shortcutsScope(
       ctrl,
       global: true,
-      child: SubagentOverlayHost(
-        controller: ctrl,
-        hostDrawerFallback: false,
-        child: Actions(
-          actions: _shellActions,
-          child: FocusScope(autofocus: true, child: shellStack),
-        ),
+      child: Actions(
+        actions: _shellActions,
+        child: FocusScope(autofocus: true, child: shellStack),
       ),
     );
   }

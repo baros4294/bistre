@@ -113,7 +113,6 @@ fn insert_imported_thread(
             role: node.role,
             content: node.content.clone(),
             provider_meta_json: node.provider_meta_json.clone(),
-            sub_run_id: None,
             legacy_node_id: Some(Uuid::now_v7().to_string()),
         };
         let (dag_node, payload_json) =

@@ -6,9 +6,8 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use crate::{
-    AgentRunRecord, CursorEventRecord, MoneyMicros, NodeRecord, NodeRole, RunStatus, RunStepStatus,
-    SpendPurpose, SubagentMailboxDeliveryMode, SubagentMailboxSender, ThreadMode, ToolRiskTier,
-    UnattendedPolicy, WalletLedgerStatus, lock_or_recover,
+    AgentRunRecord, CursorEventRecord, MoneyMicros, NodeRecord, RunStatus, RunStepStatus,
+    SpendPurpose, ThreadMode, ToolRiskTier, UnattendedPolicy, WalletLedgerStatus, lock_or_recover,
 };
 
 /// Step output above this size is spilled to `run_steps.result_overflow`; `output_json` keeps a
@@ -73,7 +72,6 @@ pub struct AgentRunUpdate {
     pub error_key: Option<Option<String>>,
     pub worktree_path: Option<Option<String>>,
     pub spawn_depth: Option<u32>,
-    pub sub_run_id: Option<Option<String>>,
     pub worktree_owner: Option<Option<String>>,
     pub held_by: Option<Option<String>>,
     pub stop_reason: Option<Option<String>>,
@@ -105,7 +103,6 @@ pub fn apply_agent_run_patch(
         error_key: patch.error_key.unwrap_or(existing.error_key),
         updated_at_ms: now,
         spawn_depth: patch.spawn_depth.unwrap_or(existing.spawn_depth),
-        sub_run_id: patch.sub_run_id.unwrap_or(existing.sub_run_id),
         worktree_owner: patch.worktree_owner.unwrap_or(existing.worktree_owner),
         held_by: patch.held_by.unwrap_or(existing.held_by),
         stop_reason: patch.stop_reason.unwrap_or(existing.stop_reason),
@@ -226,32 +223,6 @@ pub struct InterruptedRecoveryBatch {
     pub recovered_cron_jobs: u32,
     pub indeterminate_tool_intents: u32,
     pub replayable_tool_intents: Vec<ToolExecutionIntent>,
-}
-
-/// Isolated child subagent transcript entry (never mixed into parent `nodes` or default FTS5).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SubagentTranscriptNode {
-    pub id: String,
-    pub sub_run_id: String,
-    pub thread_id: String,
-    pub role: NodeRole,
-    pub content: String,
-    pub provider_meta_json: Option<String>,
-    pub created_at_ms: i64,
-}
-
-/// Durable FIFO steering message queued for a child subagent (`subagent_mailbox`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SubagentMailboxMessage {
-    pub id: String,
-    pub sub_run_id: String,
-    pub seq: i64,
-    pub sender: SubagentMailboxSender,
-    pub delivery_mode: SubagentMailboxDeliveryMode,
-    pub content: String,
-    pub created_at: i64,
-    pub consumed_at: Option<i64>,
-    pub consumed_by_step: Option<i64>,
 }
 
 /// Terminal `agent_runs` state update executed inside the atomic turn-commit transaction.

@@ -41,7 +41,6 @@ class UiPrefsStore extends ChangeNotifier {
   final ValueNotifier<int> settingsRevision = ValueNotifier<int>(0);
   bool workbenchOpen = false;
   WorkbenchTab workbenchTab = WorkbenchTab.work;
-  EngineAgentRun? inspectedSubagentRun;
   String studioFilesFilter = 'all';
   int studioFilesRevealVersion = 0;
   SidebarTab sidebarTab = SidebarTab.chat;
@@ -128,7 +127,6 @@ class UiPrefsStore extends ChangeNotifier {
       workbenchOpen = true;
       workbenchTab = tab;
     }
-    if (workbenchOpen) inspectedSubagentRun = null;
     return workbenchOpen;
   }
 
@@ -136,7 +134,6 @@ class UiPrefsStore extends ChangeNotifier {
     final changed = !workbenchOpen || workbenchTab != tab;
     workbenchOpen = true;
     workbenchTab = tab;
-    inspectedSubagentRun = null;
     return changed;
   }
 

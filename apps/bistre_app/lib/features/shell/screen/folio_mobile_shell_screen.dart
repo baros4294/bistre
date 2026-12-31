@@ -162,7 +162,6 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
         hideComposer: hideComposer,
         feed: feedLeaf,
         composer: composerLeaf,
-        controller: ctrl,
       ),
     );
     final chatBody = BistreScaffold(

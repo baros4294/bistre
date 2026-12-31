@@ -564,7 +564,6 @@ fn event_log_replays_unknown_nested_enums() -> TestResult {
         r#"{"kind":"background_task_updated","task":{"id":"bg1","thread_id":"t1","run_id":null,"label":"build","command":"cargo test","status":"future_bg_state","is_daemon":false,"exit_code":null,"output_tail":"","output_overflow_path":null,"started_at_ms":1,"finished_at_ms":null}}"#,
         r#"{"kind":"tool_approval_requested","thread_id":"t1","run_id":"r1","call_id":"c1","tool_name":"shell","arguments_json":"{}","risk_tier":"future_tier_4"}"#,
         r#"{"kind":"node_committed","node":{"id":"n1","thread_id":"t1","parent_id":null,"role":"future_role","content":"hi","provider_meta_json":null,"created_at_ms":4}}"#,
-        r#"{"kind":"subagent_transcript_updated","thread_id":"t1","parent_run_id":"r1","sub_run_id":"sr1","role":"future_role","content":"step","step_index":1}"#,
     ];
     for (idx, payload) in payloads.iter().enumerate() {
         let ts = i64::try_from(idx + 1).unwrap_or(1);
@@ -602,13 +601,6 @@ fn event_log_replays_unknown_nested_enums() -> TestResult {
     assert!(matches!(
         decoded.get(3),
         Some(EngineEvent::NodeCommitted { node }) if node.role == NodeRole::Unknown
-    ));
-    assert!(matches!(
-        decoded.get(4),
-        Some(EngineEvent::SubagentTranscriptUpdated {
-            role: NodeRole::Unknown,
-            ..
-        })
     ));
     Ok(())
 }

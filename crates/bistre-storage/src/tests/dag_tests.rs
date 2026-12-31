@@ -15,7 +15,6 @@ fn msg_payload(role: NodeRole, content: &str) -> NodePayload {
         role,
         content: content.to_owned(),
         provider_meta_json: None,
-        sub_run_id: None,
         legacy_node_id: None,
     }
 }
@@ -216,8 +215,6 @@ fn storage_schema_silo_guard() -> TestResult {
         "providers",
         "run_steps",
         "steering_queue",
-        "subagent_mailbox",
-        "subagent_transcript_nodes",
         "threads",
         "todo_items",
         "tool_execution_intents",
@@ -1270,28 +1267,24 @@ fn fast_decode_message_payload_matches_serde_with_provider_meta() -> TestResult 
             role: NodeRole::User,
             content: "plain body".to_owned(),
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: None,
         },
         NodePayload::Message {
             role: NodeRole::Assistant,
             content: rich_content.to_owned(),
             provider_meta_json: Some(rich_meta.to_owned()),
-            sub_run_id: None,
             legacy_node_id: None,
         },
         NodePayload::Message {
             role: NodeRole::Tool,
             content: String::new(),
             provider_meta_json: Some(String::new()),
-            sub_run_id: None,
             legacy_node_id: Some("legacy-42".to_owned()),
         },
         NodePayload::Message {
             role: NodeRole::System,
             content: "only legacy".to_owned(),
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: Some("legacy-99".to_owned()),
         },
     ];
@@ -1319,20 +1312,7 @@ fn fast_decode_message_payload_matches_serde_with_provider_meta() -> TestResult 
         assert_eq!(fast, via_serde);
     }
 
-    // Sub-run ID, non-canonical escaping, and whitespace must fall back cleanly (`None`).
-    let with_sub_run = NodePayload::Message {
-        role: NodeRole::Assistant,
-        content: "sub".to_owned(),
-        provider_meta_json: Some(rich_meta.to_owned()),
-        sub_run_id: Some("sub-run-1".to_owned()),
-        legacy_node_id: None,
-    };
-    let (_, sub_json) =
-        DagNode::new_with_payload_json("t-fast".to_owned(), vec![], with_sub_run.clone(), 1)?;
-    assert!(
-        crate::dag::try_fast_decode_message_payload("assistant", "sub", Some(rich_meta), &sub_json)
-            .is_none()
-    );
+    // Non-canonical escaping and whitespace must fall back cleanly (`None`).
     assert!(
         crate::dag::try_fast_decode_message_payload(
             "assistant",
@@ -1363,10 +1343,11 @@ fn fast_decode_message_payload_matches_serde_with_provider_meta() -> TestResult 
         rich_case.clone(),
         1_700_000_000_001,
     )?;
+    let second_case = cases.get(2).ok_or("missing second case")?;
     let n2 = DagNode::new(
         thread.id.clone(),
         vec![n1.id],
-        with_sub_run.clone(),
+        second_case.clone(),
         1_700_000_000_002,
     )?;
     storage.put_dag_node(n1.clone())?;
@@ -1376,7 +1357,7 @@ fn fast_decode_message_payload_matches_serde_with_provider_meta() -> TestResult 
     assert_eq!(dag.get(&n1.id).map(|n| n.payload.as_ref()), Some(rich_case));
     assert_eq!(
         dag.get(&n2.id).map(|n| n.payload.as_ref()),
-        Some(&with_sub_run)
+        Some(second_case)
     );
     let listed = storage.list_dag_nodes(&thread.id, Some(NodeKind::Message))?;
     assert_eq!(listed.len(), 2);
@@ -1398,7 +1379,6 @@ fn persist_branch_fold_rejects_invalid_fold_node() -> TestResult {
             role: NodeRole::Assistant,
             content: "not a fold".to_owned(),
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: None,
         },
         3_000,
@@ -1437,7 +1417,6 @@ fn persist_branch_fold_rejects_invalid_fold_node() -> TestResult {
             role: NodeRole::User,
             content: "unanchored".to_owned(),
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: None,
         },
         3_002,
@@ -1708,7 +1687,6 @@ fn fork_thread_recursive_cte_preserves_branch_fold_multi_parent_and_rewrites_ids
             role: NodeRole::User,
             content: "leaf".to_owned(),
             provider_meta_json: Some(leaf_meta),
-            sub_run_id: None,
             legacy_node_id: None,
         },
         50,

@@ -1738,7 +1738,6 @@ fn resolve_latest_branch_node_follows_post_fold_after_root_remap()
             role: NodeRole::Assistant,
             content: "turn-2".to_owned(),
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: None,
         },
         200,

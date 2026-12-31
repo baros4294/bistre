@@ -1,4 +1,4 @@
-//! Closed status enums for `run_steps`, `cron_jobs`, `subagent_mailbox`, and `wallet_ledger`.
+//! Closed status enums for `run_steps`, `cron_jobs`, and `wallet_ledger`.
 //!
 //! All parsers fail closed (`Option` / `TryFrom<&str, Error = BistreError>`), rejecting unknown
 //! strings at storage and IPC boundaries.
@@ -234,97 +234,6 @@ impl<'de> Deserialize<'de> for CronJobStatus {
         Self::try_parse(&raw).ok_or_else(|| serde::de::Error::custom("invalid cron_job status"))
     }
 }
-
-/// Sender identity of a `subagent_mailbox` row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SubagentMailboxSender {
-    User,
-    Parent,
-}
-
-impl SubagentMailboxSender {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::User => "user",
-            Self::Parent => "parent",
-        }
-    }
-
-    #[must_use]
-    pub fn try_parse(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "user" => Some(Self::User),
-            "parent" => Some(Self::Parent),
-            _ => None,
-        }
-    }
-}
-
-impl TryFrom<&str> for SubagentMailboxSender {
-    type Error = BistreError;
-
-    fn try_from(raw: &str) -> BistreResult<Self> {
-        Self::try_parse(raw).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_mailbox_sender")
-        })
-    }
-}
-
-impl fmt::Display for SubagentMailboxSender {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl_closed_str_serde!(SubagentMailboxSender, "invalid mailbox sender");
-
-/// Delivery mode of a `subagent_mailbox` row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SubagentMailboxDeliveryMode {
-    NextStep,
-    Interrupt,
-    Continue,
-}
-
-impl SubagentMailboxDeliveryMode {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NextStep => "next_step",
-            Self::Interrupt => "interrupt",
-            Self::Continue => "continue",
-        }
-    }
-
-    #[must_use]
-    pub fn try_parse(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "next_step" => Some(Self::NextStep),
-            "interrupt" => Some(Self::Interrupt),
-            "continue" => Some(Self::Continue),
-            _ => None,
-        }
-    }
-}
-
-impl TryFrom<&str> for SubagentMailboxDeliveryMode {
-    type Error = BistreError;
-
-    fn try_from(raw: &str) -> BistreResult<Self> {
-        Self::try_parse(raw).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_mailbox_delivery_mode")
-        })
-    }
-}
-
-impl fmt::Display for SubagentMailboxDeliveryMode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl_closed_str_serde!(SubagentMailboxDeliveryMode, "invalid mailbox delivery_mode");
 
 /// Settlement status of a row in `wallet_ledger.status`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

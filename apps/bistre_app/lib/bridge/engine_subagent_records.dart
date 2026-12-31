@@ -16,7 +16,7 @@ String normalizeApprovalDecision(String raw) =>
       _ => 'deny',
     };
 
-/// Isolated subagent control, transcript forensics, and scoped approval RPCs.
+/// Scoped tool approval RPCs.
 abstract interface class EngineSubagentGateway {
   Future<bool> respondToolApprovalScoped({
     required String threadId,
@@ -26,19 +26,9 @@ abstract interface class EngineSubagentGateway {
     String? feedback,
     bool saveAllowlist = false,
   });
-  Future<EngineSubagentTranscriptSlice> listSubagentTranscript({
-    required String subRunId,
-    int? cursor,
-    String mode = 'index',
-    (int, int)? stepRange,
-    int? maxChars,
-  });
-  Future<EngineSubagentControlResult> controlSubagent(
-    EngineSubagentControlRequest request,
-  );
 }
 
-/// FFI RPC implementations for subagent, steering, and skill-state methods.
+/// FFI RPC implementations for scoped approval, steering, and skill-state methods.
 mixin FrbSubagentRpcMixin {
   Future<bool> respondToolApprovalScoped({
     required String threadId,
@@ -56,27 +46,6 @@ mixin FrbSubagentRpcMixin {
       'feedback': ?feedback,
       'save_allowlist': saveAllowlist,
     },
-  ]);
-
-  Future<EngineSubagentTranscriptSlice> listSubagentTranscript({
-    required String subRunId,
-    int? cursor,
-    String mode = 'index',
-    (int, int)? stepRange,
-    int? maxChars,
-  }) =>
-      frbRpcBin('list_subagent_transcript', decodeSubagentTranscriptSliceBin, [
-        subRunId,
-        cursor,
-        mode,
-        stepRange == null ? null : [stepRange.$1, stepRange.$2],
-        maxChars,
-      ]);
-
-  Future<EngineSubagentControlResult> controlSubagent(
-    EngineSubagentControlRequest req,
-  ) => frbRpcBin('control_subagent', decodeSubagentControlResultBin, [
-    req.toWireMap(),
   ]);
 
   Future<EngineSteeringMessage> enqueueSteering({
@@ -122,112 +91,6 @@ mixin FrbSubagentRpcMixin {
     enabled,
     threadId,
   ]);
-}
-
-/// Compact metadata row returned by `list_subagent_transcript(mode: "index")`
-/// or `control_subagent(action: "inspect", mode: "index")`.
-class EngineSubagentTranscriptIndexRow {
-  const EngineSubagentTranscriptIndexRow({
-    required this.step,
-    required this.eventType,
-    this.toolName,
-    required this.status,
-    required this.charLen,
-    required this.errorFlag,
-    this.targetSummary,
-  });
-
-  final int step, charLen;
-  final String eventType, status;
-  final String? toolName, targetSummary;
-  final bool errorFlag;
-}
-
-/// Bounded isolated subagent transcript entry returned in `slice` mode.
-class EngineSubagentTranscriptEntry {
-  const EngineSubagentTranscriptEntry({
-    required this.id,
-    required this.step,
-    required this.role,
-    required this.content,
-    this.toolName,
-    required this.status,
-    required this.createdAtMs,
-    required this.truncated,
-  });
-
-  final String id, role, content, status;
-  final String? toolName;
-  final int step, createdAtMs;
-  final bool truncated;
-}
-
-/// Two-stage bounded response for `list_subagent_transcript` and `inspect`.
-class EngineSubagentTranscriptSlice {
-  const EngineSubagentTranscriptSlice({
-    required this.subRunId,
-    required this.mode,
-    required this.totalEntries,
-    this.nextCursor,
-    this.indexRows = const <EngineSubagentTranscriptIndexRow>[],
-    this.entries = const <EngineSubagentTranscriptEntry>[],
-  });
-
-  final String subRunId, mode;
-  final int totalEntries;
-  final int? nextCursor;
-  final List<EngineSubagentTranscriptIndexRow> indexRows;
-  final List<EngineSubagentTranscriptEntry> entries;
-}
-
-/// Dual-actor control request (`stop`, `continue`, `steer`, `inspect`).
-class EngineSubagentControlRequest {
-  const EngineSubagentControlRequest({
-    required this.subRunId,
-    required this.action,
-    this.message,
-    this.interrupt = false,
-    this.mode = 'index',
-    this.stepRange,
-    this.maxChars,
-  });
-
-  final String subRunId, action, mode;
-  final String? message;
-  final bool interrupt;
-  final (int, int)? stepRange;
-  final int? maxChars;
-
-  Map<String, Object?> toWireMap() => <String, Object?>{
-    'sub_run_id': subRunId,
-    'action': action,
-    'message': message,
-    'interrupt': interrupt,
-    'mode': mode,
-    'step_range': stepRange == null ? null : [stepRange!.$1, stepRange!.$2],
-    'max_chars': maxChars,
-  };
-}
-
-/// Result of a `control_subagent` RPC invocation.
-class EngineSubagentControlResult {
-  const EngineSubagentControlResult({
-    required this.subRunId,
-    required this.action,
-    required this.ok,
-    required this.status,
-    this.heldBy,
-    this.stopReason,
-    this.mailboxSeq,
-    required this.message,
-    this.inspect,
-  });
-
-  final String subRunId, action, status, message;
-  final bool ok;
-  final String? heldBy, stopReason;
-  final int? mailboxSeq;
-  final EngineSubagentTranscriptSlice? inspect;
 }
 
 /// Unified skill enablement and runtime state entry (`agentskills.io`).

@@ -36,7 +36,6 @@ mod schema;
 mod scoped_search;
 pub mod search;
 mod steering_repo;
-mod subagent_repo;
 #[cfg(any(test, feature = "test-support"))]
 #[path = "tests/test_support_helpers.rs"]
 mod test_support_helpers;
@@ -107,7 +106,6 @@ pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS, RenderProjec
 pub use read_pool::ReadPoolQuiesceGuard;
 pub use remote_deletions::PendingRemoteDeletion;
 pub use scoped_search::{MemoryAccessScope, ScopedHistoryQuery};
-pub use subagent_repo::{SubagentMailboxMessage, SubagentTranscriptNode};
 pub use thread_commit::{
     AtomicAssistantCommit, AtomicCommitResult, AtomicRunCompletion, AtomicTurnFinalization,
     AtomicWalletSettlement,
@@ -125,7 +123,7 @@ pub use bistre_protocol::{
 };
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";

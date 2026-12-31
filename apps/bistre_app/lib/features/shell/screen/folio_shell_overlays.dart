@@ -4,8 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../app/listenable_selector.dart';
-import '../../../bridge/bistre_engine.dart'
-    show EngineAgentRun, EngineNode, EngineSearchHit;
+import '../../../bridge/bistre_engine.dart' show EngineNode, EngineSearchHit;
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -16,8 +15,6 @@ import '../../../platform/target_platform.dart';
 import '../../chat/overlays/chat_overlays.dart';
 import '../../chat/overlays/turn_rewind_overlay.dart';
 import '../../studio/runs_dock_panel.dart';
-import '../../subagents/subagent_live_drawer.dart';
-import '../../subagents/subagent_overlay_coordinator.dart';
 import '../chrome/command_palette.dart';
 import '../chrome/global_search_modal.dart';
 import '../chrome/inline_find_bar.dart';
@@ -324,22 +321,6 @@ Widget buildFolioModalOverlays({
           alignment: AlignmentDirectional.centerEnd,
           slideBeginOffset: const Offset(0.08, 0),
           child: RunsDockPanel(controller: controller),
-        ),
-      ),
-      ShellOverlayHost<EngineAgentRun>(
-        listenable: listenable,
-        resolvePayload: () => switch (trailing()) {
-          ShellTrailingSubagent(:final run, docked: false) => run,
-          _ => null,
-        },
-        reduceMotionOverride: reduce,
-        builder: (run, visible, onExitComplete) => SubagentLiveDrawer(
-          key: ValueKey<String>(effectiveSubRunId(run)),
-          controller: controller,
-          run: run,
-          visible: visible,
-          onExitComplete: onExitComplete,
-          onClose: controller.closeSubagentDrawer,
         ),
       ),
       Builder(

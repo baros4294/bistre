@@ -596,7 +596,6 @@ fn sample_run_record(
         created_at_ms: 0,
         updated_at_ms: 0,
         spawn_depth: 0,
-        sub_run_id: None,
         worktree_owner: None,
         held_by: None,
         stop_reason: None,

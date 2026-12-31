@@ -136,10 +136,6 @@ mixin SettingsControllerFacade on FolioControllerBase {
       _settings.openRewindMenu(checkpointId: checkpointId);
   bool get workbenchOpen => _settings.workbenchOpen;
   WorkbenchTab get workbenchTab => _settings.workbenchTab;
-  EngineAgentRun? get inspectedSubagentRun => _settings.inspectedSubagentRun;
-  void openSubagentDrawer(EngineAgentRun run) =>
-      _settings.openSubagentDrawer(run);
-  void closeSubagentDrawer() => _settings.closeSubagentDrawer();
   void toggleWorkbench({WorkbenchTab? tab}) =>
       _settings.toggleWorkbench(tab: tab);
   void openWorkbenchTab(WorkbenchTab tab) => _settings.openWorkbenchTab(tab);

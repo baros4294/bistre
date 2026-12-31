@@ -16,7 +16,7 @@ pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 macro_rules! agent_run_select_sql {
     ($suffix:literal) => {
         concat!(
-            "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs",
+            "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs",
             $suffix
         )
     };
@@ -89,7 +89,6 @@ impl StorageHandle {
             created_at_ms: now,
             updated_at_ms: now,
             spawn_depth: 0,
-            sub_run_id: None,
             worktree_owner: None,
             held_by: None,
             stop_reason: None,

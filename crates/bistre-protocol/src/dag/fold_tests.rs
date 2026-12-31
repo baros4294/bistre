@@ -31,7 +31,6 @@ fn append_msg(
         role,
         content: content.to_owned(),
         provider_meta_json: meta,
-        sub_run_id: None,
         legacy_node_id: None,
     };
     let node = DagNode::new(thread_id.to_owned(), parents, payload, ts)?;
@@ -320,7 +319,6 @@ fn dag_node_to_record_uses_canonical_node_id() -> TestResult {
         role: NodeRole::User,
         content: "hello".to_owned(),
         provider_meta_json: None,
-        sub_run_id: None,
         legacy_node_id: Some("legacy-uuid-discarded".to_owned()),
     };
     let node = DagNode::new("t1".to_owned(), Vec::new(), payload, 10)?;
@@ -380,7 +378,6 @@ fn streaming_fold_summary_respects_bounds_utf8() -> TestResult {
             role: NodeRole::User,
             content: "  日本語テスト café résumé 🚀🔥  ".to_owned(),
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: None,
         },
         1,
@@ -392,7 +389,6 @@ fn streaming_fold_summary_respects_bounds_utf8() -> TestResult {
             role: NodeRole::Assistant,
             content: "second turn with extra content ".repeat(10),
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: None,
         },
         2,
@@ -702,7 +698,6 @@ fn preformatted_summary_batch_matches_reference_deterministically() -> TestResul
             role,
             content,
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: None,
         };
         let node_fast = DagNode::new(

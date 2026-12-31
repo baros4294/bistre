@@ -2,8 +2,8 @@
 
 use bistre_protocol::{
     CreateTodoInput, CronJobRecord, CronJobStatus, MoneyMicros, NodeRole, RunStatus, RunStepKind,
-    RunStepStatus, SpendPurpose, SubagentMailboxDeliveryMode, SubagentMailboxSender, ThreadMode,
-    ThreadSnapshotRequest, ToolRiskTier, UnattendedPolicy, WalletLedgerStatus,
+    RunStepStatus, SpendPurpose, ThreadMode, ThreadSnapshotRequest, ToolRiskTier, UnattendedPolicy,
+    WalletLedgerStatus,
 };
 use tempfile::tempdir;
 
@@ -300,12 +300,6 @@ fn storage_reads_fail_closed_on_unknown_enum_strings() -> TestResult {
         last_run_id: None,
         last_status: CronJobStatus::Idle,
     })?;
-    let mailbox_msg = storage.enqueue_subagent_mailbox(
-        run.id.clone(),
-        SubagentMailboxSender::Parent,
-        SubagentMailboxDeliveryMode::NextStep,
-        "ping".to_owned(),
-    )?;
     storage.record_wallet_entry_with_usage(
         Some(thread.id.clone()),
         "openai".to_owned(),
@@ -321,7 +315,6 @@ fn storage_reads_fail_closed_on_unknown_enum_strings() -> TestResult {
         let node_id = node.id;
         let step_id = step.id;
         let cron_id = cron.id;
-        let msg_id = mailbox_msg.id;
         move |conn| {
             conn.execute_batch("PRAGMA ignore_check_constraints = ON;")
                 .and_then(|()| {
@@ -342,12 +335,6 @@ fn storage_reads_fail_closed_on_unknown_enum_strings() -> TestResult {
                         [&cron_id],
                     )
                 })
-                .and_then(|_| {
-                    conn.execute(
-                        "UPDATE subagent_mailbox SET sender = 'bogus_sender' WHERE id = ?1",
-                        [&msg_id],
-                    )
-                })
                 .and_then(|_| conn.execute_batch("PRAGMA ignore_check_constraints = OFF;"))
                 .map_err(map_sqlite_err)
         }
@@ -356,6 +343,5 @@ fn storage_reads_fail_closed_on_unknown_enum_strings() -> TestResult {
     assert!(storage.list_nodes(&thread.id).is_err());
     assert!(storage.list_run_steps(&run.id).is_err());
     assert!(storage.list_cron_jobs().is_err());
-    assert!(storage.consume_next_subagent_mailbox(run.id, 1).is_err());
     Ok(())
 }

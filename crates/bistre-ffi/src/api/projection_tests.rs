@@ -57,7 +57,6 @@ fn sample_agent_run(id: &str, text: String, thinking: String) -> AgentRunRecord 
         created_at_ms: 1_700_000_000_000,
         updated_at_ms: 1_700_000_002_000,
         spawn_depth: 1,
-        sub_run_id: Some("sub-1".to_owned()),
         worktree_owner: Some("worker".to_owned()),
         held_by: None,
         stop_reason: None,
@@ -314,33 +313,27 @@ fn pre_attached_event_receiver_buffers_early_events_signals_lag() {
 }
 
 #[test]
-fn encode_event_frame_emits_envelope_fields_distinct_subagent()
+fn encode_event_frame_emits_envelope_fields_distinct_cold_event()
 -> Result<(), Box<dyn std::error::Error>> {
     let frame = crate::api::encode_event_frame(SequencedEngineEvent {
         daemon_epoch: Some(99),
         event_seq: Some(250),
-        event: EngineEvent::SubagentMailboxUpdated {
-            thread_id: "t1".to_owned(),
-            sub_run_id: "sub-a".to_owned(),
-            seq: 4,
-            sender: "parent".to_owned(),
-            delivery_mode: "queued".to_owned(),
-            consumed: false,
+        event: EngineEvent::LiveVoiceState {
+            session_id: "sess-a".to_owned(),
+            state: "listening".to_owned(),
+            detail: Some("mic_ready".to_owned()),
         },
     })
     .ok_or("expected binary event frame")?;
     assert_eq!(frame.kind, 4);
     let mut r = TestBinReader::new(&frame.payload);
     assert_eq!(r.u8()?, HOT_EVENT_WIRE_VERSION);
-    assert_eq!(r.u8()?, 20);
+    assert_eq!(r.u8()?, 16);
     assert_eq!(r.opt_u64()?, Some(250));
     assert_eq!(r.opt_u64()?, Some(99));
-    assert_eq!(r.str()?, "t1");
-    assert_eq!(r.str()?, "sub-a");
-    assert_eq!(r.i64()?, 4);
-    assert_eq!(r.str()?, "parent");
-    assert_eq!(r.str()?, "queued");
-    assert_eq!(r.u8()?, 0);
+    assert_eq!(r.str()?, "sess-a");
+    assert_eq!(r.str()?, "listening");
+    assert_eq!(r.opt_str()?, Some("mic_ready"));
     r.finish()?;
     Ok(())
 }

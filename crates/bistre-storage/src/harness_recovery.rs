@@ -51,7 +51,7 @@ pub(crate) fn write_agent_run_update(
 ) -> BistreResult<()> {
     exec_cached(
         tx,
-        "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = CASE WHEN ?18 != 0 THEN ?5 ELSE partial_text_buffer END, partial_thinking_buffer = CASE WHEN ?18 != 0 THEN ?6 ELSE partial_thinking_buffer END, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14, base_commit_sha = ?15, conflict_diff = ?16, profile_name = ?17 WHERE id = ?19",
+        "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = CASE WHEN ?17 != 0 THEN ?5 ELSE partial_text_buffer END, partial_thinking_buffer = CASE WHEN ?17 != 0 THEN ?6 ELSE partial_thinking_buffer END, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, worktree_owner = ?11, held_by = ?12, stop_reason = ?13, base_commit_sha = ?14, conflict_diff = ?15, profile_name = ?16 WHERE id = ?18",
         params![
             updated.status.as_str(),
             i64::from(updated.step_index),
@@ -63,7 +63,6 @@ pub(crate) fn write_agent_run_update(
             &updated.error_key,
             &updated.worktree_path,
             i64::from(updated.spawn_depth),
-            &updated.sub_run_id,
             &updated.worktree_owner,
             &updated.held_by,
             &updated.stop_reason,
@@ -229,13 +228,12 @@ pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Age
         created_at_ms: row.get(16)?,
         updated_at_ms: row.get(17)?,
         spawn_depth: u32::try_from(row.get::<_, i64>(18).unwrap_or(0)).unwrap_or(0),
-        sub_run_id: row.get(19)?,
-        worktree_owner: row.get(20)?,
-        held_by: row.get(21)?,
-        stop_reason: row.get(22)?,
-        base_commit_sha: row.get(23)?,
-        conflict_diff: row.get(24)?,
-        profile_name: row.get(25)?,
+        worktree_owner: row.get(19)?,
+        held_by: row.get(20)?,
+        stop_reason: row.get(21)?,
+        base_commit_sha: row.get(22)?,
+        conflict_diff: row.get(23)?,
+        profile_name: row.get(24)?,
     })
 }
 

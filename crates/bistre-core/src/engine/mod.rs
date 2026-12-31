@@ -15,7 +15,6 @@ pub(crate) mod engine_grounding;
 mod engine_grounding_tests;
 pub(crate) mod engine_impl;
 mod engine_impl_providers;
-pub(crate) mod engine_impl_subagent;
 pub(crate) mod engine_queries;
 pub(crate) mod engine_rpc;
 pub(crate) mod engine_runs;

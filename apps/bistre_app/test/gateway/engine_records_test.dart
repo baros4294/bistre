@@ -277,57 +277,47 @@ void main() {
     },
   );
 
-  test(
-    'binary decoders parse harness, rewind, subagent, power, restore records',
-    () {
-      final cfg = EngineMcpServerConfig.fromWireMap({
-        'id': 's1',
-        'name': 'GitHub',
-        'transport': 'http',
-        'url': 'https://mcp.example.com',
-        'env': {'TOKEN': 'secret'},
-      });
-      expect(cfg.withoutPlaintextEnv().envSecretKeys, ['TOKEN']);
+  test('binary decoders parse harness, rewind, power, restore records', () {
+    final cfg = EngineMcpServerConfig.fromWireMap({
+      'id': 's1',
+      'name': 'GitHub',
+      'transport': 'http',
+      'url': 'https://mcp.example.com',
+      'env': {'TOKEN': 'secret'},
+    });
+    expect(cfg.withoutPlaintextEnv().envSecretKeys, ['TOKEN']);
 
-      final wPower = _BinWriter()
-        ..str('linux')
-        ..boolVal(true)
-        ..boolVal(false)
-        ..boolVal(true)
-        ..boolVal(true)
-        ..str('active_run')
-        ..boolVal(false)
-        ..boolVal(false)
-        ..u32(2);
-      final power = decodePowerGuardStatusBin(wPower.takeBytes());
-      expect(
-        (power.platform, power.keepAwakeActive, power.activeRunCount),
-        ('linux', true, 2),
-      );
+    final wPower = _BinWriter()
+      ..str('linux')
+      ..boolVal(true)
+      ..boolVal(false)
+      ..boolVal(true)
+      ..boolVal(true)
+      ..str('active_run')
+      ..boolVal(false)
+      ..boolVal(false)
+      ..u32(2);
+    final power = decodePowerGuardStatusBin(wPower.takeBytes());
+    expect(
+      (power.platform, power.keepAwakeActive, power.activeRunCount),
+      ('linux', true, 2),
+    );
 
-      final wRestore = _BinWriter()
-        ..str('/tmp/backup.db')
-        ..u32(12)
-        ..u64(4)
-        ..u64(40)
-        ..u32(2)
-        ..u32(1);
-      final restore = decodeRestoreDatabaseResultBin(wRestore.takeBytes());
-      expect((restore.schemaVersion, restore.threadCount), (12, 4));
+    final wRestore = _BinWriter()
+      ..str('/tmp/backup.db')
+      ..u32(12)
+      ..u64(4)
+      ..u64(40)
+      ..u32(2)
+      ..u32(1);
+    final restore = decodeRestoreDatabaseResultBin(wRestore.takeBytes());
+    expect((restore.schemaVersion, restore.threadCount), (12, 4));
 
-      expect(const EngineRewindTarget.checkpoint('cp1').toWireMap(), {
-        'kind': 'checkpoint',
-        'checkpoint_id': 'cp1',
-      });
-      expect(
-        const EngineSubagentControlRequest(
-          subRunId: 'sub1',
-          action: 'pause',
-        ).toWireMap()['action'],
-        'pause',
-      );
-    },
-  );
+    expect(const EngineRewindTarget.checkpoint('cp1').toWireMap(), {
+      'kind': 'checkpoint',
+      'checkpoint_id': 'cp1',
+    });
+  });
 
   test('binary event decoder decodes extended event opcodes 11..22', () {
     final wApproval = _BinWriter()

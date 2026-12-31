@@ -59,7 +59,6 @@ extension _FolioShellPanes on _FolioShellScreenState {
         hideComposer: hideComposer,
         feed: feed,
         composer: composer,
-        controller: ctrl,
       ),
     );
   }
@@ -81,38 +80,18 @@ extension _FolioShellPanes on _FolioShellScreenState {
         builder: (_, state, ws) {
           final (panel, reduceMotion) = state;
           final docked = panel.isDocked ? panel : const ShellTrailingNone();
-          final cfg = switch (docked) {
-            ShellTrailingSubagent(:final run) => (
-              open: true,
-              id: 'subagent',
-              notifier: _nav.subagentWidth,
-              defW: BistreSpacing.subagentDockedWidth,
-              minW: BistreSpacing.subagentDockedMinWidth,
-              maxW: BistreSpacing.subagentDockedMaxWidth,
-              label: l10n.t(L10nKey.shellResizeDrawer),
-              build: (BuildContext ctx, double w) => SubagentLiveDrawer(
-                key: ValueKey<String>(effectiveSubRunId(run)),
-                controller: ctrl,
-                run: run,
-                docked: true,
-                dockedWidth: w,
-                onClose: ctrl.closeSubagentDrawer,
-              ),
-              onDismiss: ctrl.closeSubagentDrawer,
-            ),
-            ShellTrailingWorkbench() || ShellTrailingNone() => (
-              open: docked is ShellTrailingWorkbench,
-              id: 'workbench',
-              notifier: _nav.workbenchWidth,
-              defW: BistreSpacing.workbenchWidth,
-              minW: BistreSpacing.workbenchMinWidth,
-              maxW: BistreSpacing.workbenchMaxWidth,
-              label: l10n.t(L10nKey.shellResizeWorkbench),
-              build: (BuildContext _, double w) =>
-                  RunsDockPanel(controller: ctrl, width: w),
-              onDismiss: ctrl.closeWorkbench,
-            ),
-          };
+          final cfg = (
+            open: docked is ShellTrailingWorkbench,
+            id: 'workbench',
+            notifier: _nav.workbenchWidth,
+            defW: BistreSpacing.workbenchWidth,
+            minW: BistreSpacing.workbenchMinWidth,
+            maxW: BistreSpacing.workbenchMaxWidth,
+            label: l10n.t(L10nKey.shellResizeWorkbench),
+            build: (BuildContext _, double w) =>
+                RunsDockPanel(controller: ctrl, width: w),
+            onDismiss: ctrl.closeWorkbench,
+          );
           return SidebarDock(
             open: cfg.open,
             trailing: true,

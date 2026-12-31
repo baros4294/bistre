@@ -126,13 +126,11 @@ fn prepare_dag_fork_plan_on(
                 role,
                 content,
                 provider_meta_json,
-                sub_run_id,
                 legacy_node_id,
             } => NodePayload::Message {
                 role,
                 content,
                 provider_meta_json: provider_meta_json.map(|meta| rewriter.rewrite(meta)),
-                sub_run_id,
                 legacy_node_id: legacy_node_id.map(|_| Uuid::now_v7().to_string()),
             },
             NodePayload::BranchFold {

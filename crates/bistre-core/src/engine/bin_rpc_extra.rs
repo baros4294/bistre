@@ -8,7 +8,6 @@
 
 use bistre_protocol::{
     ContextMentionRequest, CronJobRecord, RewindMode, RewindTarget, SearchNodesFilter,
-    SubagentControlRequest, SubagentInspectMode,
 };
 
 use super::bin_rpc::{BinRpcHandler, finish_bin, finish_bin_opt, finish_bin_slice, parse_bin_args};
@@ -25,8 +24,7 @@ use super::bin_rpc_codecs_harness::{
     write_mcp_registry_page, write_memory_entries, write_memory_entry, write_opt_draft_text,
     write_opt_workspace_hooks_status, write_pending_tool_approvals, write_power_guard_status,
     write_skill_index_entries, write_skill_index_entry, write_skill_state_entries,
-    write_skill_state_entry, write_staged_install, write_subagent_control_result,
-    write_subagent_transcript_slice, write_thread_grounding,
+    write_skill_state_entry, write_staged_install, write_thread_grounding,
 };
 use crate::mcp::McpServerConfig;
 
@@ -88,11 +86,9 @@ pub(super) const EXTRA_BINARY_RPC_HANDLERS: &[(&str, BinRpcHandler)] = &[
     extra_bin_entry!(slice search_nodes_filtered(q: String, tid: Option<String>, lim: u32, filter: SearchNodesFilter) => write_search_hits),
     extra_bin_entry!(opt load_draft(tid: String) => write_opt_draft_text),
     extra_bin_entry!(slice list_thread_grounding(tid: String) => write_thread_grounding),
-    // Subagent, rewind & skill state (6)
+    // Rewind & skill state (4)
     extra_bin_entry!(preview_rewind(tid: String, root: String, target: RewindTarget) => write_rewind_preview),
     extra_bin_entry!(execute_rewind(tid: String, root: String, target: RewindTarget, mode: RewindMode, ov: Vec<String>, sk: Vec<String>) => write_rewind_execution_result),
-    extra_bin_entry!(list_subagent_transcript(id: String, cursor: Option<u32>, mode: SubagentInspectMode, range: Option<(u32, u32)>, max_chars: Option<u32>) => write_subagent_transcript_slice),
-    extra_bin_entry!(control_subagent(req: SubagentControlRequest) => write_subagent_control_result),
     extra_bin_entry!(slice list_skills_state(tid: Option<String>) => write_skill_state_entries),
     extra_bin_entry!(set_skill_enabled(slug: String, enabled: bool, tid: Option<String>) => write_skill_state_entry),
     // Harness, power, hooks & MCP (6)

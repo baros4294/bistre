@@ -16,8 +16,6 @@
 //! Arguments travel as a JSON array in parameter order; raw byte payloads travel natively via
 //! binary IPC frames without base64 encoding.
 
-#[cfg(feature = "desktop-ipc")]
-use bistre_protocol::{SubagentControlRequest, SubagentInspectMode};
 use bistre_protocol::{ToolApprovalDecision, ToolApprovalResponse};
 use serde::{Serialize, de::DeserializeOwned};
 

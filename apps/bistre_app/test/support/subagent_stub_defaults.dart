@@ -2,7 +2,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 
 import 'recording_stub_gateway.dart';
 
-/// Default typed responses for subagent and skill-state RPCs in [RecordingStubGateway].
+/// Default typed responses for skill-state RPCs in [RecordingStubGateway].
 Object? dispatchSubagentStubDefault(
   RecordingStubGateway gw,
   String name,
@@ -26,23 +26,6 @@ Object? dispatchSubagentStubDefault(
         notSent: false,
         readOnly: false,
         disableModelInvocation: false,
-      );
-    }),
-    'listSubagentTranscript' => g(
-      () => EngineSubagentTranscriptSlice(
-        subRunId: c.named['subRunId']! as String,
-        mode: c.named['mode'] as String? ?? 'index',
-        totalEntries: 0,
-      ),
-    ),
-    'controlSubagent' => g(() {
-      final req = c.arg(0)! as EngineSubagentControlRequest;
-      return EngineSubagentControlResult(
-        subRunId: req.subRunId,
-        action: req.action,
-        ok: true,
-        status: req.action == 'stop' ? 'stopped' : 'running',
-        message: 'ok',
       );
     }),
     _ => null,

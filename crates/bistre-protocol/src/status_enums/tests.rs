@@ -72,23 +72,6 @@ fn closed_status_enums_roundtrip_fail_closed() {
     assert!(CronJobStatus::try_from("").is_err());
 
     assert_eq!(
-        SubagentMailboxSender::try_parse("parent"),
-        Some(SubagentMailboxSender::Parent)
-    );
-    assert_eq!(SubagentMailboxSender::Parent.to_string(), "parent");
-    assert!(SubagentMailboxSender::try_parse("system").is_none());
-
-    assert_eq!(
-        SubagentMailboxDeliveryMode::try_parse("next_step"),
-        Some(SubagentMailboxDeliveryMode::NextStep)
-    );
-    assert_eq!(
-        SubagentMailboxDeliveryMode::NextStep.to_string(),
-        "next_step"
-    );
-    assert!(SubagentMailboxDeliveryMode::try_parse("queued").is_none());
-
-    assert_eq!(
         WalletLedgerStatus::try_parse("reconciled"),
         Some(WalletLedgerStatus::Reconciled)
     );
