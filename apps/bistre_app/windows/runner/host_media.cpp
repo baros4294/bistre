@@ -185,10 +185,12 @@ HostAudioProbeResult ProbeAudioFileSync(const std::wstring& path, int bar_count)
   ScopedComPtr<IMFSourceReader> reader;
   HRESULT hr = create_reader(path.c_str(), nullptr, &reader.ptr);
   if (SUCCEEDED(hr)) {
-    hr = reader.ptr->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE);
+    hr = reader.ptr->SetStreamSelection(
+        static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
   }
   if (SUCCEEDED(hr)) {
-    hr = reader.ptr->SetStreamSelection(MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE);
+    hr = reader.ptr->SetStreamSelection(
+        static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), TRUE);
   }
 
   ScopedComPtr<IMFMediaType> partial_type;
@@ -205,16 +207,18 @@ HostAudioProbeResult ProbeAudioFileSync(const std::wstring& path, int bar_count)
     hr = partial_type.ptr->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
   }
   if (SUCCEEDED(hr)) {
-    hr = reader.ptr->SetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM,
-                                         nullptr, partial_type.ptr);
+    hr = reader.ptr->SetCurrentMediaType(
+        static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), nullptr,
+        partial_type.ptr);
   }
 
   ScopedComPtr<IMFMediaType> actual_type;
   UINT32 sample_rate = 0;
   UINT32 channels = 1;
   if (SUCCEEDED(hr)) {
-    hr = reader.ptr->GetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM,
-                                         &actual_type.ptr);
+    hr = reader.ptr->GetCurrentMediaType(
+        static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM),
+        &actual_type.ptr);
   }
   if (SUCCEEDED(hr) && actual_type.ptr != nullptr) {
     actual_type.ptr->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &sample_rate);
@@ -227,7 +231,8 @@ HostAudioProbeResult ProbeAudioFileSync(const std::wstring& path, int bar_count)
     PROPVARIANT var;
     PropVariantInit(&var);
     if (SUCCEEDED(reader.ptr->GetPresentationAttribute(
-            MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &var))) {
+            static_cast<DWORD>(MF_SOURCE_READER_MEDIASOURCE), MF_PD_DURATION,
+            &var))) {
       if (var.vt == VT_UI8) {
         duration_ms = static_cast<int64_t>(var.uhVal.QuadPart / 10000ULL);
       } else if (var.vt == VT_I8) {
@@ -256,8 +261,9 @@ HostAudioProbeResult ProbeAudioFileSync(const std::wstring& path, int bar_count)
     while (total_frames < kMaxFrames) {
       DWORD stream_flags = 0;
       ScopedComPtr<IMFSample> sample;
-      hr = reader.ptr->ReadSample(MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0,
-                                  nullptr, &stream_flags, nullptr, &sample.ptr);
+      hr = reader.ptr->ReadSample(
+          static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), 0, nullptr,
+          &stream_flags, nullptr, &sample.ptr);
       if (FAILED(hr) || (stream_flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) {
         break;
       }
@@ -305,9 +311,9 @@ HostAudioProbeResult ProbeAudioFileSync(const std::wstring& path, int bar_count)
     duration_ms = (total_frames * 1000LL) / static_cast<int64_t>(sample_rate);
   }
 
-  reader.Release();
-  actual_type.Release();
-  partial_type.Release();
+  reader.Reset();
+  actual_type.Reset();
+  partial_type.Reset();
   MFShutdown();
   if (co_init) CoUninitialize();
   FreeLibrary(mfreadwrite);
@@ -319,20 +325,19 @@ HostAudioProbeResult ProbeAudioFileSync(const std::wstring& path, int bar_count)
     return out;
   }
 
-  std::vector<double> bars(static_cast<size_t>(safe_bars), 0.0);
+  const size_t bar_total = static_cast<size_t>(safe_bars);
+  std::vector<double> bars(bar_total, 0.0);
   if (!coarse_peaks.empty()) {
     double max_peak = 0.0;
-    for (int i = 0; i < safe_bars; ++i) {
-      const size_t start =
-          (static_cast<size_t>(i) * coarse_peaks.size()) / safe_bars;
+    for (size_t i = 0; i < bar_total; ++i) {
+      const size_t start = (i * coarse_peaks.size()) / bar_total;
       const size_t end = std::max<size_t>(
-          start + 1,
-          (static_cast<size_t>(i + 1) * coarse_peaks.size()) / safe_bars);
+          start + 1, ((i + 1) * coarse_peaks.size()) / bar_total);
       double bucket = 0.0;
       for (size_t j = start; j < end && j < coarse_peaks.size(); ++j) {
         if (coarse_peaks[j] > bucket) bucket = coarse_peaks[j];
       }
-      bars[static_cast<size_t>(i)] = bucket;
+      bars[i] = bucket;
       if (bucket > max_peak) max_peak = bucket;
     }
     if (max_peak > 1e-6) {
