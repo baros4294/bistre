@@ -3,10 +3,10 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bistre_crypto::Sha256Stream;
+use tokio::sync::watch;
 
 use crate::http_clients::{HttpClient, HttpResponse, validate_ota_initial_url};
 use crate::http_types::{HeaderName, HeaderValue, RANGE, StatusCode};
@@ -16,6 +16,11 @@ use super::catalog::{
     LocalSttModelSpec, MODELS_STT_REL_ROOT, model_rel_dir, model_rel_file, model_rel_part_file,
 };
 use super::{DownloadProgress, LocalSttError, ModelInstallState, compute_percent};
+
+/// Optional test-only async hook invoked between verification and final rename.
+#[cfg(test)]
+pub(super) type PreRenameHook =
+    std::sync::Arc<dyn Fn() -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 /// Hard ceiling on a single downloaded local STT model artifact (2 GiB).
 const MAX_MODEL_ARTIFACT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -69,24 +74,50 @@ pub(super) fn remove_model_files_confined(
     Ok(removed_any)
 }
 
+struct DownloadContext<'a> {
+    data_dir: &'a Path,
+    http: &'a HttpClient,
+    spec: &'a LocalSttModelSpec,
+    file_lock: &'a tokio::sync::Mutex<()>,
+    #[cfg(test)]
+    pre_rename_hook: Option<&'a PreRenameHook>,
+}
+
+struct OpenPart {
+    file: File,
+    hasher: Sha256Stream,
+    start_offset: u64,
+    total_bytes: u64,
+}
+
 /// Downloads `spec` with HTTP `Range` resume and clean-retry fallback, verifying SHA-256 before
-/// atomically renaming `.part` to the final model path.
+/// atomically renaming `.part` to the final model path under `file_lock`.
 pub(super) async fn download_model_with_retry<F>(
     data_dir: &Path,
     http: &HttpClient,
     spec: &LocalSttModelSpec,
-    cancel_flag: &AtomicBool,
+    cancel_rx: &mut watch::Receiver<bool>,
+    file_lock: &tokio::sync::Mutex<()>,
+    #[cfg(test)] pre_rename_hook: Option<&PreRenameHook>,
     on_progress: &mut F,
 ) -> Result<PathBuf, LocalSttError>
 where
     F: FnMut(DownloadProgress),
 {
+    let ctx = DownloadContext {
+        data_dir,
+        http,
+        spec,
+        file_lock,
+        #[cfg(test)]
+        pre_rename_hook,
+    };
     let mut last_err = LocalSttError::DownloadFailed("download_not_started".to_owned());
     for attempt in 0..MAX_DOWNLOAD_ATTEMPTS {
-        if cancel_flag.load(Ordering::SeqCst) {
+        if *cancel_rx.borrow() {
             return Err(LocalSttError::DownloadCancelled(spec.id.to_owned()));
         }
-        match download_once(data_dir, http, spec, cancel_flag, attempt > 0, on_progress).await {
+        match download_once(&ctx, cancel_rx, attempt > 0, on_progress).await {
             Ok(path) => return Ok(path),
             Err(err)
                 if is_retryable_download_error(&err) && attempt + 1 < MAX_DOWNLOAD_ATTEMPTS =>
@@ -101,17 +132,16 @@ where
 }
 
 async fn download_once<F>(
-    data_dir: &Path,
-    http: &HttpClient,
-    spec: &LocalSttModelSpec,
-    cancel_flag: &AtomicBool,
+    ctx: &DownloadContext<'_>,
+    cancel_rx: &mut watch::Receiver<bool>,
     clean_restart: bool,
     on_progress: &mut F,
 ) -> Result<PathBuf, LocalSttError>
 where
     F: FnMut(DownloadProgress),
 {
-    let dir_owned = data_dir.to_path_buf();
+    let spec = ctx.spec;
+    let dir_owned = ctx.data_dir.to_path_buf();
     let spec_copy = *spec;
     let (final_path, part_path, existing_len) =
         crate::task_spawn::spawn_blocking_erased(move || {
@@ -120,7 +150,7 @@ where
         .await
         .map_err(|_| LocalSttError::Io("prepare_task_aborted".to_owned()))??;
 
-    let mut req = http.get(spec.download_url);
+    let mut req = ctx.http.get(spec.download_url);
     let resume_offset =
         if existing_len > 0 && (spec.size_bytes == 0 || existing_len < spec.size_bytes) {
             let range_val = HeaderValue::from_str(&format!("bytes={existing_len}-"))
@@ -139,7 +169,7 @@ where
     let is_partial = resp.status().as_u16() == 206
         && resume_offset > 0
         && content_range_starts_at(&resp, resume_offset);
-    let (file, hasher, start_offset, total_bytes) = open_part_for_response(
+    let part = open_part_for_response(
         &part_path,
         is_partial,
         resp.status(),
@@ -148,26 +178,17 @@ where
         spec.size_bytes,
     )
     .await?;
+    let total_bytes = part.total_bytes;
 
     on_progress(DownloadProgress {
         model_id: spec.id.to_owned(),
-        downloaded_bytes: start_offset,
+        downloaded_bytes: part.start_offset,
         total_bytes,
-        percent: compute_percent(start_offset, total_bytes),
+        percent: compute_percent(part.start_offset, total_bytes),
         state: ModelInstallState::Downloading,
     });
 
-    let written = match stream_and_verify_part(
-        &mut resp,
-        file,
-        hasher,
-        start_offset,
-        total_bytes,
-        spec,
-        cancel_flag,
-        on_progress,
-    )
-    .await
+    let written = match stream_and_verify_part(&mut resp, part, spec, cancel_rx, on_progress).await
     {
         Ok(bytes) => bytes,
         Err(err) => {
@@ -179,6 +200,22 @@ where
             return Err(err);
         }
     };
+
+    #[cfg(test)]
+    if let Some(hook) = ctx.pre_rename_hook {
+        hook().await;
+    }
+
+    let file_guard = ctx.file_lock.lock().await;
+    if *cancel_rx.borrow() {
+        if let Err(clean_err) = remove_file_async(part_path).await {
+            tracing::debug!(
+                error = %clean_err,
+                "failed to clean up partial after cancellation before rename"
+            );
+        }
+        return Err(LocalSttError::DownloadCancelled(spec.id.to_owned()));
+    }
 
     let (src, dst) = (part_path.clone(), final_path.clone());
     let renamed = crate::task_spawn::spawn_blocking_erased(move || {
@@ -192,6 +229,7 @@ where
         }
         return Err(err);
     }
+    drop(file_guard);
 
     on_progress(DownloadProgress {
         model_id: spec.id.to_owned(),
@@ -205,22 +243,25 @@ where
 
 async fn stream_and_verify_part<F>(
     resp: &mut HttpResponse,
-    mut file: File,
-    mut hasher: Sha256Stream,
-    start_offset: u64,
-    total_bytes: u64,
+    part: OpenPart,
     spec: &LocalSttModelSpec,
-    cancel_flag: &AtomicBool,
+    cancel_rx: &mut watch::Receiver<bool>,
     on_progress: &mut F,
 ) -> Result<u64, LocalSttError>
 where
     F: FnMut(DownloadProgress),
 {
+    let OpenPart {
+        mut file,
+        mut hasher,
+        start_offset,
+        total_bytes,
+    } = part;
     let mut written = start_offset;
     let mut last_pct = compute_percent(written, total_bytes);
     let mut last_emit = Instant::now();
 
-    while let Some(chunk) = next_chunk_cancellable(resp, cancel_flag, spec.id).await? {
+    while let Some(chunk) = next_chunk_cancellable(resp, cancel_rx, spec.id).await? {
         written = written.saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
         if written > MAX_MODEL_ARTIFACT_BYTES || (spec.size_bytes > 0 && written > spec.size_bytes)
         {
@@ -253,7 +294,7 @@ where
         }
     }
 
-    if cancel_flag.load(Ordering::SeqCst) {
+    if *cancel_rx.borrow() {
         return Err(LocalSttError::DownloadCancelled(spec.id.to_owned()));
     }
 
@@ -290,26 +331,27 @@ where
     Ok(written)
 }
 
+async fn wait_for_cancel(cancel_rx: &mut watch::Receiver<bool>) {
+    if cancel_rx.wait_for(|&cancelled| cancelled).await.is_err() {
+        tracing::debug!("local STT cancel channel closed");
+    }
+}
+
 pub(super) async fn next_chunk_cancellable(
     resp: &mut HttpResponse,
-    cancel_flag: &AtomicBool,
+    cancel_rx: &mut watch::Receiver<bool>,
     model_id: &str,
 ) -> Result<Option<bytes::Bytes>, LocalSttError> {
-    if cancel_flag.load(Ordering::SeqCst) {
+    if *cancel_rx.borrow() {
         return Err(LocalSttError::DownloadCancelled(model_id.to_owned()));
     }
-    let chunk_fut = resp.chunk();
-    tokio::pin!(chunk_fut);
-    loop {
-        tokio::select! {
-            res = &mut chunk_fut => {
-                return res.map_err(|err| LocalSttError::DownloadFailed(err.to_string()));
-            }
-            () = tokio::time::sleep(Duration::from_millis(25)) => {
-                if cancel_flag.load(Ordering::SeqCst) {
-                    return Err(LocalSttError::DownloadCancelled(model_id.to_owned()));
-                }
-            }
+    tokio::select! {
+        biased;
+        () = wait_for_cancel(cancel_rx) => {
+            Err(LocalSttError::DownloadCancelled(model_id.to_owned()))
+        }
+        res = resp.chunk() => {
+            res.map_err(|err| LocalSttError::DownloadFailed(err.to_string()))
         }
     }
 }
@@ -353,7 +395,7 @@ async fn open_part_for_response(
     content_length: Option<u64>,
     resume_offset: u64,
     declared_size: u64,
-) -> Result<(File, Sha256Stream, u64, u64), LocalSttError> {
+) -> Result<OpenPart, LocalSttError> {
     if !is_partial && !status.is_success() {
         return Err(LocalSttError::DownloadFailed(format!(
             "http_{}",
@@ -380,7 +422,12 @@ async fn open_part_for_response(
     })
     .await
     .map_err(|_| LocalSttError::Io("open_part_aborted".to_owned()))??;
-    Ok((file, hasher, start_offset, total_bytes))
+    Ok(OpenPart {
+        file,
+        hasher,
+        start_offset,
+        total_bytes,
+    })
 }
 
 fn content_range_starts_at(resp: &HttpResponse, expected_start: u64) -> bool {

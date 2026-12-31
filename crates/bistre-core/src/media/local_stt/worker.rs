@@ -22,7 +22,10 @@ use crate::platform::process_util::{
 };
 use crate::tool_spill::err_provider;
 
-use super::catalog::{MODELS_STT_BIN_REL_DIR, whisper_server_bin_name};
+use super::catalog::{LocalSttRuntimeSpec, current_runtime_spec};
+#[cfg(target_os = "linux")]
+use super::runtime::runtime_dir_path;
+use super::runtime::verified_runtime_binary_path;
 use super::{AudioSegment, LocalSttError};
 
 /// Default inactivity window before unloading the local STT worker to reclaim 100% of model RAM.
@@ -41,6 +44,11 @@ pub(crate) type RuntimeFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + '
 
 /// Active loaded worker handle returned by [`SttRuntime::load_model`].
 pub(crate) trait LoadedWorkerHandle: Send + Sync + fmt::Debug {
+    /// Returns `false` if the underlying worker process has already exited.
+    fn is_alive(&mut self) -> bool {
+        true
+    }
+
     fn transcribe<'a>(
         &'a self,
         wav_bytes: &'a [u8],
@@ -66,7 +74,7 @@ struct ActiveWorkerSlot {
 
 struct WorkerState {
     active: Option<ActiveWorkerSlot>,
-    activity_gen: u64,
+    idle_timer: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl fmt::Debug for WorkerState {
@@ -76,7 +84,7 @@ impl fmt::Debug for WorkerState {
                 "active_model_id",
                 &self.active.as_ref().map(|a| &a.model_id),
             )
-            .field("activity_gen", &self.activity_gen)
+            .field("idle_timer_armed", &self.idle_timer.is_some())
             .finish()
     }
 }
@@ -97,7 +105,7 @@ impl LocalSttWorker {
             idle_timeout,
             state: Arc::new(tokio::sync::Mutex::new(WorkerState {
                 active: None,
-                activity_gen: 0,
+                idle_timer: None,
             })),
             active_model_snapshot: Arc::new(Mutex::new(None)),
         }
@@ -108,7 +116,8 @@ impl LocalSttWorker {
         lock_or_recover(&self.active_model_snapshot, "local_stt_active_model").clone()
     }
 
-    /// Lazy-loads `model_id` if needed, transcribes `audio`, and resets the idle-unload timer.
+    /// Lazy-loads `model_id` if needed, transcribes `audio`, and arms the idle-unload timer
+    /// only when a healthy worker remains cached.
     pub(crate) async fn transcribe(
         &self,
         model_id: &str,
@@ -118,18 +127,16 @@ impl LocalSttWorker {
     ) -> Result<String, LocalSttError> {
         let wav_bytes = normalize_audio_to_wav(audio)?;
         let mut guard = self.state.lock().await;
-        guard.activity_gen = guard.activity_gen.saturating_add(1);
+        if let Some(timer) = guard.idle_timer.take() {
+            timer.abort();
+        }
 
-        let needs_reload = guard
-            .active
-            .as_ref()
-            .is_none_or(|slot| slot.model_id != model_id);
+        let needs_reload = match guard.active.as_mut() {
+            Some(slot) => slot.model_id != model_id || !slot.handle.is_alive(),
+            None => true,
+        };
         if needs_reload {
-            if let Some(mut old) = guard.active.take() {
-                old.handle.shutdown().await;
-                self.set_active_snapshot(None);
-                bistre_crypto::purge_os_allocator();
-            }
+            self.evict_active_locked(&mut guard).await;
             let handle = self.runtime.load_model(model_id, model_path).await?;
             guard.active = Some(ActiveWorkerSlot {
                 model_id: model_id.to_owned(),
@@ -138,25 +145,43 @@ impl LocalSttWorker {
             self.set_active_snapshot(Some(model_id.to_owned()));
         }
 
-        let text = match guard.active.as_ref() {
-            Some(slot) => slot.handle.transcribe(&wav_bytes, language).await?,
-            None => {
-                return Err(LocalSttError::RuntimeUnavailable(
-                    "worker_missing_after_load".to_owned(),
-                ));
-            }
+        let transcribe_res = match guard.active.as_ref() {
+            Some(slot) => slot.handle.transcribe(&wav_bytes, language).await,
+            None => Err(LocalSttError::RuntimeUnavailable(
+                "worker_missing_after_load".to_owned(),
+            )),
         };
 
-        let scheduled_gen = guard.activity_gen;
-        drop(guard);
-        self.schedule_idle_unload(scheduled_gen);
-        Ok(text)
+        match transcribe_res {
+            Ok(text) => {
+                let still_alive = guard
+                    .active
+                    .as_mut()
+                    .is_some_and(|slot| slot.handle.is_alive());
+                if still_alive {
+                    self.arm_idle_timer_locked(&mut guard);
+                } else {
+                    self.evict_active_locked(&mut guard).await;
+                }
+                Ok(text)
+            }
+            Err(err) => {
+                self.evict_active_locked(&mut guard).await;
+                Err(err)
+            }
+        }
     }
 
     /// Immediately shuts down any loaded worker and reclaims OS heap pages.
     pub(crate) async fn unload(&self) {
         let mut guard = self.state.lock().await;
-        guard.activity_gen = guard.activity_gen.saturating_add(1);
+        if let Some(timer) = guard.idle_timer.take() {
+            timer.abort();
+        }
+        self.evict_active_locked(&mut guard).await;
+    }
+
+    async fn evict_active_locked(&self, guard: &mut WorkerState) {
         if let Some(mut old) = guard.active.take() {
             old.handle.shutdown().await;
             self.set_active_snapshot(None);
@@ -169,26 +194,27 @@ impl LocalSttWorker {
         *snap = model_id;
     }
 
-    fn schedule_idle_unload(&self, expected_gen: u64) {
-        if self.idle_timeout.is_zero() {
+    fn arm_idle_timer_locked(&self, guard: &mut WorkerState) {
+        if let Some(old_timer) = guard.idle_timer.take() {
+            old_timer.abort();
+        }
+        if self.idle_timeout.is_zero() || guard.active.is_none() {
             return;
         }
         let delay = self.idle_timeout;
         let state = Arc::clone(&self.state);
         let snapshot = Arc::clone(&self.active_model_snapshot);
-        let _task = crate::task_spawn::spawn_erased(async move {
+        guard.idle_timer = Some(crate::task_spawn::spawn_erased(async move {
             tokio::time::sleep(delay).await;
             let mut guard = state.lock().await;
-            if guard.activity_gen != expected_gen {
-                return;
-            }
+            guard.idle_timer = None;
             if let Some(mut old) = guard.active.take() {
                 old.handle.shutdown().await;
                 let mut snap = lock_or_recover(&snapshot, "local_stt_active_model");
                 *snap = None;
                 bistre_crypto::purge_os_allocator();
             }
-        });
+        }));
     }
 }
 
@@ -231,18 +257,38 @@ pub(crate) fn normalize_audio_to_wav(audio: &AudioSegment) -> Result<Vec<u8>, Lo
 #[derive(Debug, Clone)]
 pub(crate) struct WhisperServerRuntime {
     data_dir: PathBuf,
+    runtime_spec: Option<LocalSttRuntimeSpec>,
     explicit_bin: Option<PathBuf>,
+    #[cfg(test)]
+    test_entry_filter: Option<String>,
 }
 
 impl WhisperServerRuntime {
     pub(crate) fn new(data_dir: PathBuf) -> Self {
         Self {
             data_dir,
+            runtime_spec: current_runtime_spec().copied(),
             explicit_bin: None,
+            #[cfg(test)]
+            test_entry_filter: None,
         }
     }
 
-    /// Resolves the `whisper-server` executable from explicit path, app data bin dir, or `PATH`.
+    #[cfg(test)]
+    pub(crate) fn with_test_binary(
+        data_dir: PathBuf,
+        bin: PathBuf,
+        test_entry_filter: Option<String>,
+    ) -> Self {
+        Self {
+            data_dir,
+            runtime_spec: current_runtime_spec().copied(),
+            explicit_bin: Some(bin),
+            test_entry_filter,
+        }
+    }
+
+    /// Resolves the `whisper-server` executable from explicit path, verified immutable runtime dir, or `PATH`.
     fn resolve_binary(&self) -> Result<PathBuf, LocalSttError> {
         if let Some(ref bin) = self.explicit_bin {
             if is_regular_file(bin) {
@@ -252,11 +298,9 @@ impl WhisperServerRuntime {
                 "configured_binary_missing".to_owned(),
             ));
         }
-        let app_bin = self
-            .data_dir
-            .join(MODELS_STT_BIN_REL_DIR)
-            .join(whisper_server_bin_name());
-        if is_regular_file(&app_bin) {
+        if let Some(ref spec) = self.runtime_spec
+            && let Some(app_bin) = verified_runtime_binary_path(&self.data_dir, spec)
+        {
             return Ok(app_bin);
         }
         for candidate in ["whisper-server", "whisper-cpp-server"] {
@@ -282,15 +326,33 @@ impl SttRuntime for WhisperServerRuntime {
             let mut cmd = no_window_command(&bin);
             #[cfg(target_os = "linux")]
             {
-                let managed_bin_dir = self.data_dir.join(MODELS_STT_BIN_REL_DIR);
-                if bin.parent() == Some(managed_bin_dir.as_path()) {
-                    let ld_path = prepend_ld_library_path(
-                        &managed_bin_dir,
-                        std::env::var_os("LD_LIBRARY_PATH"),
-                    );
-                    cmd.env("LD_LIBRARY_PATH", ld_path);
+                if let Some(ref spec) = self.runtime_spec {
+                    let managed_dir = runtime_dir_path(&self.data_dir, spec);
+                    if bin.parent() == Some(managed_dir.as_path()) {
+                        let ld_path = prepend_ld_library_path(
+                            &managed_dir,
+                            std::env::var_os("LD_LIBRARY_PATH"),
+                        );
+                        cmd.env("LD_LIBRARY_PATH", ld_path);
+                    }
                 }
             }
+            #[cfg(test)]
+            if let Some(ref filter) = self.test_entry_filter {
+                cmd.arg(filter)
+                    .arg("--exact")
+                    .arg("--nocapture")
+                    .arg("bistre-whisper-mock-server")
+                    .env("BISTRE_TEST_WHISPER_PORT", port.to_string());
+            } else {
+                cmd.arg("--host")
+                    .arg("127.0.0.1")
+                    .arg("--port")
+                    .arg(port.to_string())
+                    .arg("--model")
+                    .arg(model_path);
+            }
+            #[cfg(not(test))]
             cmd.arg("--host")
                 .arg("127.0.0.1")
                 .arg("--port")
@@ -299,7 +361,7 @@ impl SttRuntime for WhisperServerRuntime {
                 .arg(model_path);
 
             let (mut child, containment) =
-                spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::PIPED_OUTPUT)
+                spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::NULL)
                     .map_err(|err| LocalSttError::RuntimeUnavailable(err.to_string()))?;
 
             let client = loopback_client(Duration::from_secs(2), WORKER_TRANSCRIBE_TIMEOUT)
@@ -338,6 +400,16 @@ struct WhisperInferenceResponse {
 }
 
 impl LoadedWorkerHandle for WhisperServerHandle {
+    fn is_alive(&mut self) -> bool {
+        let Some(child) = self.child.as_mut() else {
+            return false;
+        };
+        match child.try_wait() {
+            Ok(None) => true,
+            Ok(Some(_)) | Err(_) => false,
+        }
+    }
+
     fn transcribe<'a>(
         &'a self,
         wav_bytes: &'a [u8],
