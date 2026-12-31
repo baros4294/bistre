@@ -317,17 +317,17 @@ extension FolioControllerGuardExt on FolioControllerBase {
     String? key,
     String? detail,
   }) {
-    final desktop = BistreHostBridge.desktop;
-    if (desktop == null) return;
-    if (kind == 'failure' && !desktop.claimFailureAlert(threadId, key ?? '')) {
+    final alerts = BistreHostBridge.alerts;
+    if (alerts == null) return;
+    if (kind == 'failure' && !alerts.claimFailureAlert(threadId, key ?? '')) {
       return;
     }
     final title =
         threadStore.findThread(threadId)?.title ??
         threadStore.defaultThreadTitle;
     unawaited(
-      desktop.notifyIfUnfocused(
-        body: desktop.formatDesktopAlertBody(
+      alerts.notifyIfUnfocused(
+        body: alerts.formatDesktopAlertBody(
           kind: kind,
           threadTitle: title,
           masked: prefs.settings.maskWindowTitleAndNotifications,

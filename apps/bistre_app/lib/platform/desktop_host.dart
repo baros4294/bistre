@@ -19,6 +19,7 @@ export 'host_bridge.dart' show kMaxPastedImageBytes;
 
 /// Wires desktop-only host actions and MethodChannel callbacks into [BistreHostBridge].
 void registerDesktopHostHooks() {
+  BistreHostBridge.alerts = null;
   BistreHostBridge.desktop = const _LiveDesktopHostDelegate();
   BistreHostBridge.registerExtraHostCallHandler(
     BistreDesktopHost._handleDesktopOnlyHostCall,

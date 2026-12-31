@@ -269,7 +269,17 @@ internal class AndroidHostChannelRouter(
                 val title = call.argument<String>("title")?.trim()?.ifEmpty { "Bistre" } ?: "Bistre"
                 val body = call.argument<String>("body").orEmpty()
                 val playSound = call.argument<Boolean>("playSound") ?: true
-                result.success(obtainPowerBridge().showCompletionNotification(title, body, playSound))
+                val urgency = call.argument<String>("urgency")?.trim()?.ifEmpty { "normal" } ?: "normal"
+                val threadId = call.argument<String>("threadId")?.trim()?.ifEmpty { null }
+                result.success(
+                    obtainPowerBridge().showCompletionNotification(
+                        title = title,
+                        body = body,
+                        playSound = playSound,
+                        urgency = urgency,
+                        threadId = threadId,
+                    ),
+                )
             }
             AndroidHostContract.METHOD_CONSUME_PENDING_SHARED_TEXT ->
                 result.success(consumePendingSharedText())
