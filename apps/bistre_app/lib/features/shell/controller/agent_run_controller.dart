@@ -97,8 +97,10 @@ class AgentRunController {
           snapshotSeq: snapshotSeq,
           preserveStarted: preserveStarted,
         );
-        _ses.fullAgentRunsLoaded = true;
-        _ses.powerStatus = power;
+        _ses
+          ..fullAgentRunsLoaded = true
+          ..recentRunsStale = false
+          ..powerStatus = power;
         _folio.notify(activeChanged ? StoreMask.run : StoreMask.session);
       });
 
@@ -309,8 +311,10 @@ class AgentRunController {
   }
 
   Future<void> ensureAgentRunsLoaded() async {
-    if (_ses.fullAgentRunsLoaded) return;
-    _ses.fullAgentRunsLoaded = true;
+    if (_ses.fullAgentRunsLoaded && !_ses.recentRunsStale) return;
+    _ses
+      ..fullAgentRunsLoaded = true
+      ..recentRunsStale = false;
     await refreshRunsAndPower();
   }
 

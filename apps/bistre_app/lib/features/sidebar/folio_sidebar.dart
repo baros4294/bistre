@@ -47,12 +47,15 @@ class FolioSidebar extends StatefulWidget {
     required this.onSelectThreadComplete,
     this.onCloseSidebar,
     this.width,
+    @visibleForTesting this.debugOnRecompute,
   });
 
   final FolioController controller;
   final VoidCallback onSelectThreadComplete;
   final VoidCallback? onCloseSidebar;
   final double? width;
+  @visibleForTesting
+  final VoidCallback? debugOnRecompute;
 
   @override
   State<FolioSidebar> createState() => _FolioSidebarState();
@@ -114,12 +117,17 @@ class _FolioSidebarState extends State<FolioSidebar> {
   void _setControllerListeners(FolioController ctrl, {required bool attach}) {
     final pairs = <(Listenable, VoidCallback)>[
       (ctrl.sidebarFilterQuery, _onFilterQuery),
-      (ctrl.threadStore, _recomputeSidebarState),
+      (ctrl.threadStore.sidebarListRevision, _onSidebarListChanged),
       (ctrl.prefs, _onSidebarPrefsChanged),
     ];
     for (final (l, fn) in pairs) {
       attach ? l.addListener(fn) : l.removeListener(fn);
     }
+  }
+
+  void _onSidebarListChanged() {
+    _recomputeSidebarState();
+    if (mounted) setState(() {});
   }
 
   @override
@@ -196,6 +204,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
   );
 
   void _recomputeSidebarState() {
+    widget.debugOnRecompute?.call();
     final ctrl = widget.controller;
     _lastTab = ctrl.sidebarTab;
     _lastScope = ctrl.sidebarThreadScope;

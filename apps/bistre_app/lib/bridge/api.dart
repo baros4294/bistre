@@ -39,6 +39,8 @@ class BistreNativeBridge {
     audioStopMicCapture,
     void Function(int reqId, Pointer<NativeFunction<_AsyncCbNative>> cb)?
     shutdownRuntimeFn,
+    void Function(int reqId, Pointer<NativeFunction<_AsyncCbNative>> cb)?
+    reclaimIdleMemoryFn,
     void Function(Pointer<NativeFunction<_EventCbNative>> cb)?
     subscribeEventsFn,
     void Function(int reqId, Pointer<NativeFunction<_AsyncCbNative>> cb)?
@@ -73,6 +75,9 @@ class BistreNativeBridge {
     }
     if (shutdownRuntimeFn != null) {
       _symCache['bistre_shutdown_runtime'] = shutdownRuntimeFn;
+    }
+    if (reclaimIdleMemoryFn != null) {
+      _symCache['bistre_reclaim_idle_memory'] = reclaimIdleMemoryFn;
     }
     if (subscribeEventsFn != null) {
       _subscribeEvents = subscribeEventsFn;
@@ -438,8 +443,15 @@ class BistreNativeBridge {
     }
   }
 
-  Future<void> reclaimIdleMemory() =>
-      _expectVoid(_invokeAsync(_async0('bistre_reclaim_idle_memory')));
+  Future<void> reclaimIdleMemory() async {
+    try {
+      await _expectVoid(_invokeAsync(_async0('bistre_reclaim_idle_memory')));
+    } finally {
+      _streamScratch?.dispose();
+      _streamScratch = null;
+    }
+  }
+
   Future<void> reconnectEventStream() =>
       _expectVoid(_invokeAsync(_async0('bistre_reconnect_event_stream')));
   Future<void> unsubscribeEvents() =>

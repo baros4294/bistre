@@ -355,4 +355,50 @@ void main() {
       );
     }
   });
+
+  test('reclaimIdleMemory frees scratch pool and next push reallocates initial capacity', () async {
+    final alloc = _TrackedAllocator();
+    var reclaimCalls = 0;
+
+    final bridge = BistreNativeBridge.forTesting(
+      alloc: alloc.alloc,
+      free: alloc.free,
+      streamProjectorPushInto: (handle, deltaPtr, deltaLen, outPtr, outCap) {
+        if (outCap > 0) outPtr[0] = 7;
+        return _makePushResult(0, 1);
+      },
+      streamProjectorReadLastOut: (_, _, _) => 0,
+      reclaimIdleMemoryFn: (reqId, cb) {
+        reclaimCalls++;
+        cb.asFunction<void Function(int, int, Pointer<Uint8>, int)>()(
+          reqId,
+          0,
+          nullptr,
+          0,
+        );
+      },
+    );
+
+    // Grow input scratch beyond initial 4096 bytes.
+    final large = bridge.streamProjectorPushBin(1, 'a' * 5000);
+    expect(large, <int>[7]);
+    expect(bridge.debugHasStreamScratch, isTrue);
+    expect(alloc.live.length, 2);
+    expect(alloc.live.values.any((cap) => cap > 4096), isTrue);
+
+    await bridge.reclaimIdleMemory();
+    expect(reclaimCalls, 1);
+    expect(bridge.debugHasStreamScratch, isFalse);
+    expect(alloc.live, isEmpty);
+
+    // Next small push reallocates input and output at initial 4096-byte cap.
+    final small = bridge.streamProjectorPushBin(1, 'ok');
+    expect(small, <int>[7]);
+    expect(bridge.debugHasStreamScratch, isTrue);
+    expect(alloc.live.length, 2);
+    expect(alloc.live.values, everyElement(4096));
+
+    await bridge.reclaimIdleMemory();
+    expect(alloc.live, isEmpty);
+  });
 }

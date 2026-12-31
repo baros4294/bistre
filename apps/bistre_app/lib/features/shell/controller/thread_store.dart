@@ -25,14 +25,60 @@ abstract class _ThreadStoreState extends ChangeNotifier {
   String defaultThreadTitle;
   final Set<String> defaultTitles;
 
-  List<EngineThread> threads = const [];
-  Set<String> archivedThreadIds = <String>{};
-  int archivedRevision = 0;
+  List<EngineThread> _threads = const <EngineThread>[];
+  List<EngineThread> get threads => _threads;
+  set threads(List<EngineThread> value) {
+    final changed = !_sidebarThreadsEqual(_threads, value);
+    _threads = value;
+    if (changed) bumpSidebarListRevision();
+  }
+
+  Set<String> _archivedThreadIds = <String>{};
+  Set<String> get archivedThreadIds => _archivedThreadIds;
+  set archivedThreadIds(Set<String> value) {
+    final changed =
+        _archivedThreadIds.length != value.length ||
+        !_archivedThreadIds.containsAll(value);
+    _archivedThreadIds = value;
+    if (changed) bumpSidebarListRevision();
+  }
+
+  int _archivedRevision = 0;
+  int get archivedRevision => _archivedRevision;
+  set archivedRevision(int value) {
+    if (_archivedRevision == value) return;
+    _archivedRevision = value;
+    bumpSidebarListRevision();
+  }
+
   final Map<String, String> threadSnippets = <String, String>{};
   int snippetsRevision = 0;
   int totalThreadCount = 0;
   bool loadingMoreThreads = false;
   bool get hasMoreThreads => threads.length < totalThreadCount;
+
+  /// Narrow notifier incremented only when sidebar thread membership, ordering,
+  /// titles, pin states, timestamps, archive flags, or active selection change.
+  final ValueNotifier<int> sidebarListRevision = ValueNotifier<int>(0);
+
+  void bumpSidebarListRevision() {
+    if (!_disposed) sidebarListRevision.value++;
+  }
+
+  static bool _sidebarThreadsEqual(List<EngineThread> a, List<EngineThread> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i], y = b[i];
+      if (x.id != y.id ||
+          x.title != y.title ||
+          x.isPinned != y.isPinned ||
+          x.updatedAtMs != y.updatedAtMs) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   bool isThreadArchived(String threadId) =>
       archivedThreadIds.contains(threadId);
@@ -47,7 +93,18 @@ abstract class _ThreadStoreState extends ChangeNotifier {
     snippetsRevision++;
   }
 
-  EngineThread? activeThread;
+  EngineThread? _activeThread;
+  EngineThread? get activeThread => _activeThread;
+  set activeThread(EngineThread? value) {
+    final prev = _activeThread;
+    _activeThread = value;
+    if (prev?.id != value?.id ||
+        prev?.title != value?.title ||
+        prev?.isPinned != value?.isPinned) {
+      bumpSidebarListRevision();
+    }
+  }
+
   List<EngineTodoItemRecord> activeTodos = const <EngineTodoItemRecord>[];
   EngineRenderProjection _renderProjection = EngineRenderProjection.empty;
   EngineRenderProjection get renderProjection {
@@ -154,17 +211,17 @@ abstract class _ThreadStoreState extends ChangeNotifier {
   }
 
   void syncActiveThreadFromList() {
-    final activeId = activeThread?.id;
+    final activeId = _activeThread?.id;
     if (activeId == null) return;
     final refreshed = findThread(activeId);
-    if (refreshed != null) activeThread = refreshed;
+    if (refreshed != null) _activeThread = refreshed;
   }
 
   EngineThread? findThread(String threadId) =>
       threads.where((t) => t.id == threadId).firstOrNull;
 
   void upsertThread(EngineThread updated, {bool reorder = false}) {
-    if (activeThread?.id == updated.id) activeThread = updated;
+    if (_activeThread?.id == updated.id) _activeThread = updated;
     final idx = threads.indexWhere((t) => t.id == updated.id);
     final next = idx >= 0
         ? (List<EngineThread>.of(threads)..[idx] = updated)
@@ -228,6 +285,7 @@ abstract class _ThreadStoreState extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     draftDebounce?.cancel();
+    sidebarListRevision.dispose();
     threadLiveRevision.dispose();
     revealRequest.dispose();
     search.dispose();

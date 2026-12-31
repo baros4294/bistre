@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 
 import '../../../../bridge/bistre_engine.dart';
 import '../../../chat/timeline/tool_timeline_view.dart';
@@ -326,6 +326,37 @@ mixin SessionRunProjectionMixin {
       _liveToolActivitiesByRunId[runId]?.isNotEmpty ?? false;
 
   int get cachedRunStepRunCount => _hydratedRunStepsByRunId.length;
+
+  @visibleForTesting
+  int get liveToolActivityRunCount => _liveToolActivitiesByRunId.length;
+
+  /// Trims cached run steps and tool activities for all runs and threads
+  /// outside the active thread, active/pending runs, or unresolved approvals.
+  void trimIdleRunCaches({DateTime? now}) {
+    final ts = now ?? DateTime.now();
+    final activeTid = activeThreadId;
+    toolActivitiesByThread.removeWhere(
+      (tid, entries) =>
+          tid != activeTid &&
+          !isThreadActiveOrPending(tid, ts) &&
+          !_hasUnresolvedApproval(entries),
+    );
+    final retainedRunIds = <String>{
+      for (final r in agentRuns)
+        if (r.isActive || (activeTid != null && r.threadId == activeTid)) r.id,
+    };
+    bool shouldRemoveRun(String runId, List<ToolActivityEntry> entries) {
+      if (retainedRunIds.contains(runId) || isRunActive(runId)) return false;
+      if (_hasUnresolvedApproval(entries)) return false;
+      if (activeTid != null && entries.any((e) => e.threadId == activeTid)) {
+        return false;
+      }
+      return true;
+    }
+
+    _hydratedRunStepsByRunId.removeWhere(shouldRemoveRun);
+    _liveToolActivitiesByRunId.removeWhere(shouldRemoveRun);
+  }
 
   void _evictRunMapExcess(Map<String, List<ToolActivityEntry>> map) {
     final limit = maxCachedRunStepRuns < 1 ? 1 : maxCachedRunStepRuns;

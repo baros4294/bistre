@@ -121,10 +121,32 @@ class BistreLocalizationController extends ChangeNotifier {
   String _isoLtr(String value) =>
       textDirection == TextDirection.rtl ? isolateLtr(value) : value;
 
-  /// Clears bounded UTF-8 string decode caches across all hydrated catalogs.
+  @visibleForTesting
+  bool hasHydratedLocale(String locale) =>
+      _catalogs.containsKey(normalizeLocaleCode(locale));
+
+  /// Clears bounded UTF-8 string decode caches and evicts decompressed tables
+  /// for inactive locales while retaining the active locale and English fallback.
   void clearDecodeCaches() {
-    for (final cat in _catalogs.values) {
+    final evictKeys = <String>[];
+    for (final entry in _catalogs.entries) {
+      final code = entry.key;
+      final cat = entry.value;
+      if (code != _activeLocale && code != _desiredLocale && code != 'en') {
+        if (cat.canRehydrateFromGzip) {
+          cat.evictDecodedTable();
+          continue;
+        }
+        if (kLazyLocaleAssets.contains(code)) {
+          cat.evictDecodedTable();
+          evictKeys.add(code);
+          continue;
+        }
+      }
       cat.clearCache();
+    }
+    for (final key in evictKeys) {
+      _catalogs.remove(key);
     }
   }
 

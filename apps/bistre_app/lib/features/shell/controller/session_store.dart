@@ -60,6 +60,7 @@ class SessionStore extends ChangeNotifier
   EngineHealth? health;
   bool lowMemoryMode = false, safeMode = false, postBootDeferred = false;
   bool contextUsageDeferred = false, secondaryMetadataLoaded = false;
+  bool settingsMetricsStale = false, recentRunsStale = false;
   int? engineInitMs, bootSnapshotMs, threadActivateMs, bootEventCursor;
   @override
   bool disposed = false;
