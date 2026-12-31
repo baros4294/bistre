@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/layout/plain_preview.dart';
 import '../../chat/timeline/tool_args_cache.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import '../../subagents/subagent_models.dart' show isSubagentToolRef;
@@ -23,6 +22,29 @@ class ToolApprovalController {
   List<ToolActivityEntry> get toolActivities =>
       _ses.toolActivitiesByThread[_ts.activeThread?.id] ??
       const <ToolActivityEntry>[];
+
+  /// Returns merged persisted and live tool steps for [runId].
+  List<ToolActivityEntry> toolActivitiesForRun(String runId) =>
+      _ses.toolActivitiesForRun(runId);
+
+  /// Hydrates persisted tool steps for [runId] via `list_run_steps` into the bounded cache.
+  Future<List<ToolActivityEntry>> hydrateRunSteps(
+    String runId, {
+    bool forceRefresh = false,
+  }) {
+    final threadId =
+        _ses.agentRuns.where((r) => r.id == runId).firstOrNull?.threadId ??
+        _ts.activeThread?.id ??
+        '';
+    return _ses.hydrateRunSteps(
+      runId,
+      _gw.listRunSteps,
+      threadId: threadId,
+      forceRefresh: forceRefresh,
+      onError: (error) => _folio.noteNonFatal('run_steps_hydrate', error),
+      onUpdated: () => _folio.notify(StoreMask.session),
+    );
+  }
 
   void onToolActivityEvent(BistreEvent event) {
     final (tid, runId, tool, force) = switch (event) {
@@ -103,46 +125,11 @@ class ToolApprovalController {
     }
   }
 
-  static String _clipPayload(String text, int max) =>
-      text.length > max ? text.substring(0, wholeUnits(text, max)) : text;
-
   void recordToolActivity(ToolActivityEntry entry) {
-    final diff = entry.diffText;
-    final needsCap =
-        entry.outputText.length > kMaxToolActivityOutputChars ||
-        entry.argumentsJson.length > kMaxToolActivityArgsChars ||
-        (diff != null && diff.length > kMaxToolActivityDiffChars);
-    final capped = needsCap
-        ? entry.copyWithPayloads(
-            argumentsJson: _clipPayload(
-              entry.argumentsJson,
-              kMaxToolActivityArgsChars,
-            ),
-            outputText: _clipPayload(
-              entry.outputText,
-              kMaxToolActivityOutputChars,
-            ),
-            diffText: diff == null
-                ? null
-                : _clipPayload(diff, kMaxToolActivityDiffChars),
-          )
-        : entry;
-    final list = List<ToolActivityEntry>.of(
-      _ses.toolActivitiesByThread.remove(entry.threadId) ??
-          const <ToolActivityEntry>[],
-    );
-    final idx = list.indexWhere(
-      (e) => e.id == capped.id && e.runId == capped.runId,
-    );
-    if (idx >= 0) {
-      list[idx] = capped;
-    } else {
-      list.add(capped);
-      if (list.length > kMaxToolActivitiesPerThread) list.removeAt(0);
-    }
-    _ses.toolActivitiesByThread[entry.threadId] = list;
+    final capped = capToolActivityEntry(entry);
+    final updatedExisting = _ses.recordLiveToolActivity(capped);
     _folio.notify(StoreMask.session | StoreMask.feed | StoreMask.sidebarRun);
-    if (entry.status == 'awaiting_approval' || idx >= 0) {
+    if (entry.status == 'awaiting_approval' || updatedExisting) {
       unawaited(_folio.hostHandoffController.syncAndroidService());
     }
   }

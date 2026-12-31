@@ -211,6 +211,7 @@ class EngineEventController {
   }
 
   void _onRunFinished(RunFinishedEvent event) {
+    final finishedRunId = _ses.activeRunForThread(event.threadId)?.id;
     _folio.agentRunController.onRunFinished(
       event.threadId,
       event.nodeId,
@@ -231,9 +232,25 @@ class EngineEventController {
     unawaited(
       _folio.threadActivationController
           .refreshAfterRun(event.threadId)
-          .whenComplete(
-            _folio.lifecycleController.schedulePostStreamIdleCompaction,
-          ),
+          .whenComplete(() {
+            _folio.lifecycleController.schedulePostStreamIdleCompaction();
+            if (_ses.disposed) return;
+            final targetRunId =
+                (finishedRunId != null && !finishedRunId.startsWith('live:'))
+                ? finishedRunId
+                : _ses.latestRunIdForThread(event.threadId);
+            if (targetRunId == null || targetRunId.isEmpty) return;
+            if (_prefs.workbenchOpen ||
+                _ses.hasCachedRunSteps(targetRunId) ||
+                _ses.hasLiveRunSteps(targetRunId)) {
+              unawaited(
+                _folio.toolApprovalController.hydrateRunSteps(
+                  targetRunId,
+                  forceRefresh: true,
+                ),
+              );
+            }
+          }),
     );
     _folio.notify(StoreMask.run);
   }

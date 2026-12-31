@@ -194,6 +194,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
           .take(lim)
           .toList(growable: false);
     }),
+    'listRunSteps' => g(() => const <EngineRunStep>[]),
     'dialectDescriptors' => kTestDialectDescriptors,
     'providerPresets' => kTestProviderPresets,
     'defaultTitlePrompt' => kTestDefaultTitlePrompt,

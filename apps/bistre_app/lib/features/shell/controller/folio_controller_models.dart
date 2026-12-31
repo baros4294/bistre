@@ -177,6 +177,9 @@ const int kMaxToolActivitiesPerThread = 200;
 /// Most completed non-active chats whose tool timelines stay cached in memory.
 const int kMaxRetainedToolActivityThreads = 4;
 
+/// Most runs whose hydrated `list_run_steps` tool lists stay cached in memory.
+const int kMaxCachedRunStepRuns = 32;
+
 /// The open chat's left-out messages and goal, and the side question shown beside it.
 class FolioChatActionState {
   static const int maxUiLogEntries = 128;

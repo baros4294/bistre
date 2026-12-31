@@ -179,7 +179,12 @@ class AgentRunController {
     _ses.clearPendingRunStart(threadId);
     _ses.upsertStartedRun(threadId, nodeId, nowMs);
     _ses.unreadDone.remove(threadId);
-    if (isNewRun) _ses.toolActivitiesByThread.remove(threadId);
+    if (isNewRun) {
+      final startedRunId = _ses.activeRunForThread(threadId)?.id;
+      if (startedRunId != null && startedRunId.isNotEmpty) {
+        _ses.initRunToolBucket(startedRunId);
+      }
+    }
     if (threadId == _ts.activeThread?.id) {
       _folio.liveTurn.start(threadId, nodeId);
     } else {
