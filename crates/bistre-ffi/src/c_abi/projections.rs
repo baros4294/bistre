@@ -157,7 +157,8 @@ pub extern "C" fn bistre_stream_projector_destroy(handle: u64) {
     }
 }
 
-/// Parses raw composer or palette input into a compact binary `ActionTriggerRoute` payload.
+/// Parses raw composer or palette input up to `cursor_utf16` (negative = end of text)
+/// into a compact binary `ActionTriggerRoute` payload.
 ///
 /// # Safety
 /// `input_ptr` must be valid for `input_len` bytes for the duration of the call.
@@ -166,11 +167,16 @@ pub extern "C" fn bistre_stream_projector_destroy(handle: u64) {
 pub unsafe extern "C" fn bistre_parse_action_trigger_bin(
     input_ptr: *const u8,
     input_len: usize,
+    cursor_utf16: isize,
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let input = unsafe { borrow_utf8_lossy(input_ptr, input_len) };
-        into_raw_buf(api::parse_action_trigger_bin(&input))
+        let cursor = match usize::try_from(cursor_utf16) {
+            Ok(offset) => Some(offset),
+            Err(_) => None,
+        };
+        into_raw_buf(api::parse_action_trigger_bin(&input, cursor))
     }))
     .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
