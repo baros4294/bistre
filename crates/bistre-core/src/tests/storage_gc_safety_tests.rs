@@ -389,9 +389,14 @@ async fn live_restore_database_reconciles_runs_intents_tasks_crons() -> TestResu
         .await?;
 
     let active_runs = engine.storage.list_agent_runs(None, true, 10)?;
-    assert!(
-        active_runs.is_empty(),
-        "restored active runs must reconcile"
+    assert_eq!(
+        active_runs.len(),
+        1,
+        "restored run with non-idempotent executing intent must halt for resolution"
+    );
+    assert_eq!(
+        active_runs.first().map(|r| (&r.id, r.status)),
+        Some((&run.id, bistre_protocol::RunStatus::IndeterminateHalt))
     );
 
     let intents = engine.storage.list_tool_execution_intents(&run.id)?;

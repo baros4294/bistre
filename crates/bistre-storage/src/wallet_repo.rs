@@ -297,15 +297,24 @@ impl StorageHandle {
 
     /// Returns recorded spend since `since_unix_ms` (e.g., start of current day) in exact `MoneyMicros`.
     pub fn sum_wallet_spend_since_micros(&self, since_unix_ms: i64) -> BistreResult<MoneyMicros> {
-        let sql =
-            "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1";
-        query_micros(&*self.open_reader()?, sql, [since_unix_ms])
+        sum_wallet_spend_since_micros_on(&*self.open_reader()?, since_unix_ms)
     }
 
     /// Settled spend of one chat, every purpose and all time (open reservations left out).
     pub fn thread_spend_micros(&self, thread_id: &str) -> BistreResult<MoneyMicros> {
         thread_spend_micros_on(&*self.open_reader()?, thread_id)
     }
+}
+
+pub(crate) fn sum_wallet_spend_since_micros_on(
+    conn: &rusqlite::Connection,
+    since_unix_ms: i64,
+) -> BistreResult<MoneyMicros> {
+    query_micros(
+        conn,
+        "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1",
+        [since_unix_ms],
+    )
 }
 
 fn query_micros<P: rusqlite::Params>(

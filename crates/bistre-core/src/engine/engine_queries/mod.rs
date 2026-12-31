@@ -24,7 +24,8 @@ pub use bistre_storage::{CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode,
 
 pub use boot::register_allocator_reclaim_hook;
 pub(crate) use boot::{
-    BootHousekeepingGate, init_http_lock, reclaim_allocator_memory, recover_interrupted_on_boot,
+    BootHousekeepingGate, broadcast_cold_boot_batch, init_http_lock, reclaim_allocator_memory,
+    reconcile_cold_boot_on_open,
 };
 pub(crate) use turn_prep::{PreparedTurn, find_assistant, load_thread_context};
 

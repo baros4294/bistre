@@ -506,9 +506,13 @@ fn v18_tool_intents_recovery_fail_closed() -> TestResult {
         106
     )?);
 
-    let batch = storage.recover_interrupted_runs_atomic(&["read", "grep"])?;
+    let batch = storage.reconcile_cold_boot_atomic(2_000)?;
     assert_eq!(batch.indeterminate_tool_intents, 1);
     assert_eq!(batch.replayable_tool_intents.len(), 2);
+    assert_eq!(
+        storage.get_agent_run(&run_id)?.map(|r| r.status),
+        Some(bistre_protocol::RunStatus::IndeterminateHalt)
+    );
     assert!(
         batch
             .replayable_tool_intents

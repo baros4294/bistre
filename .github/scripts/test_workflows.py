@@ -625,6 +625,90 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertNotEqual(r3.returncode, 0)
             self.assertEqual(json.loads(sp.read_text(encoding="utf-8"))["created_tags"], [])
 
+    def test_release_tag_checks_existing_tag_before_required_ci_jobs(self) -> None:
+        sha = "a" * 40
+        older_sha = "b" * 40
+        cargo_b64 = base64.b64encode(b'[workspace.package]\nversion = "1.2.3"\n').decode("ascii")
+        non_android_jobs = [
+            {**j, "conclusion": "skipped"} if j["name"] == "Linux Android APK" else j
+            for j in _full_ci_jobs()
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            _install_python_shim(root, "gh", _RELEASE_TAG_STUB)
+            sp = root / "state.json"
+            base_env = {
+                "STUB_STATE": str(sp), "REPO": "owner/bistre", "EVENT_NAME": "workflow_run",
+                "WORKFLOW_RUN_ID": "701", "WORKFLOW_RUN_SHA": sha,
+                "RELEASE_TAG_RETRY_DELAY_SECONDS": "0", "RELEASE_TAG_CI_POLL_DELAY_SECONDS": "0",
+                "RELEASE_TAG_DISPATCH_DELAY_SECONDS": "0",
+            }
+
+            # Path-filtered main CI run (Linux Android APK skipped) exits 0 when Cargo.toml version is already tagged on an earlier commit.
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": older_sha,
+                "run_jobs": {"701": non_android_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_earlier = _run_inline("release-tag.yml", root, base_env)
+            self.assertEqual(r_earlier.returncode, 0, r_earlier.stderr)
+            self.assertIn("already exists", r_earlier.stdout)
+            s_earlier = json.loads(sp.read_text(encoding="utf-8"))
+            self.assertEqual(s_earlier["created_tags"], [])
+            self.assertEqual(s_earlier["dispatches"], [])
+            self.assertFalse(any("/actions/runs/" in " ".join(c) and "/jobs" in " ".join(c) for c in s_earlier["calls"]))
+
+            # Path-filtered main CI run exits 0 when tag at tested_sha already has a GitHub Release.
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": sha,
+                "releases": [{"tag_name": "v1.2.3"}], "release_runs": [],
+                "run_jobs": {"701": non_android_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_released = _run_inline("release-tag.yml", root, base_env)
+            self.assertEqual(r_released.returncode, 0, r_released.stderr)
+            self.assertIn("already has a GitHub Release", r_released.stdout)
+            s_released = json.loads(sp.read_text(encoding="utf-8"))
+            self.assertEqual(s_released["created_tags"], [])
+            self.assertEqual(s_released["dispatches"], [])
+            self.assertFalse(any("/actions/runs/" in " ".join(c) and "/jobs" in " ".join(c) for c in s_released["calls"]))
+
+            # Path-filtered workflow_dispatch also exits 0 without polling CI runs when version is already tagged.
+            dispatch_env = {**base_env, "EVENT_NAME": "workflow_dispatch", "WORKFLOW_RUN_ID": "", "INPUT_TESTED_SHA": sha}
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": older_sha,
+                "ci_runs": [{"id": 702, "head_branch": "main", "event": "push", "status": "completed", "conclusion": "success"}],
+                "run_jobs": {"702": non_android_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_disp_tagged = _run_inline("release-tag.yml", root, dispatch_env)
+            self.assertEqual(r_disp_tagged.returncode, 0, r_disp_tagged.stderr)
+            s_disp_tagged = json.loads(sp.read_text(encoding="utf-8"))
+            self.assertFalse(any("/workflows/ci.yml/runs" in " ".join(c) for c in s_disp_tagged["calls"]))
+            self.assertFalse(any("/actions/runs/" in " ".join(c) and "/jobs" in " ".join(c) for c in s_disp_tagged["calls"]))
+
+            # Untagged Cargo.toml version still enforces Linux Android APK strictly and fails closed.
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "404",
+                "run_jobs": {"701": non_android_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_untagged = _run_inline("release-tag.yml", root, base_env)
+            self.assertNotEqual(r_untagged.returncode, 0)
+            self.assertIn("Linux Android APK", r_untagged.stderr)
+            s_untagged = json.loads(sp.read_text(encoding="utf-8"))
+            self.assertEqual(s_untagged["created_tags"], [])
+            self.assertEqual(s_untagged["dispatches"], [])
+
+            # Recovery dispatch for an unreleased tag at tested_sha still enforces Linux Android APK strictly.
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": sha,
+                "releases": [], "release_runs": [{"head_branch": "v1.2.3", "status": "completed", "conclusion": "failure"}],
+                "run_jobs": {"701": non_android_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_recover_incomplete = _run_inline("release-tag.yml", root, base_env)
+            self.assertNotEqual(r_recover_incomplete.returncode, 0)
+            self.assertIn("Linux Android APK", r_recover_incomplete.stderr)
+            s_recover = json.loads(sp.read_text(encoding="utf-8"))
+            self.assertEqual(s_recover["created_tags"], [])
+            self.assertEqual(s_recover["dispatches"], [])
+
     def test_release_ci_duplicate_published_release_gate(self) -> None:
         full_jobs = _full_ci_jobs()
         selective_jobs = [

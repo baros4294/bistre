@@ -4,9 +4,9 @@ use std::collections::HashSet;
 
 use crate::durability::build_tool_result_meta;
 use crate::engine::agent::resolve_latest_branch_node;
-use crate::engine::run_machine::recovery::is_indeterminate_tool_step;
 use crate::engine::run_machine::transitions::transition_agent_run_emitting;
 use crate::replay_policy::{StoredToolCall, parse_turn_wire_meta};
+use bistre_protocol::run_machine::is_indeterminate_tool_step;
 use bistre_protocol::{
     AgentRunRecord, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, NodeRole, RunStatus,
     RunStepRecord, RunStepStatus, ToolRiskTier,
