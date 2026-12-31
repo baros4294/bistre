@@ -1032,11 +1032,113 @@ mod desktop_tests {
         Ok(())
     }
 
+    fn write_mock_stdio_noise(noise: &[u8]) -> std::io::Result<()> {
+        std::io::stdout().write_all(noise)?;
+        std::io::stdout().flush()?;
+        std::io::stderr().write_all(noise)?;
+        std::io::stderr().flush()?;
+        Ok(())
+    }
+
+    fn read_mock_http_request(stream: &mut std::net::TcpStream) -> std::io::Result<String> {
+        use std::io::Read as _;
+
+        let mut buf = Vec::with_capacity(4096);
+        let mut chunk = [0_u8; 2048];
+        let mut header_end: Option<usize> = None;
+        while buf.len() < 16 * 1024 {
+            let n = stream.read(&mut chunk)?;
+            if n == 0 {
+                break;
+            }
+            if let Some(slice) = chunk.get(..n) {
+                buf.extend_from_slice(slice);
+            }
+            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                header_end = Some(pos + 4);
+                break;
+            }
+        }
+        let head_len = header_end.unwrap_or(buf.len());
+        let head = String::from_utf8_lossy(buf.get(..head_len).unwrap_or(&[])).into_owned();
+
+        let content_len = head
+            .lines()
+            .find_map(|line| {
+                let (name, val) = line.split_once(':')?;
+                if !name.trim().eq_ignore_ascii_case("content-length") {
+                    return None;
+                }
+                match val.trim().parse::<usize>() {
+                    Ok(len) => Some(len),
+                    Err(_) => None,
+                }
+            })
+            .unwrap_or(0)
+            .min(1024 * 1024);
+        let mut body_read = buf.len().saturating_sub(head_len);
+        while body_read < content_len {
+            let remaining = content_len.saturating_sub(body_read).min(chunk.len());
+            let Some(target) = chunk.get_mut(..remaining) else {
+                break;
+            };
+            let n = stream.read(target)?;
+            if n == 0 {
+                break;
+            }
+            body_read = body_read.saturating_add(n);
+        }
+        Ok(head)
+    }
+
+    fn serve_noisy_mock_listener(
+        listener: &std::net::TcpListener,
+        noise: &[u8],
+    ) -> std::io::Result<()> {
+        for accepted in listener.incoming() {
+            let mut stream = match accepted {
+                Ok(stream) => stream,
+                Err(err) => {
+                    tracing::debug!(error = %err, "mock whisper server accept error");
+                    continue;
+                }
+            };
+            let req_head = match read_mock_http_request(&mut stream) {
+                Ok(head) if !head.is_empty() => head,
+                Ok(_) => continue,
+                Err(err) => {
+                    tracing::debug!(error = %err, "mock whisper server client read error");
+                    continue;
+                }
+            };
+            let response: Vec<u8> = if req_head.starts_with("GET /health") {
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_vec()
+            } else if req_head.starts_with("POST /inference") {
+                write_mock_stdio_noise(noise)?;
+                let body = r#"{"text":"noisy worker ok"}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .into_bytes()
+            } else {
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+            };
+            if let Err(err) = stream.write_all(&response).and_then(|()| stream.flush()) {
+                tracing::debug!(error = %err, "mock whisper server client write error");
+                continue;
+            }
+            if let Err(err) = stream.shutdown(std::net::Shutdown::Write) {
+                tracing::debug!(error = %err, "mock whisper server client shutdown error");
+            }
+        }
+        Ok(())
+    }
+
     /// Child process entrypoint for `whisper_server_runtime_does_not_deadlock_on_noisy_stdio`.
     /// Active only when invoked with `bistre-whisper-mock-server`.
     #[test]
     fn noisy_mock_whisper_server_entry() -> std::io::Result<()> {
-        use std::io::Read as _;
         use std::net::TcpListener;
 
         let args: Vec<String> = std::env::args_os()
@@ -1049,45 +1151,48 @@ mod desktop_tests {
             .map_err(std::io::Error::other)?
             .parse()
             .map_err(std::io::Error::other)?;
-        let listener = TcpListener::bind(("127.0.0.1", port))?;
 
-        // Emit >128 KiB to both stdout and stderr before serving HTTP.
+        // Emit >128 KiB to both stdout and stderr before binding and serving HTTP.
         let noise = vec![b'X'; 192 * 1024];
-        std::io::stdout().write_all(&noise)?;
-        std::io::stdout().flush()?;
-        std::io::stderr().write_all(&noise)?;
-        std::io::stderr().flush()?;
+        write_mock_stdio_noise(&noise)?;
 
-        for stream in listener.incoming() {
-            let mut stream = stream?;
-            let mut req_buf = vec![0_u8; 8192];
-            let n = stream.read(&mut req_buf)?;
-            let req_head = String::from_utf8_lossy(req_buf.get(..n).unwrap_or(&[]));
-            if req_head.starts_with("GET /health") {
-                stream.write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
-                )?;
-                stream.flush()?;
-            } else if req_head.starts_with("POST /inference") {
-                std::io::stdout().write_all(&noise)?;
-                std::io::stdout().flush()?;
-                std::io::stderr().write_all(&noise)?;
-                std::io::stderr().flush()?;
-                let body = r#"{"text":"noisy worker ok"}"#;
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                stream.write_all(resp.as_bytes())?;
-                stream.flush()?;
-            } else {
-                stream.write_all(
-                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                )?;
-                stream.flush()?;
-            }
+        let listener = TcpListener::bind(("127.0.0.1", port))?;
+        serve_noisy_mock_listener(&listener, &noise)
+    }
+
+    /// Child process entrypoint that exits once with `AddrInUse` on first spawn, then serves normally.
+    #[test]
+    fn exit_once_mock_whisper_server_entry() -> std::io::Result<()> {
+        use std::net::TcpListener;
+
+        let args: Vec<String> = std::env::args_os()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        if !args.iter().any(|a| a == "bistre-whisper-mock-server") {
+            return Ok(());
         }
-        Ok(())
+        let data_dir = std::path::PathBuf::from(
+            std::env::var_os("BISTRE_TEST_WHISPER_DATA_DIR")
+                .ok_or_else(|| std::io::Error::other("missing BISTRE_TEST_WHISPER_DATA_DIR"))?,
+        );
+        let sentinel = data_dir.join("simulated-startup-exit.flag");
+        if std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&sentinel)
+            .is_ok()
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AddrInUse,
+                "simulated_ephemeral_port_collision",
+            ));
+        }
+        let port: u16 = std::env::var("BISTRE_TEST_WHISPER_PORT")
+            .map_err(std::io::Error::other)?
+            .parse()
+            .map_err(std::io::Error::other)?;
+        let listener = TcpListener::bind(("127.0.0.1", port))?;
+        serve_noisy_mock_listener(&listener, &[])
     }
 
     #[tokio::test]
@@ -1788,6 +1893,41 @@ mod desktop_tests {
             Some(format!("bytes={split}-").as_str())
         );
         assert_eq!(reqs.get(1).and_then(|r| r.header("range")), None);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn whisper_server_runtime_retries_early_startup_exit_on_fresh_port() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let exe = std::env::current_exe()?;
+        let dummy_model = dir.path().join("ggml-dummy.bin");
+        bistre_protocol::atomic_write_bytes_private(&dummy_model, b"dummy")?;
+
+        let runtime = WhisperServerRuntime::with_test_binary(
+            dir.path().to_path_buf(),
+            exe,
+            Some(
+                "media::local_stt::tests::desktop_tests::exit_once_mock_whisper_server_entry"
+                    .to_owned(),
+            ),
+        );
+        let mut handle = tokio::time::timeout(
+            Duration::from_secs(15),
+            runtime.load_model("test-retry", &dummy_model),
+        )
+        .await??;
+
+        let wav = wrap_pcm16_as_wav(&vec![0_u8; 3200], 16_000);
+        let text =
+            tokio::time::timeout(Duration::from_secs(10), handle.transcribe(&wav, Some("en")))
+                .await??;
+        assert_eq!(text, "noisy worker ok");
+        assert!(handle.is_alive());
+        assert!(
+            std::fs::symlink_metadata(dir.path().join("simulated-startup-exit.flag")).is_ok(),
+            "first spawn attempt must have executed and exited before retry succeeded"
+        );
+        handle.shutdown().await;
         Ok(())
     }
 }
