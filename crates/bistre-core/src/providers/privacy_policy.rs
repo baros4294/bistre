@@ -16,7 +16,9 @@ pub use crate::diag_log::redact_secrets;
 pub use crate::error_policy::{Http400Heal, apply_next_heal_with_extracted};
 pub use crate::media::voice::{LiveTarget, live_ws_target};
 pub use crate::raw_exchange::{
-    clear as clear_raw_exchange, get as get_raw_exchange, record_request_if_allowed,
+    clear as clear_raw_exchange, get as get_raw_exchange,
+    is_capture_enabled as is_raw_exchange_capture_enabled, record_request_if_allowed,
+    set_capture_enabled as set_raw_exchange_capture_enabled,
 };
 pub use crate::settings_bundle::import_settings_json;
 pub use crate::ssrf::{filter_cross_origin_redirect_headers, is_public_ip};

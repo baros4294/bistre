@@ -20,7 +20,7 @@ use bistre_protocol::{
 #[cfg(feature = "markdown")]
 use bistre_protocol::{
     StreamFrameProjector, decode_display_frame, decode_display_frame_delta, encode_display_frame,
-    encode_display_frame_delta, project_markdown_display_frame,
+    encode_display_frame_delta, encode_display_frame_delta_into, project_markdown_display_frame,
 };
 
 #[cfg(feature = "markdown")]
@@ -38,11 +38,20 @@ fn display_frame_delta_binary_roundtrip() -> Result<(), Box<dyn std::error::Erro
 
     let mut projector = StreamFrameProjector::new();
     let d1 = projector.push_delta("Paragraph one.\n\n");
-    let d1_dec = decode_display_frame_delta(&encode_display_frame_delta(&d1)?)?;
+    let d1_bytes = encode_display_frame_delta(&d1)?;
+    let d1_dec = decode_display_frame_delta(&d1_bytes)?;
     assert_eq!(d1_dec, d1);
+    let mut scratch = Vec::with_capacity(512);
+    let ptr_before = scratch.as_ptr();
+    encode_display_frame_delta_into(&d1, &mut scratch)?;
+    assert_eq!(scratch, d1_bytes);
     let d2 = projector.push_delta("Paragraph two.");
-    let d2_dec = decode_display_frame_delta(&encode_display_frame_delta(&d2)?)?;
+    let d2_bytes = encode_display_frame_delta(&d2)?;
+    let d2_dec = decode_display_frame_delta(&d2_bytes)?;
     assert_eq!(d2_dec, d2);
+    encode_display_frame_delta_into(&d2, &mut scratch)?;
+    assert_eq!(scratch, d2_bytes);
+    assert_eq!(scratch.as_ptr(), ptr_before);
     Ok(())
 }
 

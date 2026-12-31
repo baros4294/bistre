@@ -105,7 +105,8 @@ pub use display_frame::{
     RUN_STYLE_BOLD, RUN_STYLE_ITALIC, RUN_STYLE_STRIKE, SplitDiffRow, TextDir, TimelineDeltaOp,
     TimelineFrameDelta, decode_diff_display_frame, decode_display_frame,
     decode_display_frame_delta, detect_text_dir, diff_render_rows, encode_diff_display_frame,
-    encode_display_frame, encode_display_frame_delta, project_diff_frame, project_diff_summary,
+    encode_display_frame, encode_display_frame_delta, encode_display_frame_delta_into,
+    project_diff_frame, project_diff_summary,
 };
 #[cfg(feature = "markdown")]
 pub use display_frame::{
