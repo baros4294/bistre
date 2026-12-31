@@ -6,6 +6,43 @@ import 'folio_controller_models.dart';
 
 export 'dictation_vad_pipeline.dart';
 
+/// Closed generation-stamped lifecycle state machine for Live Voice sessions.
+sealed class LiveVoiceLifecycle {
+  const LiveVoiceLifecycle();
+}
+
+final class LiveVoiceIdle extends LiveVoiceLifecycle {
+  const LiveVoiceIdle();
+}
+
+final class LiveVoiceConnecting extends LiveVoiceLifecycle {
+  const LiveVoiceConnecting(this.gen);
+
+  final int gen;
+}
+
+final class LiveVoiceActive extends LiveVoiceLifecycle {
+  const LiveVoiceActive(this.gen, this.sessionId, [this.phase = 'listening']);
+
+  final int gen;
+  final String sessionId;
+  final String phase;
+}
+
+final class LiveVoiceHandsFree extends LiveVoiceLifecycle {
+  const LiveVoiceHandsFree(this.gen, [this.phase = 'listening']);
+
+  final int gen;
+  final String phase;
+}
+
+final class LiveVoiceError extends LiveVoiceLifecycle {
+  const LiveVoiceError(this.gen, this.errorKey);
+
+  final int gen;
+  final String errorKey;
+}
+
 /// Standalone store for voice dictation, read-aloud TTS, Live Voice sessions,
 /// composer attachments, and media preview/playback state.
 class MediaVoiceStore extends ChangeNotifier {
@@ -16,14 +53,58 @@ class MediaVoiceStore extends ChangeNotifier {
   final liveVoiceTranscriptNotifier = ValueNotifier<int>(0);
   final voiceAmplitudeNotifier = ValueNotifier<double>(0.0);
 
-  String? liveVoiceSessionId, liveVoiceError;
-  bool dictatingActive = false,
-      dictatingTranscribing = false,
-      liveVoiceConnecting = false;
-  String liveVoiceState = 'idle',
-      liveVoiceTranscript = '',
-      dictationPreview = '';
+  int _liveVoiceGen = 0;
+  LiveVoiceLifecycle liveVoiceLifecycle = const LiveVoiceIdle();
+
+  bool dictatingActive = false, dictatingTranscribing = false;
+  String liveVoiceTranscript = '', dictationPreview = '';
   bool liveVoiceTranscriptIsUser = false;
+
+  int get liveVoiceGen => _liveVoiceGen;
+
+  bool get liveVoiceActive => switch (liveVoiceLifecycle) {
+    LiveVoiceActive() || LiveVoiceHandsFree() => true,
+    LiveVoiceIdle() || LiveVoiceConnecting() || LiveVoiceError() => false,
+  };
+
+  bool get liveVoiceConnecting => switch (liveVoiceLifecycle) {
+    LiveVoiceConnecting() => true,
+    LiveVoiceIdle() ||
+    LiveVoiceActive() ||
+    LiveVoiceHandsFree() ||
+    LiveVoiceError() => false,
+  };
+
+  bool get liveVoiceHandsFree => switch (liveVoiceLifecycle) {
+    LiveVoiceHandsFree() => true,
+    LiveVoiceIdle() ||
+    LiveVoiceConnecting() ||
+    LiveVoiceActive() ||
+    LiveVoiceError() => false,
+  };
+
+  String? get liveVoiceSessionId => switch (liveVoiceLifecycle) {
+    LiveVoiceActive(:final sessionId) => sessionId,
+    LiveVoiceIdle() ||
+    LiveVoiceConnecting() ||
+    LiveVoiceHandsFree() ||
+    LiveVoiceError() => null,
+  };
+
+  String get liveVoiceState => switch (liveVoiceLifecycle) {
+    LiveVoiceIdle() => 'idle',
+    LiveVoiceConnecting() => 'connecting',
+    LiveVoiceActive(:final phase) || LiveVoiceHandsFree(:final phase) => phase,
+    LiveVoiceError() => 'error',
+  };
+
+  String? get liveVoiceError => switch (liveVoiceLifecycle) {
+    LiveVoiceError(:final errorKey) => errorKey,
+    LiveVoiceIdle() ||
+    LiveVoiceConnecting() ||
+    LiveVoiceActive() ||
+    LiveVoiceHandsFree() => null,
+  };
 
   String? get speakingNodeId => speakingNodeIdNotifier.value;
   set speakingNodeId(String? value) {
@@ -73,11 +154,81 @@ class MediaVoiceStore extends ChangeNotifier {
     resetVoiceAmplitude();
   }
 
-  void clearLiveVoiceUi() {
-    liveVoiceSessionId = null;
-    liveVoiceState = 'idle';
-    liveVoiceError = null;
+  int beginLiveVoiceConnecting() {
+    final gen = ++_liveVoiceGen;
+    liveVoiceLifecycle = LiveVoiceConnecting(gen);
     setLiveVoiceTranscript('', isUser: false);
+    return gen;
+  }
+
+  int beginLiveVoiceHandsFree({String phase = 'listening'}) {
+    final gen = ++_liveVoiceGen;
+    liveVoiceLifecycle = LiveVoiceHandsFree(gen, phase);
+    setLiveVoiceTranscript('', isUser: false);
+    return gen;
+  }
+
+  bool activateLiveVoice(
+    int gen,
+    String sessionId, {
+    String phase = 'connecting',
+  }) {
+    if (liveVoiceLifecycle case LiveVoiceConnecting(gen: final cur)
+        when cur == gen) {
+      liveVoiceLifecycle = LiveVoiceActive(gen, sessionId, phase);
+      return true;
+    }
+    return false;
+  }
+
+  bool isLiveVoiceActive(int gen, String sessionId) =>
+      switch (liveVoiceLifecycle) {
+        LiveVoiceActive(gen: final cur, sessionId: final sid) =>
+          cur == gen && sid == sessionId,
+        LiveVoiceIdle() ||
+        LiveVoiceConnecting() ||
+        LiveVoiceHandsFree() ||
+        LiveVoiceError() => false,
+      };
+
+  bool isLiveVoiceHandsFree(int gen) => switch (liveVoiceLifecycle) {
+    LiveVoiceHandsFree(gen: final cur) => cur == gen,
+    LiveVoiceIdle() ||
+    LiveVoiceConnecting() ||
+    LiveVoiceActive() ||
+    LiveVoiceError() => false,
+  };
+
+  bool updateLiveVoicePhase(int gen, String phase) =>
+      switch (liveVoiceLifecycle) {
+        LiveVoiceActive(gen: final cur, :final sessionId) when cur == gen =>
+          _setLiveVoiceLifecycle(LiveVoiceActive(gen, sessionId, phase)),
+        LiveVoiceHandsFree(gen: final cur) when cur == gen =>
+          _setLiveVoiceLifecycle(LiveVoiceHandsFree(gen, phase)),
+        LiveVoiceIdle() ||
+        LiveVoiceConnecting() ||
+        LiveVoiceActive() ||
+        LiveVoiceHandsFree() ||
+        LiveVoiceError() => false,
+      };
+
+  bool failLiveVoice(int gen, String errorKey) {
+    if (_liveVoiceGen != gen) return false;
+    liveVoiceLifecycle = LiveVoiceError(gen, errorKey);
+    return true;
+  }
+
+  LiveVoiceLifecycle resetLiveVoiceToIdle() {
+    final previous = liveVoiceLifecycle;
+    _liveVoiceGen++;
+    liveVoiceLifecycle = const LiveVoiceIdle();
+    setLiveVoiceTranscript('', isUser: false);
+    return previous;
+  }
+
+  bool _setLiveVoiceLifecycle(LiveVoiceLifecycle next) {
+    liveVoiceLifecycle = next;
+    return true;
   }
 
   void setLiveVoiceTranscript(String text, {required bool isUser}) {

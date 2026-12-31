@@ -189,7 +189,7 @@ class FolioChatActionState {
   bool? threadPersistentOverride;
   String sideQuestion = '';
   String? sideAnswer, lastDiagnosticDetail;
-  bool sideBusy = false, dictationPaused = false, liveVoiceHandsFree = false;
+  bool sideBusy = false, dictationPaused = false;
   bool androidKeepReadyInBackground = false;
   final Set<String> generatingTitleThreads = <String>{};
   final List<String> uiLogEntries = <String>[];
