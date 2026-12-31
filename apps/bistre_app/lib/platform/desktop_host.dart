@@ -101,6 +101,16 @@ class _LiveDesktopHostDelegate implements DesktopHostDelegate {
   }
 
   @override
+  Future<void> presentWindow({String? activationToken}) async {
+    if (!kTargetIsLinux) return;
+    final token = activationToken?.trim() ?? '';
+    await BistreHostBridge.invokeBool(
+      'presentWindow',
+      token.isNotEmpty ? <String, Object?>{'activationToken': token} : null,
+    );
+  }
+
+  @override
   Future<void> quitWindow() async {
     if (!kTargetIsLinux) return;
     await DesktopHostNotifications.cleanupChimeTempFiles();
@@ -127,11 +137,13 @@ class _LiveDesktopHostDelegate implements DesktopHostDelegate {
     required String threadTitle,
     required bool masked,
     String? detail,
+    String Function(L10nKey key)? translateKey,
   }) => DesktopHostNotifications.formatDesktopAlertBody(
     kind: kind,
     threadTitle: threadTitle,
     masked: masked,
     detail: detail,
+    translateKey: translateKey,
   );
   @override
   Future<void> notifyIfUnfocused({

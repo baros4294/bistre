@@ -329,6 +329,7 @@ extension FolioControllerGuardExt on FolioControllerBase {
           threadTitle: title,
           masked: prefs.settings.maskWindowTitleAndNotifications,
           detail: detail,
+          translateKey: translateKey,
         ),
         playSound: prefs.uiPrefs.desktopNotifySound,
         cue: CalmChime.cueForAlertKind(kind),

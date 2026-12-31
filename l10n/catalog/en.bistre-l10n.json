@@ -4111,6 +4111,27 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "desktop.alert.action_needed": {
+      "message": "Action needed",
+      "context": "Fallback desktop OS notification body when a background run needs attention",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "desktop.alert.approval_waiting": {
+      "message": "Action waiting for approval",
+      "context": "Desktop OS notification body when a tool call is waiting for user approval",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "desktop.alert.reply_ready": {
+      "message": "Reply ready",
+      "context": "Desktop OS notification body when an assistant reply finishes in an unfocused window",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "diag.attachment.not_sent": {
       "message": "An attached file could not be sent, so the model did not see it.",
       "context": "Rust DiagnosticKey::AttachmentNotSent: a file attached to the chat is missing or too large, so the model was not given it (it was told instead)",

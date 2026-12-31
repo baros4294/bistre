@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
+import '../l10n/l10n_keys.g.dart';
 import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'host_bridge.dart';
@@ -49,18 +50,23 @@ class DesktopHostNotifications {
     required String threadTitle,
     required bool masked,
     String? detail,
+    String Function(L10nKey key)? translateKey,
   }) {
     final safeTitle = masked || threadTitle.trim().isEmpty
         ? 'Bistre'
         : threadTitle.trim();
-    if (kind == 'complete') return '$safeTitle: Reply ready';
+    String label(L10nKey key, String fallback) =>
+        translateKey?.call(key) ?? fallback;
+    if (kind == 'complete') {
+      return '$safeTitle: ${label(L10nKey.desktopAlertReplyReady, 'Reply ready')}';
+    }
     if (kind == 'approval') {
       final cleanDetail = detail?.trim() ?? '';
       return masked || cleanDetail.isEmpty
-          ? '$safeTitle: Action waiting for approval'
+          ? '$safeTitle: ${label(L10nKey.desktopAlertApprovalWaiting, 'Action waiting for approval')}'
           : '$safeTitle: $cleanDetail';
     }
-    return '$safeTitle: Action needed';
+    return '$safeTitle: ${label(L10nKey.desktopAlertActionNeeded, 'Action needed')}';
   }
 
   /// Whether the OS currently suppresses notification audio (Windows Focus
