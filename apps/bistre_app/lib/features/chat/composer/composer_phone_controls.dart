@@ -116,6 +116,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
     super.key,
     required this.textController,
     this.hasTextListenable,
+    this.submittingListenable,
     required this.hasAttachments,
     this.pendingQueueCount = 0,
     required this.streaming,
@@ -134,6 +135,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
 
   final TextEditingController textController;
   final ValueListenable<bool>? hasTextListenable;
+  final ValueListenable<bool>? submittingListenable;
   final int pendingQueueCount;
   final bool hasAttachments,
       streaming,
@@ -151,28 +153,45 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
     if (hasTextListenable case final listenable?) {
       return ValueListenableBuilder<bool>(
         valueListenable: listenable,
-        builder: (context, hasText, _) => _buildActions(context, l10n, hasText),
+        builder: (context, hasText, _) =>
+            _buildWithSubmitting(context, l10n, hasText),
       );
     }
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: textController,
       builder: (context, value, _) =>
-          _buildActions(context, l10n, value.text.trim().isNotEmpty),
+          _buildWithSubmitting(context, l10n, value.text.trim().isNotEmpty),
     );
+  }
+
+  Widget _buildWithSubmitting(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    bool hasText,
+  ) {
+    if (submittingListenable case final listenable?) {
+      return ValueListenableBuilder<bool>(
+        valueListenable: listenable,
+        builder: (context, submitting, _) =>
+            _buildActions(context, l10n, hasText, submitting: submitting),
+      );
+    }
+    return _buildActions(context, l10n, hasText, submitting: false);
   }
 
   Widget _buildActions(
     BuildContext context,
     BistreLocalizationController l10n,
-    bool hasText,
-  ) {
+    bool hasText, {
+    required bool submitting,
+  }) {
     final theme = BistreTheme.of(context);
     final ready = hasText || hasAttachments;
     final cta = ComposerCircleAction(
       key: ValueKey(streaming ? 'composer_stop' : 'composer_send'),
       icon: streaming ? BistreUiIcon.stop : BistreUiIcon.send,
-      primary: !streaming && ready,
-      muted: !streaming && !ready,
+      primary: !streaming && ready && !submitting,
+      muted: !streaming && (!ready || submitting),
       danger: streaming,
       reduceMotionOverride: reduceMotionOverride,
       size: 32,
@@ -180,7 +199,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
       semanticsLabel: l10n.t(
         streaming ? L10nKey.chatActionStop : L10nKey.shellComposerSend,
       ),
-      onPressed: streaming ? onStop : onSend,
+      onPressed: streaming ? onStop : (submitting ? null : onSend),
     );
     if (streaming) {
       return bistreWrap(
@@ -217,14 +236,14 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                   size: 32,
                   iconSize: 15,
                   semanticsLabel: l10n.t(L10nKey.composerQueueAction),
-                  onPressed: onSend,
+                  onPressed: submitting ? null : onSend,
                 ),
                 EngravedButton(
                   key: const ValueKey('composer_steer_now'),
                   label: l10n.t(L10nKey.composerSteerNowAction),
                   primary: true,
                   compact: true,
-                  onPressed: onSteerNow,
+                  onPressed: submitting ? null : onSteerNow,
                 ),
               ],
               spacing: 6,

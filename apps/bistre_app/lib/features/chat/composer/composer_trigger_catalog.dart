@@ -7,6 +7,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'composer_context_mentions.dart' show encodeComposerFileMention;
 import 'composer_trigger_model.dart';
 
 const _kContinueSpecs = [
@@ -128,14 +129,18 @@ List<ComposerTriggerItem> _buildMentionCandidates(
         group: mentionGroup,
       ),
     for (final (name, isDir) in ctrl.threadWorkspaceController.workspaceEntries)
-      ComposerTriggerItem(
-        token: isDir ? '@file:$name/' : '@file:$name ',
-        label: '@file:$name',
-        description: rootPath,
-        icon: isDir ? BistreUiIcon.folder : BistreUiIcon.document,
-        group: filesGroup,
-        descriptionDirection: TextDirection.ltr,
-      ),
+      () {
+        final encoded = encodeComposerFileMention(name, isDirectory: isDir);
+        return ComposerTriggerItem(
+          token: encoded.token,
+          cursorOffset: encoded.cursorOffset,
+          label: '@file:$name',
+          description: rootPath,
+          icon: isDir ? BistreUiIcon.folder : BistreUiIcon.document,
+          group: filesGroup,
+          descriptionDirection: TextDirection.ltr,
+        );
+      }(),
     for (final t
         in ctrl.threads.where((t) => t.id != ctrl.activeThread?.id).take(5))
       ComposerTriggerItem(

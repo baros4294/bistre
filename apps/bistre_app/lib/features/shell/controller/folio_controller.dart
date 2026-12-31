@@ -269,6 +269,10 @@ class FolioController extends FolioControllerBase
     if (transfer is ThreadTransferController) {
       transfer.dispose();
     }
+    final draft = _lazyControllers['composerDraftController'];
+    if (draft is ComposerDraftController) {
+      draft.dispose();
+    }
     unawaited(PastedFileStaging.wipeOwner(this, dataDir: session.bootDataDir));
     super.dispose();
   }

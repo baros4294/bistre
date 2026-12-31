@@ -22,6 +22,7 @@ ActionTriggerRoute parseComposerTrigger(String text, {int? cursorUtf16}) {
   String replacement, {
   int? cursorUtf16,
   ActionTriggerRoute? route,
+  int? cursorOffsetInReplacement,
 }) {
   final resolved =
       route ?? parseComposerTrigger(text, cursorUtf16: cursorUtf16);
@@ -34,7 +35,11 @@ ActionTriggerRoute parseComposerTrigger(String text, {int? cursorUtf16}) {
   final start = resolved.replaceStart.clamp(0, text.length);
   final end = resolved.replaceEnd.clamp(start, text.length);
   final nextText = text.replaceRange(start, end, replacement);
-  return (text: nextText, cursorOffset: start + replacement.length);
+  final relativeCaret = (cursorOffsetInReplacement ?? replacement.length).clamp(
+    0,
+    replacement.length,
+  );
+  return (text: nextText, cursorOffset: start + relativeCaret);
 }
 
 /// One selectable entry in the vertical `@` mention or `/` slash command menu.
@@ -45,6 +50,7 @@ class ComposerTriggerItem {
     required this.label,
     required this.description,
     required this.icon,
+    this.cursorOffset,
     this.badge,
     this.group,
     this.labelDirection = TextDirection.ltr,
@@ -53,6 +59,7 @@ class ComposerTriggerItem {
 
   final String token, label, description;
   final BistreUiIcon icon;
+  final int? cursorOffset;
   final String? badge, group;
   final TextDirection? labelDirection, descriptionDirection;
 

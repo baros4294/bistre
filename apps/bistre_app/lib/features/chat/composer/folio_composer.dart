@@ -139,8 +139,11 @@ class _FolioComposerState extends State<FolioComposer> {
                     reduceMotionOverride:
                         widget.controller.reduceMotionOverride,
                     onHoverIndex: _session.setTriggerSelectedIndex,
-                    onSelect: (item) =>
-                        _session.applyTriggerOption(item.token, l10n),
+                    onSelect: (item) => _session.applyTriggerOption(
+                      item.token,
+                      l10n,
+                      cursorOffset: item.cursorOffset,
+                    ),
                   ),
                 ),
               );
