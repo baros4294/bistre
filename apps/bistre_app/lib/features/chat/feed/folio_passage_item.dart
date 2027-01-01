@@ -202,17 +202,18 @@ class _PassageItemState extends State<PassageItem>
     required Widget contentBody,
     required Widget actionBar,
   }) {
-    final topPad = widget.hasJunctionAbove ? 8.0 : 18.0;
+    final topPad = widget.hasJunctionAbove ? 6.0 : 14.0;
     if (isAssistant) {
-      return BistreSpacing.only(
-        t: topPad,
-        b: widget.showBottomDivider ? 32.0 : 22.0,
-      ).pad(
+      return BistreSpacing.only(t: topPad, b: 20).pad(
         bistreColumn([
           speakerHeader,
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           contentBody,
-          if (phone) BistreSpacing.only(t: 8).pad(actionBar),
+          if (phone) BistreSpacing.only(t: 6).pad(actionBar),
+          if (widget.showBottomDivider) ...[
+            const SizedBox(height: BistreSpacing.s24),
+            const FolioDivider(),
+          ],
         ], start: true),
       );
     }
@@ -220,22 +221,22 @@ class _PassageItemState extends State<PassageItem>
         (widget.prefs.showUserName && widget.userName.isNotEmpty) ||
         (widget.prefs.showUserAvatar && widget.userAvatarPath.isNotEmpty) ||
         (widget.prefs.showUserTimestamp && widget.node.createdAtMs > 0);
-    final noteFill = theme.reducedEffects
+    final promptFill = theme.reducedEffects
         ? theme.bgSurface
         : BistreHsv.blendOver(
-            theme.bgSurface.withValues(alpha: theme.isDark ? 0.78 : 0.82),
+            theme.bgSurface.withValues(alpha: theme.isDark ? 0.62 : 0.56),
             theme.bgCanvas,
           );
-    final userNote = DecoratedBox(
+    final userRegister = DecoratedBox(
       decoration: BoxDecoration(
-        color: noteFill,
-        borderRadius: BistreRadius.surface,
-        border: theme.reducedEffects ? Border.all(color: borderColor) : null,
+        color: promptFill,
+        borderRadius: BistreRadius.card,
+        border: Border.all(color: borderColor),
       ),
       child:
           (phone
-                  ? BistreSpacing.steb(14, 11, 14, 11)
-                  : BistreSpacing.steb(18, 13, 18, 13))
+                  ? BistreSpacing.steb(12, 10, 12, 10)
+                  : BistreSpacing.steb(16, 12, 16, 12))
               .pad(
                 bistreColumn(
                   [
@@ -248,18 +249,9 @@ class _PassageItemState extends State<PassageItem>
                 ),
               ),
     );
-    final anchoredNote = (editing || phone)
-        ? userNote
-        : Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: userNote,
-            ),
-          );
-    return BistreSpacing.only(t: topPad, b: 12).pad(
+    return BistreSpacing.only(t: topPad, b: 10).pad(
       bistreColumn([
-        anchoredNote,
+        userRegister,
         if (!phone && !hasCustomUserHeader)
           BistreSpacing.only(t: 4).pad(
             Align(alignment: AlignmentDirectional.centerEnd, child: actionBar),
