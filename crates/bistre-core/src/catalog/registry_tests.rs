@@ -2,10 +2,10 @@
 
 use std::time::Duration;
 
-use bistre_protocol::{MoneyMicros, ProviderDialect};
+use bistre_protocol::{BistreError, DiagnosticKey, MoneyMicros, ProviderDialect};
 use serde_json::{Value, json};
 
-use super::*;
+use super::registry::*;
 
 fn parse(doc: &Value) -> Vec<CatalogEntry> {
     parse_openrouter_catalog(doc.to_string().as_bytes())
@@ -734,7 +734,7 @@ fn picture_sound_tokens_in_a_reply_use_their_own_rates() {
 
 #[test]
 fn effort_levels_round_trip_through_price_cache() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::effort_levels::EffortSet;
+    use bistre_catalog::EffortSet;
     use bistre_protocol::ReasoningEffort::{High, Low, Medium, Minimal};
     let expected: EffortSet = [Minimal, Low, Medium, High].into_iter().collect();
     let dir = tempfile::tempdir()?;
@@ -841,7 +841,8 @@ fn registry_prod_submodules_stay_within_sloc_budget() -> Result<(), Box<dyn std:
     const MIN_PROD_SLOC: usize = 30;
     const MAX_PROD_SLOC: usize = 450;
 
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/catalog/registry");
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../bistre-catalog/src/registry");
     let mut checked = 0usize;
     let mut violations = Vec::new();
     for entry in std::fs::read_dir(&dir)? {
@@ -1153,8 +1154,8 @@ async fn complete_sync_with_result_populates_rates_surfaces_errors() {
 
     let err_registry = PricingRegistry::new();
     err_registry
-        .complete_sync_with_result(Err(bistre_protocol::BistreError::with_detail(
-            bistre_protocol::DiagnosticKey::ProviderRequestFailed,
+        .complete_sync_with_result(Err(BistreError::with_detail(
+            DiagnosticKey::ProviderRequestFailed,
             "network_down",
         )))
         .await;
@@ -1190,8 +1191,8 @@ async fn cold_cache_refresh_waits_beyond_turn_timeout_propagates_errors() {
     crate::task_spawn::spawn_erased(async move {
         tokio::time::sleep(Duration::from_secs(1)).await;
         bg_err
-            .complete_sync_with_result(Err(bistre_protocol::BistreError::with_detail(
-                bistre_protocol::DiagnosticKey::ProviderRequestFailed,
+            .complete_sync_with_result(Err(BistreError::with_detail(
+                DiagnosticKey::ProviderRequestFailed,
                 "catalog_fetch",
             )))
             .await;

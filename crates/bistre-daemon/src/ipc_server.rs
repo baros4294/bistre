@@ -7,9 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bistre_core::InProcessEngine;
-use bistre_core::daemon_launch::{PollBackoff, wait_for_daemon_stop};
-use bistre_core::daemon_serve::{AttachedApps, serve_ipc_connection_with_shutdown};
-use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive, request_daemon_shutdown};
+use bistre_daemon::daemon_launch::{PollBackoff, wait_for_daemon_stop};
+use bistre_daemon::daemon_serve::{AttachedApps, serve_ipc_connection_with_shutdown};
+use bistre_ipc_client::client::{daemon_ipc_endpoint, probe_daemon_alive, request_daemon_shutdown};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use tokio::sync::{oneshot, watch};
 
@@ -42,7 +42,7 @@ pub(crate) async fn stop_running_daemon(data_dir: &Path) -> ExitCode {
 /// Removes a leftover Unix socket path ONLY if it is a socket (`S_ISSOCK`).
 #[cfg(unix)]
 pub(crate) fn remove_stale_socket(path: &Path) {
-    if let Err(err) = bistre_core::ipc_client::remove_unix_socket_if_socket(path) {
+    if let Err(err) = bistre_ipc_client::client::remove_unix_socket_if_socket(path) {
         tracing::warn!(
             key = err.key.as_key(),
             "stale IPC socket could not be removed"
@@ -256,7 +256,7 @@ async fn serve_unix_domain_socket(
 
     let ep_prep = endpoint.to_owned();
     bistre_core::task_spawn::spawn_blocking_erased(move || {
-        bistre_core::ipc_client::prepare_unix_socket_dir(&ep_prep)
+        bistre_ipc_client::client::prepare_unix_socket_dir(&ep_prep)
     })
     .await
     .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))??;

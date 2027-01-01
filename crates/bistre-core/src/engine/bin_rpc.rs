@@ -398,13 +398,13 @@ const BINARY_RPC_HANDLERS: &[(&str, BinRpcHandler)] = &[
     bin_entry!(opt get_checkpoint_blob(id: String) => enc_opt_raw_bytes),
 ];
 
-#[cfg(test)]
-pub(crate) fn binary_rpc_handler_names() -> Vec<&'static str> {
+#[cfg(any(test, feature = "desktop-ipc"))]
+pub fn binary_rpc_handler_names() -> Vec<&'static str> {
     BINARY_RPC_HANDLERS.iter().map(|&(name, _)| name).collect()
 }
 
-#[cfg(test)]
-pub(crate) fn extra_binary_rpc_handler_names() -> Vec<&'static str> {
+#[cfg(any(test, feature = "desktop-ipc"))]
+pub fn extra_binary_rpc_handler_names() -> Vec<&'static str> {
     super::bin_rpc_extra::extra_binary_rpc_handler_names()
 }
 
@@ -434,8 +434,8 @@ fn lookup_in_table<'a>(
 }
 
 /// Dispatches the 53 core typed binary RPCs decoded by both `LocalIpcEngine` and `bistre-ffi`.
-#[cfg(feature = "daemon-server")]
-pub(crate) async fn try_dispatch_core_binary_rpc(
+#[cfg(feature = "desktop-host")]
+pub async fn try_dispatch_core_binary_rpc(
     engine: &dyn EngineClient,
     method: &str,
     params_json: &str,

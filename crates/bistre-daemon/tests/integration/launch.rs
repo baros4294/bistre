@@ -5,12 +5,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bistre_core::daemon_launch::{DesktopEngine, open_desktop_engine};
-use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive};
+use super::launch_support::{DesktopEngine, open_desktop_engine};
 use bistre_core::process_util::{
     ContainedStdioConfig, desktop_host_command, run_bounded, spawn_contained,
     spawn_contained_with_stdio,
 };
+use bistre_ipc_client::client::{daemon_ipc_endpoint, probe_daemon_alive};
 use bistre_protocol::ThreadMode;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -399,7 +399,7 @@ async fn unix_blocked_socket_exits_nonzero() -> TestResult {
         bistre_protocol::read_bounded_bytes(&blocking_path, 16 * 1024 * 1024)?,
         b"keep-me"
     );
-    let lock = bistre_core::daemon_launch::WriterLock::try_acquire(dir.path())?;
+    let lock = bistre_daemon::daemon_launch::WriterLock::try_acquire(dir.path())?;
     assert!(
         lock.is_some(),
         "daemon.lock must be released after startup IPC bind failure"

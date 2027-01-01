@@ -149,7 +149,12 @@ impl InProcessEngine {
                 self.active_runs.load(Ordering::Relaxed),
             );
             let install = crate::off_worker::blocking(move || {
-                ota_install::install_staged_update(&dir, CORE_VERSION, active)
+                ota_install::install_staged_update(
+                    &ota::CoreOtaProcessHost,
+                    &dir,
+                    CORE_VERSION,
+                    active,
+                )
             })
             .await?;
             if install.android_apk_path.is_empty() {

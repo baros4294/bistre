@@ -13,7 +13,6 @@ use crate::tool_spill::err_ota_integrity;
 pub(crate) mod agent;
 pub(crate) mod catalog;
 pub(crate) mod context;
-pub(crate) mod daemon;
 pub(crate) mod engine;
 pub mod mcp;
 pub(crate) mod media;
@@ -21,7 +20,7 @@ pub(crate) mod media;
 pub(crate) mod ota;
 pub(crate) mod platform;
 pub(crate) mod providers;
-pub mod task_spawn;
+pub use bistre_runtime::task_spawn;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tools;
@@ -38,10 +37,27 @@ pub use agent::shell_exec;
 pub use agent::{goal, hooks};
 pub use catalog::utility;
 pub use context::replay_policy;
-pub use daemon::power;
-#[cfg(feature = "daemon-server")]
-pub use daemon::{daemon_launch, daemon_serve, ipc_client};
+#[cfg(feature = "desktop-ipc")]
+pub use engine::engine_rpc::LocalIpcEngine;
 pub use engine::events::{BroadcastEvent, EngineEventReceiver};
+#[cfg(feature = "desktop-host")]
+#[doc(hidden)]
+pub mod daemon_rpc {
+    #[cfg(feature = "desktop-ipc")]
+    pub use crate::catalog::settings_projection::EngineSettingsClient;
+    #[cfg(feature = "desktop-ipc")]
+    pub use crate::engine::bin_rpc::{binary_rpc_handler_names, extra_binary_rpc_handler_names};
+    pub use crate::engine::bin_rpc::{try_dispatch_binary_rpc, try_dispatch_core_binary_rpc};
+    #[cfg(feature = "desktop-ipc")]
+    pub use crate::engine::engine_rpc::{
+        ENGINE_RPC_CLASSIFICATIONS, ENGINE_RPC_METHODS, json_rpc_handler_names,
+    };
+    pub use crate::engine::engine_rpc::{
+        dispatch_engine_rpc, to_payload, try_dispatch_binary_body_rpc,
+    };
+    #[cfg(feature = "desktop-ipc")]
+    pub use crate::engine::render_projection::EngineRenderClient;
+}
 pub use media::{attachments, remote_cleanup};
 #[cfg(feature = "desktop-host")]
 #[doc(hidden)]
@@ -56,6 +72,7 @@ pub use platform::http_clients::{
 };
 #[doc(hidden)]
 pub use platform::mini_zip;
+pub use platform::power;
 pub use platform::{data_wipe, http_types, net, process_util, url_parse, vault_key};
 pub use providers::{AtomicStopSignal, credentials, privacy_policy};
 #[cfg(feature = "desktop-host")]
@@ -69,15 +86,17 @@ pub(crate) use agent::bg_tasks;
 pub(crate) use agent::{
     agent_approvals, agent_context, agent_tools, approval, reactive_wakeup, tool_batch,
 };
-pub(crate) use catalog::{registry, registry_parse, settings_bundle, utility_chat, utility_tools};
+#[cfg(feature = "desktop-ipc")]
+pub(crate) use bistre_ipc_client::{
+    client as ipc_client, pool as ipc_pool, relaunch as ipc_relaunch,
+};
+pub(crate) use catalog::{registry, settings_bundle, utility_chat, utility_tools};
 pub(crate) use context::{
     context_breakdown, context_exclusion, context_prune, grounding, harness_prompt, history_limit,
     history_recall, long_decode, reasoning_details, token_estimate as tokenizer, tps_metrics,
     turn_context, wire_history, wire_history_gemini,
 };
-pub(crate) use daemon::off_worker;
-#[cfg(feature = "desktop-ipc")]
-pub(crate) use daemon::{ipc_pool, ipc_relaunch};
+pub(crate) use engine::off_worker;
 pub(crate) use engine::{
     chat_extras, durability, engine_client, engine_grounding, engine_rpc, engine_runs, events,
     run_commit, wallet,
@@ -93,8 +112,8 @@ pub(crate) use media::{
 pub(crate) use ota::{ota_install, ota_manifest};
 pub(crate) use platform::{diag_log, forensic_cleanup, http_clients, ssrf, storage_files};
 pub(crate) use providers::{
-    capability_cache, custom_headers, effort_levels, error_policy, finish, provider_backoff,
-    provider_prefs, raw_exchange, request_body, sse, wire_parse, wire_stream,
+    capability_cache, custom_headers, error_policy, finish, provider_backoff, provider_prefs,
+    raw_exchange, request_body, sse, wire_parse, wire_stream,
 };
 
 pub(crate) use events::ok_opt;
@@ -132,6 +151,8 @@ pub use engine::thread_snapshot::ThreadSnapshot;
 pub use engine_client::EngineClient;
 pub use engine_grounding::NodeGrounding;
 pub use engine_rpc::dispatch_engine_rpc;
+#[doc(hidden)]
+pub use engine_rpc::to_payload;
 use engine_runs::utc_day_start_unix_ms;
 pub use platform::diag_log::{
     format_redacted_panic_text, install_redacted_panic_hook, record_rss_sample,
@@ -145,7 +166,6 @@ pub use providers::{
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -176,7 +196,7 @@ pub(crate) const PREVIOUS_RUN_STOP_TIMEOUT: std::time::Duration = std::time::Dur
 const EVENT_BUS_CAPACITY: usize = 64;
 
 /// Boxed future type for object-safe async `EngineClient` implementations.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use bistre_runtime::BoxFuture;
 
 enum LazyVault {
     Unopened { pending_key: Option<VaultKey> },
@@ -572,6 +592,27 @@ impl InProcessEngine {
                 activation_token,
             },
         );
+    }
+
+    /// Test helper: broadcasts an event on the engine event bus without persistence.
+    #[cfg(feature = "desktop-ipc")]
+    #[doc(hidden)]
+    pub fn emit_event_for_test(&self, ev: EngineEvent) {
+        emit(&self.events_tx, ev);
+    }
+
+    /// Test helper: appends an event to the durable log and broadcasts it with its cursor.
+    #[cfg(feature = "desktop-ipc")]
+    #[doc(hidden)]
+    pub fn emit_logged_for_test(&self, thread_id: Option<String>, ev: EngineEvent) {
+        emit_logged(&self.storage, &self.events_tx, thread_id, ev);
+    }
+
+    /// Test helper: broadcasts an event paired with an explicit persisted cursor.
+    #[cfg(feature = "desktop-ipc")]
+    #[doc(hidden)]
+    pub fn emit_with_cursor_for_test(&self, ev: EngineEvent, persisted_cursor: Option<u64>) {
+        events::emit_with_cursor(&self.events_tx, ev, persisted_cursor);
     }
 
     /// Captures a unified snapshot of live runs, live background tasks, durable active or parked

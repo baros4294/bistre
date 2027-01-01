@@ -12,7 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
-use bistre_core::{InProcessEngine, daemon_serve::AttachedApps};
+use bistre_core::InProcessEngine;
+use bistre_daemon::daemon_serve::AttachedApps;
 use tokio::sync::watch;
 
 use crate::tray_config::{TrayLabels, tray_enabled_in_storage, tray_labels_in_storage};

@@ -116,7 +116,7 @@ pub(super) const EXTRA_BINARY_RPC_HANDLERS: &[(&str, BinRpcHandler)] = &[
     extra_bin_entry!(local_stt_unload() => write_local_stt_status),
 ];
 
-#[cfg(test)]
+#[cfg(any(test, feature = "desktop-ipc"))]
 pub(crate) fn extra_binary_rpc_handler_names() -> Vec<&'static str> {
     EXTRA_BINARY_RPC_HANDLERS
         .iter()

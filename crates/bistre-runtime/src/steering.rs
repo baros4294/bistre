@@ -1,0 +1,324 @@
+//! Pure dual-lane steering payload codec, lane ordering, and turn resource meter formatting.
+
+use std::fmt;
+
+use bistre_protocol::{
+    MoneyMicros, ResolvedContextItem, SteeringLane, SteeringMessage, StoredAttachment,
+};
+use serde::de::{DeserializeOwned, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+
+/// Builds fallback text summarizing attachments when a steering message has no body text.
+pub fn fallback_attachment_text(stored_attachments: &[StoredAttachment]) -> String {
+    stored_attachments
+        .iter()
+        .map(|a| format!("[Attachment: {} ({})]", a.name, a.mime_type))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn slice_is_empty<T>(items: &[T]) -> bool {
+    items.is_empty()
+}
+
+#[derive(Serialize)]
+struct EncodedSteeringPayload<'a> {
+    #[serde(skip_serializing_if = "slice_is_empty")]
+    attachments: &'a [StoredAttachment],
+    context_attachments: &'a [ResolvedContextItem],
+}
+
+/// Metadata written onto injected steering user nodes.
+#[derive(Debug, Serialize)]
+pub struct SteeringTurnMeta<'a> {
+    pub steered_mid_run: bool,
+    pub steering_lane: Option<&'a str>,
+    pub origin: &'static str,
+    pub run_id: &'a str,
+    #[serde(skip_serializing_if = "slice_is_empty")]
+    pub attachments: &'a [StoredAttachment],
+    #[serde(skip_serializing_if = "slice_is_empty")]
+    pub context_attachments: &'a [ResolvedContextItem],
+}
+
+/// Serializes steering attachments and context attachments for queue storage.
+pub fn encode_steering_payload(
+    stored_attachments: &[StoredAttachment],
+    context_attachments: &[ResolvedContextItem],
+) -> String {
+    if stored_attachments.is_empty() && context_attachments.is_empty() {
+        return "[]".to_owned();
+    }
+    if context_attachments.is_empty() {
+        return match serde_json::to_string(stored_attachments) {
+            Ok(json) => json,
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to serialize steering attachments");
+                "[]".to_owned()
+            }
+        };
+    }
+    let payload = EncodedSteeringPayload {
+        attachments: stored_attachments,
+        context_attachments,
+    };
+    match serde_json::to_string(&payload) {
+        Ok(json) => json,
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to serialize steering payload");
+            "{}".to_owned()
+        }
+    }
+}
+
+fn decode_tolerant_seq<'de, T, A>(mut seq: A) -> Result<Vec<T>, A::Error>
+where
+    T: DeserializeOwned,
+    A: SeqAccess<'de>,
+{
+    let mut items = Vec::new();
+    while let Some(raw) = seq.next_element::<&'de RawValue>()? {
+        match serde_json::from_str::<T>(raw.get()) {
+            Ok(item) => items.push(item),
+            Err(err) => {
+                tracing::debug!(error = %err, "ignored malformed steering payload item");
+            }
+        }
+    }
+    Ok(items)
+}
+
+struct TolerantVec<T>(Vec<T>);
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for TolerantVec<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct SeqOrIgnore<T>(std::marker::PhantomData<T>);
+
+        impl<'de, T: DeserializeOwned> Visitor<'de> for SeqOrIgnore<T> {
+            type Value = TolerantVec<T>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a JSON array or ignored value")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+                Ok(TolerantVec(decode_tolerant_seq(seq)?))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(TolerantVec(Vec::new()))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(TolerantVec(Vec::new()))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(TolerantVec(Vec::new()))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(TolerantVec(Vec::new()))
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(TolerantVec(Vec::new()))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(TolerantVec(Vec::new()))
+            }
+
+            fn visit_none<E>(self) -> Result<Self::Value, E> {
+                Ok(TolerantVec(Vec::new()))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(TolerantVec(Vec::new()))
+            }
+        }
+
+        deserializer.deserialize_any(SeqOrIgnore(std::marker::PhantomData))
+    }
+}
+
+struct DecodedSteeringPayload {
+    attachments: Vec<StoredAttachment>,
+    context_attachments: Vec<ResolvedContextItem>,
+}
+
+impl<'de> Deserialize<'de> for DecodedSteeringPayload {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct PayloadVisitor;
+
+        impl<'de> Visitor<'de> for PayloadVisitor {
+            type Value = DecodedSteeringPayload;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a steering payload array or object")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+                Ok(DecodedSteeringPayload {
+                    attachments: decode_tolerant_seq(seq)?,
+                    context_attachments: Vec::new(),
+                })
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut attachments = Vec::new();
+                let mut context_attachments = Vec::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "attachments" => {
+                            attachments = map.next_value::<TolerantVec<StoredAttachment>>()?.0;
+                        }
+                        "context_attachments" => {
+                            context_attachments =
+                                map.next_value::<TolerantVec<ResolvedContextItem>>()?.0;
+                        }
+                        _ => {
+                            let _ignored = map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(DecodedSteeringPayload {
+                    attachments,
+                    context_attachments,
+                })
+            }
+        }
+
+        deserializer.deserialize_any(PayloadVisitor)
+    }
+}
+
+/// Parses a steering payload JSON string (legacy array or object form), ignoring malformed items.
+pub fn parse_steering_payload(raw: &str) -> (Vec<StoredAttachment>, Vec<ResolvedContextItem>) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "[]" {
+        return (Vec::new(), Vec::new());
+    }
+    match serde_json::from_str::<DecodedSteeringPayload>(trimmed) {
+        Ok(decoded) => (decoded.attachments, decoded.context_attachments),
+        Err(err) => {
+            tracing::debug!(error = %err, "ignored malformed steering payload");
+            (Vec::new(), Vec::new())
+        }
+    }
+}
+
+/// Preserves strict FIFO within each lane while prioritizing `Steer` over `FollowUp`.
+pub fn sort_steering_messages_by_lane(pending: &mut [SteeringMessage]) {
+    pending.sort_by_key(|msg| match msg.lane {
+        SteeringLane::Steer => 0_u8,
+        SteeringLane::FollowUp => 1_u8,
+    });
+}
+
+/// Formats the compact single-line turn resource meter injected into multi-turn runs.
+pub fn format_turn_meter(
+    turn: u32,
+    ctx_tokens: u64,
+    ctx_window: Option<u64>,
+    cum_in: u64,
+    cum_cached: u64,
+    cum_out: u64,
+    total_cost: MoneyMicros,
+    show_cost: bool,
+    elapsed_secs: u64,
+) -> String {
+    let fmt_k = |n: u64| {
+        if n >= 1_000 {
+            format!("{}.{}k", n / 1_000, (n % 1_000) / 100)
+        } else {
+            n.to_string()
+        }
+    };
+    let ctx_part = ctx_window.filter(|&w| w > 0).map_or_else(
+        || format!("ctx {}", fmt_k(ctx_tokens)),
+        |w| {
+            format!(
+                "ctx {}/{} ({}%)",
+                fmt_k(ctx_tokens),
+                fmt_k(w),
+                ctx_tokens.saturating_mul(100) / w
+            )
+        },
+    );
+    let cache_pct = cum_cached
+        .saturating_mul(100)
+        .checked_div(cum_in)
+        .unwrap_or(0);
+    let cost_part = if show_cost {
+        let c = total_cost.as_micros().max(0) / 10_000;
+        format!(" | ${}.{:02}", c / 100, c % 100)
+    } else {
+        String::new()
+    };
+    format!(
+        "[meter: turn {turn} | {ctx_part} | in {} ({cache_pct}% cached) out {}{cost_part} | {elapsed_secs}s]",
+        fmt_k(cum_in),
+        fmt_k(cum_out),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_att(id: &str) -> StoredAttachment {
+        StoredAttachment {
+            id: id.to_owned(),
+            name: "doc.txt".to_owned(),
+            mime_type: "text/plain".to_owned(),
+            blob_rel_path: "attachments/abc.txt".to_owned(),
+            size_bytes: 12,
+            blake3_hex: "abc".to_owned(),
+        }
+    }
+
+    #[test]
+    fn parse_steering_payload_handles_legacy_array_object_malformed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let att = sample_att("att_1");
+        let att_json = serde_json::to_string(&att)?;
+        let encoded_legacy = encode_steering_payload(std::slice::from_ref(&att), &[]);
+        let (atts, ctx) = parse_steering_payload(&encoded_legacy);
+        assert_eq!(atts.len(), 1);
+        assert_eq!(ctx.len(), 0);
+
+        let mixed_legacy = format!(r#"[{att_json},"bad_item",{{}}]"#);
+        let (atts, ctx) = parse_steering_payload(&mixed_legacy);
+        assert_eq!(atts.len(), 1);
+        assert_eq!(ctx.len(), 0);
+
+        let mixed_obj =
+            format!(r#"{{"attachments":[{att_json},123],"context_attachments":[{{"bad":true}}]}}"#);
+        let (atts, ctx) = parse_steering_payload(&mixed_obj);
+        assert_eq!(atts.len(), 1);
+        assert_eq!(ctx.len(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn format_turn_meter_formats_context_cache_and_cost() {
+        let meter = format_turn_meter(
+            3,
+            12_500,
+            Some(100_000),
+            20_000,
+            10_000,
+            2_500,
+            MoneyMicros(1_250_000),
+            true,
+            42,
+        );
+        assert_eq!(
+            meter,
+            "[meter: turn 3 | ctx 12.5k/100.0k (12%) | in 20.0k (50% cached) out 2.5k | $1.25 | 42s]"
+        );
+    }
+}

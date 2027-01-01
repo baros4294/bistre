@@ -1,6 +1,6 @@
 //! Unit tests for `ota/updater.rs`, `ota/semver_util.rs`, and signed manifest expiry (`D5-8`).
 
-use bistre_crypto::Sha256Stream;
+use bistre_crypto::{Sha256Stream, verify_minisign_bytes};
 
 use super::*;
 
@@ -11,8 +11,7 @@ pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 // release, so a version bump never makes the offered update the installed one.
 pub(crate) const FIXTURE_PK: &str = "RWRCGXoOUYgzzWh3DDTJbylIc1cT1uW62bore9haZ2yjNKPtNzmQLMkX";
 /// The checks below read the Windows asset, whatever host runs them.
-const WINDOWS: Option<crate::ota_manifest::OtaTarget> =
-    Some(crate::ota_manifest::OtaTarget::WindowsX64);
+const WINDOWS: Option<ota_manifest::OtaTarget> = Some(ota_manifest::OtaTarget::WindowsX64);
 
 pub(crate) const FIXTURE_MANIFEST: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"Faster startup","expires_at_unix_ms":4102444800000,"targets":{"android-arm64":{"url":"https://example.invalid/bistre-v99.0.0-android-arm64.apk","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.AppImage","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64-deb":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.deb","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64-rpm":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.rpm","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
 pub(crate) const FIXTURE_SIG: &str = "untrusted comment: bistre test fixture\n\
@@ -56,16 +55,16 @@ fn sample_verified(
     sha: String,
     size: u64,
 ) -> VerifiedManifest {
-    VerifiedManifest {
-        latest_version: version.to_owned(),
-        track: track.to_owned(),
-        ownership_mode: ownership.to_owned(),
-        download_url: url,
-        sha256_hex: sha,
-        download_size_bytes: size,
-        manifest_json: FIXTURE_MANIFEST.to_owned(),
-        manifest_sig: FIXTURE_SIG.to_owned(),
-    }
+    VerifiedManifest::from_verified_parts(
+        version.to_owned(),
+        track.to_owned(),
+        ownership.to_owned(),
+        url,
+        sha,
+        size,
+        FIXTURE_MANIFEST.to_owned(),
+        FIXTURE_SIG.to_owned(),
+    )
 }
 
 #[test]
@@ -235,8 +234,10 @@ async fn staging_requires_digest_rejects_mismatch() -> TestResult {
             assert!(sock.write_all(body).await.is_ok());
         }
     });
-    check.download_url = format!("http://{addr}/payload.bin");
-    check.sha256_hex = format!("sha256:{}", "0".repeat(64));
+    check.set_download_override(
+        format!("http://{addr}/payload.bin"),
+        format!("sha256:{}", "0".repeat(64)),
+    );
     let mismatch = stage_update_artifact(&http, dir.path(), &check, "0.1.0", 0).await;
     assert!(server.await.is_ok());
     assert_eq!(
@@ -353,10 +354,10 @@ async fn signed_manifest_yields_verified_manifest_query_string_sig_works() -> Te
     assert!(summary.update_available);
     assert_eq!(verified.latest_version(), "99.0.0");
     assert_eq!(
-        verified.download_url,
+        verified.download_url(),
         "https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe"
     );
-    assert_eq!(verified.manifest_json, FIXTURE_MANIFEST);
+    assert_eq!(verified.manifest_json(), FIXTURE_MANIFEST);
 
     let (addr, server) = serve_feed(FIXTURE_MANIFEST, Some(FIXTURE_SIG), 2).await?;
     let res = check_for_updates(
@@ -538,10 +539,7 @@ async fn reinstall_allows_same_version_writes_signed_receipt() -> TestResult {
         .ok_or("downgrade must fail even when reinstalling")?;
     assert_eq!(err.detail_code.as_deref(), Some("ota_not_newer"));
 
-    let same = VerifiedManifest {
-        latest_version: "0.1.2".to_owned(),
-        ..downgrade
-    };
+    let same = downgrade.with_version("0.1.2".to_owned());
     let staged =
         stage_update_artifact_with_mode(&http, dir.path(), &same, "0.1.2", 0, true).await?;
     server.await?;
@@ -638,10 +636,7 @@ async fn staging_emits_monotonic_progress_failed_on_mismatch() -> TestResult {
         }
     }
 
-    let bad = VerifiedManifest {
-        sha256_hex: "0".repeat(64),
-        ..good
-    };
+    let bad = good.with_sha256_hex("0".repeat(64));
     let mut bad_events = Vec::new();
     let err =
         stage_update_artifact_with_progress(&http, dir.path(), &bad, "1.2.0", 0, false, |p| {

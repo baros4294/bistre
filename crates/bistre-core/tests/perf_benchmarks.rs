@@ -6,27 +6,21 @@
 //! `cargo test --release -p bistre-core --test perf_benchmarks -- --nocapture`
 
 use std::io::Write as _;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use bistre_core::daemon_serve::{AttachedApps, serve_ipc_connection_with_shutdown};
-use bistre_core::ipc_client::daemon_ipc_endpoint;
 use bistre_core::{
     InProcessEngine, SseFramer, StreamState, VaultKey, bench_count_tokens,
     extract_markdown_link_sources,
 };
-use bistre_ipc_client::pool::IpcMuxPool;
-use bistre_ipc_client::relaunch::RelaunchCoordinator;
 use bistre_protocol::dag::{
     default_dag_node_tokens, deterministic_fold_summary, fold_and_project_branch_in_dag,
 };
 use bistre_protocol::{
-    DaemonRpcRequest, DagNode, FoldBranchRequest, FoldBudget, FoldOutcome, FoldProjection,
-    IPC_PROTOCOL_VERSION, InMemoryDag, MemoryScopeKind, NodeId, NodeKind, NodePayload, NodeRecord,
-    NodeRole, ProviderDialect, ThreadMode,
+    DagNode, FoldBranchRequest, FoldBudget, FoldOutcome, FoldProjection, InMemoryDag,
+    MemoryScopeKind, NodeId, NodeKind, NodePayload, NodeRecord, NodeRole, ProviderDialect,
+    ThreadMode,
 };
 use bistre_storage::{ImportedNodeInput, ImportedThreadInput, StorageHandle};
-use tokio::sync::watch;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -177,99 +171,7 @@ async fn bench_ipc_mux_boot_snapshot_300() -> TestResult {
         );
     }
     report_ms("boot_snapshot_300", &boot_us);
-
-    let endpoint = daemon_ipc_endpoint(dir.path());
-    let apps = Arc::new(AttachedApps::default());
-    let (stop_tx, stop_rx) = watch::channel(false);
-    let srv_eng = Arc::clone(&engine);
-    let srv_ep = endpoint.clone();
-    let srv_apps = Arc::clone(&apps);
-    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-    let server_task = spawn_local_ipc_once(srv_eng, srv_ep, srv_apps, stop_rx, ready_tx);
-    tokio::time::timeout(Duration::from_secs(5), ready_rx).await??;
-
-    let pool = IpcMuxPool::new(endpoint);
-    let coord = RelaunchCoordinator::default();
-    let n_rpc = iters(50, 8);
-    let mut rpc_us = Vec::with_capacity(n_rpc);
-    for idx in 1..=n_rpc {
-        let req = DaemonRpcRequest {
-            protocol_version: IPC_PROTOCOL_VERSION,
-            request_id: u64::try_from(idx).unwrap_or(1),
-            method: "health".to_owned(),
-            params: serde_json::value::RawValue::from_string("null".to_owned())?,
-            binary_body: None,
-        };
-        let t0 = Instant::now();
-        let resp = pool
-            .call(req, Duration::from_secs(5), &coord, None, None)
-            .await
-            .map_err(|_| "ipc mux call failed")?;
-        rpc_us.push(t0.elapsed().as_micros());
-        assert!(resp.error.is_none());
-    }
-    report_ms("ipc_mux_rpc_health", &rpc_us);
-    stop_tx.send_replace(true);
-    drop(pool);
-    if tokio::time::timeout(Duration::from_secs(2), server_task)
-        .await
-        .is_err()
-    {
-        tracing::debug!("bench IPC server task timed out on stop");
-    }
     Ok(())
-}
-
-fn spawn_local_ipc_once(
-    engine: Arc<InProcessEngine>,
-    endpoint: String,
-    apps: Arc<AttachedApps>,
-    stop_rx: watch::Receiver<bool>,
-    ready_tx: tokio::sync::oneshot::Sender<()>,
-) -> tokio::task::JoinHandle<()> {
-    bistre_core::task_spawn::spawn_erased(async move {
-        #[cfg(windows)]
-        {
-            use tokio::net::windows::named_pipe::ServerOptions;
-            let mut opts = ServerOptions::new();
-            opts.first_pipe_instance(true);
-            if let Ok(server) = opts.create(&endpoint) {
-                if ready_tx.send(()).is_err() {
-                    return;
-                }
-                if server.connect().await.is_ok() {
-                    serve_ipc_connection_with_shutdown(
-                        engine.as_ref(),
-                        server,
-                        &apps,
-                        None,
-                        Some(stop_rx),
-                    )
-                    .await;
-                }
-            }
-        }
-        #[cfg(unix)]
-        {
-            if bistre_core::ipc_client::prepare_unix_socket_dir(&endpoint).is_ok()
-                && let Ok(listener) = tokio::net::UnixListener::bind(&endpoint)
-            {
-                if ready_tx.send(()).is_err() {
-                    return;
-                }
-                if let Ok((stream, _)) = listener.accept().await {
-                    serve_ipc_connection_with_shutdown(
-                        engine.as_ref(),
-                        stream,
-                        &apps,
-                        None,
-                        Some(stop_rx),
-                    )
-                    .await;
-                }
-            }
-        }
-    })
 }
 
 fn run_sse_dialect_bench(

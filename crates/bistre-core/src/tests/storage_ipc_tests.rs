@@ -3,7 +3,6 @@
 //! archive version checks, and typed SSE fast-path decoding.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bistre_protocol::{
     AttachmentInput, EngineEvent, GoalStatus, NodeRole, ProviderDialect, RunStatus, SpendPurpose,
@@ -12,9 +11,6 @@ use bistre_protocol::{
 use bistre_storage::harness::CreateAgentRunParams;
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 
-use crate::EngineClient;
-use crate::daemon_serve::AttachedApps;
-use crate::engine_rpc::LocalIpcEngine;
 use crate::providers::wire_stream::StreamState;
 use crate::{InProcessEngine, VaultKey};
 
@@ -98,51 +94,6 @@ async fn event_replay_preserves_full_content_ram_never_replays() -> TestResult {
         EngineEvent::DiagnosticRaised { detail_code: Some(code), .. }
             if code == "events_resync_required"
     )));
-    Ok(())
-}
-
-/// Persistent multiplexed IPC serves concurrent unary RPCs over a single accepted connection.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn multiplexed_ipc_serves_concurrent_rpcs_one_persistent_connection() -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let engine = test_engine(dir.path())?;
-    let endpoint = crate::ipc_client::daemon_ipc_endpoint(dir.path());
-    let apps = Arc::new(AttachedApps::default());
-    let accepted = Arc::new(AtomicUsize::new(0));
-    let server = super::ipc_hardening_tests::spawn_counting_test_server(
-        Arc::clone(&engine),
-        &endpoint,
-        Arc::clone(&apps),
-        Some(Arc::clone(&accepted)),
-    )?;
-    #[cfg(unix)]
-    let cleanup_endpoint = endpoint.clone();
-    let ipc = LocalIpcEngine::connect(endpoint, None).await?;
-    let mut handles = Vec::new();
-    for i in 0..8_u32 {
-        let client = Arc::clone(&ipc);
-        handles.push(crate::task_spawn::spawn_erased_value(async move {
-            let t = client
-                .create_thread(None, format!("Mux-{i}"), ThreadMode::Act, None, None)
-                .await?;
-            let threads = client.list_threads(None).await?;
-            Ok::<_, bistre_protocol::BistreError>((t.id, threads.len()))
-        }));
-    }
-    for h in handles {
-        let (id, count) = h.await??;
-        assert!(!id.is_empty() && count >= 1);
-    }
-    // 1 connection for event subscription + 1 persistent multiplexed unary connection = 2 total.
-    assert!(
-        accepted.load(Ordering::Relaxed) <= 3,
-        "expected persistent connection reuse, accepted={}",
-        accepted.load(Ordering::Relaxed)
-    );
-    ipc.shutdown().await?;
-    server.abort();
-    #[cfg(unix)]
-    super::ipc_hardening_tests::cleanup_unix_test_socket(&cleanup_endpoint);
     Ok(())
 }
 
@@ -576,5 +527,69 @@ fn import_v2_ignores_unknown_top_level_fields_while_guarding()
         err.detail_code.as_deref(),
         Some("import_unsupported_version")
     );
+    Ok(())
+}
+
+/// Req #5 & `D3-05`: Out-of-root imported `attachments` paths are rejected fail-closed and roll
+/// back the entire atomic archive import.
+#[test]
+fn out_of_root_imported_attachments_paths_are_rejected_atomically() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+    let initial_threads = storage.list_threads(None)?.len();
+
+    for evil_path in [
+        "attachments/../vault.bin",
+        "/etc/passwd",
+        "attachments/sub/nested.png",
+        r"\\server\share\leak.png",
+    ] {
+        let archive = serde_json::json!({
+            "format_version": 2,
+            "exported_at_ms": 1,
+            "threads": [
+                {
+                    "title": "Clean first thread",
+                    "mode": "act",
+                    "topic": "general",
+                    "is_pinned": false,
+                    "nodes": [{ "id": "n1", "parent_id": null, "role": "user", "content": "hi" }]
+                },
+                {
+                    "title": "Malicious second thread",
+                    "mode": "act",
+                    "topic": "general",
+                    "is_pinned": false,
+                    "nodes": [{
+                        "id": "n2",
+                        "parent_id": null,
+                        "role": "user",
+                        "content": "look",
+                        "provider_meta_json": serde_json::json!({
+                            "attachments": [{
+                                "id": "a1",
+                                "name": "evil.bin",
+                                "mime_type": "application/octet-stream",
+                                "blob_rel_path": evil_path,
+                                "size_bytes": 4,
+                                "blake3_hex": "00"
+                            }]
+                        }).to_string()
+                    }]
+                }
+            ]
+        })
+        .to_string();
+        let err = crate::storage_files::import_threads_json(&storage, &archive)
+            .err()
+            .ok_or("expected attachment path denial")?;
+        assert_eq!(err.key, bistre_protocol::DiagnosticKey::ToolPathDenied);
+        assert_eq!(
+            err.detail_code.as_deref(),
+            Some("import_attachment_path_denied")
+        );
+        // Atomic rollback: even the valid first thread must not have been committed.
+        assert_eq!(storage.list_threads(None)?.len(), initial_threads);
+    }
     Ok(())
 }

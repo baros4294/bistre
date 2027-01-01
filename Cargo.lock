@@ -61,13 +61,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
+name = "bistre-catalog"
+version = "3.2.5"
+dependencies = [
+ "bistre-protocol",
+ "bistre-runtime",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "bistre-core"
 version = "3.2.5"
 dependencies = [
  "base64",
+ "bistre-catalog",
  "bistre-crypto",
  "bistre-ipc-client",
+ "bistre-ota",
  "bistre-protocol",
+ "bistre-runtime",
  "bistre-storage",
  "blake3",
  "bytes",
@@ -115,11 +131,14 @@ dependencies = [
  "bistre-crypto",
  "bistre-ipc-client",
  "bistre-protocol",
+ "bistre-runtime",
+ "bistre-storage",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
+ "uuid",
  "windows-sys 0.61.2",
 ]
 
@@ -148,6 +167,7 @@ version = "3.2.5"
 dependencies = [
  "bistre-crypto",
  "bistre-protocol",
+ "bistre-runtime",
  "parking_lot",
  "proptest",
  "serde",
@@ -156,6 +176,21 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "bistre-ota"
+version = "3.2.5"
+dependencies = [
+ "bistre-crypto",
+ "bistre-protocol",
+ "bistre-runtime",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -175,6 +210,17 @@ dependencies = [
 [[package]]
 name = "bistre-protocol-macros"
 version = "3.2.5"
+
+[[package]]
+name = "bistre-runtime"
+version = "3.2.5"
+dependencies = [
+ "bistre-protocol",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
 
 [[package]]
 name = "bistre-storage"

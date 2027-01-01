@@ -9,7 +9,10 @@ use crate::io_util::run_cmd;
 
 const CORE_BOUNDARY_PACKAGES: &[&str] = &[
     "bistre-protocol",
+    "bistre-runtime",
     "bistre-crypto",
+    "bistre-catalog",
+    "bistre-ota",
     "bistre-ipc-client",
     "bistre-storage",
     "bistre-core",
@@ -45,6 +48,9 @@ const FORBIDDEN_HTTP_TLS_DEPS: &[&str] = &[
 const FORBIDDEN_FFI_DEFAULT_DEPS: &[&str] = &[
     "base64",
     "bistre-core",
+    "bistre-catalog",
+    "bistre-ota",
+    "bistre-daemon",
     "bistre-storage",
     "rusqlite",
     "reqwest",
@@ -55,6 +61,9 @@ const FORBIDDEN_FFI_DEFAULT_DEPS: &[&str] = &[
 const FORBIDDEN_DAEMON_NORMAL_DEPS: &[&str] = &["regex-lite", "globset", "ignore", "aho-corasick"];
 
 const FORBIDDEN_ANDROID_FFI_DEPS: &[&str] = &[
+    "bistre-ota",
+    "bistre-ipc-client",
+    "bistre-daemon",
     "minisign-verify",
     "mio",
     "socket2",

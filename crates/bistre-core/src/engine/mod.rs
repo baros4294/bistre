@@ -30,6 +30,7 @@ mod engine_runs_stream;
 mod engine_voice;
 pub(crate) mod events;
 pub(crate) mod execution_target;
+pub(crate) mod off_worker;
 pub(crate) mod prefix;
 pub(crate) mod render_projection;
 #[cfg(test)]

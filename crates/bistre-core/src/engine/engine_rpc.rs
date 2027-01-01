@@ -20,17 +20,15 @@ use bistre_protocol::{ToolApprovalDecision, ToolApprovalResponse};
 use serde::{Serialize, de::DeserializeOwned};
 
 #[cfg(feature = "desktop-ipc")]
-#[path = "../daemon/local_ipc.rs"]
+#[path = "local_ipc.rs"]
 mod local_ipc;
 pub(crate) use crate::engine_client::with_engine_rpc_table;
 use crate::tool_spill::{err_internal, err_invalid};
 use crate::{BistreResult, CronJobRecord, EngineClient, SystemPowerEvent};
 #[cfg(feature = "desktop-ipc")]
 use crate::{SearchNodesFilter, mcp};
-#[cfg(feature = "daemon-server")]
-pub(crate) use bistre_ipc_client::SUBSCRIBE_EVENTS;
 #[cfg(feature = "desktop-ipc")]
-pub(crate) use local_ipc::LocalIpcEngine;
+pub use local_ipc::LocalIpcEngine;
 
 /// The methods written by hand on both sides, because their bytes travel via binary IPC frames.
 #[cfg(feature = "desktop-ipc")]
@@ -40,11 +38,11 @@ pub(crate) const BYTE_METHODS: [&str; 3] = [
     "transcribe_dictation_audio",
 ];
 
-#[cfg(all(test, feature = "desktop-ipc"))]
+#[cfg(feature = "desktop-ipc")]
 macro_rules! rpc_method_names {
     ($($wait:ident $mutability:ident $wire:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
-        pub(crate) const ENGINE_RPC_METHODS: &[&str] = &[$(stringify!($name),)* BYTE_METHODS[0], BYTE_METHODS[1], BYTE_METHODS[2]];
-        pub(crate) const ENGINE_RPC_CLASSIFICATIONS: &[(&str, bistre_protocol::RpcWaitKind, bistre_protocol::RpcMutabilityKind)] = &[
+        pub const ENGINE_RPC_METHODS: &[&str] = &[$(stringify!($name),)* BYTE_METHODS[0], BYTE_METHODS[1], BYTE_METHODS[2]];
+        pub const ENGINE_RPC_CLASSIFICATIONS: &[(&str, bistre_protocol::RpcWaitKind, bistre_protocol::RpcMutabilityKind)] = &[
             $((stringify!($name), bistre_protocol::RpcWaitKind::$wait, bistre_protocol::RpcMutabilityKind::$mutability),)*
             (BYTE_METHODS[0], bistre_protocol::RpcWaitKind::Work, bistre_protocol::RpcMutabilityKind::Mutating),
             (BYTE_METHODS[1], bistre_protocol::RpcWaitKind::Reply, bistre_protocol::RpcMutabilityKind::Idempotent),
@@ -52,7 +50,7 @@ macro_rules! rpc_method_names {
         ];
     };
 }
-#[cfg(all(test, feature = "desktop-ipc"))]
+#[cfg(feature = "desktop-ipc")]
 with_engine_rpc_table!(rpc_method_names);
 
 #[cold]
@@ -130,7 +128,7 @@ macro_rules! count_rpc_args {
 }
 
 #[inline(never)]
-pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<Box<RawValue>> {
+pub fn to_payload<T: Serialize>(value: &T) -> BistreResult<Box<RawValue>> {
     serde_json::value::to_raw_value(value).map_err(|_| rpc_encode_err())
 }
 
@@ -161,8 +159,8 @@ fn finish_rpc<'a, T: Serialize + 'a>(
 }
 
 /// Dispatches engine RPCs that carry raw binary request payloads (`FrameKind::RpcRequestBin`).
-#[cfg(any(feature = "daemon-server", test))]
-pub(crate) async fn try_dispatch_binary_body_rpc(
+#[cfg(any(feature = "desktop-host", test))]
+pub async fn try_dispatch_binary_body_rpc(
     engine: &dyn EngineClient,
     method: &str,
     binary_body: &mut Option<Vec<u8>>,
@@ -348,8 +346,8 @@ pub(crate) fn bin_extra_rpc_method_names() -> Vec<&'static str> {
     .collect()
 }
 
-#[cfg(test)]
-pub(crate) fn json_rpc_handler_names() -> Vec<&'static str> {
+#[cfg(any(test, feature = "desktop-ipc"))]
+pub fn json_rpc_handler_names() -> Vec<&'static str> {
     ALL_JSON_TABLES
         .iter()
         .flat_map(|t| t.iter().map(|&(name, _)| name))

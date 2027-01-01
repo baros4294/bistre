@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use bistre_core::InProcessEngine;
-use bistre_core::ipc_client::canonical_data_dir;
+use bistre_ipc_client::client::canonical_data_dir;
 use bistre_protocol::{BistreResult, NodeRole, ThreadMode};
 
 use crate::housekeeping::default_data_dir;

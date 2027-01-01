@@ -11,7 +11,7 @@
 //! - Fail-closed: if the hardened client cannot be built, every request errors; it never falls
 //!   back to the provider client.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::{Arc, OnceLock};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NetworkHostScope};
@@ -23,8 +23,9 @@ use crate::http_types::{
     ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, HeaderMap, HeaderValue, LOCATION, Method, StatusCode,
     USER_AGENT,
 };
-pub use crate::platform::ssrf_ip::is_public_ip;
 use crate::url_parse::Url;
+pub use bistre_runtime::net_host::is_public_ip;
+pub(crate) use bistre_runtime::net_host::{validate_public_url, validate_public_url_host};
 
 /// Maximum manually followed redirects.
 pub(crate) const MAX_REDIRECT_HOPS: usize = 6;
@@ -286,40 +287,6 @@ pub(crate) async fn read_capped_mode(
 }
 
 /// Validates a parsed URL's credentials, host, scoped IPv6 zone, localhost, and IP literal routability.
-pub(crate) fn validate_public_url_host(url: &Url) -> BistreResult<()> {
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err(blocked("embedded_credentials"));
-    }
-    let host = url
-        .host_str()
-        .filter(|h| !h.is_empty())
-        .ok_or_else(|| blocked("missing_host"))?;
-    if host.contains('%') {
-        return Err(blocked("scoped_address"));
-    }
-    let lower = host.trim_end_matches('.').to_ascii_lowercase();
-    if lower == "localhost" || lower.ends_with(".localhost") {
-        return Err(blocked("localhost"));
-    }
-    let literal = lower.trim_start_matches('[').trim_end_matches(']');
-    if let Ok(ip) = literal.parse::<IpAddr>()
-        && !is_public_ip(ip)
-    {
-        return Err(blocked("non_public_ip"));
-    }
-    Ok(())
-}
-
-/// Parses and validates a URL for public egress (scheme, credentials, host, literal IPs).
-pub(crate) fn validate_public_url(raw: &str) -> BistreResult<Url> {
-    let url = Url::parse(raw.trim()).map_err(|_| blocked("invalid_url"))?;
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err(blocked("scheme"));
-    }
-    validate_public_url_host(&url)?;
-    Ok(url)
-}
-
 /// Validates both public SSRF rules and the capability token's [`NetworkHostScope`].
 pub(crate) fn validate_public_url_for_scope(
     raw: &str,

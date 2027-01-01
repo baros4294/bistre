@@ -2,7 +2,6 @@ pub(crate) mod capability_cache;
 mod client;
 pub mod credentials;
 pub(crate) mod custom_headers;
-pub(crate) mod effort_levels;
 pub(crate) mod error_policy;
 pub(crate) use bistre_protocol::finish;
 pub(crate) mod idle_timeout;
