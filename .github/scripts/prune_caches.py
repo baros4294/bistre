@@ -21,7 +21,7 @@ HASH_SUFFIX_RE = re.compile(
     r"(?:-\d+\.\d+\.\d+)?(?:(?:-[0-9a-f]{8}){2,}|-[0-9a-f]{16,})$",
     re.IGNORECASE,
 )
-SDK_PREFIXES = ("flutter-v4-", "flutter-pub-", "gradle-v4-", "android-sdk-")
+SDK_PREFIXES = ("flutter-v5-", "flutter-pub-", "gradle-v4-", "android-sdk-")
 TOOL_PREFIXES = (
     "mold-valgrind-debs-v1-",
     "mold-debs-v1-",
@@ -86,7 +86,7 @@ def load_active_prefixes(
     for wf in yaml_files:
         text = wf.read_text(encoding="utf-8")
         if _FLUTTER_ACTION_RE.search(text):
-            prefixes.add("flutter-v4-")
+            prefixes.add("flutter-v5-")
             prefixes.add("flutter-pub-")
         for line in text.splitlines():
             if line.lstrip().startswith("#"):

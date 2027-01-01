@@ -37,7 +37,7 @@ runs:
         flutter-version: ${{ inputs.flutter-version }}
         channel: stable
         cache: true
-        cache-key: "flutter-v4-${{ inputs.target }}-:os:-:channel:-:version:-:arch:-:hash:"
+        cache-key: "flutter-v5-${{ inputs.target }}-:os:-:channel:-:version:-:arch:-:hash:"
         cache-path: /home/runner/.flutter/stable-${{ inputs.flutter-version }}-x64-${{ inputs.target }}
         pub-cache: ${{ inputs.pub-cache == 'true' }}
     - name: Setup Flutter SDK (non-Linux)
@@ -48,7 +48,7 @@ runs:
         flutter-version: ${{ inputs.flutter-version }}
         channel: stable
         cache: true
-        cache-key: "flutter-v4-${{ inputs.target }}-:os:-:channel:-:version:-:arch:-:hash:"
+        cache-key: "flutter-v5-${{ inputs.target }}-:os:-:channel:-:version:-:arch:-:hash:"
         pub-cache: ${{ inputs.pub-cache == 'true' }}
     - name: Prune unused Flutter SDK engines before cache save
       shell: bash

@@ -181,7 +181,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-          cache-key: "flutter-v4-linux-:os:-:channel:-:version:-:arch:-:hash:"
+          cache-key: "flutter-v5-linux-:os:-:channel:-:version:-:arch:-:hash:"
           cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64-linux
           pub-cache: true
           pub-cache-path: /home/runner/.pub-cache
@@ -315,7 +315,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-          cache-key: "flutter-v4-windows-:os:-:channel:-:version:-:arch:-:hash:"
+          cache-key: "flutter-v5-windows-:os:-:channel:-:version:-:arch:-:hash:"
           pub-cache: true
       - name: Pin archive and package timestamps (SOURCE_DATE_EPOCH)
         shell: bash
@@ -455,7 +455,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-          cache-key: "flutter-v4-android-:os:-:channel:-:version:-:arch:-:hash:"
+          cache-key: "flutter-v5-android-:os:-:channel:-:version:-:arch:-:hash:"
           cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64-android
           pub-cache: true
       - name: Build Android arm64-v8a direct release APK
