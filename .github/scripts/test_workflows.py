@@ -19,6 +19,7 @@ WORKFLOWS_DIR = GITHUB_DIR / "workflows"
 ACTIONS_DIR = GITHUB_DIR / "actions"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
+import ci_planner  # noqa: E402
 import gh_api  # noqa: E402
 
 
@@ -293,12 +294,15 @@ class WorkflowContractTests(unittest.TestCase):
                     continue
                 self.assertRegex(ref, sha_re, f"{path.relative_to(GITHUB_DIR)}:{lineno} unpinned action: {ref}")
 
-    def test_no_ampersand_in_workflow_or_job_names(self) -> None:
+    def test_workflow_and_job_display_name_hygiene(self) -> None:
         for path in sorted(WORKFLOWS_DIR.glob("*.yml")):
             for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if re.match(r"^(?:name|    name):", line):
                     val = _strip_yaml_scalar(line.split(":", 1)[1])
                     self.assertNotIn("&", val, f"{path.name}:{lineno} display name contains '&': {val}")
+                    self.assertNotIn("Linux Android", val, f"{path.name}:{lineno} display name contains 'Linux Android': {val}")
+                    if path.name == "ci.yml" and line.startswith("    name:"):
+                        self.assertNotIn("Test", val, f"ci.yml:{lineno} job display name contains 'Test': {val}")
 
     def test_privileged_workflow_checkout_safety(self) -> None:
         for wf in ("automerge.yml", "release-tag.yml"):
@@ -316,24 +320,28 @@ class WorkflowContractTests(unittest.TestCase):
         text = (WORKFLOWS_DIR / "ci.yml").read_text(encoding="utf-8")
         jobs, plan_outputs = _parse_ci_jobs(text)
 
+        self.assertNotRegex(text, r"(?m)^\s+matrix:\s*$", "ci.yml must not use matrix shards")
+        for job_id, info in jobs.items():
+            self.assertEqual(info["shards"], [], f"ci.yml job {job_id!r} must not declare shards")
+
         expected_gate_needs = sorted(j for j in jobs if j not in ("ci-gate", "post-ci"))
         actual_gate_needs = sorted(jobs["ci-gate"]["needs"])  # type: ignore[arg-type]
         self.assertEqual(actual_gate_needs, expected_gate_needs)
 
+        expected_plan_outputs = set(ci_planner.PLAN_KEYS) | {"pr_scoped_dispatch"}
+        self.assertEqual(plan_outputs, expected_plan_outputs)
         referenced_outputs = set(re.findall(r"needs\.plan\.outputs\.([a-zA-Z0-9_-]+)", text))
         self.assertTrue(referenced_outputs.issubset(plan_outputs), f"missing plan outputs: {referenced_outputs - plan_outputs}")
 
-        live_job_names: set[str] = set()
-        for info in jobs.values():
-            name = str(info["name"])
-            shards = info["shards"]
-            if shards:
-                for shard in shards:  # type: ignore[union-attr]
-                    live_job_names.add(f"{name} ({shard})")
-            else:
-                live_job_names.add(name)
+        live_job_names = {str(info["name"]) for info in jobs.values()}
         for req in gh_api.REQUIRED_CI_JOBS:
             self.assertIn(req, live_job_names, f"REQUIRED_CI_JOBS entry {req!r} not found in ci.yml")
+        expected_required = {
+            str(info["name"])
+            for job_id, info in jobs.items()
+            if job_id not in ("plan", "nightly-audit", "post-ci")
+        }
+        self.assertEqual(set(gh_api.REQUIRED_CI_JOBS), expected_required)
 
 
 class ScriptBehaviorTests(unittest.TestCase):
@@ -402,7 +410,7 @@ class ScriptBehaviorTests(unittest.TestCase):
         sha = "a" * 40
         cargo_b64 = base64.b64encode(b'[workspace.package]\nversion = "1.2.3"\n').decode("ascii")
         full_jobs = _full_ci_jobs()
-        selective_jobs = [j for j in full_jobs if j["name"] != "Linux Rust Test (1)"]
+        selective_jobs = [j for j in full_jobs if j["name"] != "Linux Rust"]
 
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
