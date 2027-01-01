@@ -358,7 +358,6 @@ fn cross_check_minisign_bin(
         .arg(signature_path);
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt as _;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
