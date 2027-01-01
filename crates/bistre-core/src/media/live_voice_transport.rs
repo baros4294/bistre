@@ -62,7 +62,7 @@ impl LiveFrameTransport for Rfc6455Transport {
 
 #[cfg(windows)]
 impl LiveFrameTransport for bistre_platform::http_clients::WinHttpWsSession {
-    fn spawn_reader(&mut self, tx: mpsc::Sender<WsReaderMsg>) -> Option<tokio::task::AbortHandle> {
+    fn spawn_reader(&mut self, tx: mpsc::Sender<WsReaderMsg>) -> Option<AbortHandle> {
         Some(Self::spawn_reader(self, tx, crate::voice::MAX_WS_FRAME_BYTES).abort_handle())
     }
 

@@ -49,7 +49,7 @@ fn open_android_tls_stream(
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(32);
     let sock_read = Arc::clone(&sock_global);
     bistre_runtime::task_spawn::spawn_blocking_erased(move || {
-        run_tls_reader(bridge, &sock_read, &in_tx)
+        run_tls_reader(bridge, &sock_read, &in_tx);
     });
     bistre_runtime::task_spawn::spawn_blocking_erased(move || {
         while let Some(data) = out_rx.blocking_recv() {
