@@ -1389,10 +1389,8 @@ jobs:
 
           if [ "$rust_active" = "true" ]; then
             flutter_cmake_jobs=2
-            flutter_cl_flags="/MP2"
           else
             flutter_cmake_jobs=4
-            flutter_cl_flags="/MP4"
           fi
           if [ "$need_tool_build" = "true" ]; then
             ci_fast_jobs=2
@@ -1428,7 +1426,7 @@ jobs:
             if ! flutter pub get --enforce-lockfile --offline; then
               bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
             fi
-            CMAKE_BUILD_PARALLEL_LEVEL="$flutter_cmake_jobs" CL="$flutter_cl_flags" \
+            CMAKE_BUILD_PARALLEL_LEVEL="$flutter_cmake_jobs" \
               bash .github/scripts/build-desktop-release.sh flutter --platform windows
           ) >"${par_dir}/flutter.log" 2>&1 & pid_fl=$!
 
