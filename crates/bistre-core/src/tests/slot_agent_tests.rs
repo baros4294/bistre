@@ -158,8 +158,10 @@ pub(crate) async fn title_generation_disables_reasoning_uses_1024_tokens_rejects
         ),
     ])
     .await?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let p_other = engine
         .create_provider(
             "Other".to_owned(),

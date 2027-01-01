@@ -154,7 +154,7 @@ impl<'a> SpeechOptions<'a> {
 }
 
 pub(crate) async fn synthesize_speech_with_privacy(
-    http: &crate::http_clients::HttpClient,
+    http: &bistre_platform::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,

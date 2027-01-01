@@ -23,12 +23,12 @@ use crate::mcp::stdio_framing::{
     MAX_QUARANTINED_STDOUT_LINES, handle_stdout_line, read_bounded_line,
 };
 use crate::mcp::{MAX_MCP_HTTP_RESPONSE_BYTES, McpServerConfig};
-use crate::process_util::{
+pub(crate) use crate::tool_spill::err_mcp as stdio_err;
+use crate::{internal_err, invalid_input};
+use bistre_platform::process_util::{
     ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
     apply_user_env_overlay, no_window_command, spawn_contained_with_stdio,
 };
-pub(crate) use crate::tool_spill::err_mcp as stdio_err;
-use crate::{internal_err, invalid_input};
 
 pub(crate) const MAX_STDIO_LINE_BYTES: usize = MAX_MCP_HTTP_RESPONSE_BYTES;
 const MAX_PENDING_STDIO_REQUESTS: usize = 64;

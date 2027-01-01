@@ -360,9 +360,9 @@ impl InProcessEngine {
         self.raw_exchange(request_id: String) -> Option<raw_exchange::RawExchange> => {
             Ok(raw_exchange::get(&request_id))
         };
-        self.diagnostic_log() -> String => Ok(crate::diag_log::snapshot_text());
+        self.diagnostic_log() -> String => Ok(bistre_platform::diag_log::snapshot_text());
         self.clear_diagnostic_log() -> () => {
-            crate::diag_log::clear();
+            bistre_platform::diag_log::clear();
             Ok(())
         };
     }

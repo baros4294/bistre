@@ -31,7 +31,7 @@ pub(crate) async fn paid_chat(
 ) -> Result<PaidChat, Box<dyn std::error::Error>> {
     let addr: std::net::SocketAddr = server.base().trim_start_matches("http://").parse()?;
     let dir = tempfile::tempdir()?;
-    let http = crate::http_clients::provider_client_resolving(PAID_HOST, addr)?;
+    let http = bistre_platform::http_clients::provider_client_resolving(PAID_HOST, addr)?;
     let engine = crate::InProcessEngine::open_for_test(dir.path(), http)?;
     let provider = engine
         .create_provider(

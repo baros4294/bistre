@@ -82,6 +82,7 @@ dependencies = [
  "bistre-crypto",
  "bistre-ipc-client",
  "bistre-ota",
+ "bistre-platform",
  "bistre-protocol",
  "bistre-runtime",
  "bistre-storage",
@@ -89,8 +90,6 @@ dependencies = [
  "bytes",
  "cap-std",
  "flate2",
- "jni-sys",
- "libc",
  "proptest",
  "regex-lite",
  "serde",
@@ -99,7 +98,6 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
- "windows-sys 0.61.2",
  "zeroize",
 ]
 
@@ -130,6 +128,7 @@ dependencies = [
  "bistre-core",
  "bistre-crypto",
  "bistre-ipc-client",
+ "bistre-platform",
  "bistre-protocol",
  "bistre-runtime",
  "bistre-storage",
@@ -149,6 +148,7 @@ dependencies = [
  "bistre-core",
  "bistre-crypto",
  "bistre-ipc-client",
+ "bistre-platform",
  "bistre-protocol",
  "jni-sys",
  "libc",
@@ -191,6 +191,28 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "bistre-platform"
+version = "3.2.5"
+dependencies = [
+ "base64",
+ "bistre-crypto",
+ "bistre-protocol",
+ "bistre-runtime",
+ "blake3",
+ "bytes",
+ "flate2",
+ "jni-sys",
+ "libc",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -509,18 +509,18 @@ fn process_is_alive(pid: u32) -> bool {
 
 #[cfg(all(unix, not(target_os = "linux")))]
 async fn process_is_alive(pid: u32) -> bool {
-    let mut cmd = crate::platform::process_util::no_window_command("kill");
+    let mut cmd = bistre_platform::process_util::no_window_command("kill");
     cmd.args(["-0", &pid.to_string()]);
-    crate::platform::process_util::run_bounded(cmd, Duration::from_secs(5))
+    bistre_platform::process_util::run_bounded(cmd, Duration::from_secs(5))
         .await
         .is_ok_and(|out| out.status.success())
 }
 
 #[cfg(windows)]
 async fn process_is_alive(pid: u32) -> bool {
-    let mut cmd = crate::platform::process_util::no_window_command("tasklist");
+    let mut cmd = bistre_platform::process_util::no_window_command("tasklist");
     cmd.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
-    crate::platform::process_util::run_bounded(cmd, Duration::from_secs(5))
+    bistre_platform::process_util::run_bounded(cmd, Duration::from_secs(5))
         .await
         .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\"")))
 }

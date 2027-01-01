@@ -240,7 +240,7 @@ pub(crate) fn remove_file_if_present(path: &Path, label: &'static str) {
 /// `remote_files_cache.json` during data wipe (`D4-04`).
 pub(crate) fn purge_runtime_caches_on_wipe(data_dir: &Path) {
     crate::raw_exchange::clear();
-    crate::diag_log::clear();
+    bistre_platform::diag_log::clear();
     crate::attachments::clear_remote_file_cache(data_dir);
 }
 

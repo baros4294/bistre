@@ -35,9 +35,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bistre_core::InProcessEngine;
-use bistre_core::power::PowerGuardBackend;
 use bistre_core::task_spawn::spawn_blocking_erased;
 use bistre_daemon::daemon_launch::WriterLock;
+use bistre_platform::power::PowerGuardBackend;
 use cli::{cli_fail, cli_out, parse_cli, seed_synthetic_chats};
 use ipc_server::stop_running_daemon;
 use resident::{run_resident, shutdown_unlock};
@@ -145,7 +145,7 @@ fn main() -> ExitCode {
 }
 
 async fn run_main() -> Result<ExitCode, ExitCode> {
-    bistre_core::install_redacted_panic_hook();
+    bistre_platform::diag_log::install_redacted_panic_hook();
     let mut cli = parse_cli()?;
     let ready_notifier = cli.take_ready_notifier();
     log_init::init_stderr_tracing(bistre_protocol::rust_log_level_from_env());

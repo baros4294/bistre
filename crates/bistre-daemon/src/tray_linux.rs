@@ -148,7 +148,7 @@ fn launch_sibling_ui_blocking(args: &[String], activation_token: Option<&str>) {
         .filter(|t| !t.trim().is_empty())
         .map(|t| [("XDG_ACTIVATION_TOKEN", t)]);
     let os_args: Vec<_> = args.iter().map(std::ffi::OsStr::new).collect();
-    if let Err(err) = bistre_core::process_util::spawn_detached_with_env(
+    if let Err(err) = bistre_platform::process_util::spawn_detached_with_env(
         &candidate,
         &os_args,
         extra_env.as_ref().map_or(&[], <[_; 1]>::as_slice),

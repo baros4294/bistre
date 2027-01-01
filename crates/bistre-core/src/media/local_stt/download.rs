@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use bistre_crypto::Sha256Stream;
 use tokio::sync::watch;
 
-use crate::http_clients::{HttpClient, HttpResponse, validate_ota_initial_url};
-use crate::http_types::{HeaderName, HeaderValue, RANGE, StatusCode};
-use crate::url_parse::Url;
+use bistre_platform::http_clients::{HttpClient, HttpResponse, validate_ota_initial_url};
+use bistre_platform::http_types::{HeaderName, HeaderValue, RANGE, StatusCode};
+use bistre_protocol::url_parse::Url;
 
 use super::catalog::{
     LocalSttModelSpec, MODELS_STT_REL_ROOT, model_rel_dir, model_rel_file, model_rel_part_file,

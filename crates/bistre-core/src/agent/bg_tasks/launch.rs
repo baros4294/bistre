@@ -28,13 +28,13 @@ use super::{
 };
 use crate::{
     agent::bg_task_io::{compact_label, format_background_handle_output, format_sync_shell_output},
-    process_util::{
-        ChildContainment, ContainedChild, ContainedStdin, ContainedStdioConfig,
-        spawn_contained_with_stdio,
-    },
     providers::{AtomicStopSignal, until_cancelled},
     tools::ToolExecutionOutput,
     turn_context::utc_now_unix_ms,
+};
+use bistre_platform::process_util::{
+    ChildContainment, ContainedChild, ContainedStdin, ContainedStdioConfig,
+    spawn_contained_with_stdio,
 };
 
 struct RegistrationHandles {

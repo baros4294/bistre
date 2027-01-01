@@ -319,8 +319,10 @@ mod local_stt_voice_tests {
     async fn local_stt_select_persists_dictation_guides_when_uninstalled()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
-        let engine =
-            InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+        let engine = InProcessEngine::open_for_test(
+            dir.path(),
+            bistre_platform::http_clients::provider_client()?,
+        )?;
         let initial = engine.local_stt_status_inner().await?;
         assert_eq!(initial.selected_model_id, "whisper-base");
         assert_eq!(initial.models.len(), 3);

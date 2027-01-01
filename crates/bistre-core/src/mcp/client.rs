@@ -228,7 +228,7 @@ pub(crate) async fn open_listen_stream(
     server: &McpServerConfig,
     bearer_token: Option<&str>,
     last_event_id: Option<&str>,
-) -> BistreResult<crate::http_clients::HttpResponse> {
+) -> BistreResult<bistre_platform::http_clients::HttpResponse> {
     let url = validate_mcp_url(&server.url)?;
     let spec = McpHeaderSpec {
         method: "subscriptions/listen",

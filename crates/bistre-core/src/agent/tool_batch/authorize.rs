@@ -33,7 +33,7 @@ use super::BatchContext;
 struct PendingApprovalGuard<'a, 'b> {
     pending: &'a PendingApprovalMap,
     events_tx: &'a broadcast::Sender<crate::BroadcastEvent>,
-    power: &'a crate::power::PowerCoordinator,
+    power: &'a bistre_platform::power::PowerCoordinator,
     run_stepper: Option<&'a LiveRunStepper<'b>>,
     approval_stop_flag: &'a Arc<AtomicStopSignal>,
     key: Option<ApprovalKey>,

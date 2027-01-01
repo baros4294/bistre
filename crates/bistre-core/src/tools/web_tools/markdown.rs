@@ -48,7 +48,7 @@ pub(crate) fn html_to_markdown(raw_html: &str, base_url: &str) -> String {
 
 #[derive(Default)]
 struct MarkdownEmitter<'a> {
-    base_url: Option<crate::url_parse::Url>,
+    base_url: Option<bistre_protocol::url_parse::Url>,
     out: String,
     skip_tag: Option<&'a str>,
     skip_depth: usize,
@@ -61,7 +61,7 @@ struct MarkdownEmitter<'a> {
 
 impl<'a> MarkdownEmitter<'a> {
     fn new(base_url: &str, cap: usize) -> Self {
-        let base_url = match crate::url_parse::Url::parse(base_url) {
+        let base_url = match bistre_protocol::url_parse::Url::parse(base_url) {
             Ok(u) => Some(u),
             Err(_) => None,
         };
@@ -278,7 +278,7 @@ impl<'a> MarkdownEmitter<'a> {
         }
         let parsed = match self.base_url.as_ref() {
             Some(base) => base.join(href),
-            None => crate::url_parse::Url::parse(href),
+            None => bistre_protocol::url_parse::Url::parse(href),
         };
         match parsed {
             Ok(u) if matches!(u.scheme(), "http" | "https") => Some(u.to_string()),

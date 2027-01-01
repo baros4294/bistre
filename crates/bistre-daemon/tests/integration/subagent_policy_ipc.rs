@@ -136,10 +136,10 @@ fn sse_text(content: &str) -> String {
 
 async fn git_ok(dir: &Path, args: &[&str]) -> TestResult {
     let git_exe =
-        bistre_core::process_util::resolve_trusted_system_exe("git").ok_or("git not found")?;
-    let mut cmd = bistre_core::process_util::no_window_command(git_exe);
+        bistre_platform::process_util::resolve_trusted_system_exe("git").ok_or("git not found")?;
+    let mut cmd = bistre_platform::process_util::no_window_command(git_exe);
     cmd.current_dir(dir).args(args);
-    let out = bistre_core::process_util::run_bounded(cmd, Duration::from_secs(15)).await?;
+    let out = bistre_platform::process_util::run_bounded(cmd, Duration::from_secs(15)).await?;
     assert!(out.status.success(), "git {args:?} failed");
     Ok(())
 }

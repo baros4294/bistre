@@ -7,16 +7,16 @@ use std::collections::HashMap;
 use std::collections::{BTreeMap, VecDeque};
 #[cfg(feature = "desktop-host")]
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 #[cfg(feature = "desktop-host")]
 use std::time::{Duration, Instant};
 
+pub(crate) use bistre_platform::process_util::CancellationToken;
 #[cfg(feature = "desktop-host")]
 use bistre_protocol::BistreResult;
 use bistre_protocol::{BistreError, lock_or_recover};
 use serde_json::Value;
-use tokio::sync::{Mutex as AsyncMutex, Notify};
+use tokio::sync::Mutex as AsyncMutex;
 
 use crate::mcp::http_transport::text_signals_expired_session;
 #[cfg(feature = "desktop-host")]
@@ -69,58 +69,25 @@ pub(crate) const STDIO_RESTART_WINDOW: Duration = Duration::from_mins(10);
 #[cfg(feature = "desktop-host")]
 const STDIO_IDLE_PING_AFTER: Duration = Duration::from_mins(1);
 
-/// Cooperative cancellation signal shared across an in-flight MCP invocation.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct CancellationToken {
-    cancelled: Arc<AtomicBool>,
-    notify: Arc<Notify>,
-}
-
-impl CancellationToken {
-    pub(crate) fn new() -> Self {
-        Self::default()
+/// Bridges a run-level `Arc<AtomicStopSignal>` stop signal into a [`CancellationToken`]
+/// using the event-driven `until_cancelled` watcher. Dropping the returned guard aborts
+/// the bridge task immediately.
+pub(crate) fn cancellation_token_from_flag(
+    flag: &Arc<crate::providers::AtomicStopSignal>,
+) -> (CancellationToken, CancelBridgeGuard) {
+    let token = CancellationToken::new();
+    if flag.is_stopped() {
+        token.cancel();
+        return (token, CancelBridgeGuard(None));
     }
-
-    pub(crate) fn cancel(&self) {
-        if !self.cancelled.swap(true, Ordering::SeqCst) {
-            self.notify.notify_waiters();
-        }
-    }
-
-    pub(crate) fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::SeqCst)
-    }
-
-    pub(crate) async fn cancelled(&self) {
-        let notified = self.notify.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        if self.is_cancelled() {
-            return;
-        }
-        notified.await;
-    }
-
-    /// Bridges a run-level `Arc<AtomicStopSignal>` stop signal into a [`CancellationToken`]
-    /// using the event-driven `until_cancelled` watcher. Dropping the returned guard aborts
-    /// the bridge task immediately.
-    pub(crate) fn from_cancel_flag(
-        flag: &Arc<crate::providers::AtomicStopSignal>,
-    ) -> (Self, CancelBridgeGuard) {
-        let token = Self::new();
-        if flag.is_stopped() {
-            token.cancel();
-            return (token, CancelBridgeGuard(None));
-        }
-        let flag_c = Arc::clone(flag);
-        let tok_c = token.clone();
-        let handle = crate::task_spawn::spawn_erased(async move {
-            crate::providers::until_cancelled(&flag_c).await;
-            tok_c.cancel();
-        })
-        .abort_handle();
-        (token, CancelBridgeGuard(Some(handle)))
-    }
+    let flag_c = Arc::clone(flag);
+    let tok_c = token.clone();
+    let handle = crate::task_spawn::spawn_erased(async move {
+        crate::providers::until_cancelled(&flag_c).await;
+        tok_c.cancel();
+    })
+    .abort_handle();
+    (token, CancelBridgeGuard(Some(handle)))
 }
 
 /// Aborts a background task handle when dropped.

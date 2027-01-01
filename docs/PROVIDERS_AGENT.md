@@ -4,7 +4,7 @@ Bistre speaks directly to AI providers and local tools from `crates/bistre-core`
 
 ## Provider Wire Dialects
 
-`ProviderDialect` supports four native HTTP/SSE wire protocols over the OS-native transport stack in `crates/bistre-core/src/platform/http_clients/`:
+`ProviderDialect` supports four native HTTP/SSE wire protocols over the OS-native transport stack in `crates/bistre-platform/src/http_clients/`:
 
 1. OpenAI Responses (`openai`): `/v1/responses` streaming SSE, reasoning summaries, server-side compaction, image/audio/video generation, and built-in web search.
 2. OpenAI Chat Completions (`openai_compatible`): `/v1/chat/completions` for OpenRouter and custom compatible gateways, with streaming tool calls and reasoning delta extraction.

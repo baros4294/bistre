@@ -1,7 +1,7 @@
 //! Unit tests for `error_policy` (split out to keep `error_policy.rs` <= 1,000 lines).
 
 use super::*;
-use crate::http_types::{HeaderValue, Method};
+use bistre_platform::http_types::{HeaderValue, Method};
 use serde_json::json;
 use std::time::UNIX_EPOCH;
 
@@ -574,7 +574,7 @@ fn user_visible_heal_codes_match_flutter_composer_notice() -> std::io::Result<()
 #[test]
 fn files_api_header_heal_toggle_max_tokens_direction_never() {
     use crate::capability_cache::CachedCapability;
-    use crate::http_types::{HeaderMap, HeaderValue};
+    use bistre_platform::http_types::{HeaderMap, HeaderValue};
 
     let mut headers = HeaderMap::new();
     headers.insert(

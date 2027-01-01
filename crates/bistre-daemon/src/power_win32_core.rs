@@ -2,7 +2,7 @@
 
 use std::sync::{Mutex, mpsc};
 
-use bistre_core::power::{PowerGuardBackend, PowerLeasePolicy};
+use bistre_platform::power::{PowerGuardBackend, PowerLeasePolicy};
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, SystemPowerEvent, lock_or_recover,
 };

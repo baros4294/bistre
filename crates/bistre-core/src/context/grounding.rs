@@ -51,7 +51,7 @@ pub(crate) fn parse_grounding_source(
     let normalized_url = if is_canonical_simple_http_url(url) {
         url.to_owned()
     } else {
-        let Ok(parsed) = crate::url_parse::Url::parse(url) else {
+        let Ok(parsed) = bistre_protocol::url_parse::Url::parse(url) else {
             return None;
         };
         if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
@@ -266,7 +266,7 @@ pub(crate) fn bind_sources_to_reply_lines(sources: &mut [GroundingSource], reply
         if src.cited_text.is_some() {
             continue;
         }
-        let host = crate::url_parse::Url::parse(&src.url).map_or_else(
+        let host = bistre_protocol::url_parse::Url::parse(&src.url).map_or_else(
             |_| String::new(),
             |u| u.host_str().map_or_default(str::to_ascii_lowercase),
         );

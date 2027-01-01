@@ -9,7 +9,7 @@ use bistre_protocol::{ProviderDialect, StoredAttachment};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
+use bistre_platform::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use uuid::Uuid;
 
 use crate::attachments::{GEMINI_POLL_MAX_WAIT, MAX_ATTACHMENT_BYTES, read_attachment_bytes};
@@ -214,7 +214,7 @@ pub(crate) async fn build_provider_files_multipart_upload(
 }
 
 pub(crate) async fn post_multipart_json<T: DeserializeOwned>(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     url: &str,
     headers: HeaderMap,
     body: Vec<u8>,
@@ -244,7 +244,7 @@ pub(crate) async fn post_multipart_json<T: DeserializeOwned>(
     };
     let read_res = match tokio::time::timeout(
         FILES_API_REQUEST_TIMEOUT,
-        crate::http_clients::read_body_capped(
+        bistre_platform::http_clients::read_body_capped(
             resp,
             4 * 1024 * 1024,
             crate::tool_spill::err_provider("files_api_read"),
@@ -268,7 +268,7 @@ pub(crate) async fn post_multipart_json<T: DeserializeOwned>(
 }
 
 pub(crate) async fn poll_gemini_file_active(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     clean_base: &str,
     api_key: &str,
     file_name: &str,
@@ -296,7 +296,7 @@ pub(crate) async fn poll_gemini_file_active(
         }
         let Ok(Ok(bytes)) = tokio::time::timeout(
             FILES_API_POLL_TIMEOUT,
-            crate::http_clients::read_body_capped(
+            bistre_platform::http_clients::read_body_capped(
                 resp,
                 1024 * 1024,
                 crate::tool_spill::err_provider("files_api_read"),

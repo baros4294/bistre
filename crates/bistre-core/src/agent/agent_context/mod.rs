@@ -66,7 +66,7 @@ pub(crate) fn load_workspace_roots(storage: &StorageHandle) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
     let mut push_unique = |raw: &str| {
         let clean = raw.trim();
-        if clean.is_empty() || crate::net::is_windows_unc_path(clean) {
+        if clean.is_empty() || bistre_platform::net::is_windows_unc_path(clean) {
             return;
         }
         let pb = PathBuf::from(clean);
@@ -224,7 +224,7 @@ fn append_harness_prompt(mode: ThreadMode, roots: &[PathBuf], prompt: &mut Strin
     let harness = crate::harness_prompt::build_harness_prompt(
         mode,
         roots,
-        crate::process_util::preferred_shell(),
+        bistre_platform::process_util::preferred_shell(),
     );
     append_prompt_section(prompt, &harness);
 }

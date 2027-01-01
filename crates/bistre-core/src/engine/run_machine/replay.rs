@@ -13,9 +13,9 @@ use bistre_protocol::{BistreResult, ProviderProfile};
 
 use crate::engine::engine_runs::PreparedStep;
 use crate::engine::run_machine::wire_replay::{ToolExecutionTransport, WireReplayDriver};
-use crate::power::NoopPowerGuardBackend;
 use crate::wire_stream::StreamOutcome;
 use crate::{BoxFuture, InProcessEngine};
+use bistre_platform::power::NoopPowerGuardBackend;
 
 /// Injectable provider streaming seam consumed by both `DurableRun` and subagent `Helper`.
 pub trait ProviderStreamTransport: Send + Sync {

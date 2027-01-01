@@ -4,8 +4,8 @@
 use bistre_protocol::ThinDeserialize;
 use std::time::Duration;
 
-use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use base64::Engine as _;
+use bistre_platform::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile, StoredAttachment,
     UsageMetrics,
@@ -169,11 +169,11 @@ struct GeminiSttUsageMetadata {
 }
 
 async fn read_stt_json_response<Resp: DeserializeOwned>(
-    resp: crate::http_clients::HttpResponse,
+    resp: bistre_platform::http_clients::HttpResponse,
 ) -> BistreResult<Resp> {
     let raw = tokio::time::timeout(
         STT_BODY_READ_TIMEOUT,
-        crate::http_clients::read_body_capped(
+        bistre_platform::http_clients::read_body_capped(
             resp,
             MAX_STT_RESPONSE_BYTES,
             fail(DiagnosticKey::ProviderStreamInterrupted, "stt_read"),
@@ -189,7 +189,7 @@ async fn read_stt_json_response<Resp: DeserializeOwned>(
 }
 
 async fn send_stt_with_rotation_and_retry<Resp: DeserializeOwned>(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     keys: &KeyRing,
     cfg: &MediaHttpConfig,
     payload: SttPayload<'_>,
@@ -292,7 +292,7 @@ fn extract_gemini_stt_text(resp: &GeminiSttResponse) -> Option<String> {
 /// Transcribes audio via an `OpenAI`-compatible `/audio/transcriptions` endpoint using the
 /// resolved `model`, `KeyRing` rotation, `ProviderAdvancedPrefs`, custom headers, and timeouts.
 pub(super) async fn transcribe_openai_audio(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,
@@ -359,7 +359,7 @@ pub(super) async fn transcribe_openai_audio(
 }
 
 async fn send_gemini_stt(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     cfg: &MediaHttpConfig,
@@ -406,7 +406,7 @@ async fn send_gemini_stt(
 
 /// Transcribes audio via Google Gemini `:generateContent` with `KeyRing` rotation and timeouts.
 pub(super) async fn transcribe_gemini_audio(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,
@@ -480,7 +480,7 @@ fn reserve_voice_spend(
         bistre_protocol::MoneyMicros,
     )>,
 > {
-    if crate::net::is_loopback_url(&profile.base_url) {
+    if bistre_platform::net::is_loopback_url(&profile.base_url) {
         return Ok(None);
     }
     let settings = super::stt_billing::load_wallet_settings(storage)?;

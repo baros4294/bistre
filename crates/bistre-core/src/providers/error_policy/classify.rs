@@ -164,7 +164,7 @@ pub(crate) fn failure_error(
 ) -> BistreError {
     let clean_reason = reason
         .filter(|r| !r.is_empty())
-        .map(|r| crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(r)))
+        .map(|r| crate::finish::sanitize_reason(&bistre_platform::diag_log::redact_secrets(r)))
         .filter(|r| !r.is_empty());
     let meta = bistre_protocol::HttpRetryMeta {
         status,

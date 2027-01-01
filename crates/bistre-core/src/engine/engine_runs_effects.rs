@@ -143,7 +143,7 @@ impl DurableRun<'_> {
             !self.is_local && self.any_cost_known,
             self.run_started.elapsed().as_secs(),
         );
-        crate::diag_log::record("debug", "turn_meter", &meter);
+        bistre_platform::diag_log::record("debug", "turn_meter", &meter);
     }
 
     async fn finish_tool_batch_persistence(

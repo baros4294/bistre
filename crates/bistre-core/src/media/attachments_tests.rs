@@ -10,7 +10,7 @@ fn extracts_docx_xlsx_text_without_mcp() -> Result<(), Box<dyn std::error::Error
     let mut docx_buf = Vec::new();
     {
         let mut zw =
-            crate::platform::mini_zip::MiniZipWriter::new(std::io::Cursor::new(&mut docx_buf));
+            bistre_platform::mini_zip::MiniZipWriter::new(std::io::Cursor::new(&mut docx_buf));
         zw.start_file("word/document.xml", true)?;
         zw.write_all(
             br"<w:document><w:body><w:p><w:r><w:t>Hello &amp; welcome</w:t></w:r></w:p><w:p><w:r><w:t>Second line</w:t></w:r></w:p></w:body></w:document>",
@@ -24,7 +24,7 @@ fn extracts_docx_xlsx_text_without_mcp() -> Result<(), Box<dyn std::error::Error
     let mut xlsx_buf = Vec::new();
     {
         let mut zw =
-            crate::platform::mini_zip::MiniZipWriter::new(std::io::Cursor::new(&mut xlsx_buf));
+            bistre_platform::mini_zip::MiniZipWriter::new(std::io::Cursor::new(&mut xlsx_buf));
         zw.start_file("xl/sharedStrings.xml", true)?;
         zw.write_all(br"<sst><si><t>Quarter</t></si><si><t>Revenue</t></si></sst>")?;
         zw.start_file("xl/worksheets/sheet1.xml", true)?;
@@ -774,7 +774,7 @@ fn office_text_rejects_corrupt_zip_oversized_part() -> Result<(), Box<dyn std::e
     let huge_xml = format!("<w:p>{}</w:p>", "A".repeat(2 * 1024 * 1024 + 128));
     let mut buf = Vec::new();
     {
-        let mut zw = crate::platform::mini_zip::MiniZipWriter::new(std::io::Cursor::new(&mut buf));
+        let mut zw = bistre_platform::mini_zip::MiniZipWriter::new(std::io::Cursor::new(&mut buf));
         zw.start_file("word/document.xml", true)?;
         zw.write_all(huge_xml.as_bytes())?;
         zw.finish()?;

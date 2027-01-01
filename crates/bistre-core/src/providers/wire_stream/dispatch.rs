@@ -198,7 +198,7 @@ impl StreamState {
                     Ok(s) => s,
                     Err(_) => Cow::Borrowed(payload),
                 };
-                let redacted = crate::diag_log::redact_secrets(&raw);
+                let redacted = bistre_platform::diag_log::redact_secrets(&raw);
                 let clean = crate::finish::sanitize_reason(&redacted);
                 self.out.error_reason = (!clean.is_empty()).then_some(clean);
                 self.terminal.mark_soft();
@@ -222,7 +222,11 @@ impl StreamState {
             if matches!(finish, FinishKind::Error { .. }) {
                 self.out.error_reason = decoded
                     .error_message
-                    .map(|r| crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(&r)))
+                    .map(|r| {
+                        crate::finish::sanitize_reason(&bistre_platform::diag_log::redact_secrets(
+                            &r,
+                        ))
+                    })
                     .filter(|r| !r.is_empty());
                 self.terminal.mark_soft();
             }

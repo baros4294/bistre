@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use bistre_core::daemon_rpc::to_payload;
-use bistre_core::desktop_helpers;
+use bistre_platform::desktop_helpers;
 use bistre_runtime::errors::err_invalid;
 
 fn de_opt_cow_str<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Cow<'de, str>, D::Error> {

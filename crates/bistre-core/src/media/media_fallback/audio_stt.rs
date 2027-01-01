@@ -35,7 +35,7 @@ pub(crate) struct PreparedStt {
 #[derive(Clone, Copy)]
 pub(super) struct SttRunner<'a> {
     pub(super) storage: &'a Arc<StorageHandle>,
-    pub(super) client: &'a crate::http_clients::HttpClient,
+    pub(super) client: &'a bistre_platform::http_clients::HttpClient,
     pub(super) stt: Option<&'a PreparedStt>,
     pub(super) policy: FallbackPolicy,
     pub(super) stt_sem: &'a Semaphore,
@@ -102,7 +102,7 @@ pub(super) fn trim_and_cap_utf8_bytes(raw: &str, max_bytes: usize) -> String {
 }
 
 async fn call_stt_trimmed(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     stt: &PreparedStt,
     att: &StoredAttachment,
     bytes: &[u8],
@@ -128,7 +128,7 @@ async fn call_stt_trimmed(
 
 async fn reserve_and_transcribe(
     storage: &Arc<StorageHandle>,
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     stt: &PreparedStt,
     catalog_rates: Option<ModelRates>,
     att: &StoredAttachment,
@@ -215,7 +215,7 @@ pub(super) async fn transcribe_audio_cached(
 /// Transcribes an already-prepared ephemeral WAV clip whose provider config and Wallet Shield
 /// reservation were loaded in a single blocking hop.
 pub(crate) async fn transcribe_prepared_ephemeral_wav(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     stt: &PreparedStt,
     reservation: SttReservation,
     wav_bytes: &[u8],
@@ -267,7 +267,7 @@ pub(crate) async fn transcribe_local_ephemeral_wav(
 #[cfg(test)]
 pub(crate) async fn transcribe_ephemeral_wav(
     storage: &Arc<StorageHandle>,
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,

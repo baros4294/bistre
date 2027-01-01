@@ -288,7 +288,7 @@ async fn gzip_decompression_bomb_tool_count_cap_fail_closed() -> TestResult {
     let resp = transport
         .open_json_response(&url, headers, Some(&json!({})), Duration::from_secs(5))
         .await?;
-    let bomb_err = crate::ssrf::read_capped_mode(resp, &url, 4096, true)
+    let bomb_err = bistre_platform::ssrf::read_capped_mode(resp, &url, 4096, true)
         .await
         .err()
         .ok_or("gzip bomb must fail closed")?;
@@ -327,8 +327,10 @@ async fn remote_url_rejects_loopback_token_rotation_evicts_sessions() -> TestRes
 
     let mock = MockServer::start(vec![Scripted::status(204)]).await?;
     let dir = tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let cfg = http_cfg("rot-srv", mock.base());
     engine
         .set_kv_meta(
@@ -368,8 +370,10 @@ async fn remote_url_rejects_loopback_token_rotation_evicts_sessions() -> TestRes
 async fn kv_write_seals_stdio_env_settings_export_scrubs_cli_secrets() -> TestResult {
     let _exclusive = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.write().await;
     let dir = tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let srv = McpServerConfig {
         id: "srv-scrub".to_owned(),
         name: "Scrub".to_owned(),

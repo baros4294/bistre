@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use bistre_protocol::ThreadMode;
 
-use crate::process_util::ShellKind;
+use bistre_platform::process_util::ShellKind;
 
 /// Builds the concise built-in harness prompt injected when workspace tools are active.
 #[must_use]
@@ -56,8 +56,8 @@ mod tests {
 
     use super::build_harness_prompt;
     use crate::agent_context::append_agent_prompt_context;
-    use crate::process_util::ShellKind;
     use crate::test_support::prompt_rule_breaks;
+    use bistre_platform::process_util::ShellKind;
 
     #[test]
     fn harness_prompt_is_purely_descriptive_under_token_budget() {

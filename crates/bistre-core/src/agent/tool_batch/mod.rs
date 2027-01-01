@@ -223,7 +223,7 @@ pub(crate) async fn execute_tool_batch_from_parent(
     )
     .await;
     if let Some(meter) = meter_footer.filter(|m| !m.is_empty()) {
-        crate::diag_log::record("debug", "turn_meter", meter);
+        bistre_platform::diag_log::record("debug", "turn_meter", meter);
     }
 
     let ctx = BatchContext {

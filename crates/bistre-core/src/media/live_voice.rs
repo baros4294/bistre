@@ -25,7 +25,7 @@ use super::live_voice_codec::{
 #[cfg(test)]
 pub(crate) use super::live_voice_codec::{LiveStreamState, STREAM_CHUNK_PCM_BYTES};
 pub(crate) use super::live_voice_transport::LiveFrameTransport;
-#[cfg(any(windows, test))]
+#[cfg(test)]
 pub(crate) use super::live_voice_transport::TransportFut;
 use super::live_voice_transport::connect_transport;
 use super::live_voice_ws::WsReaderMsg;

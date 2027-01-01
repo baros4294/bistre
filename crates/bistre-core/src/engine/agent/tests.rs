@@ -12,8 +12,10 @@ async fn discover_load_skill_body_confines_thread_roots() -> Result<(), Box<dyn 
     let ws1 = tempfile::tempdir()?;
     let ws2 = tempfile::tempdir()?;
     let outside = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
 
     let app_skill_dir = data.path().join("skills").join("app-notes");
     std::fs::create_dir_all(&app_skill_dir)?;
@@ -85,8 +87,10 @@ async fn discover_load_skill_body_confines_thread_roots() -> Result<(), Box<dyn 
 #[tokio::test]
 async fn spawn_stream_rolls_back_setup_error() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let provider = engine
         .create_provider(
             "Mock".to_owned(),
@@ -193,8 +197,10 @@ fn has_run_finished_event(
 #[tokio::test]
 async fn active_run_guard_unregisters_on_drop() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let mut events_rx = engine.subscribe_events();
     let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-drop", "node-drop")?;
     let mut done_rx = engine
@@ -233,8 +239,10 @@ async fn active_run_guard_unregisters_on_drop() -> Result<(), Box<dyn std::error
 #[tokio::test]
 async fn active_run_guard_finish_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let mut events_rx = engine.subscribe_events();
     let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-finish", "node-fin")?;
     crate::run_machine::transitions::transition_agent_run(
@@ -277,8 +285,10 @@ async fn active_run_guard_finish_cleans_up() -> Result<(), Box<dyn std::error::E
 async fn active_run_guard_finish_reconciles_running_error_to_failed()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let mut events_rx = engine.subscribe_events();
     let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-err", "node-err")?;
 
@@ -345,8 +355,10 @@ async fn active_run_guard_finish_reconciles_running_error_to_failed()
 async fn active_run_guard_finish_preserves_terminal_parked_statuses()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let statuses = [
         bistre_protocol::RunStatus::Completed,
         bistre_protocol::RunStatus::Incomplete,
@@ -387,8 +399,10 @@ async fn active_run_guard_finish_preserves_terminal_parked_statuses()
 #[tokio::test]
 async fn active_run_guard_panic_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let mut events_rx = engine.subscribe_events();
     let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-panic", "node-panic")?;
     let mut done_rx = engine
@@ -428,8 +442,10 @@ async fn active_run_guard_panic_cleans_up() -> Result<(), Box<dyn std::error::Er
 #[tokio::test]
 async fn active_run_guard_abort_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let mut events_rx = engine.subscribe_events();
     let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-abort", "node-abort")?;
     let mut done_rx = engine
@@ -473,8 +489,10 @@ async fn active_run_guard_abort_cleans_up() -> Result<(), Box<dyn std::error::Er
 #[tokio::test]
 async fn active_run_guard_preserves_newer_run() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let (thread_id, _run1_id, guard1) = setup_guard_test_run(&engine, "guard-race", "node-old")?;
     let mut done1_rx = engine
         .run_registry
@@ -564,8 +582,10 @@ impl SqliteWriteBarrier {
 async fn teardown_sqlite_write_barrier_blocks_overlapping_workers()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let mut events_rx = engine.subscribe_events();
     let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "barrier-race", "node-barrier")?;
     let done_rx = engine
@@ -618,8 +638,10 @@ async fn teardown_sqlite_write_barrier_blocks_overlapping_workers()
 #[tokio::test]
 async fn abort_preserves_resumable_parked_statuses() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let parked_statuses = [
         bistre_protocol::RunStatus::SleepPaused,
         bistre_protocol::RunStatus::WaitingApproval,
@@ -669,8 +691,10 @@ async fn abort_preserves_resumable_parked_statuses() -> Result<(), Box<dyn std::
 #[tokio::test]
 async fn cancel_flag_drop_records_cancelled() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let mut events_rx = engine.subscribe_events();
     let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-cancel", "node-cancel")?;
     let mut done_rx = engine
@@ -703,8 +727,10 @@ async fn cancel_flag_drop_records_cancelled() -> Result<(), Box<dyn std::error::
 async fn abnormal_drop_runs_off_tokio_worker_signals_after_commit()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let mut events_rx = engine.subscribe_events();
     let (thread_id, run_id, guard) =
         setup_guard_test_run(&engine, "guard-offload", "node-offload")?;
@@ -778,8 +804,10 @@ fn stop_signal_precedence_user_cancel_is_monotonic() {
 async fn late_worker_drop_after_suspend_preserves_sleep_paused()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let mut events_rx = engine.subscribe_events();
     let (thread_id, run_id, guard) =
         setup_guard_test_run(&engine, "guard-late-suspend", "node-late-suspend")?;
@@ -825,8 +853,10 @@ async fn late_worker_drop_after_suspend_preserves_sleep_paused()
 async fn user_cancel_during_suspend_overrides_sleep_paused()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let mut events_rx = engine.subscribe_events();
     let (thread_id, run_id, guard) =
         setup_guard_test_run(&engine, "guard-suspend-cancel", "node-suspend-cancel")?;
@@ -873,8 +903,10 @@ async fn user_cancel_during_suspend_overrides_sleep_paused()
 async fn suspend_preserves_active_backoff_wait_cooldown() -> Result<(), Box<dyn std::error::Error>>
 {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let (thread_id, run_id, guard) =
         setup_guard_test_run(&engine, "guard-backoff-suspend", "node-backoff-suspend")?;
     let now_ms = i64::try_from(
@@ -925,8 +957,10 @@ async fn suspend_preserves_active_backoff_wait_cooldown() -> Result<(), Box<dyn 
 async fn run_finished_event_observes_cleaned_runtime_state()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
 
     for via_drop in [false, true] {
         let mut events_rx = engine.subscribe_events();
@@ -985,8 +1019,10 @@ async fn run_finished_event_observes_cleaned_runtime_state()
 async fn displaced_run_teardown_preserves_subsequent_unpriced_allowance()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let (thread_id, _run1_id, guard1) = setup_guard_test_run(&engine, "unpriced-race", "node-1")?;
     assert!(
         !guard1
@@ -1176,8 +1212,10 @@ fn agent_production_submodules_stay_within_sloc_budget() -> Result<(), Box<dyn s
 async fn stop_previous_run_cancels_parked_runs_fails_unfinished_intents()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let now_ms = 1_700_000_000_000_i64;
     let statuses = [
         bistre_protocol::RunStatus::SleepPaused,
@@ -1278,8 +1316,10 @@ async fn stop_previous_run_cancels_parked_runs_fails_unfinished_intents()
 async fn network_restored_skips_live_worker_threads_backoff_sleep_paused()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let now_ms = 1_700_000_000_000_i64;
     let (backoff_thread, backoff_run_id, _backoff_guard) =
         setup_guard_test_run(&engine, "live-backoff", "node-backoff")?;
@@ -1367,8 +1407,10 @@ async fn network_restored_skips_live_worker_threads_backoff_sleep_paused()
 async fn memory_rpc_boundaries_reject_invalid_scope_strings()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
 
     for invalid in ["", "  ", "project", "team", "Global"] {
         let list_err = engine
@@ -1434,8 +1476,10 @@ async fn memory_rpc_boundaries_reject_invalid_scope_strings()
 async fn cancel_active_run_racing_teardown_never_leaves_waiting()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
 
     for idx in 0..16 {
         let (thread_id, run_id, guard) =
@@ -1483,8 +1527,10 @@ async fn cancel_active_run_racing_teardown_never_leaves_waiting()
 async fn cancel_parked_runs_cancels_waiting_approval_fails_pending()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let thread = engine.storage.create_thread(
         None,
         "parked-approval",
@@ -1572,8 +1618,10 @@ async fn setup_resume_race_thread(
 async fn delayed_auto_resume_does_not_revive_cancelled_run()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let (thread, user_node_id) = setup_resume_race_thread(&engine, "resume-cancelled").await?;
     let cancelled_run = engine
         .storage
@@ -1611,8 +1659,10 @@ async fn delayed_auto_resume_does_not_revive_cancelled_run()
 async fn delayed_auto_resume_does_not_displace_live_user_turn()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        data.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let (thread, user_node_id) = setup_resume_race_thread(&engine, "resume-live-turn").await?;
     let stale_run = engine
         .storage

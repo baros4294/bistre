@@ -9,7 +9,7 @@ use bistre_crypto::LocalSecretVault;
 use bistre_protocol::BistreResult;
 use serde::Serialize;
 
-use crate::http_types::{HeaderMap, StatusCode};
+use bistre_platform::http_types::{HeaderMap, StatusCode};
 
 use super::client::{
     MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, MCP_PROTOCOL_2025, MCP_PROTOCOL_2026,
@@ -286,7 +286,7 @@ impl<'a> McpSession<'a> {
     }
 
     pub(super) async fn decode_json_response(
-        resp: crate::http_clients::HttpResponse,
+        resp: bistre_platform::http_clients::HttpResponse,
         req_id: Option<u64>,
         max_bytes: usize,
         timeout: Duration,
@@ -305,7 +305,7 @@ impl<'a> McpSession<'a> {
 
     async fn decode_success_response(
         &self,
-        resp: crate::http_clients::HttpResponse,
+        resp: bistre_platform::http_clients::HttpResponse,
         req_id: Option<u64>,
         method: &str,
         tool_name: Option<&str>,

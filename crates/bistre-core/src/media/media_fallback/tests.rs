@@ -131,7 +131,7 @@ async fn transcribe_ephemeral_wav_rejects_empty_model_empty_or()
     let storage = Arc::new(bistre_storage::StorageHandle::open(
         dir.path().join("stt.db"),
     )?);
-    let client = crate::http_clients::loopback_client(
+    let client = bistre_platform::http_clients::loopback_client(
         std::time::Duration::from_secs(1),
         std::time::Duration::from_secs(2),
     )?;

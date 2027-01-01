@@ -37,7 +37,7 @@ impl PrefetchTestEnv {
         bistre_protocol::atomic_write_bytes(&ws.join("a.txt"), b"alpha\n")?;
         bistre_protocol::atomic_write_bytes(&ws.join("b.txt"), b"beta\n")?;
 
-        let client = crate::http_clients::provider_client()?;
+        let client = bistre_platform::http_clients::provider_client()?;
         let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
         let thread = engine.storage.create_thread(
             None,
@@ -121,7 +121,7 @@ impl PrefetchTestEnv {
 #[tokio::test]
 async fn non_idempotent_web_tools_are_excluded_from_speculative_prefetch() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let client = crate::http_clients::provider_client()?;
+    let client = bistre_platform::http_clients::provider_client()?;
     let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
     let wake = Arc::new(tokio::sync::Notify::new());
     let services = engine.stream_services(&wake)?;

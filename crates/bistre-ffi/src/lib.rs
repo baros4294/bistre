@@ -208,7 +208,7 @@ pub unsafe extern "system" fn JNI_OnLoad(
     _reserved: *mut core::ffi::c_void,
 ) -> jni_sys::jint {
     let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        bistre_core::register_android_jvm(vm_ptr)
+        bistre_platform::http_clients::register_android_jvm(vm_ptr)
     }));
     if let Ok(true) = ok {
         jni_sys::JNI_VERSION_1_6
@@ -232,7 +232,7 @@ pub extern "system" fn Java_dev_bistre_bistre_1app_MainActivity_nativeRegisterCl
     class_loader: jni_sys::jobject,
 ) -> jni_sys::jboolean {
     if let Ok(registered) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        bistre_core::register_android_class_loader(env, class_loader)
+        bistre_platform::http_clients::register_android_class_loader(env, class_loader)
     })) {
         registered
     } else {
@@ -304,7 +304,7 @@ pub extern "system" fn Java_dev_bistre_bistre_1app_SafWorkspaceMirror_nativeIsFo
     path: jni_sys::jstring,
 ) -> jni_sys::jboolean {
     if let Ok(forbidden) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let Some(raw) = bistre_core::android_jstring_to_string(env, path) else {
+        let Some(raw) = bistre_platform::http_clients::android_jstring_to_string(env, path) else {
             return true;
         };
         android_hooks::is_forbidden_secret_path_ffi(&raw)

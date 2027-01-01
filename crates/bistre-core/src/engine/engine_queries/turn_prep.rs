@@ -92,7 +92,7 @@ fn enforce_wallet_shield(
     settings: &AppSettings,
     provider: &ProviderProfile,
 ) -> BistreResult<()> {
-    if crate::net::is_loopback_url(&provider.base_url) {
+    if bistre_platform::net::is_loopback_url(&provider.base_url) {
         return Ok(());
     }
     if let Some(ceiling) = settings.wallet_daily_ceiling_micros
@@ -123,8 +123,8 @@ impl InProcessEngine {
 
     /// Lazily builds the credential-free OTA HTTP client on first use and evicts across OS wakes.
     #[cfg(feature = "desktop-host")]
-    pub(crate) fn ota_http_client(&self) -> BistreResult<http_clients::HttpClient> {
-        self.ota_http.get()
+    pub(crate) fn ota_http_client(&self) -> BistreResult<crate::ota::CoreOtaHttp> {
+        self.ota_http.get().map(crate::ota::CoreOtaHttp)
     }
 
     /// Lazily initializes the SSRF-hardened public web transport on first use.

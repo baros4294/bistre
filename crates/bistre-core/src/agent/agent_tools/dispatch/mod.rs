@@ -130,7 +130,8 @@ async fn dispatch_progress_local(
             .await
         }
         _ => {
-            let (cancel, _guard) = CancellationToken::from_cancel_flag(helper.cancel_flag);
+            let (cancel, _guard) =
+                crate::mcp::mcp_cancel::cancellation_token_from_flag(helper.cancel_flag);
             dispatch_verified_single_tool(
                 storage, services, catalog, verified, thread_id, run_id, node_id, &call.name, args,
                 None, &cancel,

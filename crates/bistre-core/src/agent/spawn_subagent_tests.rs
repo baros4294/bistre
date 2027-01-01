@@ -65,7 +65,7 @@ impl SubagentFixture {
 
         let (engine, base_url) = if let Some(host) = paid_host {
             let addr: std::net::SocketAddr = server.base().trim_start_matches("http://").parse()?;
-            let http = crate::http_clients::provider_client_resolving(host, addr)?;
+            let http = bistre_platform::http_clients::provider_client_resolving(host, addr)?;
             let engine = crate::InProcessEngine::open_for_test(dir.path(), http)?;
             (engine, format!("http://{host}:{}/v1", addr.port()))
         } else {

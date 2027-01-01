@@ -367,7 +367,7 @@ pub(crate) async fn execute_durable_stream_loop(
         system_prompt,
         gen_params,
         stateless_default,
-        is_local: crate::net::is_loopback_url(&provider.base_url),
+        is_local: bistre_platform::net::is_loopback_url(&provider.base_url),
         scope,
         media_out,
         reads: model_rates.as_ref().and_then(|r| r.input_modalities),

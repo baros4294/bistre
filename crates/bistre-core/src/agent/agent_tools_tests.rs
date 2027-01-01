@@ -108,8 +108,10 @@ async fn mcp_call_dispatches_deferred_tool_without_mutating_canonical()
     ])
     .await?;
     let dir = tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let srv = test_http_mcp("srv-defer", "Deferred", format!("{}/mcp", mock.base()));
     engine
         .set_kv_meta(
@@ -387,8 +389,10 @@ async fn end_to_end_agentic_tool_loop_reads_file_handles_approval_deny()
         }
     });
 
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     engine
         .set_kv_meta(
             "agent.workspace_root".to_owned(),
@@ -598,8 +602,10 @@ fn mcp_three_tier_permission_precedence_zero_token_breakdown()
 async fn deferred_mcp_call_enforces_three_tier_permissions_invalidates()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let srv = test_http_mcp("srv-defer", "Deferred", "http://127.0.0.1:9999".to_owned());
     engine
         .set_kv_meta(
@@ -886,7 +892,7 @@ async fn speculative_edit_dispatch_enforces_verified_workspace_roots()
     std::fs::create_dir_all(&ws_unverified)?;
     bistre_protocol::atomic_write_bytes(&ws_unverified.join("secret.txt"), b"original\n")?;
 
-    let client = crate::http_clients::provider_client()?;
+    let client = bistre_platform::http_clients::provider_client()?;
     let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
     let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
 
@@ -1016,8 +1022,10 @@ fn dispatch_single_tool_offloads_storage_skill_handlers() -> Result<(), Box<dyn 
     let dir = tempdir()?;
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let thread = engine
         .storage
         .create_thread(None, "Offload", ThreadMode::Act, None, None)?;
@@ -1097,8 +1105,10 @@ fn dispatch_with_progress_android_shell_offload_sqlite_io() -> Result<(), Box<dy
     use crate::tests::off_worker_rpc_tests::assert_runs_on_blocking_pool;
 
     let dir = tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let thread = engine
         .storage
         .create_thread(None, "Progress", ThreadMode::Act, None, None)?;
@@ -1262,8 +1272,10 @@ async fn dispatch_progress_shell_uses_verified_narrowed_root_fails()
     let parent_ws = dir.path().join("parent_ws");
     let child_ws = parent_ws.join("child_ws");
     std::fs::create_dir_all(&child_ws)?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let thread = engine
         .storage
         .create_thread(None, "ShellRoot", ThreadMode::Act, None, None)?;
@@ -1316,12 +1328,11 @@ async fn dispatch_progress_shell_uses_verified_narrowed_root_fails()
         run_stepper: None,
     };
     let (events_tx, _) = tokio::sync::broadcast::channel(16);
-    let cwd_cmd = match crate::process_util::preferred_shell() {
-        crate::process_util::ShellKind::Pwsh | crate::process_util::ShellKind::PowerShell => {
-            "(Get-Location).Path"
-        }
-        crate::process_util::ShellKind::Cmd => "cd",
-        crate::process_util::ShellKind::Sh => "pwd",
+    let cwd_cmd = match bistre_platform::process_util::preferred_shell() {
+        bistre_platform::process_util::ShellKind::Pwsh
+        | bistre_platform::process_util::ShellKind::PowerShell => "(Get-Location).Path",
+        bistre_platform::process_util::ShellKind::Cmd => "cd",
+        bistre_platform::process_util::ShellKind::Sh => "pwd",
     };
     let args = json!({"command": cwd_cmd});
     let call = crate::replay_policy::StoredToolCall {
@@ -1386,8 +1397,10 @@ async fn dispatch_android_shell_uses_verified_narrowed_root_fails()
     let parent_ws = dir.path().join("parent_android");
     let child_ws = parent_ws.join("child_android");
     std::fs::create_dir_all(&child_ws)?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let mut settings = engine.storage.load_settings()?;
     settings.termux_bridge_enabled = true;
     engine.storage.save_settings(settings)?;

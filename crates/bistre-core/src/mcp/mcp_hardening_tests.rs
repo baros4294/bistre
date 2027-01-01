@@ -273,7 +273,7 @@ async fn cancel_aborts_sse_task_poll_promptly() -> TestResult {
     let cfg = http_server("cancel-sse", sse_mock.base());
     let (_dir, vault) = open_vault()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
-    let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
+    let (cancel, _guard) = crate::mcp::mcp_cancel::cancellation_token_from_flag(&cancel_flag);
     let cancel_bg = cancel.clone();
     crate::task_spawn::spawn_erased(async move {
         tokio::time::sleep(Duration::from_millis(40)).await;

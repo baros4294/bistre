@@ -72,7 +72,7 @@ async fn prepare_drain_row(
 pub async fn drain_pending_remote_deletions(
     storage: &Arc<StorageHandle>,
     vault: &Arc<LocalSecretVault>,
-    http: Option<crate::http_clients::HttpClient>,
+    http: Option<bistre_platform::http_clients::HttpClient>,
     now_ms: i64,
 ) -> BistreResult<usize> {
     let due = crate::off_worker::off_worker(storage, move |store| {
@@ -166,7 +166,7 @@ fn load_primary_vault_key(
 pub(crate) fn spawn_startup_drain(
     engine: std::sync::Weak<crate::InProcessEngine>,
     storage: Arc<StorageHandle>,
-    preseeded_http: Option<crate::http_clients::HttpClient>,
+    preseeded_http: Option<bistre_platform::http_clients::HttpClient>,
 ) {
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return;

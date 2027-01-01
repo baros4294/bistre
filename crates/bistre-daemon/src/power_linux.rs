@@ -9,7 +9,7 @@
 //!   delivers `SystemPowerEvent::WillSuspend` / `DidResume` to `PowerCoordinator` (`3B D5-4`).
 
 #[cfg(target_os = "linux")]
-use bistre_core::power::{PowerCoordinator, PowerGuardBackend, PowerLeasePolicy};
+use bistre_platform::power::{PowerCoordinator, PowerGuardBackend, PowerLeasePolicy};
 #[cfg(any(target_os = "linux", test))]
 use bistre_protocol::SystemPowerEvent;
 #[cfg(target_os = "linux")]

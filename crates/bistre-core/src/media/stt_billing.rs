@@ -60,7 +60,7 @@ fn estimate_stt_preflight_for_duration(
     SttPreflightEstimate {
         est_in,
         est_out,
-        is_local: crate::net::is_loopback_url(&provider.base_url),
+        is_local: bistre_platform::net::is_loopback_url(&provider.base_url),
     }
 }
 

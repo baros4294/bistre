@@ -2,7 +2,7 @@
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
-use crate::platform::civil_date::{civil_from_days, days_from_civil};
+use bistre_protocol::civil_date::{civil_from_days, days_from_civil};
 
 /// Pure-Rust timezone evaluator supporting UTC, fixed offsets, and deterministic DST rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

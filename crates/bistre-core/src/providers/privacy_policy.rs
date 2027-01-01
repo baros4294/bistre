@@ -8,11 +8,10 @@ use bistre_storage::StorageHandle;
 use serde_json::{Map, Value};
 
 use crate::agent_tools::WireTool;
-use crate::http_types::{HeaderMap, Method};
 use crate::replay_policy::ReplayContext;
+use bistre_platform::http_types::{HeaderMap, Method};
 
 pub use crate::capability_cache::{CachedCapability, active_capabilities, endpoint_hash};
-pub use crate::diag_log::redact_secrets;
 pub use crate::error_policy::{Http400Heal, apply_next_heal_with_extracted};
 pub use crate::media::voice::{LiveTarget, live_ws_target};
 pub use crate::raw_exchange::{
@@ -21,7 +20,8 @@ pub use crate::raw_exchange::{
     set_capture_enabled as set_raw_exchange_capture_enabled,
 };
 pub use crate::settings_bundle::import_settings_json;
-pub use crate::ssrf::{filter_cross_origin_redirect_headers, is_public_ip};
+pub use bistre_platform::diag_log::redact_secrets;
+pub use bistre_platform::ssrf::{filter_cross_origin_redirect_headers, is_public_ip};
 
 /// Maximum JSON recursion depth when merging user `extra_body_fields` into an outbound request.
 const MAX_EXTRA_BODY_MERGE_DEPTH: usize = 16;
@@ -249,11 +249,13 @@ impl Default for StreamRequestOptions<'_> {
 /// Plain `http://` is permitted strictly for loopback (`127.0.0.1`, `::1`, `localhost`) or when
 /// the explicit per-provider `allow_insecure_http` flag is enabled.
 pub fn require_secure_provider_url(url: &str, allow_insecure_http: bool) -> BistreResult<()> {
-    let parsed = crate::url_parse::Url::parse(url.trim())
+    let parsed = bistre_protocol::url_parse::Url::parse(url.trim())
         .map_err(|_| crate::tool_spill::err_invalid("provider_url"))?;
     match parsed.scheme() {
         "https" => Ok(()),
-        "http" if crate::net::is_loopback_url(parsed.as_str()) || allow_insecure_http => Ok(()),
+        "http" if bistre_platform::net::is_loopback_url(parsed.as_str()) || allow_insecure_http => {
+            Ok(())
+        }
         "http" => Err(crate::tool_spill::err_blocked("provider_https_required")),
         _ => Err(crate::tool_spill::err_invalid("provider_url_scheme")),
     }
@@ -353,7 +355,7 @@ pub(crate) fn finalize_wire_body(
 }
 
 pub(crate) fn is_canonical_openrouter_url(raw: &str) -> bool {
-    crate::url_parse::Url::parse(raw.trim())
+    bistre_protocol::url_parse::Url::parse(raw.trim())
         .is_ok_and(|parsed| bistre_protocol::dialect::is_openrouter_base(parsed.as_str()))
 }
 

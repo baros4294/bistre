@@ -457,9 +457,9 @@ async fn linux_pdeathsig_installs_from_non_main_thread() -> TestResult {
             .enable_all()
             .build()?;
         rt.block_on(async {
-            let mut cmd = bistre_core::process_util::no_window_command("/bin/sh");
+            let mut cmd = bistre_platform::process_util::no_window_command("/bin/sh");
             cmd.args(["-c", "sleep 30"]);
-            bistre_core::process_util::spawn_contained(&mut cmd)
+            bistre_platform::process_util::spawn_contained(&mut cmd)
         })
     });
     let (mut child, _guard) = handle.join().map_err(|_| "spawner thread panicked")??;

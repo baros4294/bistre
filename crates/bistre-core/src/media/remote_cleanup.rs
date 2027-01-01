@@ -24,7 +24,7 @@ pub(crate) type EphemeralUploadTracker = Arc<Mutex<Vec<(ProviderDialect, String)
 
 /// Context for durable ephemeral pre-uploads with `v17` `pending_remote_deletions` tracking.
 pub(crate) struct DurablePreuploadCtx<'a> {
-    pub client: &'a crate::http_clients::HttpClient,
+    pub client: &'a bistre_platform::http_clients::HttpClient,
     pub storage: Option<&'a Arc<StorageHandle>>,
     pub provider_id: &'a str,
     pub dialect: ProviderDialect,
@@ -39,7 +39,7 @@ pub(crate) struct DurablePreuploadCtx<'a> {
 impl<'a> DurablePreuploadCtx<'a> {
     /// Builds a standalone preupload context without SQLite durability (for direct helpers/tests).
     pub(crate) fn standalone(
-        client: &'a crate::http_clients::HttpClient,
+        client: &'a bistre_platform::http_clients::HttpClient,
         dialect: ProviderDialect,
         base: &'a str,
         api_key: &'a str,
@@ -131,7 +131,7 @@ impl fmt::Debug for RemoteDeleteTarget<'_> {
 /// Returns [`DeleteOutcome::Deleted`] on HTTP 2xx or 404; fails closed on non-HTTPS non-loopback
 /// endpoints unless `allow_insecure_http` is set.
 pub async fn attempt_delete_remote_file(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     target: &RemoteDeleteTarget<'_>,
 ) -> DeleteOutcome {
     attempt_delete_remote_file_with_options(client, target, crate::providers::AuthMode::Native, &[])
@@ -141,7 +141,7 @@ pub async fn attempt_delete_remote_file(
 /// Sends one provider `DELETE` request honoring `auth_mode`, validated `custom_headers`, and
 /// [`REMOTE_DELETE_TIMEOUT`].
 pub(crate) async fn attempt_delete_remote_file_with_options(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     target: &RemoteDeleteTarget<'_>,
     auth_mode: crate::providers::AuthMode,
     custom_headers: &[crate::custom_headers::CustomHeader],
@@ -241,7 +241,7 @@ async fn enqueue_ephemeral_file_async(
 
 /// Owned payload for a detached bounded-retry ephemeral file deletion task.
 pub(crate) struct DetachedDeleteTask {
-    pub client: crate::http_clients::HttpClient,
+    pub client: bistre_platform::http_clients::HttpClient,
     pub storage: Option<Arc<StorageHandle>>,
     pub provider_id: String,
     pub dialect: ProviderDialect,
@@ -342,7 +342,7 @@ async fn remove_queued_by_file_async(
 
 /// Context for cleaning up ephemeral uploads at the end of a streaming turn.
 pub(crate) struct EphemeralCleanupCtx<'a> {
-    pub client: &'a crate::http_clients::HttpClient,
+    pub client: &'a bistre_platform::http_clients::HttpClient,
     pub storage: Option<&'a Arc<StorageHandle>>,
     pub provider_id: &'a str,
     pub base_url: &'a str,

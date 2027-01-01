@@ -25,7 +25,7 @@ pub(crate) fn openrouter_media_privacy(
     base_url: &str,
     private_requests: bool,
 ) -> Option<OpenRouterPrivacyProvider> {
-    let is_openrouter = crate::url_parse::Url::parse(base_url.trim())
+    let is_openrouter = bistre_protocol::url_parse::Url::parse(base_url.trim())
         .is_ok_and(|parsed| bistre_protocol::dialect::is_openrouter_base(parsed.as_str()));
     is_openrouter.then_some(OpenRouterPrivacyProvider {
         data_collection: "deny",

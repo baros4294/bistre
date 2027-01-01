@@ -39,6 +39,7 @@ ANDROID_RUST_PREFIXES = (
     "crates/bistre-protocol/",
     "crates/bistre-runtime/",
     "crates/bistre-crypto/",
+    "crates/bistre-platform/",
     "crates/bistre-storage/",
     "crates/bistre-catalog/",
     "crates/bistre-core/",
@@ -61,6 +62,7 @@ WINDOWS_CLIPPY_PREFIXES = (
     "crates/bistre-daemon/",
     "crates/bistre-ipc-client/",
     "crates/bistre-ota/",
+    "crates/bistre-platform/",
     "crates/bistre-core/src/platform/",
 )
 

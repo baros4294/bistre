@@ -119,7 +119,7 @@ pub(crate) fn append_lazy_rules_for_tool(
     if discovered.is_empty() {
         return;
     }
-    let root_tag = crate::platform::path_policy::canonicalize_or_normalize(root);
+    let root_tag = bistre_platform::path_policy::canonicalize_or_normalize(root);
     let hash = blake3::hash(root_tag.to_string_lossy().as_bytes()).to_hex();
     let prefix = hash.as_str().get(..12).unwrap_or(hash.as_str());
     let keys: Vec<String> = discovered

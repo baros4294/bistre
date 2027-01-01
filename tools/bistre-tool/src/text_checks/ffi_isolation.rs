@@ -11,6 +11,7 @@ const CORE_BOUNDARY_PACKAGES: &[&str] = &[
     "bistre-protocol",
     "bistre-runtime",
     "bistre-crypto",
+    "bistre-platform",
     "bistre-catalog",
     "bistre-ota",
     "bistre-ipc-client",
@@ -48,6 +49,7 @@ const FORBIDDEN_HTTP_TLS_DEPS: &[&str] = &[
 const FORBIDDEN_FFI_DEFAULT_DEPS: &[&str] = &[
     "base64",
     "bistre-core",
+    "bistre-platform",
     "bistre-catalog",
     "bistre-ota",
     "bistre-daemon",

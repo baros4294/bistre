@@ -138,7 +138,7 @@ fn grant_scope(
     match tool {
         "web_fetch" => {
             let raw = args.get("url").and_then(Value::as_str)?;
-            let Ok(parsed) = crate::url_parse::Url::parse(raw.trim()) else {
+            let Ok(parsed) = bistre_protocol::url_parse::Url::parse(raw.trim()) else {
                 return None;
             };
             if has_obfuscated_path_traversal(parsed.path()) {

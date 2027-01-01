@@ -143,7 +143,8 @@ impl InProcessEngine {
         })
         .await?;
         if pricing_auto_refresh {
-            self.pricing().ensure_fresh(self.web());
+            self.pricing()
+                .ensure_fresh(&crate::registry::CoreCatalogFetcher(self.web().clone()));
         }
         Ok(hydrated)
     }

@@ -52,7 +52,7 @@ fn json_ok(body: &Value) -> Scripted {
 #[tokio::test]
 async fn anthropic_count_tokens_sends_official_payload_headers_caches_hit() -> TestResult {
     let server = MockServer::start(vec![json_ok(&json!({ "input_tokens": 412 }))]).await?;
-    let client = crate::http_clients::provider_client()?;
+    let client = bistre_platform::http_clients::provider_client()?;
     let cache = ExactTokenCountCache::default();
     let provider = sample_provider(ProviderDialect::Anthropic, format!("{}/v1", server.base()));
     let keys = KeyRing::from_vault_text("sk-ant-test-key");
@@ -123,7 +123,7 @@ async fn anthropic_count_tokens_sends_official_payload_headers_caches_hit() -> T
 #[tokio::test]
 async fn gemini_count_tokens_sends_generate_content_request_parses() -> TestResult {
     let server = MockServer::start(vec![json_ok(&json!({ "totalTokens": 789 }))]).await?;
-    let client = crate::http_clients::provider_client()?;
+    let client = bistre_platform::http_clients::provider_client()?;
     let cache = ExactTokenCountCache::default();
     let provider = sample_provider(ProviderDialect::GoogleGemini, server.base().to_owned());
     let keys = KeyRing::from_vault_text("AIza-test-key");
@@ -179,7 +179,7 @@ async fn openai_responses_input_tokens_sends_bearer_auth_parses_count() -> TestR
         "input_tokens": 1024
     }))])
     .await?;
-    let client = crate::http_clients::provider_client()?;
+    let client = bistre_platform::http_clients::provider_client()?;
     let cache = ExactTokenCountCache::default();
     let provider = sample_provider(ProviderDialect::OpenAi, format!("{}/v1", server.base()));
     let keys = KeyRing::from_vault_text("sk-oai-test-key");
@@ -237,7 +237,7 @@ async fn falls_back_gracefully_http_error_timeout_unauthenticated_custom() -> Te
         Scripted::hang(),
     ])
     .await?;
-    let client = crate::http_clients::provider_client()?;
+    let client = bistre_platform::http_clients::provider_client()?;
     let cache = ExactTokenCountCache::default();
     let provider = sample_provider(ProviderDialect::OpenAi, format!("{}/v1", server.base()));
     let keys = KeyRing::from_vault_text("sk-test");
@@ -329,8 +329,10 @@ async fn engine_context_breakdown_uses_exact_provider_count_caches() -> TestResu
     ])
     .await?;
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let provider = engine
         .create_provider(
             "AnthropicMock".to_owned(),

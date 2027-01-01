@@ -8,13 +8,13 @@ use bistre_protocol::{BistreResult, ProviderDialect};
 
 use super::lifecycle::{resume_epoch, stalled_across_resume, until_cancelled};
 use super::stream::StreamCompletionRequest;
-use crate::http_clients::HttpResponse;
 use crate::providers::idle_timeout::StreamIdleTracker;
 #[cfg(any(test, feature = "replay-harness"))]
 use crate::run_machine::wire_tap::WireExchangeTap;
 use crate::sse::SseFramer;
 use crate::tool_spill::err_stream;
 use crate::wire_stream::{StreamDisposition, StreamOutcome, StreamState};
+use bistre_platform::http_clients::HttpResponse;
 
 pub(super) struct StreamCallbacks<'a> {
     pub(super) on_delta: &'a mut (dyn FnMut(&str) + Send),

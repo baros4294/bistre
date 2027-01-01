@@ -215,8 +215,7 @@ async fn execute_prefetch_concurrent(
         let rid_c = ctx.run_id.to_owned();
         join_set.spawn(async move {
             let started = Instant::now();
-            let (cancel, _guard) =
-                crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(&cancel_c);
+            let (cancel, _guard) = crate::mcp::mcp_cancel::cancellation_token_from_flag(&cancel_c);
             let res = super::agent_tools::dispatch_single_tool(
                 &storage_c,
                 &services_c,

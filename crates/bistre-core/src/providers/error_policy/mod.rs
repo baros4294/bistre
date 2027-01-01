@@ -18,7 +18,7 @@ use std::hash::BuildHasher;
 use bistre_protocol::{DiagnosticKey, ProviderDialect};
 use serde_json::Value;
 
-use crate::http_types::{HeaderMap, HeaderValue};
+use bistre_platform::http_types::{HeaderMap, HeaderValue};
 
 #[cfg(test)]
 pub(crate) use crate::provider_backoff::parse_imf_fixdate;
@@ -119,13 +119,13 @@ pub(crate) fn log_http_status_error(
     body_text: &str,
 ) {
     let reason_preview: String = body_text.chars().take(280).collect();
-    crate::diag_log::record(
+    bistre_platform::diag_log::record(
         "warn",
         "http",
         &format!(
             "status={status} kind={kind:?} dialect={} url={} body={reason_preview}",
             wire.dialect.as_str(),
-            crate::diag_log::sanitize_url(&wire.url)
+            bistre_platform::diag_log::sanitize_url(&wire.url)
         ),
     );
 }
@@ -205,7 +205,7 @@ pub(crate) fn try_apply_wire_heal_step<S: BuildHasher>(
     if heal.is_user_visible() {
         notices.push((DiagnosticKey::ProviderRequestHealed, code.to_owned()));
     }
-    crate::diag_log::record(
+    bistre_platform::diag_log::record(
         "info",
         "heal",
         &format!("applied={code} dialect={}", wire.dialect.as_str()),

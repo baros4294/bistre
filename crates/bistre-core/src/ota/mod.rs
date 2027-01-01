@@ -14,8 +14,10 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use bistre_runtime::BoxFuture;
 use bistre_runtime::errors::err_ota_check;
 
-use crate::http_clients::{HttpClient, HttpResponse, read_body_capped, validate_ota_initial_url};
-use crate::http_types::ACCEPT;
+use bistre_platform::http_clients::{
+    HttpClient, HttpResponse, read_body_capped, validate_ota_initial_url,
+};
+use bistre_platform::http_types::ACCEPT;
 
 pub(crate) use bistre_ota::*;
 
@@ -37,7 +39,9 @@ impl OtaByteStream for CoreOtaStream {
     }
 }
 
-impl OtaHttpTransport for HttpClient {
+pub(crate) struct CoreOtaHttp(pub(crate) HttpClient);
+
+impl OtaHttpTransport for CoreOtaHttp {
     fn validate_initial_url(&self, url: &Url) -> BistreResult<()> {
         validate_ota_initial_url(url).map_err(err_ota_check)
     }
@@ -52,7 +56,7 @@ impl OtaHttpTransport for HttpClient {
         non_success_is_sig_invalid: bool,
     ) -> BoxFuture<'a, BistreResult<Vec<u8>>> {
         Box::pin(async move {
-            let mut req = self.get(url);
+            let mut req = self.0.get(url);
             if let Some(accept_val) = accept {
                 req = req.header(ACCEPT, accept_val);
             }
@@ -83,6 +87,7 @@ impl OtaHttpTransport for HttpClient {
     ) -> BoxFuture<'a, BistreResult<Box<dyn OtaByteStream>>> {
         Box::pin(async move {
             let resp = self
+                .0
                 .get(url)
                 .send()
                 .await
@@ -98,29 +103,29 @@ impl OtaHttpTransport for HttpClient {
     }
 }
 
-/// Process launcher adapter delegating `bistre-ota` install helpers to `crate::process_util`.
+/// Process launcher adapter delegating `bistre-ota` install helpers to `bistre_platform::process_util`.
 pub(crate) struct CoreOtaProcessHost;
 
 impl OtaProcessHost for CoreOtaProcessHost {
     fn spawn_detached(&self, exe: &Path, args: &[&OsStr]) -> std::io::Result<()> {
-        crate::process_util::spawn_detached(exe, args)
+        bistre_platform::process_util::spawn_detached(exe, args)
     }
 
     fn resolve_trusted_system_exe(&self, name: &str) -> Option<PathBuf> {
-        crate::process_util::resolve_trusted_system_exe(name)
+        bistre_platform::process_util::resolve_trusted_system_exe(name)
     }
 
     fn find_on_path(&self, name: &str) -> Option<PathBuf> {
-        crate::process_util::find_on_path(name)
+        bistre_platform::process_util::find_on_path(name)
     }
 
     fn probe_dnf_version(&self) -> Option<String> {
-        let mut cmd = crate::process_util::no_window_command("dnf");
+        let mut cmd = bistre_platform::process_util::no_window_command("dnf");
         cmd.arg("--version");
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             return None;
         };
-        let out = match handle.block_on(crate::process_util::run_bounded(
+        let out = match handle.block_on(bistre_platform::process_util::run_bounded(
             cmd,
             Duration::from_secs(5),
         )) {

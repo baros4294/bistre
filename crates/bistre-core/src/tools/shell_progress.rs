@@ -130,7 +130,7 @@ pub(crate) async fn tool_shell_with_progress_and_env(
         for (k, v) in extra_env {
             cmd.env(k, v);
         }
-        let output = crate::process_util::run_bounded_cancellable_progress(
+        let output = bistre_platform::process_util::run_bounded_cancellable_progress(
             cmd,
             clamped_timeout,
             progress,
@@ -157,12 +157,13 @@ pub(crate) async fn tool_shell_with_progress_and_env(
         }
         {
             let raw_stderr = String::from_utf8_lossy(&output.stderr);
-            let decoded_stderr =
-                if shell_kind.is_some_and(crate::process_util::ShellKind::is_powershell) {
-                    std::borrow::Cow::Owned(crate::process_util::decode_clixml(&raw_stderr))
-                } else {
-                    raw_stderr
-                };
+            let decoded_stderr = if shell_kind
+                .is_some_and(bistre_platform::process_util::ShellKind::is_powershell)
+            {
+                std::borrow::Cow::Owned(bistre_platform::process_util::decode_clixml(&raw_stderr))
+            } else {
+                raw_stderr
+            };
             if !decoded_stderr.is_empty() {
                 let before_len = combined.len();
                 let prefix = if before_len == 0 {

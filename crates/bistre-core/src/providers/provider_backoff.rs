@@ -7,8 +7,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::error_policy::MAX_ERROR_BODY_SCAN_BYTES;
-use crate::http_types::HeaderMap;
-use crate::platform::civil_date::days_from_civil;
+use bistre_platform::http_types::HeaderMap;
+use bistre_protocol::civil_date::days_from_civil;
 
 /// The most providers tracked at once (entries are dropped when they expire).
 const MAX_TRACKED_PROVIDERS: usize = 256;

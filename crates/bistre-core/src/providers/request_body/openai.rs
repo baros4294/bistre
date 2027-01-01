@@ -26,7 +26,7 @@ use crate::registry::Modality;
 use crate::tool_call_ids::{MAX_TOOL_CALL_ID_LEN, OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN};
 
 pub(super) fn is_official_openai_base(base: &str) -> bool {
-    crate::url_parse::Url::parse(base).is_ok_and(|u| {
+    bistre_protocol::url_parse::Url::parse(base).is_ok_and(|u| {
         u.host_str()
             .is_some_and(|h| h.eq_ignore_ascii_case("api.openai.com"))
     })

@@ -176,7 +176,6 @@ mod desktop_tests {
     use flate2::write::GzEncoder;
     use tokio::sync::Notify;
 
-    use crate::http_clients::ota_client;
     use crate::media::local_stt::catalog::{
         LocalSttRuntimeSpec, MODELS_STT_RUNTIMES_REL_DIR, RuntimeArchiveKind, model_rel_file,
         model_rel_part_file, whisper_server_bin_name,
@@ -195,8 +194,9 @@ mod desktop_tests {
         LocalTranscriptionRequest, ModelInstallState, ModelTier, WhisperServerRuntime,
     };
     use crate::media::pcm_audio::wrap_pcm16_as_wav;
-    use crate::platform::mini_zip::MiniZipWriter;
     use crate::test_support::{MockServer, Scripted, ScriptedBody};
+    use bistre_platform::http_clients::ota_client;
+    use bistre_platform::mini_zip::MiniZipWriter;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 

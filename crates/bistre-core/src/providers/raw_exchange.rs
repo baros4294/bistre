@@ -66,7 +66,7 @@ pub(crate) fn capture_allowed(private_requests: bool) -> bool {
 }
 
 fn scrub_share_codes(text: &str) -> String {
-    crate::platform::redact_scan::scrub_share_codes(text)
+    bistre_platform::redact_scan::scrub_share_codes(text)
 }
 
 /// Cuts `text` to at most `max` bytes on a character boundary; `true` when it was cut.
@@ -80,7 +80,7 @@ fn clip(text: &mut String, max: usize) -> bool {
 }
 
 fn scrub_url_for_log(raw: &str) -> String {
-    let Ok(mut parsed) = crate::url_parse::Url::parse(raw) else {
+    let Ok(mut parsed) = bistre_protocol::url_parse::Url::parse(raw) else {
         return raw.to_owned();
     };
     if (!parsed.username().is_empty() || parsed.password().is_some())

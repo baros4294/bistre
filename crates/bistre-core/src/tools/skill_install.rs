@@ -6,11 +6,11 @@
 use std::path::{Component, Path, PathBuf};
 
 use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, open_file_nofollow};
+use bistre_platform::mini_zip::MiniZipArchive;
 use bistre_protocol::{BistreError, BistreResult};
 use uuid::Uuid;
 
 use crate::{
-    platform::mini_zip::MiniZipArchive,
     skills::{self, SkillIndexEntry},
     tools::secret_paths::{
         is_forbidden_secret_path, is_windows_reserved_device_name, read_open_file_bounded,
@@ -400,7 +400,7 @@ pub(crate) fn github_archive(url: &str) -> BistreResult<(String, PathBuf)> {
 
 /// Downloads and installs a skill from a GitHub link via `PublicWebTransport`.
 pub(crate) async fn install_from_github(
-    web: &crate::ssrf::PublicWebTransport,
+    web: &bistre_platform::ssrf::PublicWebTransport,
     data_dir: PathBuf,
     url: &str,
 ) -> BistreResult<SkillIndexEntry> {
@@ -434,7 +434,7 @@ mod tests {
         let mut buf = Vec::new();
         {
             let mut out =
-                crate::platform::mini_zip::MiniZipWriter::new(std::io::Cursor::new(&mut buf));
+                bistre_platform::mini_zip::MiniZipWriter::new(std::io::Cursor::new(&mut buf));
             for (name, text) in entries {
                 out.start_file(*name, true)?;
                 out.write_all(text.as_bytes())?;

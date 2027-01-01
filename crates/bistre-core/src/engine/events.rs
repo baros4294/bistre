@@ -195,7 +195,7 @@ pub(crate) fn emit_with_cursor(
     persisted_cursor: Option<u64>,
 ) {
     if let EngineEvent::DiagnosticRaised { key, detail_code } = &ev {
-        crate::diag_log::record(
+        bistre_platform::diag_log::record(
             "warn",
             "diag",
             &format!(

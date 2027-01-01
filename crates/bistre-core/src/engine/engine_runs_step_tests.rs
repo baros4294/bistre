@@ -186,8 +186,10 @@ impl StepTestHarness {
                 format!("---\nname: skill-{idx}\ndescription: Skill {idx}\n---\nBody {idx}.\n");
             std::fs::File::create(skill_dir.join("SKILL.md"))?.write_all(body.as_bytes())?;
         }
-        let engine =
-            InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+        let engine = InProcessEngine::open_for_test(
+            dir.path(),
+            bistre_platform::http_clients::provider_client()?,
+        )?;
         let storage = engine.storage();
         storage.save_settings(AppSettings {
             trust_preset: TrustPreset::Strict,
@@ -503,7 +505,7 @@ async fn auto_branch_fold_projects_renders_unfolds() -> Result<(), Box<dyn std::
     )?;
     let engine = InProcessEngine::open_for_test(
         harness.dir.path(),
-        crate::http_clients::provider_client()?,
+        bistre_platform::http_clients::provider_client()?,
     )?;
     let orig = harness.storage.list_nodes(&harness.thread_id)?;
     let mut expected: Vec<String> = orig.iter().map(|n| n.content.clone()).collect();
@@ -616,8 +618,10 @@ async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::
     use bistre_protocol::{DagNode, NodePayload, RenderProjectionRequest, RenderRowKind};
 
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let storage = engine.storage();
     let thread = storage.create_thread(None, "PagedFold", ThreadMode::Act, None, None)?;
     let root = storage.append_node(

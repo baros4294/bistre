@@ -22,7 +22,8 @@ use crate::catalog::utility_prep::{
 use crate::engine_runs::utc_now_unix_ms;
 use crate::off_worker::{blocking, off_worker};
 use crate::provider_prefs::DefaultModelsPrefs;
-use crate::{InProcessEngine, compaction, net, providers, wallet};
+use crate::{InProcessEngine, compaction, providers, wallet};
+use bistre_platform::net;
 
 /// The built-in title prompt; a non-empty Default models title prompt replaces it.
 pub use bistre_protocol::DEFAULT_TITLE_PROMPT;
@@ -394,7 +395,7 @@ impl InProcessEngine {
             .await
             .inspect_err(|err| {
                 let d = err.detail_code.as_deref().unwrap_or("");
-                crate::diag_log::record(
+                bistre_platform::diag_log::record(
                     "warn",
                     "title",
                     &format!("generate failed key={} detail={d}", err.key.as_key()),
@@ -402,7 +403,7 @@ impl InProcessEngine {
             })?;
         let clean = sanitize_generated_title(&out.text);
         if clean.is_empty() {
-            crate::diag_log::record(
+            bistre_platform::diag_log::record(
                 "warn",
                 "title",
                 &format!(
@@ -416,7 +417,7 @@ impl InProcessEngine {
             );
             return Err(crate::tool_spill::err_provider("empty_title"));
         }
-        crate::diag_log::record(
+        bistre_platform::diag_log::record(
             "info",
             "title",
             &format!(

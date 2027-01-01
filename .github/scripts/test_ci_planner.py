@@ -32,7 +32,7 @@ class CiPlannerTests(unittest.TestCase):
         self.assertFalse(core["nightly_audit"])
 
         win_pr = ci_planner.plan_changes(
-            ["crates/bistre-core/src/platform/audio/wasapi.rs", "apps/bistre_app/windows/CMakeLists.txt"],
+            ["crates/bistre-platform/src/audio/wasapi.rs", "apps/bistre_app/windows/CMakeLists.txt"],
             is_main=False,
         )
         self.assertTrue(win_pr["rust"])

@@ -9,7 +9,8 @@ fn maps_logind_sleep_flags_power_events() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn pre_cancelled_sleep_watcher_exits_immediately() -> Result<(), Box<dyn std::error::Error>> {
-    let coordinator = PowerCoordinator::new(Arc::new(bistre_core::power::NoopPowerGuardBackend));
+    let coordinator =
+        PowerCoordinator::new(Arc::new(bistre_platform::power::NoopPowerGuardBackend));
     let (stop_tx, stop_rx) = watch::channel(true);
     let task = spawn_linux_sleep_watcher(coordinator, stop_rx);
     tokio::time::timeout(Duration::from_millis(200), task).await??;
@@ -159,7 +160,8 @@ async fn wire_prepare_for_sleep_delivers_power_events() -> Result<(), Box<dyn st
         Ok::<(), String>(())
     });
 
-    let coordinator = PowerCoordinator::new(Arc::new(bistre_core::power::NoopPowerGuardBackend));
+    let coordinator =
+        PowerCoordinator::new(Arc::new(bistre_platform::power::NoopPowerGuardBackend));
     let mut rx = coordinator.subscribe();
     let conn = DbusConn::connect_stream(client_stream, false).await?;
     let (stop_tx, mut stop_rx) = watch::channel(false);

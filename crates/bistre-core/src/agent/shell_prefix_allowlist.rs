@@ -30,7 +30,7 @@ const MAX_PREFIX_CHARS: usize = 128;
 
 #[cfg(feature = "desktop-host")]
 fn canonical_display(path: &Path) -> String {
-    crate::platform::path_policy::canonicalize_or_normalize(path)
+    bistre_platform::path_policy::canonicalize_or_normalize(path)
         .to_string_lossy()
         .into_owned()
 }

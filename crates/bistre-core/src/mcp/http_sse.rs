@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use bistre_protocol::BistreResult;
 
-use crate::http_types::StatusCode;
 use crate::mcp::mcp_wire::JsonRpcResponse;
+use bistre_platform::http_types::StatusCode;
 
 use super::client::MAX_MCP_HTTP_RESPONSE_BYTES;
 use super::http_session::{HttpRpcBudget, McpSession};
@@ -61,7 +61,7 @@ impl McpSession<'_> {
         state: &SseResumeState,
         budget: HttpRpcBudget,
         cancel: &CancellationToken,
-    ) -> BistreResult<crate::http_clients::HttpResponse> {
+    ) -> BistreResult<bistre_platform::http_clients::HttpResponse> {
         let remaining = state.remaining_time();
         if remaining.is_zero() {
             return Err(mcp_err("mcp_sse_timeout"));
@@ -91,7 +91,7 @@ impl McpSession<'_> {
 
     pub(super) async fn stream_sse_with_resume(
         &self,
-        mut resp: crate::http_clients::HttpResponse,
+        mut resp: bistre_platform::http_clients::HttpResponse,
         req_id: Option<u64>,
         method: &str,
         tool_name: Option<&str>,

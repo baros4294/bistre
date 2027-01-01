@@ -468,8 +468,10 @@ async fn model_override_output_kind_routes_uncataloged_image_model() -> TestResu
 #[tokio::test]
 async fn stt_model_resolution_uses_prefs_then_catalog_metadata_never() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let prof = crate::test_support::provider(ProviderDialect::OpenAi, "https://paid.test/v1");
     engine
         .set_kv_meta(
@@ -746,8 +748,10 @@ async fn current_thread_media_gen_reads_stores_attachments_off_worker() -> TestR
 #[tokio::test(flavor = "current_thread")]
 async fn failed_commit_removes_newly_created_blobs_preserves() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let existing_bytes = b"\x89PNG\r\n\x1a\npreexisting-dedup";
     let fresh_bytes = b"\x89PNG\r\n\x1a\nfresh-orphan";
     let existing_att = crate::attachments::store_attachment_bytes(

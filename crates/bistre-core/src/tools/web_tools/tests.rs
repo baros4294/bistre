@@ -207,7 +207,7 @@ fn fetch_limits_enforce_strict_bounds() {
 
 #[tokio::test]
 async fn tool_web_fetch_cancellable_stops_immediately_when_cancelled() {
-    let web = crate::ssrf::PublicWebTransport::new();
+    let web = bistre_platform::ssrf::PublicWebTransport::new();
     let cancel = Arc::new(AtomicStopSignal::new());
     cancel.request_user_cancel();
     let res = fetch_with_limits(
