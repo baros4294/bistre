@@ -18,11 +18,11 @@ empty_dir_if_present() {
 
 # Keep $FLUTTER_ROOT/.git intact: Flutter bin/internal/shared.sh requires it.
 rm -rf \
-  "${FLUTTER_ROOT}/bin/cache/flutter_web_sdk" \
-  "${FLUTTER_ROOT}/examples" \
-  "${FLUTTER_ROOT}/dev" \
-  "${FLUTTER_ROOT}/docs" \
-  "${FLUTTER_ROOT}/engine"
+  "${FLUTTER_ROOT:?}/bin/cache/flutter_web_sdk" \
+  "${FLUTTER_ROOT:?}/examples" \
+  "${FLUTTER_ROOT:?}/dev" \
+  "${FLUTTER_ROOT:?}/docs" \
+  "${FLUTTER_ROOT:?}/engine"
 
 dart_sdk="${FLUTTER_ROOT}/bin/cache/dart-sdk"
 devtools="${dart_sdk}/bin/resources/devtools"
@@ -62,12 +62,12 @@ case "$target" in
       "${eng}/linux-x64-profile" "${eng}/linux-x64-release"
     rm -f "${dart_snaps}"/analysis_server*.snapshot
     for d in android-arm-profile android-arm-release android-arm64-profile android-x64-profile android-x64-release; do
-      if [ -d "${eng}/${d}" ]; then
+      if [ -d "${eng:?}/${d}" ]; then
         had_linux_sub=false
-        [ -d "${eng}/${d}/linux-x64" ] && had_linux_sub=true
-        rm -rf "${eng}/${d}"
-        mkdir -p "${eng}/${d}"
-        [ "$had_linux_sub" = true ] && mkdir -p "${eng}/${d}/linux-x64"
+        [ -d "${eng:?}/${d}/linux-x64" ] && had_linux_sub=true
+        rm -rf "${eng:?}/${d:?}"
+        mkdir -p "${eng:?}/${d}"
+        [ "$had_linux_sub" = true ] && mkdir -p "${eng:?}/${d}/linux-x64"
       fi
     done
     empty_dir_if_present "${eng}/android-arm"
