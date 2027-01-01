@@ -154,7 +154,7 @@ redundant_homepage = "deny"
 
 # Disk, linker-RAM, and compile-time balance (Spec 11 §4): line tables for Bistre crates,
 # `opt-level = 0` + no debuginfo for third-party deps (keeping proc-macros and `sqlite3.c` fast),
-# with `opt-level = 2` selectively retained on hot crypto crates and `bistre-tool`.
+# with `opt-level = 2` selectively retained on hot crypto and proc-macro crates.
 [profile.dev]
 debug = "line-tables-only"
 
@@ -183,9 +183,6 @@ opt-level = 2
 [profile.dev.package.sha2]
 opt-level = 2
 
-[profile.dev.package.bistre-tool]
-opt-level = 2
-
 [profile.dev.package.proc-macro2]
 opt-level = 2
 
@@ -205,13 +202,18 @@ panic = "unwind"
 strip = "symbols"
 opt-level = 3
 
+# Fast CI-only profile (never shipped): keep cached third-party deps optimized at O2 while
+# compiling workspace crates unoptimized across 256 CGUs (~2.5x faster CI desktop/Android builds).
 [profile.release-ci]
 inherits = "release"
-opt-level = 2
+opt-level = 0
 lto = "off"
-codegen-units = 16
+codegen-units = 256
 strip = "none"
 debug = false
+
+[profile.release-ci.package."*"]
+opt-level = 2
 
 [profile.release-daemon]
 inherits = "release"

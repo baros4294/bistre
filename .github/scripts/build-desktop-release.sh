@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Single-source desktop release build and Linux ELF guard shared by ci.yml and release.yml.
 # Usage:
-#   build-desktop-release.sh rust --platform <linux|windows> [--ci-fast [--daemon-only]] [--glibc231] [--check-symbols]
+#   build-desktop-release.sh rust --platform <linux|windows> [--ci-fast [--daemon-only] [--with-tool|--only-tool]] [--glibc231] [--check-symbols]
 #   build-desktop-release.sh flutter --platform <linux|windows>
 #   build-desktop-release.sh verify-elf
 set -euo pipefail
@@ -106,12 +106,14 @@ resolve_cargo_build_jobs() {
 }
 
 build_rust() {
-  local platform="" ci_fast=false daemon_only=false glibc231=false check_symbols=false
+  local platform="" ci_fast=false daemon_only=false with_tool=false only_tool=false glibc231=false check_symbols=false
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --platform) platform="${2:?}"; shift 2 ;;
       --ci-fast) ci_fast=true; shift ;;
       --daemon-only) daemon_only=true; shift ;;
+      --with-tool) with_tool=true; shift ;;
+      --only-tool) only_tool=true; shift ;;
       --glibc231) glibc231=true; shift ;;
       --check-symbols) check_symbols=true; shift ;;
       *) echo "ERROR: unknown option '$1'" >&2; exit 2 ;;
@@ -122,20 +124,36 @@ build_rust() {
   if [ "$ci_fast" = true ]; then
     local fast_jobs
     fast_jobs="$(resolve_cargo_build_jobs fast)"
-    local pkgs=(-p bistre-daemon)
-    [ "$daemon_only" = true ] || pkgs+=(-p bistre-ffi)
-    # Fast CI release build: prebuilt sysroot std, opt-level=2, lto=off, cgu=16, single Cargo pass.
+    local pkgs=()
+    if [ "$only_tool" = true ]; then
+      pkgs=(-p bistre-tool)
+    else
+      pkgs=(-p bistre-daemon)
+      if [ "$daemon_only" != true ]; then
+        pkgs+=(-p bistre-ffi)
+      fi
+      if [ "$with_tool" = true ]; then
+        pkgs+=(-p bistre-tool)
+      fi
+    fi
+    local ext="" ffi_file=""
     if [ "$platform" = "linux" ]; then
-      CARGO_BUILD_JOBS="$fast_jobs" cargo build --locked --profile release-ci "${pkgs[@]}"
-      cp -f target/release-ci/bistre-daemon target/release/bistre-daemon
-      [ "$daemon_only" = true ] || cp -f target/release-ci/libbistre_ffi.so target/release/libbistre_ffi.so
+      ffi_file="libbistre_ffi.so"
     elif [ "$platform" = "windows" ]; then
-      CARGO_BUILD_JOBS="$fast_jobs" cargo build --locked --profile release-ci "${pkgs[@]}"
-      cp -f target/release-ci/bistre-daemon.exe target/release/bistre-daemon.exe
-      [ "$daemon_only" = true ] || cp -f target/release-ci/bistre_ffi.dll target/release/bistre_ffi.dll
+      ext=".exe"
+      ffi_file="bistre_ffi.dll"
     else
       echo "ERROR: --platform must be linux or windows (got '${platform}')" >&2
       exit 2
+    fi
+    # Fast CI release build: prebuilt sysroot std, opt-level=0 (deps O2), lto=off, cgu=256, single Cargo pass.
+    CARGO_BUILD_JOBS="$fast_jobs" cargo build --locked --profile release-ci "${pkgs[@]}"
+    if [ "$only_tool" != true ]; then
+      cp -f "target/release-ci/bistre-daemon${ext}" "target/release/bistre-daemon${ext}"
+      [ "$daemon_only" = true ] || cp -f "target/release-ci/${ffi_file}" "target/release/${ffi_file}"
+    fi
+    if [ "$with_tool" = true ] || [ "$only_tool" = true ]; then
+      cp -f "target/release-ci/bistre-tool${ext}" "target/release/bistre-tool${ext}"
     fi
     return 0
   fi

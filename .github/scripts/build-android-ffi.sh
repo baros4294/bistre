@@ -98,7 +98,7 @@ export "CC_${target_lower}=${clang_bin}"
 export "AR_${target_lower}=${ar_bin}"
 
 if [ "$ci_fast" = true ]; then
-  # Fast CI Android build: prebuilt target std, opt-level=2, lto=off, cgu=16, keeping 16 KiB ELF alignment.
+  # Fast CI Android build: prebuilt target std, opt-level=0 (deps O2), lto=off, cgu=256, keeping 16 KiB ELF alignment.
   fast_rustflags=(
     "-C" "link-arg=-Wl,--gc-sections"
     "-C" "link-arg=-Wl,--as-needed"

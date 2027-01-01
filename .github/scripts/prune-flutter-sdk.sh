@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prune unused Flutter SDK artifacts while preserving empty directory stubs required by
-# EngineCachedArtifact.isUpToDateInner so subsequent flutter build/test runs never re-download engines.
+# Prune unused Flutter SDK artifacts and compact .git history while preserving empty directory
+# stubs required by EngineCachedArtifact.isUpToDateInner and synchronized flutter_tools.stamp.
 # Usage: prune-flutter-sdk.sh <linux|windows|android|all>
 set -euo pipefail
 
@@ -16,13 +16,57 @@ empty_dir_if_present() {
   fi
 }
 
-# Keep $FLUTTER_ROOT/.git intact: Flutter bin/internal/shared.sh requires it.
+# Replace Flutter's ~350 MiB multi-year .git pack history with a valid 1-commit stable repo
+# tracking bin/internal/engine.version, and sync bin/cache/flutter_tools.stamp to the new HEAD
+# so shared.sh/shared.bat never rebuild flutter_tools.snapshot or delete flutter.version.json.
+compact_flutter_git() {
+  local version_file="${FLUTTER_ROOT}/bin/cache/flutter.version.json"
+  local stamp_file="${FLUTTER_ROOT}/bin/cache/flutter_tools.stamp"
+  local engine_file="${FLUTTER_ROOT}/bin/internal/engine.version"
+  if [ ! -d "${FLUTTER_ROOT}/.git" ] || [ ! -s "$version_file" ] || [ ! -s "$stamp_file" ] || [ ! -s "$engine_file" ]; then
+    return 0
+  fi
+  if ! compgen -G "${FLUTTER_ROOT}/.git/objects/pack/*.pack" >/dev/null; then
+    return 0
+  fi
+  local old_rev
+  old_rev="$(git -C "$FLUTTER_ROOT" rev-parse HEAD 2>/dev/null || true)"
+  if ! [[ "$old_rev" =~ ^[0-9a-f]{40}$ ]] || ! grep -Fq "$old_rev" "$stamp_file"; then
+    return 0
+  fi
+  local tmp_git="${FLUTTER_ROOT}/.git.compact.$$"
+  rm -rf "$tmp_git"
+  git init -q --bare -b stable "$tmp_git"
+  git --git-dir="$tmp_git" config core.bare false
+  git --git-dir="$tmp_git" config core.autocrlf false
+  git --git-dir="$tmp_git" --work-tree="$FLUTTER_ROOT" add -f -- bin/internal/engine.version
+  GIT_AUTHOR_NAME=bistre GIT_AUTHOR_EMAIL=ci@bistre.local GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" \
+    GIT_COMMITTER_NAME=bistre GIT_COMMITTER_EMAIL=ci@bistre.local GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" \
+    git --git-dir="$tmp_git" --work-tree="$FLUTTER_ROOT" commit -q -m "flutter-sdk-compact"
+  local new_rev
+  new_rev="$(git --git-dir="$tmp_git" rev-parse HEAD)"
+  if ! [[ "$new_rev" =~ ^[0-9a-f]{40}$ ]]; then
+    rm -rf "$tmp_git"
+    return 0
+  fi
+  rm -rf "${FLUTTER_ROOT:?}/.git"
+  mv "$tmp_git" "${FLUTTER_ROOT}/.git"
+  local stamp_tmp="${stamp_file}.tmp.$$"
+  sed "s/${old_rev}/${new_rev}/g" "$stamp_file" > "$stamp_tmp"
+  mv -f "$stamp_tmp" "$stamp_file"
+}
+
+compact_flutter_git
 rm -rf \
   "${FLUTTER_ROOT:?}/bin/cache/flutter_web_sdk" \
   "${FLUTTER_ROOT:?}/examples" \
   "${FLUTTER_ROOT:?}/dev" \
   "${FLUTTER_ROOT:?}/docs" \
-  "${FLUTTER_ROOT:?}/engine"
+  "${FLUTTER_ROOT:?}/engine" \
+  "${FLUTTER_ROOT:?}/packages/flutter/test" \
+  "${FLUTTER_ROOT:?}/packages/flutter_tools/test" \
+  "${FLUTTER_ROOT:?}/packages/flutter/examples" \
+  "${FLUTTER_ROOT:?}/packages/flutter/coverage"
 
 dart_sdk="${FLUTTER_ROOT}/bin/cache/dart-sdk"
 devtools="${dart_sdk}/bin/resources/devtools"

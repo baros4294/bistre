@@ -20,9 +20,20 @@ $paths = @(
     $rustupHome,
     $env:RUNNER_TOOL_CACHE,
     $env:RUNNER_TEMP,
+    $env:TEMP,
+    $env:TMP,
     $pubCache
   ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
 )
+if ($paths.Count -eq 0) {
+  exit 0
+}
+try {
+  Add-MpPreference -ExclusionPath $paths -ErrorAction Stop
+  exit 0
+} catch {
+  # Fall back to per-path registration so one invalid path never drops valid exclusions.
+}
 foreach ($path in $paths) {
   try {
     Add-MpPreference -ExclusionPath $path -ErrorAction Stop

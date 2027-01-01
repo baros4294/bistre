@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -10,14 +11,17 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
+import gh_api
+
 TARGET_BYTES = int(8.6 * 1024**3)
 HARD_CAP_BYTES = int(9.5 * 1024**3)
 MAIN_REF = "refs/heads/main"
+REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 HASH_SUFFIX_RE = re.compile(
     r"(?:-\d+\.\d+\.\d+)?(?:(?:-[0-9a-f]{8}){2,}|-[0-9a-f]{16,})$",
     re.IGNORECASE,
 )
-SDK_PREFIXES = ("flutter-v3-", "flutter-pub-", "gradle-v4-", "android-sdk-")
+SDK_PREFIXES = ("flutter-v4-", "flutter-pub-", "gradle-v4-", "android-sdk-")
 TOOL_PREFIXES = (
     "mold-valgrind-debs-v1-",
     "mold-debs-v1-",
@@ -82,7 +86,7 @@ def load_active_prefixes(
     for wf in yaml_files:
         text = wf.read_text(encoding="utf-8")
         if _FLUTTER_ACTION_RE.search(text):
-            prefixes.add("flutter-v3-")
+            prefixes.add("flutter-v4-")
             prefixes.add("flutter-pub-")
         for line in text.splitlines():
             if line.lstrip().startswith("#"):
@@ -184,7 +188,38 @@ def plan_prune(
     return {"delete_ids": sorted(drop), "total_before": total_before, "total_after": total_after, "deleted_count": len(drop)}
 
 
-def main() -> int:
+def apply_prune(repo: str, *, retry_delay: float = 5.0) -> tuple[int, dict[str, Any]]:
+    if not REPO_RE.fullmatch(repo):
+        raise SystemExit(f"ERROR: invalid repository slug '{repo}'")
+    _, raw, _ = gh_api.gh_retry(
+        ["api", f"repos/{repo}/actions/caches?per_page=100", "--paginate", "--jq", ".actions_caches"],
+        retry_delay=retry_delay,
+    )
+    plan = plan_prune(parse_caches_json(raw))
+    deleted = 0
+    for cid in plan["delete_ids"]:
+        rc, _, err = gh_api.gh_retry(
+            ["api", "-X", "DELETE", f"repos/{repo}/actions/caches/{cid}"],
+            check=False,
+            retry_delay=retry_delay,
+        )
+        if rc == 0:
+            deleted += 1
+        elif "404" not in err:
+            sys.stderr.write(f"::warning::Failed to delete cache {cid}: {err.strip()}\n")
+    return deleted, plan
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Prune superseded and excess GitHub Actions caches.")
+    parser.add_argument("--apply", action="store_true", help="Fetch caches via gh api and delete planned IDs.")
+    parser.add_argument("--repo", default=os.environ.get("REPO", ""), help="owner/repo slug for --apply.")
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.apply:
+        delay = float(os.environ.get("PRUNE_CACHES_RETRY_DELAY_SECONDS", "5.0"))
+        deleted, plan = apply_prune(args.repo, retry_delay=delay)
+        print(f"Pruned {deleted} cache entries: {json.dumps(plan)}")
+        return 0
     raw = os.environ.get("CACHES_JSON") or ("" if sys.stdin.isatty() else sys.stdin.read())
     print(json.dumps(plan_prune(parse_caches_json(raw or "[]"))))
     return 0
