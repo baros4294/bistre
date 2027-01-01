@@ -109,7 +109,7 @@ pub fn install_staged_update_with_key(
     let verified = verify_staged_artifact(data_dir, running, release_pubkey, target)?;
     #[cfg(target_os = "android")]
     {
-        let _ = host;
+        let _host = host;
         finish_android_install(data_dir, verified)
     }
     #[cfg(windows)]

@@ -6,6 +6,7 @@
 //! `cargo test --release -p bistre-core --test perf_benchmarks -- --nocapture`
 
 use std::io::Write as _;
+use std::sync::Arc;
 use std::time::Instant;
 
 use bistre_core::{
