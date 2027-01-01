@@ -6,6 +6,7 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -201,12 +202,18 @@ class FloatingVoicePill extends StatelessWidget {
           constraints: BoxConstraints(
             maxWidth: (mediaWidth - 32).clamp(220.0, 560.0),
           ),
-          child: buildAudioSurfaceFrame(
-            surfaceKey: const Key('floating_voice_strip'),
-            fill: surfaceFill,
-            borderColor: surfaceBorder,
-            reduceMotion: reduce,
-            child: stripRow,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BistreRadius.surface,
+              boxShadow: folioFloatingShadows(theme),
+            ),
+            child: buildAudioSurfaceFrame(
+              surfaceKey: const Key('floating_voice_strip'),
+              fill: surfaceFill,
+              borderColor: surfaceBorder,
+              reduceMotion: reduce,
+              child: folioTopRimOverlay(theme, inset: 16, child: stripRow),
+            ),
           ),
         ),
       ),
@@ -226,7 +233,6 @@ List<Widget> _buildPillActions(
   final vc = controller.voiceController;
   final secondaryInk = readableAudioInk(theme, theme.inkSecondary, surfaceFill);
   final waxInk = readableAudioInk(theme, theme.accentWax, surfaceFill);
-  final errInk = readableAudioInk(theme, theme.statusErr, surfaceFill);
   Widget iconBtn(
     BistreUiIcon icon,
     Color color,
@@ -345,12 +351,34 @@ List<Widget> _buildPillActions(
                 ),
               ),
       ),
-    iconBtn(
-      BistreUiIcon.stop,
-      errInk,
-      l10n.t(L10nKey.voicePillEndLive),
-      () => unawaited(vc.stopLiveVoice()),
-      key: const Key('voice_pill_end_live'),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.reducedEffects ? theme.statusErr : null,
+        gradient: theme.reducedEffects
+            ? null
+            : satinBronzeOrbGradient(theme, baseColor: theme.accentWax),
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: theme.reducedEffects
+              ? theme.borderControl
+              : (theme.isDark
+                    ? const Color(0xFFFFF4E0).withValues(alpha: 0.45)
+                    : const Color(0xFF4A270B).withValues(alpha: 0.45)),
+        ),
+        boxShadow: satinBronzeShadows(theme),
+      ),
+      child: FolioMetallicBevelOverlay(
+        circular: true,
+        child: BistreIconButton(
+          key: const Key('voice_pill_end_live'),
+          icon: BistreUiIcon.stop,
+          size: 12,
+          dimension: 30,
+          color: theme.onAccentWax,
+          semanticsLabel: l10n.t(L10nKey.voicePillEndLive),
+          onPressed: () => unawaited(vc.stopLiveVoice()),
+        ),
+      ),
     ),
   ];
 }

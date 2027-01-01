@@ -52,10 +52,9 @@ extension _FolioMobileHub on _FolioSidebarState {
           bistreRow(
             [
               bistreRow([
-                EngravedIcon(
-                  assetPath: 'assets/icons/bistre_icon.vec',
+                BistreBrandMark(
                   semanticsLabel: l10n.t(L10nKey.appTitle),
-                  size: 22,
+                  size: 28,
                 ),
                 InkText(
                   tabTitle,
@@ -66,6 +65,7 @@ extension _FolioMobileHub on _FolioSidebarState {
               ], spacing: 10).exp,
               BistreIconButton(
                 icon: theme.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
+                morphIcon: true,
                 size: 16,
                 dimension: 44,
                 color: theme.inkSecondary,
@@ -106,7 +106,6 @@ extension _FolioMobileHub on _FolioSidebarState {
     return BistreSpacing.steb(16, 0, 16, 8).pad(
       BistreSegmentedControl<String>(
         expand: true,
-        ruled: true,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         semanticsLabel: l10n.t(L10nKey.sidebarScopeLabel),
         selected: activeScope,
@@ -142,7 +141,7 @@ extension _FolioMobileHub on _FolioSidebarState {
     );
   }
 
-  /// Precision architectural drafting stamp (zero M3 pill bubble).
+  /// Sculpted metallic brushed-bronze capsule New Chat pill with fountain-pen nib icon.
   Widget _buildMobileHubNewChatStamp(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -156,8 +155,10 @@ extension _FolioMobileHub on _FolioSidebarState {
       label: iconOnly ? '' : l10n.t(L10nKey.sidebarNewFolio),
       semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
       icon: BistreUiIcon.newChat,
+      iconSize: 16,
       primary: true,
-      padding: BistreSpacing.xy(iconOnly ? 14 : 16, 11),
+      pill: true,
+      padding: BistreSpacing.xy(iconOnly ? 16 : 20, 12),
       onPressed: () {
         ctrl.settingsController.setSidebarTab(SidebarTab.chat);
         unawaited(ctrl.threadController.createNewFolio());
@@ -203,14 +204,36 @@ extension _FolioMobileHub on _FolioSidebarState {
               ),
             ),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 52),
-              child: BistreSpacing.xy(4, 7).pad(
+              constraints: const BoxConstraints(minHeight: 54),
+              child: BistreSpacing.xy(4, 6).pad(
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
-                  spacing: 4,
+                  spacing: 3,
                   children: [
-                    icon.glyph(17, ink),
+                    if (active)
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: satinBronzeGradient(theme),
+                          color: theme.reducedEffects ? activeBar : null,
+                          boxShadow: theme.reducedEffects
+                              ? null
+                              : <BoxShadow>[
+                                  BoxShadow(
+                                    color: theme.accentWax.withValues(
+                                      alpha: theme.isDark ? 0.45 : 0.30,
+                                    ),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
+                        ),
+                        child: const SizedBox.square(dimension: 6),
+                      )
+                    else
+                      const SizedBox(height: 6),
+                    icon.glyph(18, ink),
                     if (showLabels)
                       InkText.caption(
                         label,
@@ -243,34 +266,38 @@ extension _FolioMobileHub on _FolioSidebarState {
                 ),
               ],
       ),
-      child: BistreSafeArea(
-        top: false,
-        child: Row(
-          children: [
-            navTab(
-              key: const ValueKey<String>('mobile_nav_chats'),
-              icon: BistreUiIcon.chat,
-              label: l10n.t(L10nKey.sidebarTabChat),
-              active: ctrl.sidebarTab != SidebarTab.assistant,
-              onTap: () =>
-                  ctrl.settingsController.setSidebarTab(SidebarTab.chat),
-            ),
-            navTab(
-              key: const ValueKey<String>('mobile_nav_assistants'),
-              icon: BistreUiIcon.assistant,
-              label: l10n.t(L10nKey.sidebarTabAssistant),
-              active: ctrl.sidebarTab == SidebarTab.assistant,
-              onTap: () =>
-                  ctrl.settingsController.setSidebarTab(SidebarTab.assistant),
-            ),
-            navTab(
-              key: const ValueKey<String>('mobile_nav_settings'),
-              icon: BistreUiIcon.settings,
-              label: l10n.t(L10nKey.sidebarSettings),
-              active: false,
-              onTap: () => _closeThen(ctrl.settingsController.openSettings),
-            ),
-          ],
+      child: folioTopRimOverlay(
+        theme,
+        inset: 16,
+        child: BistreSafeArea(
+          top: false,
+          child: Row(
+            children: [
+              navTab(
+                key: const ValueKey<String>('mobile_nav_chats'),
+                icon: BistreUiIcon.chat,
+                label: l10n.t(L10nKey.sidebarTabChat),
+                active: ctrl.sidebarTab != SidebarTab.assistant,
+                onTap: () =>
+                    ctrl.settingsController.setSidebarTab(SidebarTab.chat),
+              ),
+              navTab(
+                key: const ValueKey<String>('mobile_nav_assistants'),
+                icon: BistreUiIcon.assistant,
+                label: l10n.t(L10nKey.sidebarTabAssistant),
+                active: ctrl.sidebarTab == SidebarTab.assistant,
+                onTap: () =>
+                    ctrl.settingsController.setSidebarTab(SidebarTab.assistant),
+              ),
+              navTab(
+                key: const ValueKey<String>('mobile_nav_settings'),
+                icon: BistreUiIcon.settings,
+                label: l10n.t(L10nKey.sidebarSettings),
+                active: false,
+                onTap: () => _closeThen(ctrl.settingsController.openSettings),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -49,7 +49,8 @@ Widget bistreComposerSheet(
       ? theme.borderControl
       : theme.borderHairline;
   final decoration = BoxDecoration(
-    color: theme.bgElevated,
+    color: theme.reducedEffects ? theme.bgElevated : null,
+    gradient: folioCardSurfaceGradient(theme),
     borderRadius: BistreRadius.modal,
     border: Border.all(
       color: focused
@@ -58,9 +59,15 @@ Widget bistreComposerSheet(
     ),
     boxShadow: folioFloatingShadows(theme, focused: focused),
   );
+  final Widget framedChild = theme.reducedEffects
+      ? child
+      : ClipRRect(
+          borderRadius: BistreRadius.modal,
+          child: Folio3DBevelOverlay(radius: BistreRadius.modal, child: child),
+        );
   final Widget sheet = (theme.reducedEffects || reduceMotionOverride)
-      ? DecoratedBox(key: key, decoration: decoration, child: child)
-      : EaseDecoration(key: key, decoration: decoration, child: child);
+      ? DecoratedBox(key: key, decoration: decoration, child: framedChild)
+      : EaseDecoration(key: key, decoration: decoration, child: framedChild);
   return RepaintBoundary(child: sheet);
 }
 

@@ -9,7 +9,14 @@ import '../../platform/host_memory.dart' show BoundedByteLruCache;
 import '../layout/label_control_layout.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/ink_primitives.dart';
-import '../theme/bistre_decorations.dart' show folioCardShadows;
+import '../theme/bistre_decorations.dart'
+    show
+        Folio3DBevelOverlay,
+        FolioCarvedWell,
+        folioBorderColor,
+        folioCardPressedShadows,
+        folioCardSurfaceGradient,
+        folioKeycapShadows;
 import '../theme/bistre_theme.dart';
 import 'bistre_haptics.dart';
 import 'bistre_interactive.dart';
@@ -42,7 +49,7 @@ class BistreSegmentedControl<T> extends StatefulWidget {
     required this.selected,
     required this.onSelected,
     this.expand = false,
-    this.ruled = false,
+    this.walnutTrack = false,
     this.reduceMotionOverride = false,
     this.semanticsLabel,
   });
@@ -50,7 +57,7 @@ class BistreSegmentedControl<T> extends StatefulWidget {
   final List<BistreSegmentedOption<T>> options;
   final T selected;
   final ValueChanged<T> onSelected;
-  final bool expand, ruled, reduceMotionOverride;
+  final bool expand, walnutTrack, reduceMotionOverride;
   final String? semanticsLabel;
 
   static final BoundedByteLruCache<Object, double> _widthCache =
@@ -233,71 +240,75 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
 
   static Color _pillBorder(BistreThemeData theme, {required bool active}) =>
       active
-      ? (theme.reducedEffects ? theme.borderControl : theme.borderHairline)
+      ? (theme.reducedEffects
+            ? theme.borderControl
+            : (theme.isDark
+                  ? theme.accentBrass.withValues(alpha: 0.28)
+                  : theme.borderHairline))
       : theme.borderControl.withValues(alpha: 0);
 
-  static Widget _ruledIndicator(Color accent, {Widget? child}) => Stack(
-    clipBehavior: Clip.none,
-    fit: child != null ? StackFit.passthrough : StackFit.loose,
-    alignment: Alignment.bottomCenter,
-    children: [
-      child ??
-          ColoredBox(
-            color: accent,
-            child: const SizedBox(width: double.infinity, height: 2),
-          ),
-      Positioned(bottom: -1.5, child: bistreDot(accent, 5)),
-    ],
-  );
-
-  Widget _buildGlidingPill(BistreThemeData theme, AnimationController anim) =>
-      IgnorePointer(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final rtl = Directionality.of(context) == TextDirection.rtl;
-            final accent = theme.reducedEffects
-                ? theme.inkPrimary
-                : theme.accentWax;
-            return RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: anim,
-                builder: (_, _) {
-                  final rect = _currentPillRect();
-                  if (rect == null) return const SizedBox.shrink();
-                  final dx = rtl
-                      ? rect.right - constraints.maxWidth
-                      : rect.left;
-                  return Align(
-                    alignment: AlignmentDirectional.topStart,
-                    child: Transform.translate(
-                      offset: Offset(dx, rect.top),
-                      child: SizedBox(
-                        width: rect.width,
-                        height: rect.height,
-                        child: widget.ruled
-                            ? _ruledIndicator(accent)
-                            : Center(
-                                heightFactor: 1.0,
-                                child: SizedBox(
-                                  width: rect.width,
-                                  height: math.min(rect.height, 30),
-                                  child: bistrePanel(
-                                    theme.bgElevated,
-                                    radius: BistreRadius.control,
-                                    border: _pillBorder(theme, active: true),
-                                    boxShadow: folioCardShadows(theme),
-                                  ),
-                                ),
+  Widget _buildGlidingPill(
+    BistreThemeData theme,
+    AnimationController anim,
+  ) => IgnorePointer(
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final rtl = Directionality.of(context) == TextDirection.rtl;
+        return RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: anim,
+            builder: (_, _) {
+              final rect = _currentPillRect();
+              if (rect == null) return const SizedBox.shrink();
+              final dx = rtl ? rect.right - constraints.maxWidth : rect.left;
+              final glideSin = math.sin(math.pi * anim.value.clamp(0.0, 1.0));
+              final sx = theme.reducedEffects ? 1.0 : 1.0 + 0.055 * glideSin;
+              final sy = theme.reducedEffects ? 1.0 : 1.0 - 0.038 * glideSin;
+              return Align(
+                alignment: AlignmentDirectional.topStart,
+                child: Transform.translate(
+                  offset: Offset(dx, rect.top),
+                  child: SizedBox(
+                    width: rect.width,
+                    height: rect.height,
+                    child: Center(
+                      heightFactor: 1.0,
+                      child: Transform(
+                        alignment: Alignment.center,
+                        transform: Matrix4.identity()
+                          ..scaleByDouble(sx, sy, 1, 1),
+                        child: SizedBox(
+                          width: rect.width,
+                          height: math.min(rect.height, 30),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: theme.reducedEffects
+                                  ? theme.bgElevated
+                                  : null,
+                              gradient: folioCardSurfaceGradient(theme),
+                              borderRadius: BistreRadius.control,
+                              border: Border.all(
+                                color: _pillBorder(theme, active: true),
                               ),
+                              boxShadow: folioKeycapShadows(theme),
+                            ),
+                            child: const Folio3DBevelOverlay(
+                              radius: BistreRadius.control,
+                              child: SizedBox.expand(),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  );
-                },
-              ),
-            );
-          },
-        ),
-      );
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
+    ),
+  );
 
   Widget _buildTrackRow(
     BistreThemeData theme,
@@ -390,60 +401,41 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
           trackH,
         ),
         child: LayoutBuilder(
-          builder: (context, constraints) => widget.ruled
-              ? DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: theme.reducedEffects
-                            ? theme.borderControl
-                            : theme.borderHairline,
-                      ),
-                    ),
+          builder: (context, constraints) => Stack(
+            alignment: AlignmentDirectional.center,
+            children: [
+              PositionedDirectional(
+                start: 0,
+                end: 0,
+                child: SizedBox(
+                  height: trackH,
+                  child: FolioCarvedWell(
+                    fill: theme.reducedEffects
+                        ? theme.bgSurface
+                        : theme.recessedSurfaceOn(
+                            theme.bgSurface,
+                            lightDepth: 0.13,
+                            darkDepth: 0.56,
+                          ),
+                    borderColor: folioBorderColor(theme),
+                    walnut: widget.walnutTrack,
+                    depth: widget.walnutTrack ? 1.18 : 1.0,
+                    child: const SizedBox.expand(),
                   ),
-                  child: _buildContent(
-                    context,
-                    theme,
-                    contentW,
-                    totalContentW,
-                    constraints.maxWidth,
-                  ),
-                )
-              : Stack(
-                  alignment: AlignmentDirectional.center,
-                  children: [
-                    PositionedDirectional(
-                      start: 0,
-                      end: 0,
-                      child: SizedBox(
-                        height: trackH,
-                        child: bistrePanel(
-                          theme.reducedEffects
-                              ? theme.bgSurface
-                              : theme.recessedSurfaceOn(theme.bgSurface),
-                          radius: BistreRadius.card,
-                          border: theme.reducedEffects
-                              ? theme.borderControl
-                              : theme.borderHairline.withValues(
-                                  alpha: theme.borderHairline.a * 0.72,
-                                ),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 2.5,
-                      ),
-                      child: _buildContent(
-                        context,
-                        theme,
-                        contentW,
-                        totalContentW,
-                        constraints.maxWidth - 5.0,
-                      ),
-                    ),
-                  ],
                 ),
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 2.5),
+                child: _buildContent(
+                  context,
+                  theme,
+                  contentW,
+                  totalContentW,
+                  constraints.maxWidth - 5.0,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -458,9 +450,14 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
   ) {
     final isSelected = option.value == widget.selected;
     final showRestingPill = isSelected && !_gliding;
+    final isWalnut = widget.walnutTrack && !theme.reducedEffects;
     final labelColor = !option.enabled
         ? theme.inkMuted
-        : (isSelected ? theme.inkPrimary : theme.inkSecondary);
+        : isSelected
+        ? theme.inkPrimary
+        : isWalnut
+        ? const Color(0xFFF3E6D3)
+        : theme.inkSecondary;
     return KeyedSubtree(
       key: _focus.keyFor(index),
       child: AdaptiveTapTarget(
@@ -496,30 +493,6 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                 ).flexible,
               ],
             );
-            if (widget.ruled) {
-              final accent = theme.reducedEffects
-                  ? theme.inkPrimary
-                  : theme.accentWax;
-              final tile = DecoratedBox(
-                decoration: BoxDecoration(
-                  color: (hovered || pressed) && !isSelected
-                      ? hoverPressTint(theme, pressed: pressed)
-                      : null,
-                  border: Border(
-                    bottom: BorderSide(
-                      color: showRestingPill
-                          ? accent
-                          : accent.withValues(alpha: 0),
-                      width: 2,
-                    ),
-                  ),
-                ),
-                child: BistreSpacing.xy(padH, 6).pad(labelRow),
-              ).constrain(minHeight: 32);
-              return showRestingPill
-                  ? _ruledIndicator(accent, child: tile)
-                  : tile;
-            }
             final bg = showRestingPill
                 ? oklchSurfaceState(
                     theme.bgElevated,
@@ -530,17 +503,36 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                 : (hovered || pressed
                       ? hoverPressTint(theme, pressed: pressed)
                       : null);
+            final pillChild = BistreSpacing.xy(padH, 5).pad(labelRow);
+            final is3DPill = showRestingPill && !theme.reducedEffects;
             return Center(
               heightFactor: 1.0,
               child: EaseDecoration(
                 snap: pressed || _gliding,
-                decoration: bistreBox(
+                decoration: BoxDecoration(
                   color: bg,
-                  radius: BistreRadius.control,
-                  borderColor: _pillBorder(theme, active: showRestingPill),
-                  boxShadow: showRestingPill ? folioCardShadows(theme) : null,
+                  gradient: is3DPill
+                      ? folioCardSurfaceGradient(theme, base: bg)
+                      : null,
+                  borderRadius: BistreRadius.control,
+                  border: Border.all(
+                    color: _pillBorder(theme, active: showRestingPill),
+                  ),
+                  boxShadow: showRestingPill
+                      ? (pressed
+                            ? folioCardPressedShadows(theme)
+                            : folioKeycapShadows(theme))
+                      : null,
                 ),
-                child: BistreSpacing.xy(padH, 5).pad(labelRow),
+                child: showRestingPill
+                    ? ClipRRect(
+                        borderRadius: BistreRadius.control,
+                        child: Folio3DBevelOverlay(
+                          radius: BistreRadius.control,
+                          child: pillChild,
+                        ),
+                      )
+                    : pillChild,
               ).constrain(minHeight: 28),
             );
           },

@@ -397,14 +397,13 @@ impl UiPrefsRecord {
     }
 }
 
-/// Normalizes persisted theme IDs to one of the canonical presets.
+/// Normalizes persisted theme IDs to one of the canonical presets (`system`, `day`, `night`),
+/// safely migrating legacy `"sepia"` -> `"day"` and `"pure_black"` -> `"night"`.
 #[must_use]
 pub fn normalize_theme_id(raw: &str) -> &'static str {
     match raw.trim() {
         "system" => "system",
-        "sepia" => "sepia",
-        "night" => "night",
-        "pure_black" => "pure_black",
+        "night" | "pure_black" => "night",
         _ => "day",
     }
 }

@@ -248,6 +248,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     )) {
       return surface;
     }
+    final tilt = dyBegin < 0 ? -0.068 : 0.068;
     final parentAnim = FolioOverlayFade.maybeAnimationOf(context);
     return RepaintBoundary(
       child: parentAnim != null
@@ -255,12 +256,14 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
               progress: parentAnim,
               child: surface,
               scaleAlignment: followerAnchor,
-              beginScale: 0.95,
+              beginScale: 0.915,
               dyBegin: dyBegin,
+              perspectiveTilt: tilt,
             )
           : FolioFadeSlide(
               beginOffset: Offset(0, dyBegin),
-              beginScale: 0.95,
+              beginScale: 0.915,
+              beginPerspectiveTilt: tilt,
               scaleAlignment: followerAnchor,
               fade: true,
               reduceMotionOverride: widget.reduceMotionOverride,

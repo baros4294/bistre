@@ -5,6 +5,8 @@ import '../controls/bistre_focus_ring.dart';
 import '../controls/press_feedback.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../overlays/bistre_selection_controls.dart';
+import '../theme/bistre_decorations.dart'
+    show FolioCarvedWell, folioRecessedFill;
 import '../theme/bistre_theme.dart';
 import 'quill_input_helpers.dart';
 
@@ -203,6 +205,8 @@ class _QuillInputState extends State<QuillInput>
         theme.bgCanvas.withValues(alpha: alpha),
         widget.tonal ? theme.bgSurface : theme.bgElevated,
       );
+    } else if (!_focused && !theme.reducedEffects) {
+      baseFill = folioRecessedFill(theme, host: theme.bgElevated);
     } else {
       baseFill = theme.bgElevated;
     }
@@ -230,20 +234,41 @@ class _QuillInputState extends State<QuillInput>
         ? theme.borderControl
         : (softInset ? theme.borderHairline : theme.borderControl);
     final focusBorder = theme.reducedEffects ? ringColor : theme.accentBrass;
-    final decoration = bistreBox(
-      color: fill,
-      radius: BistreRadius.card,
-      borderColor: hasError
-          ? theme.statusErr
-          : (_focused ? focusBorder : restingBorder),
-      boxShadow: focusShadow,
-    );
+    final effectiveBorder = hasError
+        ? theme.statusErr
+        : (_focused ? focusBorder : restingBorder);
     final padded = BistreSpacing.only(
       s: hasLeading ? 10 : BistreSpacing.s12,
       e: hasTrailing ? BistreSpacing.s4 : BistreSpacing.s12,
       t: vPad,
       b: vPad,
     ).pad(surface);
+    final Widget framed = !_focused && !theme.reducedEffects
+        ? FolioCarvedWell(
+            fill: fill,
+            borderColor: effectiveBorder,
+            depth: widget.compact ? 0.95 : 1.05,
+            child: padded,
+          )
+        : widget.inset
+        ? EaseDecoration(
+            decoration: bistreBox(
+              color: fill,
+              radius: BistreRadius.card,
+              borderColor: effectiveBorder,
+              boxShadow: focusShadow,
+            ),
+            child: padded,
+          )
+        : DecoratedBox(
+            decoration: bistreBox(
+              color: fill,
+              radius: BistreRadius.card,
+              borderColor: effectiveBorder,
+              boxShadow: focusShadow,
+            ),
+            child: padded,
+          );
     return MouseRegion(
       opaque: false,
       onEnter: (_) {
@@ -252,9 +277,7 @@ class _QuillInputState extends State<QuillInput>
       onExit: (_) {
         if (_hovered) setState(() => _hovered = false);
       },
-      child: widget.inset
-          ? EaseDecoration(decoration: decoration, child: padded)
-          : DecoratedBox(decoration: decoration, child: padded),
+      child: framed,
     );
   }
 

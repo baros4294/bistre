@@ -46,25 +46,50 @@ class MermaidDiagramPainter extends CustomPainter {
       : BistreAccentOption.readableInk(fg, <Color>[canvasBg], theme.inkPrimary);
 
   (Paint, Paint) _boxPaints() {
-    final fillColor = theme.reducedEffects
-        ? theme.bgElevated
-        : (theme.isDark ? theme.bgSurface : theme.bgElevated);
+    final fillColor = theme.bgElevated;
     final borderColor = theme.reducedEffects
         ? theme.borderControl
         : BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.34 : 0.28),
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.44 : 0.36),
             theme.borderControl,
           );
     return (
       Paint()..color = fillColor,
-      _stroke(borderColor, theme.reducedEffects ? 1.5 : 1.0),
+      _stroke(borderColor, theme.reducedEffects ? 1.5 : 1.15),
     );
   }
 
   void _drawNodeCard(Canvas canvas, RRect rect, Paint fill, Paint stroke) {
+    if (!theme.reducedEffects) {
+      final contact = Paint()
+        ..color = (theme.isDark ? theme.scrim : theme.inkPrimary).withValues(
+          alpha: theme.isDark ? 0.44 : 0.09,
+        )
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.0);
+      final ambient = Paint()
+        ..color = (theme.isDark ? theme.scrim : theme.inkPrimary).withValues(
+          alpha: theme.isDark ? 0.46 : 0.10,
+        )
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6.5);
+      canvas
+        ..drawRRect(rect.shift(const Offset(0, 1.2)), contact)
+        ..drawRRect(rect.shift(const Offset(0, 3.5)), ambient);
+    }
     canvas
       ..drawRRect(rect, fill)
       ..drawRRect(rect, stroke);
+    if (!theme.reducedEffects) {
+      final rim = Paint()
+        ..color = (theme.isDark ? theme.accentBrass : const Color(0xFFFFFFFF))
+            .withValues(alpha: theme.isDark ? 0.28 : 0.78)
+        ..strokeWidth = 1.0
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(
+        Offset(rect.left + 8, rect.top + 1.1),
+        Offset(rect.right - 8, rect.top + 1.1),
+        rim,
+      );
+    }
   }
 
   void _paintSequence(Canvas canvas, Size size) {
@@ -133,8 +158,8 @@ class MermaidDiagramPainter extends CustomPainter {
   void _paintGraph(Canvas canvas, Size size) {
     final (boxFill, boxStroke) = _boxPaints();
     final edgePaint = _stroke(
-      _readableInk(theme.inkSecondary),
-      theme.reducedEffects ? 1.5 : 1.35,
+      _readableInk(theme.accentBrass),
+      theme.reducedEffects ? 1.5 : 1.4,
     );
     final edgeLabelColor = _readableInk(theme.accentBrass);
     final nodeH = layout.graphNodeHeight;

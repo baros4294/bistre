@@ -9,7 +9,7 @@ import '../../../design/theme/bistre_theme.dart';
 /// Proportional segment entry rendered by [ContextBudgetMeter].
 typedef ContextBudgetSegment = ({int tokens, Color color});
 
-/// GPU-composited flush 3 px proportional context-budget breakdown bar.
+/// GPU-composited rounded 7 px proportional context-budget breakdown bar.
 ///
 /// Interpolates segment widths across 16 ms VSYNC frames (`BistreMotion.travelling`)
 /// and snaps in 0 ms under `reducedEffects` or `MediaQuery.disableAnimations`.
@@ -18,7 +18,7 @@ class ContextBudgetMeter extends StatefulWidget {
     super.key,
     required this.segments,
     required this.trackColor,
-    this.height = 3.0,
+    this.height = 7.0,
     this.highContrast = false,
     this.reduceMotionOverride = false,
     this.highlightedIndex,
@@ -126,41 +126,53 @@ class _ContextBudgetMeterState extends State<ContextBudgetMeter>
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: widget.highContrast ? math.max(widget.height, 4.0) : widget.height,
-    width: double.infinity,
-    child: RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _curved,
-        builder: (_, _) {
-          final slices = _currentSlices();
-          if (slices.isEmpty) {
-            return ColoredBox(color: widget.trackColor);
-          }
-          final activeIdx = widget.highlightedIndex;
-          final dimFactor = widget.highContrast ? 0.45 : 0.30;
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              for (var i = 0; i < slices.length; i++) ...[
-                if (i > 0) const SizedBox(width: 1),
-                Expanded(
-                  flex: math.max(1, (slices[i].fraction * _kFlexScale).round()),
-                  child: ColoredBox(
-                    color: activeIdx != null && activeIdx != i
-                        ? slices[i].color.withValues(
-                            alpha: slices[i].color.a * dimFactor,
-                          )
-                        : slices[i].color,
-                  ),
-                ),
-              ],
-            ],
-          );
-        },
+  Widget build(BuildContext context) {
+    final h = widget.highContrast
+        ? math.max(widget.height, 8.0)
+        : widget.height;
+    return SizedBox(
+      height: h,
+      width: double.infinity,
+      child: RepaintBoundary(
+        child: ClipRRect(
+          borderRadius: BistreRadius.full,
+          child: ColoredBox(
+            color: widget.trackColor,
+            child: AnimatedBuilder(
+              animation: _curved,
+              builder: (_, _) {
+                final slices = _currentSlices();
+                if (slices.isEmpty) return const SizedBox.expand();
+                final activeIdx = widget.highlightedIndex;
+                final dimFactor = widget.highContrast ? 0.45 : 0.30;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    for (var i = 0; i < slices.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 1.5),
+                      Expanded(
+                        flex: math.max(
+                          1,
+                          (slices[i].fraction * _kFlexScale).round(),
+                        ),
+                        child: ColoredBox(
+                          color: activeIdx != null && activeIdx != i
+                              ? slices[i].color.withValues(
+                                  alpha: slices[i].color.a * dimFactor,
+                                )
+                              : slices[i].color,
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 @immutable

@@ -946,775 +946,773 @@ extension type const L10nKey(int index) {
   static const L10nKey settingsAppearanceOff = L10nKey(938);
   static const L10nKey settingsAppearancePickColor = L10nKey(939);
   static const L10nKey settingsAppearancePixels = L10nKey(940);
-  static const L10nKey settingsAppearancePresetPureBlack = L10nKey(941);
-  static const L10nKey settingsAppearancePresetSepia = L10nKey(942);
-  static const L10nKey settingsAppearancePreviewBody = L10nKey(943);
-  static const L10nKey settingsAppearancePreviewTitle = L10nKey(944);
-  static const L10nKey settingsAppearanceProseFont = L10nKey(945);
-  static const L10nKey settingsAppearancePxUnit = L10nKey(946);
-  static const L10nKey settingsAppearanceReadingWidthLabel = L10nKey(947);
-  static const L10nKey settingsAppearanceResetAllColors = L10nKey(948);
-  static const L10nKey settingsAppearanceResetColor = L10nKey(949);
-  static const L10nKey settingsAppearanceShowTokens = L10nKey(950);
-  static const L10nKey settingsAppearanceSurfaceGroupAccents = L10nKey(951);
-  static const L10nKey settingsAppearanceSurfaceGroupStatus = L10nKey(952);
-  static const L10nKey settingsAppearanceSurfaceGroupSurfaces = L10nKey(953);
-  static const L10nKey settingsAppearanceSurfaceGroupText = L10nKey(954);
-  static const L10nKey settingsAppearanceTheme = L10nKey(955);
-  static const L10nKey settingsAppearanceThemeSection = L10nKey(956);
-  static const L10nKey settingsAppearanceTokenAccentBrass = L10nKey(957);
-  static const L10nKey settingsAppearanceTokenAccentWax = L10nKey(958);
-  static const L10nKey settingsAppearanceTokenBgCanvas = L10nKey(959);
-  static const L10nKey settingsAppearanceTokenBgElevated = L10nKey(960);
-  static const L10nKey settingsAppearanceTokenBgSurface = L10nKey(961);
-  static const L10nKey settingsAppearanceTokenBorderHairline = L10nKey(962);
-  static const L10nKey settingsAppearanceTokenInkMuted = L10nKey(963);
-  static const L10nKey settingsAppearanceTokenInkPrimary = L10nKey(964);
-  static const L10nKey settingsAppearanceTokenInkSecondary = L10nKey(965);
-  static const L10nKey settingsAppearanceTokenStatusErr = L10nKey(966);
-  static const L10nKey settingsAppearanceTokenStatusOk = L10nKey(967);
-  static const L10nKey settingsAppearanceTokenStatusWarn = L10nKey(968);
-  static const L10nKey settingsAppearanceTypographySection = L10nKey(969);
-  static const L10nKey settingsAssistantsCapabilitiesOverridesCount = L10nKey(970);
-  static const L10nKey settingsAssistantsCapabilitiesReset = L10nKey(971);
-  static const L10nKey settingsAssistantsCapabilitiesSearch = L10nKey(972);
-  static const L10nKey settingsAssistantsCapabilitiesSection = L10nKey(973);
-  static const L10nKey settingsAssistantsCopyName = L10nKey(974);
-  static const L10nKey settingsAssistantsCreateAction = L10nKey(975);
-  static const L10nKey settingsAssistantsCreateTitle = L10nKey(976);
-  static const L10nKey settingsAssistantsCreatedAt = L10nKey(977);
-  static const L10nKey settingsAssistantsDefaultModel = L10nKey(978);
-  static const L10nKey settingsAssistantsDefaultProvider = L10nKey(979);
-  static const L10nKey settingsAssistantsDeleteAction = L10nKey(980);
-  static const L10nKey settingsAssistantsDeleteNamed = L10nKey(981);
-  static const L10nKey settingsAssistantsDiscardMessage = L10nKey(982);
-  static const L10nKey settingsAssistantsDuplicate = L10nKey(983);
-  static const L10nKey settingsAssistantsEditNamed = L10nKey(984);
-  static const L10nKey settingsAssistantsEditTitle = L10nKey(985);
-  static const L10nKey settingsAssistantsInstructionsLabel = L10nKey(986);
-  static const L10nKey settingsAssistantsKindBuiltin = L10nKey(987);
-  static const L10nKey settingsAssistantsKindMcpServer = L10nKey(988);
-  static const L10nKey settingsAssistantsKindMcpTool = L10nKey(989);
-  static const L10nKey settingsAssistantsMaxTokens = L10nKey(990);
-  static const L10nKey settingsAssistantsMaxTokensHint = L10nKey(991);
-  static const L10nKey settingsAssistantsMaxTokensInvalid = L10nKey(992);
-  static const L10nKey settingsAssistantsNameLabel = L10nKey(993);
-  static const L10nKey settingsAssistantsNamePlaceholder = L10nKey(994);
-  static const L10nKey settingsAssistantsNameRequired = L10nKey(995);
-  static const L10nKey settingsAssistantsPermDefault = L10nKey(996);
-  static const L10nKey settingsAssistantsPromptClear = L10nKey(997);
-  static const L10nKey settingsAssistantsPromptMetrics = L10nKey(998);
-  static const L10nKey settingsAssistantsPromptPlaceholder = L10nKey(999);
-  static const L10nKey settingsAssistantsPromptRevert = L10nKey(1000);
-  static const L10nKey settingsAssistantsSamplingCustom = L10nKey(1001);
-  static const L10nKey settingsAssistantsSamplingSection = L10nKey(1002);
-  static const L10nKey settingsAssistantsSaveAction = L10nKey(1003);
-  static const L10nKey settingsAssistantsSubtitleLabel = L10nKey(1004);
-  static const L10nKey settingsAssistantsSubtitlePlaceholder = L10nKey(1005);
-  static const L10nKey settingsAssistantsTemperature = L10nKey(1006);
-  static const L10nKey settingsAssistantsTemperatureHint = L10nKey(1007);
-  static const L10nKey settingsAssistantsTemperatureInvalid = L10nKey(1008);
-  static const L10nKey settingsAssistantsTopP = L10nKey(1009);
-  static const L10nKey settingsAssistantsTopPHint = L10nKey(1010);
-  static const L10nKey settingsAssistantsTopPInvalid = L10nKey(1011);
-  static const L10nKey settingsAssistantsTrustPresetLabel = L10nKey(1012);
-  static const L10nKey settingsAssistantsUnsaved = L10nKey(1013);
-  static const L10nKey settingsAssistantsUseGlobalDefault = L10nKey(1014);
-  static const L10nKey settingsBack = L10nKey(1015);
-  static const L10nKey settingsBackToChat = L10nKey(1016);
-  static const L10nKey settingsBudgetApplyAmount = L10nKey(1017);
-  static const L10nKey settingsBudgetCustomAmount = L10nKey(1018);
-  static const L10nKey settingsBudgetInvalidAmount = L10nKey(1019);
-  static const L10nKey settingsBudgetTodaySpend = L10nKey(1020);
-  static const L10nKey settingsBudgetUnlimited = L10nKey(1021);
-  static const L10nKey settingsBudgetUnlimitedToggle = L10nKey(1022);
-  static const L10nKey settingsChat = L10nKey(1023);
-  static const L10nKey settingsClearSearch = L10nKey(1024);
-  static const L10nKey settingsClockFormat12h = L10nKey(1025);
-  static const L10nKey settingsClockFormat24h = L10nKey(1026);
-  static const L10nKey settingsClockFormatLabel = L10nKey(1027);
-  static const L10nKey settingsClockFormatSystem = L10nKey(1028);
-  static const L10nKey settingsDataStorageHubHint = L10nKey(1029);
-  static const L10nKey settingsDefaultModelsContextHeading = L10nKey(1030);
-  static const L10nKey settingsDefaultModelsFollowGlobal = L10nKey(1031);
-  static const L10nKey settingsDefaultModelsGlobalHeading = L10nKey(1032);
-  static const L10nKey settingsDefaultModelsGlobalHint = L10nKey(1033);
-  static const L10nKey settingsDefaultModelsSpeechHeading = L10nKey(1034);
-  static const L10nKey settingsDefaultModelsSttAuto = L10nKey(1035);
-  static const L10nKey settingsDefaultModelsSttHeading = L10nKey(1036);
-  static const L10nKey settingsDefaultModelsSttHint = L10nKey(1037);
-  static const L10nKey settingsDefaultModelsSttLocalActionActive = L10nKey(1038);
-  static const L10nKey settingsDefaultModelsSttLocalActionCancel = L10nKey(1039);
-  static const L10nKey settingsDefaultModelsSttLocalActionDownload = L10nKey(1040);
-  static const L10nKey settingsDefaultModelsSttLocalActionRemove = L10nKey(1041);
-  static const L10nKey settingsDefaultModelsSttLocalActionUnload = L10nKey(1042);
-  static const L10nKey settingsDefaultModelsSttLocalActionUse = L10nKey(1043);
-  static const L10nKey settingsDefaultModelsSttLocalDiskUsage = L10nKey(1044);
-  static const L10nKey settingsDefaultModelsSttLocalHeading = L10nKey(1045);
-  static const L10nKey settingsDefaultModelsSttLocalHint = L10nKey(1046);
-  static const L10nKey settingsDefaultModelsSttLocalLoadedStatus = L10nKey(1047);
-  static const L10nKey settingsDefaultModelsSttLocalStateDownloading = L10nKey(1048);
-  static const L10nKey settingsDefaultModelsSttLocalStateError = L10nKey(1049);
-  static const L10nKey settingsDefaultModelsSttLocalStateInstalled = L10nKey(1050);
-  static const L10nKey settingsDefaultModelsSttLocalStateNotInstalled = L10nKey(1051);
-  static const L10nKey settingsDefaultModelsSttLocalStateVerifying = L10nKey(1052);
-  static const L10nKey settingsDefaultModelsSttLocalTierBalanced = L10nKey(1053);
-  static const L10nKey settingsDefaultModelsSttLocalTierFast = L10nKey(1054);
-  static const L10nKey settingsDefaultModelsSttLocalTierHighAccuracy = L10nKey(1055);
-  static const L10nKey settingsDefaultModelsSystemVoice = L10nKey(1056);
-  static const L10nKey settingsDefaultModelsTargetLang = L10nKey(1057);
-  static const L10nKey settingsDefaultModelsThinkingDescHigh = L10nKey(1058);
-  static const L10nKey settingsDefaultModelsThinkingDescLow = L10nKey(1059);
-  static const L10nKey settingsDefaultModelsThinkingDescMax = L10nKey(1060);
-  static const L10nKey settingsDefaultModelsThinkingDescMedium = L10nKey(1061);
-  static const L10nKey settingsDefaultModelsThinkingDescMinimal = L10nKey(1062);
-  static const L10nKey settingsDefaultModelsThinkingDescOff = L10nKey(1063);
-  static const L10nKey settingsDefaultModelsThinkingDescXhigh = L10nKey(1064);
-  static const L10nKey settingsDefaultModelsThinkingLevelsHeading = L10nKey(1065);
-  static const L10nKey settingsDefaultModelsThinkingLevelsHint = L10nKey(1066);
-  static const L10nKey settingsDefaultModelsTitleHeading = L10nKey(1067);
-  static const L10nKey settingsDefaultModelsTitlePrompt = L10nKey(1068);
-  static const L10nKey settingsDefaultModelsTranslationHeading = L10nKey(1069);
-  static const L10nKey settingsDesktopHeading = L10nKey(1070);
-  static const L10nKey settingsDesktopNotify = L10nKey(1071);
-  static const L10nKey settingsDesktopNotifyApproval = L10nKey(1072);
-  static const L10nKey settingsDesktopNotifyFailure = L10nKey(1073);
-  static const L10nKey settingsDesktopNotifyPreview = L10nKey(1074);
-  static const L10nKey settingsDesktopNotifySound = L10nKey(1075);
-  static const L10nKey settingsDesktopRunStartup = L10nKey(1076);
-  static const L10nKey settingsDesktopSystemTray = L10nKey(1077);
-  static const L10nKey settingsDiagEmptyLog = L10nKey(1078);
-  static const L10nKey settingsDiagExportLog = L10nKey(1079);
-  static const L10nKey settingsDiagFilterAll = L10nKey(1080);
-  static const L10nKey settingsDiagFilterCore = L10nKey(1081);
-  static const L10nKey settingsDiagFilterError = L10nKey(1082);
-  static const L10nKey settingsDiagFilterInfo = L10nKey(1083);
-  static const L10nKey settingsDiagFilterLabel = L10nKey(1084);
-  static const L10nKey settingsDiagFilterUi = L10nKey(1085);
-  static const L10nKey settingsDiagFilterWarn = L10nKey(1086);
-  static const L10nKey settingsDiagSearchPlaceholder = L10nKey(1087);
-  static const L10nKey settingsDiscardChanges = L10nKey(1088);
-  static const L10nKey settingsEngineMetrics = L10nKey(1089);
-  static const L10nKey settingsHistoryLimit = L10nKey(1090);
-  static const L10nKey settingsHistoryLimitAll = L10nKey(1091);
-  static const L10nKey settingsHistoryLimitCount = L10nKey(1092);
-  static const L10nKey settingsHistoryLimitHint = L10nKey(1093);
-  static const L10nKey settingsImportAnyway = L10nKey(1094);
-  static const L10nKey settingsLanguageHeading = L10nKey(1095);
-  static const L10nKey settingsLanguageSearch = L10nKey(1096);
-  static const L10nKey settingsLocalSttLoadError = L10nKey(1097);
-  static const L10nKey settingsLocalSttLoading = L10nKey(1098);
-  static const L10nKey settingsLocalSttOpenSettings = L10nKey(1099);
-  static const L10nKey settingsLocalSttUnavailable = L10nKey(1100);
-  static const L10nKey settingsModelCapabilitiesLabel = L10nKey(1101);
-  static const L10nKey settingsModelContextLimit = L10nKey(1102);
-  static const L10nKey settingsModelFillCatalog = L10nKey(1103);
-  static const L10nKey settingsModelInvalidLimit = L10nKey(1104);
-  static const L10nKey settingsModelInvalidPrice = L10nKey(1105);
-  static const L10nKey settingsModelLimitsHeading = L10nKey(1106);
-  static const L10nKey settingsModelNoLoaded = L10nKey(1107);
-  static const L10nKey settingsModelOutputAudio = L10nKey(1108);
-  static const L10nKey settingsModelOutputAuto = L10nKey(1109);
-  static const L10nKey settingsModelOutputEmbeddings = L10nKey(1110);
-  static const L10nKey settingsModelOutputImage = L10nKey(1111);
-  static const L10nKey settingsModelOutputKind = L10nKey(1112);
-  static const L10nKey settingsModelOutputText = L10nKey(1113);
-  static const L10nKey settingsModelOutputTextAudio = L10nKey(1114);
-  static const L10nKey settingsModelOutputTextImage = L10nKey(1115);
-  static const L10nKey settingsModelOutputTextVideo = L10nKey(1116);
-  static const L10nKey settingsModelOutputVideo = L10nKey(1117);
-  static const L10nKey settingsModelPriceInput = L10nKey(1118);
-  static const L10nKey settingsModelPriceOutput = L10nKey(1119);
-  static const L10nKey settingsModelPriceReasoning = L10nKey(1120);
-  static const L10nKey settingsModelPriceReused = L10nKey(1121);
-  static const L10nKey settingsModelPriceSaved = L10nKey(1122);
-  static const L10nKey settingsModelPriceSavedLong = L10nKey(1123);
-  static const L10nKey settingsModelPricingHeading = L10nKey(1124);
-  static const L10nKey settingsModelReplyLimit = L10nKey(1125);
-  static const L10nKey settingsNavGroupModels = L10nKey(1126);
-  static const L10nKey settingsNavGroupSystem = L10nKey(1127);
-  static const L10nKey settingsNavGroupWorkspace = L10nKey(1128);
-  static const L10nKey settingsOtaActiveRunsNotice = L10nKey(1129);
-  static const L10nKey settingsOtaAutoCheck = L10nKey(1130);
-  static const L10nKey settingsOtaChannel = L10nKey(1131);
-  static const L10nKey settingsOtaChannelBeta = L10nKey(1132);
-  static const L10nKey settingsOtaChannelStable = L10nKey(1133);
-  static const L10nKey settingsOtaCheckButton = L10nKey(1134);
-  static const L10nKey settingsOtaCheckErrorTitle = L10nKey(1135);
-  static const L10nKey settingsOtaChecking = L10nKey(1136);
-  static const L10nKey settingsOtaCurrentVersion = L10nKey(1137);
-  static const L10nKey settingsOtaDownloadStage = L10nKey(1138);
-  static const L10nKey settingsOtaDownloadingBytes = L10nKey(1139);
-  static const L10nKey settingsOtaDownloadingProgress = L10nKey(1140);
-  static const L10nKey settingsOtaFeedUrl = L10nKey(1141);
-  static const L10nKey settingsOtaInstall = L10nKey(1142);
-  static const L10nKey settingsOtaInstallAndroidHint = L10nKey(1143);
-  static const L10nKey settingsOtaInstallDesktopHint = L10nKey(1144);
-  static const L10nKey settingsOtaInstalling = L10nKey(1145);
-  static const L10nKey settingsOtaInvalidFeedUrl = L10nKey(1146);
-  static const L10nKey settingsOtaOpenUpdates = L10nKey(1147);
-  static const L10nKey settingsOtaReinstall = L10nKey(1148);
-  static const L10nKey settingsOtaRepoHint = L10nKey(1149);
-  static const L10nKey settingsOtaSectionSubtitle = L10nKey(1150);
-  static const L10nKey settingsOtaSectionTitle = L10nKey(1151);
-  static const L10nKey settingsOtaSignatureVerified = L10nKey(1152);
-  static const L10nKey settingsOtaStagedReady = L10nKey(1153);
-  static const L10nKey settingsOtaStaging = L10nKey(1154);
-  static const L10nKey settingsOtaTechnicalDetails = L10nKey(1155);
-  static const L10nKey settingsOtaUpToDate = L10nKey(1156);
-  static const L10nKey settingsOtaUpdateAvailable = L10nKey(1157);
-  static const L10nKey settingsOtaVerifying = L10nKey(1158);
-  static const L10nKey settingsPrefsBehaviorHeading = L10nKey(1159);
-  static const L10nKey settingsPrefsCollapseCode = L10nKey(1160);
-  static const L10nKey settingsPrefsCollapseLong = L10nKey(1161);
-  static const L10nKey settingsPrefsCollapseThinking = L10nKey(1162);
-  static const L10nKey settingsPrefsConfirmDelete = L10nKey(1163);
-  static const L10nKey settingsPrefsConfirmRegenerate = L10nKey(1164);
-  static const L10nKey settingsPrefsFollowReplies = L10nKey(1165);
-  static const L10nKey settingsPrefsMessageNav = L10nKey(1166);
-  static const L10nKey settingsPrefsNavAlways = L10nKey(1167);
-  static const L10nKey settingsPrefsNavHidden = L10nKey(1168);
-  static const L10nKey settingsPrefsNavScrolling = L10nKey(1169);
-  static const L10nKey settingsPrefsNewChatAfterDelete = L10nKey(1170);
-  static const L10nKey settingsPrefsNewChatOnAssistant = L10nKey(1171);
-  static const L10nKey settingsPrefsNewChatOnLaunch = L10nKey(1172);
-  static const L10nKey settingsPrefsRenderMath = L10nKey(1173);
-  static const L10nKey settingsPrefsRenderUserMd = L10nKey(1174);
-  static const L10nKey settingsPrefsRenderingHeading = L10nKey(1175);
-  static const L10nKey settingsPrefsSyntaxTheme = L10nKey(1176);
-  static const L10nKey settingsPrefsSyntaxThemeAuto = L10nKey(1177);
-  static const L10nKey settingsPrefsSyntaxThemeEspressoAmber = L10nKey(1178);
-  static const L10nKey settingsPrefsSyntaxThemeGithubLight = L10nKey(1179);
-  static const L10nKey settingsPrefsSyntaxThemeSepiaWarm = L10nKey(1180);
-  static const L10nKey settingsPrefsSyntaxThemeSlateDark = L10nKey(1181);
-  static const L10nKey settingsPricesAutoRefresh = L10nKey(1182);
-  static const L10nKey settingsPricesAutoRefreshHint = L10nKey(1183);
-  static const L10nKey settingsPricesHeading = L10nKey(1184);
-  static const L10nKey settingsPricesRefreshNow = L10nKey(1185);
-  static const L10nKey settingsProfileAvatar = L10nKey(1186);
-  static const L10nKey settingsProfileAvatarChoose = L10nKey(1187);
-  static const L10nKey settingsProfileAvatarClear = L10nKey(1188);
-  static const L10nKey settingsProfileShowAvatar = L10nKey(1189);
-  static const L10nKey settingsProfileName = L10nKey(1190);
-  static const L10nKey settingsProfileNameHint = L10nKey(1191);
-  static const L10nKey settingsProfileSection = L10nKey(1192);
-  static const L10nKey settingsProviderAdvancedPageTitle = L10nKey(1193);
-  static const L10nKey settingsProviderAdvancedTitle = L10nKey(1194);
-  static const L10nKey settingsProviderApiFormat = L10nKey(1195);
-  static const L10nKey settingsProviderAuthBearer = L10nKey(1196);
-  static const L10nKey settingsProviderAuthMode = L10nKey(1197);
-  static const L10nKey settingsProviderAuthNative = L10nKey(1198);
-  static const L10nKey settingsProviderAuthQuery = L10nKey(1199);
-  static const L10nKey settingsProviderAutoFetch = L10nKey(1200);
-  static const L10nKey settingsProviderBackgroundLongDecode = L10nKey(1201);
-  static const L10nKey settingsProviderBackgroundLongDecodeHint = L10nKey(1202);
-  static const L10nKey settingsProviderBackgroundPrivateLocked = L10nKey(1203);
-  static const L10nKey settingsProviderCacheHour = L10nKey(1204);
-  static const L10nKey settingsProviderCacheHourHint = L10nKey(1205);
-  static const L10nKey settingsProviderDiagCheckedAt = L10nKey(1206);
-  static const L10nKey settingsProviderDiagCopy = L10nKey(1207);
-  static const L10nKey settingsProviderDiagFailed = L10nKey(1208);
-  static const L10nKey settingsProviderDiagHealthy = L10nKey(1209);
-  static const L10nKey settingsProviderDiagIdle = L10nKey(1210);
-  static const L10nKey settingsProviderDiagLatency = L10nKey(1211);
-  static const L10nKey settingsProviderDiagModelsCount = L10nKey(1212);
-  static const L10nKey settingsProviderDiagProbing = L10nKey(1213);
-  static const L10nKey settingsProviderDiagTitle = L10nKey(1214);
-  static const L10nKey settingsProviderDiagTransportHttp = L10nKey(1215);
-  static const L10nKey settingsProviderDiagTransportTls = L10nKey(1216);
-  static const L10nKey settingsProviderEndpointOverride = L10nKey(1217);
-  static const L10nKey settingsProviderFilterModels = L10nKey(1218);
-  static const L10nKey settingsProviderFormatAnthropic = L10nKey(1219);
-  static const L10nKey settingsProviderFormatChat = L10nKey(1220);
-  static const L10nKey settingsProviderFormatGemini = L10nKey(1221);
-  static const L10nKey settingsProviderFormatResponses = L10nKey(1222);
-  static const L10nKey settingsProviderLegacyFallback = L10nKey(1223);
-  static const L10nKey settingsProviderLoadingAdvanced = L10nKey(1224);
-  static const L10nKey settingsProviderOwnTools = L10nKey(1225);
-  static const L10nKey settingsProviderOwnToolsCapped = L10nKey(1226);
-  static const L10nKey settingsProviderOwnToolsHint = L10nKey(1227);
-  static const L10nKey settingsProviderPaidTools = L10nKey(1228);
-  static const L10nKey settingsProviderPaidToolsHint = L10nKey(1229);
-  static const L10nKey settingsProviderProtocolHeading = L10nKey(1230);
-  static const L10nKey settingsProviderRemoveModel = L10nKey(1231);
-  static const L10nKey settingsProviderRequestsGoTo = L10nKey(1232);
-  static const L10nKey settingsProviderServerCompaction = L10nKey(1233);
-  static const L10nKey settingsProviderServerCompactionHint = L10nKey(1234);
-  static const L10nKey settingsProviderServiceTier = L10nKey(1235);
-  static const L10nKey settingsProviderServiceTierHint = L10nKey(1236);
-  static const L10nKey settingsProviderStatefulChain = L10nKey(1237);
-  static const L10nKey settingsProviderStoreServer = L10nKey(1238);
-  static const L10nKey settingsProviderStoreServerHint = L10nKey(1239);
-  static const L10nKey settingsProviderStoreServerPrivate = L10nKey(1240);
-  static const L10nKey settingsProviderTestAction = L10nKey(1241);
-  static const L10nKey settingsProviderTierAuto = L10nKey(1242);
-  static const L10nKey settingsProviderTierFast = L10nKey(1243);
-  static const L10nKey settingsProviderTierFlex = L10nKey(1244);
-  static const L10nKey settingsProviderTierPriority = L10nKey(1245);
-  static const L10nKey settingsProviderTierStandard = L10nKey(1246);
-  static const L10nKey settingsProvidersFileFilterImages = L10nKey(1247);
-  static const L10nKey settingsProvidersSearchIcons = L10nKey(1248);
-  static const L10nKey settingsProvidersSearchPresets = L10nKey(1249);
-  static const L10nKey settingsProvidersSearchProviders = L10nKey(1250);
-  static const L10nKey settingsSafetyExportCopied = L10nKey(1251);
-  static const L10nKey settingsSafetyExportCsv = L10nKey(1252);
-  static const L10nKey settingsSafetyExportJson = L10nKey(1253);
-  static const L10nKey settingsSafetySpendBreakdownHeading = L10nKey(1254);
-  static const L10nKey settingsSafetySpendByDay = L10nKey(1255);
-  static const L10nKey settingsSafetySpendByModel = L10nKey(1256);
-  static const L10nKey settingsSafetySpendByProvider = L10nKey(1257);
-  static const L10nKey settingsSafetySpendByPurpose = L10nKey(1258);
-  static const L10nKey settingsSafetySpendEmpty = L10nKey(1259);
-  static const L10nKey settingsSafetySpendPurposeChat = L10nKey(1260);
-  static const L10nKey settingsSafetySpendPurposeHelper = L10nKey(1261);
-  static const L10nKey settingsSafetySpendPurposeSummary = L10nKey(1262);
-  static const L10nKey settingsSafetySpendPurposeTitle = L10nKey(1263);
-  static const L10nKey settingsSafetySpendPurposeTranslation = L10nKey(1264);
-  static const L10nKey settingsSafetySpendPurposeVoice = L10nKey(1265);
-  static const L10nKey settingsSearchEmpty = L10nKey(1266);
-  static const L10nKey settingsSearchPlaceholder = L10nKey(1267);
-  static const L10nKey settingsSearchRevealed = L10nKey(1268);
-  static const L10nKey settingsSearchShowLess = L10nKey(1269);
-  static const L10nKey settingsSearchShowMore = L10nKey(1270);
-  static const L10nKey settingsSleepAndroidBattery = L10nKey(1271);
-  static const L10nKey settingsSleepAndroidBatteryAllow = L10nKey(1272);
-  static const L10nKey settingsSleepAndroidBatteryOk = L10nKey(1273);
-  static const L10nKey settingsSleepAndroidBgRestricted = L10nKey(1274);
-  static const L10nKey settingsSleepAndroidKeepReady = L10nKey(1275);
-  static const L10nKey settingsSleepAndroidKeepReadyDesc = L10nKey(1276);
-  static const L10nKey settingsSleepAndroidNotifications = L10nKey(1277);
-  static const L10nKey settingsSleepAndroidNotificationsAllow = L10nKey(1278);
-  static const L10nKey settingsSleepAndroidOpenAppInfo = L10nKey(1279);
-  static const L10nKey settingsSleepDaemonActive = L10nKey(1280);
-  static const L10nKey settingsSleepDaemonActiveDesc = L10nKey(1281);
-  static const L10nKey settingsSleepKeepAwake = L10nKey(1282);
-  static const L10nKey settingsSleepPolicyDeny = L10nKey(1283);
-  static const L10nKey settingsSleepPolicyPause = L10nKey(1284);
-  static const L10nKey settingsSleepPolicySandbox = L10nKey(1285);
-  static const L10nKey settingsSleepSectionTitle = L10nKey(1286);
-  static const L10nKey settingsSleepUnattendedPolicy = L10nKey(1287);
-  static const L10nKey settingsSleepWindowsBattery = L10nKey(1288);
-  static const L10nKey settingsSleepWindowsBatteryDesc = L10nKey(1289);
-  static const L10nKey settingsStorageActiveRunsNotice = L10nKey(1290);
-  static const L10nKey settingsStorageAppLogClear = L10nKey(1291);
-  static const L10nKey settingsStorageAppLogClearConfirm = L10nKey(1292);
-  static const L10nKey settingsStorageAppLogCopy = L10nKey(1293);
-  static const L10nKey settingsStorageAppLogHide = L10nKey(1294);
-  static const L10nKey settingsStorageAppLogHint = L10nKey(1295);
-  static const L10nKey settingsStorageAppLogShow = L10nKey(1296);
-  static const L10nKey settingsStorageAppLogTitle = L10nKey(1297);
-  static const L10nKey settingsStorageBackupDb = L10nKey(1298);
-  static const L10nKey settingsStorageChatsDataLabel = L10nKey(1299);
-  static const L10nKey settingsStorageCleanUnused = L10nKey(1300);
-  static const L10nKey settingsStorageDataDir = L10nKey(1301);
-  static const L10nKey settingsStorageDbSize = L10nKey(1302);
-  static const L10nKey settingsStorageDeleteAllChats = L10nKey(1303);
-  static const L10nKey settingsStorageDeleteFile = L10nKey(1304);
-  static const L10nKey settingsStorageDeleteFileConfirm = L10nKey(1305);
-  static const L10nKey settingsStorageDevBadge = L10nKey(1306);
-  static const L10nKey settingsStorageEraseAction = L10nKey(1307);
-  static const L10nKey settingsStorageEraseAll = L10nKey(1308);
-  static const L10nKey settingsStorageEraseCancel = L10nKey(1309);
-  static const L10nKey settingsStorageEraseConfirm = L10nKey(1310);
-  static const L10nKey settingsStorageEraseHint = L10nKey(1311);
-  static const L10nKey settingsStorageErasePending = L10nKey(1312);
-  static const L10nKey settingsStorageExportAll = L10nKey(1313);
-  static const L10nKey settingsStorageExportImportHint = L10nKey(1314);
-  static const L10nKey settingsStorageExportImportTitle = L10nKey(1315);
-  static const L10nKey settingsStorageExportSettings = L10nKey(1316);
-  static const L10nKey settingsStorageFileManagerTitle = L10nKey(1317);
-  static const L10nKey settingsStorageFilesEmpty = L10nKey(1318);
-  static const L10nKey settingsStorageFootprintAttachments = L10nKey(1319);
-  static const L10nKey settingsStorageFootprintCache = L10nKey(1320);
-  static const L10nKey settingsStorageFootprintDatabase = L10nKey(1321);
-  static const L10nKey settingsStorageFootprintOther = L10nKey(1322);
-  static const L10nKey settingsStorageFootprintTotal = L10nKey(1323);
-  static const L10nKey settingsStorageImportChats = L10nKey(1324);
-  static const L10nKey settingsStorageImportSettings = L10nKey(1325);
-  static const L10nKey settingsStorageOpenFolder = L10nKey(1326);
-  static const L10nKey settingsStorageRefreshFiles = L10nKey(1327);
-  static const L10nKey settingsStorageResetSettings = L10nKey(1328);
-  static const L10nKey settingsStorageResetSettingsAction = L10nKey(1329);
-  static const L10nKey settingsStorageResetSettingsConfirm = L10nKey(1330);
-  static const L10nKey settingsStorageResetSettingsHint = L10nKey(1331);
-  static const L10nKey settingsStorageRestoreDb = L10nKey(1332);
-  static const L10nKey settingsStorageRestoreDbCancel = L10nKey(1333);
-  static const L10nKey settingsStorageRestoreDbConfirm = L10nKey(1334);
-  static const L10nKey settingsStorageSectionTitle = L10nKey(1335);
-  static const L10nKey settingsStorageSettingsDataLabel = L10nKey(1336);
-  static const L10nKey settingsSubAgent = L10nKey(1337);
-  static const L10nKey settingsSubAppearance = L10nKey(1338);
-  static const L10nKey settingsSubDefaultModels = L10nKey(1339);
-  static const L10nKey settingsSubGeneral = L10nKey(1340);
-  static const L10nKey settingsSubProviders = L10nKey(1341);
-  static const L10nKey settingsSubTrust = L10nKey(1342);
-  static const L10nKey settingsSubUpdates = L10nKey(1343);
-  static const L10nKey settingsSubtabAgentBackground = L10nKey(1344);
-  static const L10nKey settingsSubtabAgentDevice = L10nKey(1345);
-  static const L10nKey settingsSubtabAgentMcp = L10nKey(1346);
-  static const L10nKey settingsSubtabAgentMemory = L10nKey(1347);
-  static const L10nKey settingsSubtabAgentSchedules = L10nKey(1348);
-  static const L10nKey settingsSubtabAgentWorkspaceTools = L10nKey(1349);
-  static const L10nKey settingsSubtabUpdatesStorageBackup = L10nKey(1350);
-  static const L10nKey settingsSubtabUpdatesUpdates = L10nKey(1351);
-  static const L10nKey settingsTabAgent = L10nKey(1352);
-  static const L10nKey settingsTabAppearance = L10nKey(1353);
-  static const L10nKey settingsTabData = L10nKey(1354);
-  static const L10nKey settingsTabDefaultModels = L10nKey(1355);
-  static const L10nKey settingsTabGeneral = L10nKey(1356);
-  static const L10nKey settingsTabProviders = L10nKey(1357);
-  static const L10nKey settingsTabShortcuts = L10nKey(1358);
-  static const L10nKey settingsTabTrust = L10nKey(1359);
-  static const L10nKey settingsTitle = L10nKey(1360);
-  static const L10nKey settingsTrustCeilingHeading = L10nKey(1361);
-  static const L10nKey settingsTrustDescGuided = L10nKey(1362);
-  static const L10nKey settingsTrustDescOff = L10nKey(1363);
-  static const L10nKey settingsTrustDescSandbox = L10nKey(1364);
-  static const L10nKey settingsTrustDescStrict = L10nKey(1365);
-  static const L10nKey settingsTrustGuided = L10nKey(1366);
-  static const L10nKey settingsTrustMaskTitles = L10nKey(1367);
-  static const L10nKey settingsTrustMaskTitlesHint = L10nKey(1368);
-  static const L10nKey settingsTrustOffLabel = L10nKey(1369);
-  static const L10nKey settingsTrustParchment = L10nKey(1370);
-  static const L10nKey settingsTrustPresetHeading = L10nKey(1371);
-  static const L10nKey settingsTrustPresetRowLabel = L10nKey(1372);
-  static const L10nKey settingsTrustPrivacyHeading = L10nKey(1373);
-  static const L10nKey settingsTrustStateless = L10nKey(1374);
-  static const L10nKey settingsTrustStatelessHint = L10nKey(1375);
-  static const L10nKey settingsTrustUnchained = L10nKey(1376);
-  static const L10nKey settingsUnsavedChanges = L10nKey(1377);
-  static const L10nKey settingsUpdatesAvailable = L10nKey(1378);
-  static const L10nKey settingsUpdatesStage = L10nKey(1379);
-  static const L10nKey settingsVaultResetAction = L10nKey(1380);
-  static const L10nKey settingsVaultResetConfirm = L10nKey(1381);
-  static const L10nKey settingsVaultResetDesc = L10nKey(1382);
-  static const L10nKey settingsVaultResetDone = L10nKey(1383);
-  static const L10nKey shellClose = L10nKey(1384);
-  static const L10nKey shellComposerMessageBistre = L10nKey(1385);
-  static const L10nKey shellComposerPlaceholder = L10nKey(1386);
-  static const L10nKey shellComposerSend = L10nKey(1387);
-  static const L10nKey shellCrashBanner = L10nKey(1388);
-  static const L10nKey shellCrashCopy = L10nKey(1389);
-  static const L10nKey shellDismiss = L10nKey(1390);
-  static const L10nKey shellHeaderBranchSwitcher = L10nKey(1391);
-  static const L10nKey shellHeaderChatActions = L10nKey(1392);
-  static const L10nKey shellHeaderSearchMessages = L10nKey(1393);
-  static const L10nKey shellModelOnProvider = L10nKey(1394);
-  static const L10nKey shellRemove = L10nKey(1395);
-  static const L10nKey shellResizeHint = L10nKey(1396);
-  static const L10nKey shellResizeSettingsNav = L10nKey(1397);
-  static const L10nKey shellResizeSidebar = L10nKey(1398);
-  static const L10nKey shellResizeWorkbench = L10nKey(1399);
-  static const L10nKey shellRoleAssistant = L10nKey(1400);
-  static const L10nKey shellRoleUser = L10nKey(1401);
-  static const L10nKey shellSafeModeBanner = L10nKey(1402);
-  static const L10nKey shellSafeModeExit = L10nKey(1403);
-  static const L10nKey shellSearchResults = L10nKey(1404);
-  static const L10nKey shellSelectionCopy = L10nKey(1405);
-  static const L10nKey shellSelectionCut = L10nKey(1406);
-  static const L10nKey shellSelectionPaste = L10nKey(1407);
-  static const L10nKey shellSelectionQuote = L10nKey(1408);
-  static const L10nKey shellSelectionSelectAll = L10nKey(1409);
-  static const L10nKey shellThemeDay = L10nKey(1410);
-  static const L10nKey shellThemeNight = L10nKey(1411);
-  static const L10nKey shellThemeSystem = L10nKey(1412);
-  static const L10nKey shellThreadDefaultTitle = L10nKey(1413);
-  static const L10nKey shellTooltipWithShortcut = L10nKey(1414);
-  static const L10nKey shortcutActivate = L10nKey(1415);
-  static const L10nKey shortcutEscape = L10nKey(1416);
-  static const L10nKey shortcutFindInChat = L10nKey(1417);
-  static const L10nKey shortcutFocusNext = L10nKey(1418);
-  static const L10nKey shortcutFocusPrev = L10nKey(1419);
-  static const L10nKey shortcutJumpPrompt = L10nKey(1420);
-  static const L10nKey shortcutListNavigate = L10nKey(1421);
-  static const L10nKey shortcutNewFolio = L10nKey(1422);
-  static const L10nKey shortcutPalette = L10nKey(1423);
-  static const L10nKey shortcutSearch = L10nKey(1424);
-  static const L10nKey shortcutSettings = L10nKey(1425);
-  static const L10nKey shortcutShortcuts = L10nKey(1426);
-  static const L10nKey shortcutSidebar = L10nKey(1427);
-  static const L10nKey shortcutStopReply = L10nKey(1428);
-  static const L10nKey shortcutTheme = L10nKey(1429);
-  static const L10nKey shortcutTogglePlanMode = L10nKey(1430);
-  static const L10nKey shortcutsCustomize = L10nKey(1431);
-  static const L10nKey shortcutsEscapeFixed = L10nKey(1432);
-  static const L10nKey shortcutsKeptForEditing = L10nKey(1433);
-  static const L10nKey shortcutsNeedsModifier = L10nKey(1434);
-  static const L10nKey shortcutsOverlayTitle = L10nKey(1435);
-  static const L10nKey shortcutsRecordHint = L10nKey(1436);
-  static const L10nKey shortcutsResetDefaults = L10nKey(1437);
-  static const L10nKey shortcutsResetDefaultsConfirm = L10nKey(1438);
-  static const L10nKey shortcutsSearchPlaceholder = L10nKey(1439);
-  static const L10nKey shortcutsSectionAll = L10nKey(1440);
-  static const L10nKey shortcutsSectionComposer = L10nKey(1441);
-  static const L10nKey shortcutsSectionConversation = L10nKey(1442);
-  static const L10nKey shortcutsSectionNavigation = L10nKey(1443);
-  static const L10nKey shortcutsSectionWindow = L10nKey(1444);
-  static const L10nKey shortcutsTaken = L10nKey(1445);
-  static const L10nKey sidebarAssistantsSearchPlaceholder = L10nKey(1446);
-  static const L10nKey sidebarBulkArchive = L10nKey(1447);
-  static const L10nKey sidebarBulkClear = L10nKey(1448);
-  static const L10nKey sidebarBulkConfirmDelete = L10nKey(1449);
-  static const L10nKey sidebarBulkDelete = L10nKey(1450);
-  static const L10nKey sidebarBulkExit = L10nKey(1451);
-  static const L10nKey sidebarBulkPin = L10nKey(1452);
-  static const L10nKey sidebarBulkSelectedCount = L10nKey(1453);
-  static const L10nKey sidebarBulkToggle = L10nKey(1454);
-  static const L10nKey sidebarBulkUnarchive = L10nKey(1455);
-  static const L10nKey sidebarBulkUnpin = L10nKey(1456);
-  static const L10nKey sidebarClearAll = L10nKey(1457);
-  static const L10nKey sidebarClearAllConfirm = L10nKey(1458);
-  static const L10nKey sidebarEmptyFiltered = L10nKey(1459);
-  static const L10nKey sidebarFilterPlaceholder = L10nKey(1460);
-  static const L10nKey sidebarGroupArchived = L10nKey(1461);
-  static const L10nKey sidebarGroupOlder = L10nKey(1462);
-  static const L10nKey sidebarGroupToday = L10nKey(1463);
-  static const L10nKey sidebarGroupWeek = L10nKey(1464);
-  static const L10nKey sidebarGroupYesterday = L10nKey(1465);
-  static const L10nKey sidebarNewFolio = L10nKey(1466);
-  static const L10nKey sidebarPinnedEmpty = L10nKey(1467);
-  static const L10nKey sidebarRunAwaiting = L10nKey(1468);
-  static const L10nKey sidebarRunDoneUnread = L10nKey(1469);
-  static const L10nKey sidebarRunFailed = L10nKey(1470);
-  static const L10nKey sidebarRunRunning = L10nKey(1471);
-  static const L10nKey sidebarScopeActive = L10nKey(1472);
-  static const L10nKey sidebarScopeAll = L10nKey(1473);
-  static const L10nKey sidebarScopeArchived = L10nKey(1474);
-  static const L10nKey sidebarScopeLabel = L10nKey(1475);
-  static const L10nKey sidebarScopePinned = L10nKey(1476);
-  static const L10nKey sidebarSettings = L10nKey(1477);
-  static const L10nKey sidebarTabAssistant = L10nKey(1478);
-  static const L10nKey sidebarTabChat = L10nKey(1479);
-  static const L10nKey sidebarTabPinned = L10nKey(1480);
-  static const L10nKey sidebarTabsLabel = L10nKey(1481);
-  static const L10nKey sidebarToggle = L10nKey(1482);
-  static const L10nKey skillsAppEmpty = L10nKey(1483);
-  static const L10nKey skillsAppHint = L10nKey(1484);
-  static const L10nKey skillsAppTitle = L10nKey(1485);
-  static const L10nKey skillsEmpty = L10nKey(1486);
-  static const L10nKey skillsHubTitle = L10nKey(1487);
-  static const L10nKey skillsInstallFile = L10nKey(1488);
-  static const L10nKey skillsInstallFolder = L10nKey(1489);
-  static const L10nKey skillsInstallLink = L10nKey(1490);
-  static const L10nKey skillsLinkPlaceholder = L10nKey(1491);
-  static const L10nKey skillsRemove = L10nKey(1492);
-  static const L10nKey skillsRemoveConfirm = L10nKey(1493);
-  static const L10nKey skillsStateDisabled = L10nKey(1494);
-  static const L10nKey skillsStateNotSent = L10nKey(1495);
-  static const L10nKey skillsTitle = L10nKey(1496);
-  static const L10nKey skillsToggleSemantics = L10nKey(1497);
-  static const L10nKey skillsToggleThreadSemantics = L10nKey(1498);
-  static const L10nKey studioBgTasksDaemonBadge = L10nKey(1499);
-  static const L10nKey studioBgTasksFullLog = L10nKey(1500);
-  static const L10nKey studioBgTasksFullLogEmpty = L10nKey(1501);
-  static const L10nKey studioBgTasksFullLogLoading = L10nKey(1502);
-  static const L10nKey studioBgTasksFullLogTitle = L10nKey(1503);
-  static const L10nKey studioBgTasksSeeAll = L10nKey(1504);
-  static const L10nKey studioBgTasksShowLess = L10nKey(1505);
-  static const L10nKey studioBgTasksStatusCompleted = L10nKey(1506);
-  static const L10nKey studioBgTasksStatusFailed = L10nKey(1507);
-  static const L10nKey studioBgTasksStatusKilled = L10nKey(1508);
-  static const L10nKey studioBgTasksStatusRunning = L10nKey(1509);
-  static const L10nKey studioBgTasksStatusTimedOut = L10nKey(1510);
-  static const L10nKey studioBgTasksStop = L10nKey(1511);
-  static const L10nKey studioCommentAdd = L10nKey(1512);
-  static const L10nKey studioCompareBaseline = L10nKey(1513);
-  static const L10nKey studioCompareCandidate = L10nKey(1514);
-  static const L10nKey studioCompareCopied = L10nKey(1515);
-  static const L10nKey studioCompareDelta = L10nKey(1516);
-  static const L10nKey studioCompareRuns = L10nKey(1517);
-  static const L10nKey studioCompareSearchRuns = L10nKey(1518);
-  static const L10nKey studioConfirmCompleted = L10nKey(1519);
-  static const L10nKey studioFilesAll = L10nKey(1520);
-  static const L10nKey studioFilesEdited = L10nKey(1521);
-  static const L10nKey studioFilesEmpty = L10nKey(1522);
-  static const L10nKey studioFilesMade = L10nKey(1523);
-  static const L10nKey studioFilesNoneOfKind = L10nKey(1524);
-  static const L10nKey studioFilesOpen = L10nKey(1525);
-  static const L10nKey studioFilesSent = L10nKey(1526);
-  static const L10nKey studioFilesShowInChat = L10nKey(1527);
-  static const L10nKey studioPowerActive = L10nKey(1528);
-  static const L10nKey studioPowerGuardTitle = L10nKey(1529);
-  static const L10nKey studioPromptToolCount = L10nKey(1530);
-  static const L10nKey studioRetryStep = L10nKey(1531);
-  static const L10nKey studioRunStatusBackoffWait = L10nKey(1532);
-  static const L10nKey studioRunStatusCancelled = L10nKey(1533);
-  static const L10nKey studioRunStatusCompleted = L10nKey(1534);
-  static const L10nKey studioRunStatusFailed = L10nKey(1535);
-  static const L10nKey studioRunStatusIndeterminateHalt = L10nKey(1536);
-  static const L10nKey studioRunStatusRunning = L10nKey(1537);
-  static const L10nKey studioRunStatusSleepPaused = L10nKey(1538);
-  static const L10nKey studioRunStatusWaitingApproval = L10nKey(1539);
-  static const L10nKey studioRunStatusWaitingForTasks = L10nKey(1540);
-  static const L10nKey studioRunStep = L10nKey(1541);
-  static const L10nKey studioRunsEmpty = L10nKey(1542);
-  static const L10nKey studioSectionBgTasks = L10nKey(1543);
-  static const L10nKey studioSectionGoals = L10nKey(1544);
-  static const L10nKey studioSourcesEmpty = L10nKey(1545);
-  static const L10nKey studioTabFiles = L10nKey(1546);
-  static const L10nKey studioTabPrompt = L10nKey(1547);
-  static const L10nKey studioTabRuns = L10nKey(1548);
-  static const L10nKey studioTabSources = L10nKey(1549);
-  static const L10nKey studioTabWork = L10nKey(1550);
-  static const L10nKey studioTelemetryLatency = L10nKey(1551);
-  static const L10nKey studioTelemetryPayload = L10nKey(1552);
-  static const L10nKey studioTelemetryStatus = L10nKey(1553);
-  static const L10nKey studioTelemetrySteps = L10nKey(1554);
-  static const L10nKey studioTelemetryUpdated = L10nKey(1555);
-  static const L10nKey studioTitle = L10nKey(1556);
-  static const L10nKey subagentActionInspect = L10nKey(1557);
-  static const L10nKey subagentConflictNoDiff = L10nKey(1558);
-  static const L10nKey subagentEventToolResult = L10nKey(1559);
-  static const L10nKey subagentStatusAwaitingApproval = L10nKey(1560);
-  static const L10nKey subagentStatusConflictPreserved = L10nKey(1561);
-  static const L10nKey subagentStatusInterrupted = L10nKey(1562);
-  static const L10nKey subagentStatusReviewPending = L10nKey(1563);
-  static const L10nKey subagentStatusStopped = L10nKey(1564);
-  static const L10nKey threadArchive = L10nKey(1565);
-  static const L10nKey threadCancel = L10nKey(1566);
-  static const L10nKey threadConfirmDelete = L10nKey(1567);
-  static const L10nKey threadDelete = L10nKey(1568);
-  static const L10nKey threadPin = L10nKey(1569);
-  static const L10nKey threadRegenerateTitle = L10nKey(1570);
-  static const L10nKey threadRename = L10nKey(1571);
-  static const L10nKey threadRenamePlaceholder = L10nKey(1572);
-  static const L10nKey threadSave = L10nKey(1573);
-  static const L10nKey threadSelect = L10nKey(1574);
-  static const L10nKey threadUnarchive = L10nKey(1575);
-  static const L10nKey threadUnpin = L10nKey(1576);
-  static const L10nKey toastArchived = L10nKey(1577);
-  static const L10nKey toastAssistantCreated = L10nKey(1578);
-  static const L10nKey toastAssistantDeleted = L10nKey(1579);
-  static const L10nKey toastAssistantUpdated = L10nKey(1580);
-  static const L10nKey toastBackAgainToExit = L10nKey(1581);
-  static const L10nKey toastBackupSaved = L10nKey(1582);
-  static const L10nKey toastBranched = L10nKey(1583);
-  static const L10nKey toastBroughtBack = L10nKey(1584);
-  static const L10nKey toastCatalogFilled = L10nKey(1585);
-  static const L10nKey toastCatalogNotFound = L10nKey(1586);
-  static const L10nKey toastChatsCleared = L10nKey(1587);
-  static const L10nKey toastCopied = L10nKey(1588);
-  static const L10nKey toastDatabaseRestored = L10nKey(1589);
-  static const L10nKey toastDeleted = L10nKey(1590);
-  static const L10nKey toastExpiryWarning = L10nKey(1591);
-  static const L10nKey toastExported = L10nKey(1592);
-  static const L10nKey toastExtendTime = L10nKey(1593);
-  static const L10nKey toastExtendTimeSemantics = L10nKey(1594);
-  static const L10nKey toastFontLoaded = L10nKey(1595);
-  static const L10nKey toastImageAttachFailed = L10nKey(1596);
-  static const L10nKey toastImageEmpty = L10nKey(1597);
-  static const L10nKey toastImageTooLarge = L10nKey(1598);
-  static const L10nKey toastImageUnsupported = L10nKey(1599);
-  static const L10nKey toastImported = L10nKey(1600);
-  static const L10nKey toastKeyRemoved = L10nKey(1601);
-  static const L10nKey toastKeySaved = L10nKey(1602);
-  static const L10nKey toastLeftOut = L10nKey(1603);
-  static const L10nKey toastNodeDeleted = L10nKey(1604);
-  static const L10nKey toastNotificationSoundFailed = L10nKey(1605);
-  static const L10nKey toastPinned = L10nKey(1606);
-  static const L10nKey toastProviderConnectionFailed = L10nKey(1607);
-  static const L10nKey toastProviderConnectionOk = L10nKey(1608);
-  static const L10nKey toastProviderAdded = L10nKey(1609);
-  static const L10nKey toastProviderDeleted = L10nKey(1610);
-  static const L10nKey toastReadAloudUnavailable = L10nKey(1611);
-  static const L10nKey toastRegenerated = L10nKey(1612);
-  static const L10nKey toastRegeneratedPrevious = L10nKey(1613);
-  static const L10nKey toastResumedFromSummary = L10nKey(1614);
-  static const L10nKey toastSettingsReset = L10nKey(1615);
-  static const L10nKey toastSettingsSaved = L10nKey(1616);
-  static const L10nKey toastSkillInstalled = L10nKey(1617);
-  static const L10nKey toastSkillSaved = L10nKey(1618);
-  static const L10nKey toastSteeringQueued = L10nKey(1619);
-  static const L10nKey toastStorageCleaned = L10nKey(1620);
-  static const L10nKey toastTranslated = L10nKey(1621);
-  static const L10nKey toastUnarchived = L10nKey(1622);
-  static const L10nKey toastUnpinned = L10nKey(1623);
-  static const L10nKey toastUpdateStageFailed = L10nKey(1624);
-  static const L10nKey toastVersionSaved = L10nKey(1625);
-  static const L10nKey toolAlwaysAllowPrefix = L10nKey(1626);
-  static const L10nKey toolApproveChat = L10nKey(1627);
-  static const L10nKey toolApproveOnce = L10nKey(1628);
-  static const L10nKey toolApproveOptions = L10nKey(1629);
-  static const L10nKey toolApproveWithNote = L10nKey(1630);
-  static const L10nKey toolComment = L10nKey(1631);
-  static const L10nKey toolDeny = L10nKey(1632);
-  static const L10nKey toolDenyWithNote = L10nKey(1633);
-  static const L10nKey toolDiffAdded = L10nKey(1634);
-  static const L10nKey toolDiffModified = L10nKey(1635);
-  static const L10nKey toolDiffOriginal = L10nKey(1636);
-  static const L10nKey toolDiffRemoved = L10nKey(1637);
-  static const L10nKey toolDiffSplit = L10nKey(1638);
-  static const L10nKey toolDiffUnified = L10nKey(1639);
-  static const L10nKey toolFeedbackHint = L10nKey(1640);
-  static const L10nKey toolFeedbackLabel = L10nKey(1641);
-  static const L10nKey toolFeedbackPlaceholder = L10nKey(1642);
-  static const L10nKey toolNameEdit = L10nKey(1643);
-  static const L10nKey toolNameGlob = L10nKey(1644);
-  static const L10nKey toolNameGrep = L10nKey(1645);
-  static const L10nKey toolNameList = L10nKey(1646);
-  static const L10nKey toolNameLoadedSkill = L10nKey(1647);
-  static const L10nKey toolNameLoadedSkillsCount = L10nKey(1648);
-  static const L10nKey toolNameRead = L10nKey(1649);
-  static const L10nKey toolNameShell = L10nKey(1650);
-  static const L10nKey toolNameSubagent = L10nKey(1651);
-  static const L10nKey toolNameWebFetch = L10nKey(1652);
-  static const L10nKey toolNameWebSearch = L10nKey(1653);
-  static const L10nKey toolNameWrite = L10nKey(1654);
-  static const L10nKey toolRewind = L10nKey(1655);
-  static const L10nKey toolRewoundToast = L10nKey(1656);
-  static const L10nKey toolStop = L10nKey(1657);
-  static const L10nKey toolStopWithNote = L10nKey(1658);
-  static const L10nKey trayOpen = L10nKey(1659);
-  static const L10nKey trayQuit = L10nKey(1660);
-  static const L10nKey usageDurationCompound = L10nKey(1661);
-  static const L10nKey usageEstimatedNote = L10nKey(1662);
-  static const L10nKey usageFirstResponse = L10nKey(1663);
-  static const L10nKey usageFirstWord = L10nKey(1664);
-  static const L10nKey usageScopeLastRequest = L10nKey(1665);
-  static const L10nKey usageScopeLastRequestHint = L10nKey(1666);
-  static const L10nKey usageScopeWholeTurn = L10nKey(1667);
-  static const L10nKey usageScopeWholeTurnHint = L10nKey(1668);
-  static const L10nKey usageUnitDays = L10nKey(1669);
-  static const L10nKey usageUnitHours = L10nKey(1670);
-  static const L10nKey usageUnitMilliseconds = L10nKey(1671);
-  static const L10nKey usageUnitMinutes = L10nKey(1672);
-  static const L10nKey usageUnitSeconds = L10nKey(1673);
-  static const L10nKey usageUnitTokPerSec = L10nKey(1674);
-  static const L10nKey viewerCopyFailed = L10nKey(1675);
-  static const L10nKey viewerCopyPicture = L10nKey(1676);
-  static const L10nKey viewerImageFallback = L10nKey(1677);
-  static const L10nKey viewerIndexSearch = L10nKey(1678);
-  static const L10nKey viewerIndexToggle = L10nKey(1679);
-  static const L10nKey viewerMoreAttachments = L10nKey(1680);
-  static const L10nKey viewerNextItem = L10nKey(1681);
-  static const L10nKey viewerNoPreview = L10nKey(1682);
-  static const L10nKey viewerOpenApp = L10nKey(1683);
-  static const L10nKey viewerOpenFailed = L10nKey(1684);
-  static const L10nKey viewerPlay = L10nKey(1685);
-  static const L10nKey viewerPrevItem = L10nKey(1686);
-  static const L10nKey viewerSaveCopy = L10nKey(1687);
-  static const L10nKey viewerSaved = L10nKey(1688);
-  static const L10nKey viewerTextCut = L10nKey(1689);
-  static const L10nKey viewerZoomIn = L10nKey(1690);
-  static const L10nKey viewerZoomOut = L10nKey(1691);
-  static const L10nKey viewerZoomReset = L10nKey(1692);
-  static const L10nKey voiceDictateCancelled = L10nKey(1693);
-  static const L10nKey voiceDictateLocalModelRequired = L10nKey(1694);
-  static const L10nKey voiceDictateMicUnavailable = L10nKey(1695);
-  static const L10nKey voiceDictateNoSpeech = L10nKey(1696);
-  static const L10nKey voicePillContinue = L10nKey(1697);
-  static const L10nKey voicePillEndLive = L10nKey(1698);
-  static const L10nKey voicePillHandsFreeMode = L10nKey(1699);
-  static const L10nKey voicePillListening = L10nKey(1700);
-  static const L10nKey voicePillListeningToast = L10nKey(1701);
-  static const L10nKey voicePillPauseMic = L10nKey(1702);
-  static const L10nKey voicePillPaused = L10nKey(1703);
-  static const L10nKey voicePillResumeMic = L10nKey(1704);
-  static const L10nKey voicePillStartLive = L10nKey(1705);
-  static const L10nKey voicePillStop = L10nKey(1706);
+  static const L10nKey settingsAppearancePreviewBody = L10nKey(941);
+  static const L10nKey settingsAppearancePreviewTitle = L10nKey(942);
+  static const L10nKey settingsAppearanceProseFont = L10nKey(943);
+  static const L10nKey settingsAppearancePxUnit = L10nKey(944);
+  static const L10nKey settingsAppearanceReadingWidthLabel = L10nKey(945);
+  static const L10nKey settingsAppearanceResetAllColors = L10nKey(946);
+  static const L10nKey settingsAppearanceResetColor = L10nKey(947);
+  static const L10nKey settingsAppearanceShowTokens = L10nKey(948);
+  static const L10nKey settingsAppearanceSurfaceGroupAccents = L10nKey(949);
+  static const L10nKey settingsAppearanceSurfaceGroupStatus = L10nKey(950);
+  static const L10nKey settingsAppearanceSurfaceGroupSurfaces = L10nKey(951);
+  static const L10nKey settingsAppearanceSurfaceGroupText = L10nKey(952);
+  static const L10nKey settingsAppearanceTheme = L10nKey(953);
+  static const L10nKey settingsAppearanceThemeSection = L10nKey(954);
+  static const L10nKey settingsAppearanceTokenAccentBrass = L10nKey(955);
+  static const L10nKey settingsAppearanceTokenAccentWax = L10nKey(956);
+  static const L10nKey settingsAppearanceTokenBgCanvas = L10nKey(957);
+  static const L10nKey settingsAppearanceTokenBgElevated = L10nKey(958);
+  static const L10nKey settingsAppearanceTokenBgSurface = L10nKey(959);
+  static const L10nKey settingsAppearanceTokenBorderHairline = L10nKey(960);
+  static const L10nKey settingsAppearanceTokenInkMuted = L10nKey(961);
+  static const L10nKey settingsAppearanceTokenInkPrimary = L10nKey(962);
+  static const L10nKey settingsAppearanceTokenInkSecondary = L10nKey(963);
+  static const L10nKey settingsAppearanceTokenStatusErr = L10nKey(964);
+  static const L10nKey settingsAppearanceTokenStatusOk = L10nKey(965);
+  static const L10nKey settingsAppearanceTokenStatusWarn = L10nKey(966);
+  static const L10nKey settingsAppearanceTypographySection = L10nKey(967);
+  static const L10nKey settingsAssistantsCapabilitiesOverridesCount = L10nKey(968);
+  static const L10nKey settingsAssistantsCapabilitiesReset = L10nKey(969);
+  static const L10nKey settingsAssistantsCapabilitiesSearch = L10nKey(970);
+  static const L10nKey settingsAssistantsCapabilitiesSection = L10nKey(971);
+  static const L10nKey settingsAssistantsCopyName = L10nKey(972);
+  static const L10nKey settingsAssistantsCreateAction = L10nKey(973);
+  static const L10nKey settingsAssistantsCreateTitle = L10nKey(974);
+  static const L10nKey settingsAssistantsCreatedAt = L10nKey(975);
+  static const L10nKey settingsAssistantsDefaultModel = L10nKey(976);
+  static const L10nKey settingsAssistantsDefaultProvider = L10nKey(977);
+  static const L10nKey settingsAssistantsDeleteAction = L10nKey(978);
+  static const L10nKey settingsAssistantsDeleteNamed = L10nKey(979);
+  static const L10nKey settingsAssistantsDiscardMessage = L10nKey(980);
+  static const L10nKey settingsAssistantsDuplicate = L10nKey(981);
+  static const L10nKey settingsAssistantsEditNamed = L10nKey(982);
+  static const L10nKey settingsAssistantsEditTitle = L10nKey(983);
+  static const L10nKey settingsAssistantsInstructionsLabel = L10nKey(984);
+  static const L10nKey settingsAssistantsKindBuiltin = L10nKey(985);
+  static const L10nKey settingsAssistantsKindMcpServer = L10nKey(986);
+  static const L10nKey settingsAssistantsKindMcpTool = L10nKey(987);
+  static const L10nKey settingsAssistantsMaxTokens = L10nKey(988);
+  static const L10nKey settingsAssistantsMaxTokensHint = L10nKey(989);
+  static const L10nKey settingsAssistantsMaxTokensInvalid = L10nKey(990);
+  static const L10nKey settingsAssistantsNameLabel = L10nKey(991);
+  static const L10nKey settingsAssistantsNamePlaceholder = L10nKey(992);
+  static const L10nKey settingsAssistantsNameRequired = L10nKey(993);
+  static const L10nKey settingsAssistantsPermDefault = L10nKey(994);
+  static const L10nKey settingsAssistantsPromptClear = L10nKey(995);
+  static const L10nKey settingsAssistantsPromptMetrics = L10nKey(996);
+  static const L10nKey settingsAssistantsPromptPlaceholder = L10nKey(997);
+  static const L10nKey settingsAssistantsPromptRevert = L10nKey(998);
+  static const L10nKey settingsAssistantsSamplingCustom = L10nKey(999);
+  static const L10nKey settingsAssistantsSamplingSection = L10nKey(1000);
+  static const L10nKey settingsAssistantsSaveAction = L10nKey(1001);
+  static const L10nKey settingsAssistantsSubtitleLabel = L10nKey(1002);
+  static const L10nKey settingsAssistantsSubtitlePlaceholder = L10nKey(1003);
+  static const L10nKey settingsAssistantsTemperature = L10nKey(1004);
+  static const L10nKey settingsAssistantsTemperatureHint = L10nKey(1005);
+  static const L10nKey settingsAssistantsTemperatureInvalid = L10nKey(1006);
+  static const L10nKey settingsAssistantsTopP = L10nKey(1007);
+  static const L10nKey settingsAssistantsTopPHint = L10nKey(1008);
+  static const L10nKey settingsAssistantsTopPInvalid = L10nKey(1009);
+  static const L10nKey settingsAssistantsTrustPresetLabel = L10nKey(1010);
+  static const L10nKey settingsAssistantsUnsaved = L10nKey(1011);
+  static const L10nKey settingsAssistantsUseGlobalDefault = L10nKey(1012);
+  static const L10nKey settingsBack = L10nKey(1013);
+  static const L10nKey settingsBackToChat = L10nKey(1014);
+  static const L10nKey settingsBudgetApplyAmount = L10nKey(1015);
+  static const L10nKey settingsBudgetCustomAmount = L10nKey(1016);
+  static const L10nKey settingsBudgetInvalidAmount = L10nKey(1017);
+  static const L10nKey settingsBudgetTodaySpend = L10nKey(1018);
+  static const L10nKey settingsBudgetUnlimited = L10nKey(1019);
+  static const L10nKey settingsBudgetUnlimitedToggle = L10nKey(1020);
+  static const L10nKey settingsChat = L10nKey(1021);
+  static const L10nKey settingsClearSearch = L10nKey(1022);
+  static const L10nKey settingsClockFormat12h = L10nKey(1023);
+  static const L10nKey settingsClockFormat24h = L10nKey(1024);
+  static const L10nKey settingsClockFormatLabel = L10nKey(1025);
+  static const L10nKey settingsClockFormatSystem = L10nKey(1026);
+  static const L10nKey settingsDataStorageHubHint = L10nKey(1027);
+  static const L10nKey settingsDefaultModelsContextHeading = L10nKey(1028);
+  static const L10nKey settingsDefaultModelsFollowGlobal = L10nKey(1029);
+  static const L10nKey settingsDefaultModelsGlobalHeading = L10nKey(1030);
+  static const L10nKey settingsDefaultModelsGlobalHint = L10nKey(1031);
+  static const L10nKey settingsDefaultModelsSpeechHeading = L10nKey(1032);
+  static const L10nKey settingsDefaultModelsSttAuto = L10nKey(1033);
+  static const L10nKey settingsDefaultModelsSttHeading = L10nKey(1034);
+  static const L10nKey settingsDefaultModelsSttHint = L10nKey(1035);
+  static const L10nKey settingsDefaultModelsSttLocalActionActive = L10nKey(1036);
+  static const L10nKey settingsDefaultModelsSttLocalActionCancel = L10nKey(1037);
+  static const L10nKey settingsDefaultModelsSttLocalActionDownload = L10nKey(1038);
+  static const L10nKey settingsDefaultModelsSttLocalActionRemove = L10nKey(1039);
+  static const L10nKey settingsDefaultModelsSttLocalActionUnload = L10nKey(1040);
+  static const L10nKey settingsDefaultModelsSttLocalActionUse = L10nKey(1041);
+  static const L10nKey settingsDefaultModelsSttLocalDiskUsage = L10nKey(1042);
+  static const L10nKey settingsDefaultModelsSttLocalHeading = L10nKey(1043);
+  static const L10nKey settingsDefaultModelsSttLocalHint = L10nKey(1044);
+  static const L10nKey settingsDefaultModelsSttLocalLoadedStatus = L10nKey(1045);
+  static const L10nKey settingsDefaultModelsSttLocalStateDownloading = L10nKey(1046);
+  static const L10nKey settingsDefaultModelsSttLocalStateError = L10nKey(1047);
+  static const L10nKey settingsDefaultModelsSttLocalStateInstalled = L10nKey(1048);
+  static const L10nKey settingsDefaultModelsSttLocalStateNotInstalled = L10nKey(1049);
+  static const L10nKey settingsDefaultModelsSttLocalStateVerifying = L10nKey(1050);
+  static const L10nKey settingsDefaultModelsSttLocalTierBalanced = L10nKey(1051);
+  static const L10nKey settingsDefaultModelsSttLocalTierFast = L10nKey(1052);
+  static const L10nKey settingsDefaultModelsSttLocalTierHighAccuracy = L10nKey(1053);
+  static const L10nKey settingsDefaultModelsSystemVoice = L10nKey(1054);
+  static const L10nKey settingsDefaultModelsTargetLang = L10nKey(1055);
+  static const L10nKey settingsDefaultModelsThinkingDescHigh = L10nKey(1056);
+  static const L10nKey settingsDefaultModelsThinkingDescLow = L10nKey(1057);
+  static const L10nKey settingsDefaultModelsThinkingDescMax = L10nKey(1058);
+  static const L10nKey settingsDefaultModelsThinkingDescMedium = L10nKey(1059);
+  static const L10nKey settingsDefaultModelsThinkingDescMinimal = L10nKey(1060);
+  static const L10nKey settingsDefaultModelsThinkingDescOff = L10nKey(1061);
+  static const L10nKey settingsDefaultModelsThinkingDescXhigh = L10nKey(1062);
+  static const L10nKey settingsDefaultModelsThinkingLevelsHeading = L10nKey(1063);
+  static const L10nKey settingsDefaultModelsThinkingLevelsHint = L10nKey(1064);
+  static const L10nKey settingsDefaultModelsTitleHeading = L10nKey(1065);
+  static const L10nKey settingsDefaultModelsTitlePrompt = L10nKey(1066);
+  static const L10nKey settingsDefaultModelsTranslationHeading = L10nKey(1067);
+  static const L10nKey settingsDesktopHeading = L10nKey(1068);
+  static const L10nKey settingsDesktopNotify = L10nKey(1069);
+  static const L10nKey settingsDesktopNotifyApproval = L10nKey(1070);
+  static const L10nKey settingsDesktopNotifyFailure = L10nKey(1071);
+  static const L10nKey settingsDesktopNotifyPreview = L10nKey(1072);
+  static const L10nKey settingsDesktopNotifySound = L10nKey(1073);
+  static const L10nKey settingsDesktopRunStartup = L10nKey(1074);
+  static const L10nKey settingsDesktopSystemTray = L10nKey(1075);
+  static const L10nKey settingsDiagEmptyLog = L10nKey(1076);
+  static const L10nKey settingsDiagExportLog = L10nKey(1077);
+  static const L10nKey settingsDiagFilterAll = L10nKey(1078);
+  static const L10nKey settingsDiagFilterCore = L10nKey(1079);
+  static const L10nKey settingsDiagFilterError = L10nKey(1080);
+  static const L10nKey settingsDiagFilterInfo = L10nKey(1081);
+  static const L10nKey settingsDiagFilterLabel = L10nKey(1082);
+  static const L10nKey settingsDiagFilterUi = L10nKey(1083);
+  static const L10nKey settingsDiagFilterWarn = L10nKey(1084);
+  static const L10nKey settingsDiagSearchPlaceholder = L10nKey(1085);
+  static const L10nKey settingsDiscardChanges = L10nKey(1086);
+  static const L10nKey settingsEngineMetrics = L10nKey(1087);
+  static const L10nKey settingsHistoryLimit = L10nKey(1088);
+  static const L10nKey settingsHistoryLimitAll = L10nKey(1089);
+  static const L10nKey settingsHistoryLimitCount = L10nKey(1090);
+  static const L10nKey settingsHistoryLimitHint = L10nKey(1091);
+  static const L10nKey settingsImportAnyway = L10nKey(1092);
+  static const L10nKey settingsLanguageHeading = L10nKey(1093);
+  static const L10nKey settingsLanguageSearch = L10nKey(1094);
+  static const L10nKey settingsLocalSttLoadError = L10nKey(1095);
+  static const L10nKey settingsLocalSttLoading = L10nKey(1096);
+  static const L10nKey settingsLocalSttOpenSettings = L10nKey(1097);
+  static const L10nKey settingsLocalSttUnavailable = L10nKey(1098);
+  static const L10nKey settingsModelCapabilitiesLabel = L10nKey(1099);
+  static const L10nKey settingsModelContextLimit = L10nKey(1100);
+  static const L10nKey settingsModelFillCatalog = L10nKey(1101);
+  static const L10nKey settingsModelInvalidLimit = L10nKey(1102);
+  static const L10nKey settingsModelInvalidPrice = L10nKey(1103);
+  static const L10nKey settingsModelLimitsHeading = L10nKey(1104);
+  static const L10nKey settingsModelNoLoaded = L10nKey(1105);
+  static const L10nKey settingsModelOutputAudio = L10nKey(1106);
+  static const L10nKey settingsModelOutputAuto = L10nKey(1107);
+  static const L10nKey settingsModelOutputEmbeddings = L10nKey(1108);
+  static const L10nKey settingsModelOutputImage = L10nKey(1109);
+  static const L10nKey settingsModelOutputKind = L10nKey(1110);
+  static const L10nKey settingsModelOutputText = L10nKey(1111);
+  static const L10nKey settingsModelOutputTextAudio = L10nKey(1112);
+  static const L10nKey settingsModelOutputTextImage = L10nKey(1113);
+  static const L10nKey settingsModelOutputTextVideo = L10nKey(1114);
+  static const L10nKey settingsModelOutputVideo = L10nKey(1115);
+  static const L10nKey settingsModelPriceInput = L10nKey(1116);
+  static const L10nKey settingsModelPriceOutput = L10nKey(1117);
+  static const L10nKey settingsModelPriceReasoning = L10nKey(1118);
+  static const L10nKey settingsModelPriceReused = L10nKey(1119);
+  static const L10nKey settingsModelPriceSaved = L10nKey(1120);
+  static const L10nKey settingsModelPriceSavedLong = L10nKey(1121);
+  static const L10nKey settingsModelPricingHeading = L10nKey(1122);
+  static const L10nKey settingsModelReplyLimit = L10nKey(1123);
+  static const L10nKey settingsNavGroupModels = L10nKey(1124);
+  static const L10nKey settingsNavGroupSystem = L10nKey(1125);
+  static const L10nKey settingsNavGroupWorkspace = L10nKey(1126);
+  static const L10nKey settingsOtaActiveRunsNotice = L10nKey(1127);
+  static const L10nKey settingsOtaAutoCheck = L10nKey(1128);
+  static const L10nKey settingsOtaChannel = L10nKey(1129);
+  static const L10nKey settingsOtaChannelBeta = L10nKey(1130);
+  static const L10nKey settingsOtaChannelStable = L10nKey(1131);
+  static const L10nKey settingsOtaCheckButton = L10nKey(1132);
+  static const L10nKey settingsOtaCheckErrorTitle = L10nKey(1133);
+  static const L10nKey settingsOtaChecking = L10nKey(1134);
+  static const L10nKey settingsOtaCurrentVersion = L10nKey(1135);
+  static const L10nKey settingsOtaDownloadStage = L10nKey(1136);
+  static const L10nKey settingsOtaDownloadingBytes = L10nKey(1137);
+  static const L10nKey settingsOtaDownloadingProgress = L10nKey(1138);
+  static const L10nKey settingsOtaFeedUrl = L10nKey(1139);
+  static const L10nKey settingsOtaInstall = L10nKey(1140);
+  static const L10nKey settingsOtaInstallAndroidHint = L10nKey(1141);
+  static const L10nKey settingsOtaInstallDesktopHint = L10nKey(1142);
+  static const L10nKey settingsOtaInstalling = L10nKey(1143);
+  static const L10nKey settingsOtaInvalidFeedUrl = L10nKey(1144);
+  static const L10nKey settingsOtaOpenUpdates = L10nKey(1145);
+  static const L10nKey settingsOtaReinstall = L10nKey(1146);
+  static const L10nKey settingsOtaRepoHint = L10nKey(1147);
+  static const L10nKey settingsOtaSectionSubtitle = L10nKey(1148);
+  static const L10nKey settingsOtaSectionTitle = L10nKey(1149);
+  static const L10nKey settingsOtaSignatureVerified = L10nKey(1150);
+  static const L10nKey settingsOtaStagedReady = L10nKey(1151);
+  static const L10nKey settingsOtaStaging = L10nKey(1152);
+  static const L10nKey settingsOtaTechnicalDetails = L10nKey(1153);
+  static const L10nKey settingsOtaUpToDate = L10nKey(1154);
+  static const L10nKey settingsOtaUpdateAvailable = L10nKey(1155);
+  static const L10nKey settingsOtaVerifying = L10nKey(1156);
+  static const L10nKey settingsPrefsBehaviorHeading = L10nKey(1157);
+  static const L10nKey settingsPrefsCollapseCode = L10nKey(1158);
+  static const L10nKey settingsPrefsCollapseLong = L10nKey(1159);
+  static const L10nKey settingsPrefsCollapseThinking = L10nKey(1160);
+  static const L10nKey settingsPrefsConfirmDelete = L10nKey(1161);
+  static const L10nKey settingsPrefsConfirmRegenerate = L10nKey(1162);
+  static const L10nKey settingsPrefsFollowReplies = L10nKey(1163);
+  static const L10nKey settingsPrefsMessageNav = L10nKey(1164);
+  static const L10nKey settingsPrefsNavAlways = L10nKey(1165);
+  static const L10nKey settingsPrefsNavHidden = L10nKey(1166);
+  static const L10nKey settingsPrefsNavScrolling = L10nKey(1167);
+  static const L10nKey settingsPrefsNewChatAfterDelete = L10nKey(1168);
+  static const L10nKey settingsPrefsNewChatOnAssistant = L10nKey(1169);
+  static const L10nKey settingsPrefsNewChatOnLaunch = L10nKey(1170);
+  static const L10nKey settingsPrefsRenderMath = L10nKey(1171);
+  static const L10nKey settingsPrefsRenderUserMd = L10nKey(1172);
+  static const L10nKey settingsPrefsRenderingHeading = L10nKey(1173);
+  static const L10nKey settingsPrefsSyntaxTheme = L10nKey(1174);
+  static const L10nKey settingsPrefsSyntaxThemeAuto = L10nKey(1175);
+  static const L10nKey settingsPrefsSyntaxThemeEspressoAmber = L10nKey(1176);
+  static const L10nKey settingsPrefsSyntaxThemeGithubLight = L10nKey(1177);
+  static const L10nKey settingsPrefsSyntaxThemeSepiaWarm = L10nKey(1178);
+  static const L10nKey settingsPrefsSyntaxThemeSlateDark = L10nKey(1179);
+  static const L10nKey settingsPricesAutoRefresh = L10nKey(1180);
+  static const L10nKey settingsPricesAutoRefreshHint = L10nKey(1181);
+  static const L10nKey settingsPricesHeading = L10nKey(1182);
+  static const L10nKey settingsPricesRefreshNow = L10nKey(1183);
+  static const L10nKey settingsProfileAvatar = L10nKey(1184);
+  static const L10nKey settingsProfileAvatarChoose = L10nKey(1185);
+  static const L10nKey settingsProfileAvatarClear = L10nKey(1186);
+  static const L10nKey settingsProfileShowAvatar = L10nKey(1187);
+  static const L10nKey settingsProfileName = L10nKey(1188);
+  static const L10nKey settingsProfileNameHint = L10nKey(1189);
+  static const L10nKey settingsProfileSection = L10nKey(1190);
+  static const L10nKey settingsProviderAdvancedPageTitle = L10nKey(1191);
+  static const L10nKey settingsProviderAdvancedTitle = L10nKey(1192);
+  static const L10nKey settingsProviderApiFormat = L10nKey(1193);
+  static const L10nKey settingsProviderAuthBearer = L10nKey(1194);
+  static const L10nKey settingsProviderAuthMode = L10nKey(1195);
+  static const L10nKey settingsProviderAuthNative = L10nKey(1196);
+  static const L10nKey settingsProviderAuthQuery = L10nKey(1197);
+  static const L10nKey settingsProviderAutoFetch = L10nKey(1198);
+  static const L10nKey settingsProviderBackgroundLongDecode = L10nKey(1199);
+  static const L10nKey settingsProviderBackgroundLongDecodeHint = L10nKey(1200);
+  static const L10nKey settingsProviderBackgroundPrivateLocked = L10nKey(1201);
+  static const L10nKey settingsProviderCacheHour = L10nKey(1202);
+  static const L10nKey settingsProviderCacheHourHint = L10nKey(1203);
+  static const L10nKey settingsProviderDiagCheckedAt = L10nKey(1204);
+  static const L10nKey settingsProviderDiagCopy = L10nKey(1205);
+  static const L10nKey settingsProviderDiagFailed = L10nKey(1206);
+  static const L10nKey settingsProviderDiagHealthy = L10nKey(1207);
+  static const L10nKey settingsProviderDiagIdle = L10nKey(1208);
+  static const L10nKey settingsProviderDiagLatency = L10nKey(1209);
+  static const L10nKey settingsProviderDiagModelsCount = L10nKey(1210);
+  static const L10nKey settingsProviderDiagProbing = L10nKey(1211);
+  static const L10nKey settingsProviderDiagTitle = L10nKey(1212);
+  static const L10nKey settingsProviderDiagTransportHttp = L10nKey(1213);
+  static const L10nKey settingsProviderDiagTransportTls = L10nKey(1214);
+  static const L10nKey settingsProviderEndpointOverride = L10nKey(1215);
+  static const L10nKey settingsProviderFilterModels = L10nKey(1216);
+  static const L10nKey settingsProviderFormatAnthropic = L10nKey(1217);
+  static const L10nKey settingsProviderFormatChat = L10nKey(1218);
+  static const L10nKey settingsProviderFormatGemini = L10nKey(1219);
+  static const L10nKey settingsProviderFormatResponses = L10nKey(1220);
+  static const L10nKey settingsProviderLegacyFallback = L10nKey(1221);
+  static const L10nKey settingsProviderLoadingAdvanced = L10nKey(1222);
+  static const L10nKey settingsProviderOwnTools = L10nKey(1223);
+  static const L10nKey settingsProviderOwnToolsCapped = L10nKey(1224);
+  static const L10nKey settingsProviderOwnToolsHint = L10nKey(1225);
+  static const L10nKey settingsProviderPaidTools = L10nKey(1226);
+  static const L10nKey settingsProviderPaidToolsHint = L10nKey(1227);
+  static const L10nKey settingsProviderProtocolHeading = L10nKey(1228);
+  static const L10nKey settingsProviderRemoveModel = L10nKey(1229);
+  static const L10nKey settingsProviderRequestsGoTo = L10nKey(1230);
+  static const L10nKey settingsProviderServerCompaction = L10nKey(1231);
+  static const L10nKey settingsProviderServerCompactionHint = L10nKey(1232);
+  static const L10nKey settingsProviderServiceTier = L10nKey(1233);
+  static const L10nKey settingsProviderServiceTierHint = L10nKey(1234);
+  static const L10nKey settingsProviderStatefulChain = L10nKey(1235);
+  static const L10nKey settingsProviderStoreServer = L10nKey(1236);
+  static const L10nKey settingsProviderStoreServerHint = L10nKey(1237);
+  static const L10nKey settingsProviderStoreServerPrivate = L10nKey(1238);
+  static const L10nKey settingsProviderTestAction = L10nKey(1239);
+  static const L10nKey settingsProviderTierAuto = L10nKey(1240);
+  static const L10nKey settingsProviderTierFast = L10nKey(1241);
+  static const L10nKey settingsProviderTierFlex = L10nKey(1242);
+  static const L10nKey settingsProviderTierPriority = L10nKey(1243);
+  static const L10nKey settingsProviderTierStandard = L10nKey(1244);
+  static const L10nKey settingsProvidersFileFilterImages = L10nKey(1245);
+  static const L10nKey settingsProvidersSearchIcons = L10nKey(1246);
+  static const L10nKey settingsProvidersSearchPresets = L10nKey(1247);
+  static const L10nKey settingsProvidersSearchProviders = L10nKey(1248);
+  static const L10nKey settingsSafetyExportCopied = L10nKey(1249);
+  static const L10nKey settingsSafetyExportCsv = L10nKey(1250);
+  static const L10nKey settingsSafetyExportJson = L10nKey(1251);
+  static const L10nKey settingsSafetySpendBreakdownHeading = L10nKey(1252);
+  static const L10nKey settingsSafetySpendByDay = L10nKey(1253);
+  static const L10nKey settingsSafetySpendByModel = L10nKey(1254);
+  static const L10nKey settingsSafetySpendByProvider = L10nKey(1255);
+  static const L10nKey settingsSafetySpendByPurpose = L10nKey(1256);
+  static const L10nKey settingsSafetySpendEmpty = L10nKey(1257);
+  static const L10nKey settingsSafetySpendPurposeChat = L10nKey(1258);
+  static const L10nKey settingsSafetySpendPurposeHelper = L10nKey(1259);
+  static const L10nKey settingsSafetySpendPurposeSummary = L10nKey(1260);
+  static const L10nKey settingsSafetySpendPurposeTitle = L10nKey(1261);
+  static const L10nKey settingsSafetySpendPurposeTranslation = L10nKey(1262);
+  static const L10nKey settingsSafetySpendPurposeVoice = L10nKey(1263);
+  static const L10nKey settingsSearchEmpty = L10nKey(1264);
+  static const L10nKey settingsSearchPlaceholder = L10nKey(1265);
+  static const L10nKey settingsSearchRevealed = L10nKey(1266);
+  static const L10nKey settingsSearchShowLess = L10nKey(1267);
+  static const L10nKey settingsSearchShowMore = L10nKey(1268);
+  static const L10nKey settingsSleepAndroidBattery = L10nKey(1269);
+  static const L10nKey settingsSleepAndroidBatteryAllow = L10nKey(1270);
+  static const L10nKey settingsSleepAndroidBatteryOk = L10nKey(1271);
+  static const L10nKey settingsSleepAndroidBgRestricted = L10nKey(1272);
+  static const L10nKey settingsSleepAndroidKeepReady = L10nKey(1273);
+  static const L10nKey settingsSleepAndroidKeepReadyDesc = L10nKey(1274);
+  static const L10nKey settingsSleepAndroidNotifications = L10nKey(1275);
+  static const L10nKey settingsSleepAndroidNotificationsAllow = L10nKey(1276);
+  static const L10nKey settingsSleepAndroidOpenAppInfo = L10nKey(1277);
+  static const L10nKey settingsSleepDaemonActive = L10nKey(1278);
+  static const L10nKey settingsSleepDaemonActiveDesc = L10nKey(1279);
+  static const L10nKey settingsSleepKeepAwake = L10nKey(1280);
+  static const L10nKey settingsSleepPolicyDeny = L10nKey(1281);
+  static const L10nKey settingsSleepPolicyPause = L10nKey(1282);
+  static const L10nKey settingsSleepPolicySandbox = L10nKey(1283);
+  static const L10nKey settingsSleepSectionTitle = L10nKey(1284);
+  static const L10nKey settingsSleepUnattendedPolicy = L10nKey(1285);
+  static const L10nKey settingsSleepWindowsBattery = L10nKey(1286);
+  static const L10nKey settingsSleepWindowsBatteryDesc = L10nKey(1287);
+  static const L10nKey settingsStorageActiveRunsNotice = L10nKey(1288);
+  static const L10nKey settingsStorageAppLogClear = L10nKey(1289);
+  static const L10nKey settingsStorageAppLogClearConfirm = L10nKey(1290);
+  static const L10nKey settingsStorageAppLogCopy = L10nKey(1291);
+  static const L10nKey settingsStorageAppLogHide = L10nKey(1292);
+  static const L10nKey settingsStorageAppLogHint = L10nKey(1293);
+  static const L10nKey settingsStorageAppLogShow = L10nKey(1294);
+  static const L10nKey settingsStorageAppLogTitle = L10nKey(1295);
+  static const L10nKey settingsStorageBackupDb = L10nKey(1296);
+  static const L10nKey settingsStorageChatsDataLabel = L10nKey(1297);
+  static const L10nKey settingsStorageCleanUnused = L10nKey(1298);
+  static const L10nKey settingsStorageDataDir = L10nKey(1299);
+  static const L10nKey settingsStorageDbSize = L10nKey(1300);
+  static const L10nKey settingsStorageDeleteAllChats = L10nKey(1301);
+  static const L10nKey settingsStorageDeleteFile = L10nKey(1302);
+  static const L10nKey settingsStorageDeleteFileConfirm = L10nKey(1303);
+  static const L10nKey settingsStorageDevBadge = L10nKey(1304);
+  static const L10nKey settingsStorageEraseAction = L10nKey(1305);
+  static const L10nKey settingsStorageEraseAll = L10nKey(1306);
+  static const L10nKey settingsStorageEraseCancel = L10nKey(1307);
+  static const L10nKey settingsStorageEraseConfirm = L10nKey(1308);
+  static const L10nKey settingsStorageEraseHint = L10nKey(1309);
+  static const L10nKey settingsStorageErasePending = L10nKey(1310);
+  static const L10nKey settingsStorageExportAll = L10nKey(1311);
+  static const L10nKey settingsStorageExportImportHint = L10nKey(1312);
+  static const L10nKey settingsStorageExportImportTitle = L10nKey(1313);
+  static const L10nKey settingsStorageExportSettings = L10nKey(1314);
+  static const L10nKey settingsStorageFileManagerTitle = L10nKey(1315);
+  static const L10nKey settingsStorageFilesEmpty = L10nKey(1316);
+  static const L10nKey settingsStorageFootprintAttachments = L10nKey(1317);
+  static const L10nKey settingsStorageFootprintCache = L10nKey(1318);
+  static const L10nKey settingsStorageFootprintDatabase = L10nKey(1319);
+  static const L10nKey settingsStorageFootprintOther = L10nKey(1320);
+  static const L10nKey settingsStorageFootprintTotal = L10nKey(1321);
+  static const L10nKey settingsStorageImportChats = L10nKey(1322);
+  static const L10nKey settingsStorageImportSettings = L10nKey(1323);
+  static const L10nKey settingsStorageOpenFolder = L10nKey(1324);
+  static const L10nKey settingsStorageRefreshFiles = L10nKey(1325);
+  static const L10nKey settingsStorageResetSettings = L10nKey(1326);
+  static const L10nKey settingsStorageResetSettingsAction = L10nKey(1327);
+  static const L10nKey settingsStorageResetSettingsConfirm = L10nKey(1328);
+  static const L10nKey settingsStorageResetSettingsHint = L10nKey(1329);
+  static const L10nKey settingsStorageRestoreDb = L10nKey(1330);
+  static const L10nKey settingsStorageRestoreDbCancel = L10nKey(1331);
+  static const L10nKey settingsStorageRestoreDbConfirm = L10nKey(1332);
+  static const L10nKey settingsStorageSectionTitle = L10nKey(1333);
+  static const L10nKey settingsStorageSettingsDataLabel = L10nKey(1334);
+  static const L10nKey settingsSubAgent = L10nKey(1335);
+  static const L10nKey settingsSubAppearance = L10nKey(1336);
+  static const L10nKey settingsSubDefaultModels = L10nKey(1337);
+  static const L10nKey settingsSubGeneral = L10nKey(1338);
+  static const L10nKey settingsSubProviders = L10nKey(1339);
+  static const L10nKey settingsSubTrust = L10nKey(1340);
+  static const L10nKey settingsSubUpdates = L10nKey(1341);
+  static const L10nKey settingsSubtabAgentBackground = L10nKey(1342);
+  static const L10nKey settingsSubtabAgentDevice = L10nKey(1343);
+  static const L10nKey settingsSubtabAgentMcp = L10nKey(1344);
+  static const L10nKey settingsSubtabAgentMemory = L10nKey(1345);
+  static const L10nKey settingsSubtabAgentSchedules = L10nKey(1346);
+  static const L10nKey settingsSubtabAgentWorkspaceTools = L10nKey(1347);
+  static const L10nKey settingsSubtabUpdatesStorageBackup = L10nKey(1348);
+  static const L10nKey settingsSubtabUpdatesUpdates = L10nKey(1349);
+  static const L10nKey settingsTabAgent = L10nKey(1350);
+  static const L10nKey settingsTabAppearance = L10nKey(1351);
+  static const L10nKey settingsTabData = L10nKey(1352);
+  static const L10nKey settingsTabDefaultModels = L10nKey(1353);
+  static const L10nKey settingsTabGeneral = L10nKey(1354);
+  static const L10nKey settingsTabProviders = L10nKey(1355);
+  static const L10nKey settingsTabShortcuts = L10nKey(1356);
+  static const L10nKey settingsTabTrust = L10nKey(1357);
+  static const L10nKey settingsTitle = L10nKey(1358);
+  static const L10nKey settingsTrustCeilingHeading = L10nKey(1359);
+  static const L10nKey settingsTrustDescGuided = L10nKey(1360);
+  static const L10nKey settingsTrustDescOff = L10nKey(1361);
+  static const L10nKey settingsTrustDescSandbox = L10nKey(1362);
+  static const L10nKey settingsTrustDescStrict = L10nKey(1363);
+  static const L10nKey settingsTrustGuided = L10nKey(1364);
+  static const L10nKey settingsTrustMaskTitles = L10nKey(1365);
+  static const L10nKey settingsTrustMaskTitlesHint = L10nKey(1366);
+  static const L10nKey settingsTrustOffLabel = L10nKey(1367);
+  static const L10nKey settingsTrustParchment = L10nKey(1368);
+  static const L10nKey settingsTrustPresetHeading = L10nKey(1369);
+  static const L10nKey settingsTrustPresetRowLabel = L10nKey(1370);
+  static const L10nKey settingsTrustPrivacyHeading = L10nKey(1371);
+  static const L10nKey settingsTrustStateless = L10nKey(1372);
+  static const L10nKey settingsTrustStatelessHint = L10nKey(1373);
+  static const L10nKey settingsTrustUnchained = L10nKey(1374);
+  static const L10nKey settingsUnsavedChanges = L10nKey(1375);
+  static const L10nKey settingsUpdatesAvailable = L10nKey(1376);
+  static const L10nKey settingsUpdatesStage = L10nKey(1377);
+  static const L10nKey settingsVaultResetAction = L10nKey(1378);
+  static const L10nKey settingsVaultResetConfirm = L10nKey(1379);
+  static const L10nKey settingsVaultResetDesc = L10nKey(1380);
+  static const L10nKey settingsVaultResetDone = L10nKey(1381);
+  static const L10nKey shellClose = L10nKey(1382);
+  static const L10nKey shellComposerMessageBistre = L10nKey(1383);
+  static const L10nKey shellComposerPlaceholder = L10nKey(1384);
+  static const L10nKey shellComposerSend = L10nKey(1385);
+  static const L10nKey shellCrashBanner = L10nKey(1386);
+  static const L10nKey shellCrashCopy = L10nKey(1387);
+  static const L10nKey shellDismiss = L10nKey(1388);
+  static const L10nKey shellHeaderBranchSwitcher = L10nKey(1389);
+  static const L10nKey shellHeaderChatActions = L10nKey(1390);
+  static const L10nKey shellHeaderSearchMessages = L10nKey(1391);
+  static const L10nKey shellModelOnProvider = L10nKey(1392);
+  static const L10nKey shellRemove = L10nKey(1393);
+  static const L10nKey shellResizeHint = L10nKey(1394);
+  static const L10nKey shellResizeSettingsNav = L10nKey(1395);
+  static const L10nKey shellResizeSidebar = L10nKey(1396);
+  static const L10nKey shellResizeWorkbench = L10nKey(1397);
+  static const L10nKey shellRoleAssistant = L10nKey(1398);
+  static const L10nKey shellRoleUser = L10nKey(1399);
+  static const L10nKey shellSafeModeBanner = L10nKey(1400);
+  static const L10nKey shellSafeModeExit = L10nKey(1401);
+  static const L10nKey shellSearchResults = L10nKey(1402);
+  static const L10nKey shellSelectionCopy = L10nKey(1403);
+  static const L10nKey shellSelectionCut = L10nKey(1404);
+  static const L10nKey shellSelectionPaste = L10nKey(1405);
+  static const L10nKey shellSelectionQuote = L10nKey(1406);
+  static const L10nKey shellSelectionSelectAll = L10nKey(1407);
+  static const L10nKey shellThemeDay = L10nKey(1408);
+  static const L10nKey shellThemeNight = L10nKey(1409);
+  static const L10nKey shellThemeSystem = L10nKey(1410);
+  static const L10nKey shellThreadDefaultTitle = L10nKey(1411);
+  static const L10nKey shellTooltipWithShortcut = L10nKey(1412);
+  static const L10nKey shortcutActivate = L10nKey(1413);
+  static const L10nKey shortcutEscape = L10nKey(1414);
+  static const L10nKey shortcutFindInChat = L10nKey(1415);
+  static const L10nKey shortcutFocusNext = L10nKey(1416);
+  static const L10nKey shortcutFocusPrev = L10nKey(1417);
+  static const L10nKey shortcutJumpPrompt = L10nKey(1418);
+  static const L10nKey shortcutListNavigate = L10nKey(1419);
+  static const L10nKey shortcutNewFolio = L10nKey(1420);
+  static const L10nKey shortcutPalette = L10nKey(1421);
+  static const L10nKey shortcutSearch = L10nKey(1422);
+  static const L10nKey shortcutSettings = L10nKey(1423);
+  static const L10nKey shortcutShortcuts = L10nKey(1424);
+  static const L10nKey shortcutSidebar = L10nKey(1425);
+  static const L10nKey shortcutStopReply = L10nKey(1426);
+  static const L10nKey shortcutTheme = L10nKey(1427);
+  static const L10nKey shortcutTogglePlanMode = L10nKey(1428);
+  static const L10nKey shortcutsCustomize = L10nKey(1429);
+  static const L10nKey shortcutsEscapeFixed = L10nKey(1430);
+  static const L10nKey shortcutsKeptForEditing = L10nKey(1431);
+  static const L10nKey shortcutsNeedsModifier = L10nKey(1432);
+  static const L10nKey shortcutsOverlayTitle = L10nKey(1433);
+  static const L10nKey shortcutsRecordHint = L10nKey(1434);
+  static const L10nKey shortcutsResetDefaults = L10nKey(1435);
+  static const L10nKey shortcutsResetDefaultsConfirm = L10nKey(1436);
+  static const L10nKey shortcutsSearchPlaceholder = L10nKey(1437);
+  static const L10nKey shortcutsSectionAll = L10nKey(1438);
+  static const L10nKey shortcutsSectionComposer = L10nKey(1439);
+  static const L10nKey shortcutsSectionConversation = L10nKey(1440);
+  static const L10nKey shortcutsSectionNavigation = L10nKey(1441);
+  static const L10nKey shortcutsSectionWindow = L10nKey(1442);
+  static const L10nKey shortcutsTaken = L10nKey(1443);
+  static const L10nKey sidebarAssistantsSearchPlaceholder = L10nKey(1444);
+  static const L10nKey sidebarBulkArchive = L10nKey(1445);
+  static const L10nKey sidebarBulkClear = L10nKey(1446);
+  static const L10nKey sidebarBulkConfirmDelete = L10nKey(1447);
+  static const L10nKey sidebarBulkDelete = L10nKey(1448);
+  static const L10nKey sidebarBulkExit = L10nKey(1449);
+  static const L10nKey sidebarBulkPin = L10nKey(1450);
+  static const L10nKey sidebarBulkSelectedCount = L10nKey(1451);
+  static const L10nKey sidebarBulkToggle = L10nKey(1452);
+  static const L10nKey sidebarBulkUnarchive = L10nKey(1453);
+  static const L10nKey sidebarBulkUnpin = L10nKey(1454);
+  static const L10nKey sidebarClearAll = L10nKey(1455);
+  static const L10nKey sidebarClearAllConfirm = L10nKey(1456);
+  static const L10nKey sidebarEmptyFiltered = L10nKey(1457);
+  static const L10nKey sidebarFilterPlaceholder = L10nKey(1458);
+  static const L10nKey sidebarGroupArchived = L10nKey(1459);
+  static const L10nKey sidebarGroupOlder = L10nKey(1460);
+  static const L10nKey sidebarGroupToday = L10nKey(1461);
+  static const L10nKey sidebarGroupWeek = L10nKey(1462);
+  static const L10nKey sidebarGroupYesterday = L10nKey(1463);
+  static const L10nKey sidebarNewFolio = L10nKey(1464);
+  static const L10nKey sidebarPinnedEmpty = L10nKey(1465);
+  static const L10nKey sidebarRunAwaiting = L10nKey(1466);
+  static const L10nKey sidebarRunDoneUnread = L10nKey(1467);
+  static const L10nKey sidebarRunFailed = L10nKey(1468);
+  static const L10nKey sidebarRunRunning = L10nKey(1469);
+  static const L10nKey sidebarScopeActive = L10nKey(1470);
+  static const L10nKey sidebarScopeAll = L10nKey(1471);
+  static const L10nKey sidebarScopeArchived = L10nKey(1472);
+  static const L10nKey sidebarScopeLabel = L10nKey(1473);
+  static const L10nKey sidebarScopePinned = L10nKey(1474);
+  static const L10nKey sidebarSettings = L10nKey(1475);
+  static const L10nKey sidebarTabAssistant = L10nKey(1476);
+  static const L10nKey sidebarTabChat = L10nKey(1477);
+  static const L10nKey sidebarTabPinned = L10nKey(1478);
+  static const L10nKey sidebarTabsLabel = L10nKey(1479);
+  static const L10nKey sidebarToggle = L10nKey(1480);
+  static const L10nKey skillsAppEmpty = L10nKey(1481);
+  static const L10nKey skillsAppHint = L10nKey(1482);
+  static const L10nKey skillsAppTitle = L10nKey(1483);
+  static const L10nKey skillsEmpty = L10nKey(1484);
+  static const L10nKey skillsHubTitle = L10nKey(1485);
+  static const L10nKey skillsInstallFile = L10nKey(1486);
+  static const L10nKey skillsInstallFolder = L10nKey(1487);
+  static const L10nKey skillsInstallLink = L10nKey(1488);
+  static const L10nKey skillsLinkPlaceholder = L10nKey(1489);
+  static const L10nKey skillsRemove = L10nKey(1490);
+  static const L10nKey skillsRemoveConfirm = L10nKey(1491);
+  static const L10nKey skillsStateDisabled = L10nKey(1492);
+  static const L10nKey skillsStateNotSent = L10nKey(1493);
+  static const L10nKey skillsTitle = L10nKey(1494);
+  static const L10nKey skillsToggleSemantics = L10nKey(1495);
+  static const L10nKey skillsToggleThreadSemantics = L10nKey(1496);
+  static const L10nKey studioBgTasksDaemonBadge = L10nKey(1497);
+  static const L10nKey studioBgTasksFullLog = L10nKey(1498);
+  static const L10nKey studioBgTasksFullLogEmpty = L10nKey(1499);
+  static const L10nKey studioBgTasksFullLogLoading = L10nKey(1500);
+  static const L10nKey studioBgTasksFullLogTitle = L10nKey(1501);
+  static const L10nKey studioBgTasksSeeAll = L10nKey(1502);
+  static const L10nKey studioBgTasksShowLess = L10nKey(1503);
+  static const L10nKey studioBgTasksStatusCompleted = L10nKey(1504);
+  static const L10nKey studioBgTasksStatusFailed = L10nKey(1505);
+  static const L10nKey studioBgTasksStatusKilled = L10nKey(1506);
+  static const L10nKey studioBgTasksStatusRunning = L10nKey(1507);
+  static const L10nKey studioBgTasksStatusTimedOut = L10nKey(1508);
+  static const L10nKey studioBgTasksStop = L10nKey(1509);
+  static const L10nKey studioCommentAdd = L10nKey(1510);
+  static const L10nKey studioCompareBaseline = L10nKey(1511);
+  static const L10nKey studioCompareCandidate = L10nKey(1512);
+  static const L10nKey studioCompareCopied = L10nKey(1513);
+  static const L10nKey studioCompareDelta = L10nKey(1514);
+  static const L10nKey studioCompareRuns = L10nKey(1515);
+  static const L10nKey studioCompareSearchRuns = L10nKey(1516);
+  static const L10nKey studioConfirmCompleted = L10nKey(1517);
+  static const L10nKey studioFilesAll = L10nKey(1518);
+  static const L10nKey studioFilesEdited = L10nKey(1519);
+  static const L10nKey studioFilesEmpty = L10nKey(1520);
+  static const L10nKey studioFilesMade = L10nKey(1521);
+  static const L10nKey studioFilesNoneOfKind = L10nKey(1522);
+  static const L10nKey studioFilesOpen = L10nKey(1523);
+  static const L10nKey studioFilesSent = L10nKey(1524);
+  static const L10nKey studioFilesShowInChat = L10nKey(1525);
+  static const L10nKey studioPowerActive = L10nKey(1526);
+  static const L10nKey studioPowerGuardTitle = L10nKey(1527);
+  static const L10nKey studioPromptToolCount = L10nKey(1528);
+  static const L10nKey studioRetryStep = L10nKey(1529);
+  static const L10nKey studioRunStatusBackoffWait = L10nKey(1530);
+  static const L10nKey studioRunStatusCancelled = L10nKey(1531);
+  static const L10nKey studioRunStatusCompleted = L10nKey(1532);
+  static const L10nKey studioRunStatusFailed = L10nKey(1533);
+  static const L10nKey studioRunStatusIndeterminateHalt = L10nKey(1534);
+  static const L10nKey studioRunStatusRunning = L10nKey(1535);
+  static const L10nKey studioRunStatusSleepPaused = L10nKey(1536);
+  static const L10nKey studioRunStatusWaitingApproval = L10nKey(1537);
+  static const L10nKey studioRunStatusWaitingForTasks = L10nKey(1538);
+  static const L10nKey studioRunStep = L10nKey(1539);
+  static const L10nKey studioRunsEmpty = L10nKey(1540);
+  static const L10nKey studioSectionBgTasks = L10nKey(1541);
+  static const L10nKey studioSectionGoals = L10nKey(1542);
+  static const L10nKey studioSourcesEmpty = L10nKey(1543);
+  static const L10nKey studioTabFiles = L10nKey(1544);
+  static const L10nKey studioTabPrompt = L10nKey(1545);
+  static const L10nKey studioTabRuns = L10nKey(1546);
+  static const L10nKey studioTabSources = L10nKey(1547);
+  static const L10nKey studioTabWork = L10nKey(1548);
+  static const L10nKey studioTelemetryLatency = L10nKey(1549);
+  static const L10nKey studioTelemetryPayload = L10nKey(1550);
+  static const L10nKey studioTelemetryStatus = L10nKey(1551);
+  static const L10nKey studioTelemetrySteps = L10nKey(1552);
+  static const L10nKey studioTelemetryUpdated = L10nKey(1553);
+  static const L10nKey studioTitle = L10nKey(1554);
+  static const L10nKey subagentActionInspect = L10nKey(1555);
+  static const L10nKey subagentConflictNoDiff = L10nKey(1556);
+  static const L10nKey subagentEventToolResult = L10nKey(1557);
+  static const L10nKey subagentStatusAwaitingApproval = L10nKey(1558);
+  static const L10nKey subagentStatusConflictPreserved = L10nKey(1559);
+  static const L10nKey subagentStatusInterrupted = L10nKey(1560);
+  static const L10nKey subagentStatusReviewPending = L10nKey(1561);
+  static const L10nKey subagentStatusStopped = L10nKey(1562);
+  static const L10nKey threadArchive = L10nKey(1563);
+  static const L10nKey threadCancel = L10nKey(1564);
+  static const L10nKey threadConfirmDelete = L10nKey(1565);
+  static const L10nKey threadDelete = L10nKey(1566);
+  static const L10nKey threadPin = L10nKey(1567);
+  static const L10nKey threadRegenerateTitle = L10nKey(1568);
+  static const L10nKey threadRename = L10nKey(1569);
+  static const L10nKey threadRenamePlaceholder = L10nKey(1570);
+  static const L10nKey threadSave = L10nKey(1571);
+  static const L10nKey threadSelect = L10nKey(1572);
+  static const L10nKey threadUnarchive = L10nKey(1573);
+  static const L10nKey threadUnpin = L10nKey(1574);
+  static const L10nKey toastArchived = L10nKey(1575);
+  static const L10nKey toastAssistantCreated = L10nKey(1576);
+  static const L10nKey toastAssistantDeleted = L10nKey(1577);
+  static const L10nKey toastAssistantUpdated = L10nKey(1578);
+  static const L10nKey toastBackAgainToExit = L10nKey(1579);
+  static const L10nKey toastBackupSaved = L10nKey(1580);
+  static const L10nKey toastBranched = L10nKey(1581);
+  static const L10nKey toastBroughtBack = L10nKey(1582);
+  static const L10nKey toastCatalogFilled = L10nKey(1583);
+  static const L10nKey toastCatalogNotFound = L10nKey(1584);
+  static const L10nKey toastChatsCleared = L10nKey(1585);
+  static const L10nKey toastCopied = L10nKey(1586);
+  static const L10nKey toastDatabaseRestored = L10nKey(1587);
+  static const L10nKey toastDeleted = L10nKey(1588);
+  static const L10nKey toastExpiryWarning = L10nKey(1589);
+  static const L10nKey toastExported = L10nKey(1590);
+  static const L10nKey toastExtendTime = L10nKey(1591);
+  static const L10nKey toastExtendTimeSemantics = L10nKey(1592);
+  static const L10nKey toastFontLoaded = L10nKey(1593);
+  static const L10nKey toastImageAttachFailed = L10nKey(1594);
+  static const L10nKey toastImageEmpty = L10nKey(1595);
+  static const L10nKey toastImageTooLarge = L10nKey(1596);
+  static const L10nKey toastImageUnsupported = L10nKey(1597);
+  static const L10nKey toastImported = L10nKey(1598);
+  static const L10nKey toastKeyRemoved = L10nKey(1599);
+  static const L10nKey toastKeySaved = L10nKey(1600);
+  static const L10nKey toastLeftOut = L10nKey(1601);
+  static const L10nKey toastNodeDeleted = L10nKey(1602);
+  static const L10nKey toastNotificationSoundFailed = L10nKey(1603);
+  static const L10nKey toastPinned = L10nKey(1604);
+  static const L10nKey toastProviderConnectionFailed = L10nKey(1605);
+  static const L10nKey toastProviderConnectionOk = L10nKey(1606);
+  static const L10nKey toastProviderAdded = L10nKey(1607);
+  static const L10nKey toastProviderDeleted = L10nKey(1608);
+  static const L10nKey toastReadAloudUnavailable = L10nKey(1609);
+  static const L10nKey toastRegenerated = L10nKey(1610);
+  static const L10nKey toastRegeneratedPrevious = L10nKey(1611);
+  static const L10nKey toastResumedFromSummary = L10nKey(1612);
+  static const L10nKey toastSettingsReset = L10nKey(1613);
+  static const L10nKey toastSettingsSaved = L10nKey(1614);
+  static const L10nKey toastSkillInstalled = L10nKey(1615);
+  static const L10nKey toastSkillSaved = L10nKey(1616);
+  static const L10nKey toastSteeringQueued = L10nKey(1617);
+  static const L10nKey toastStorageCleaned = L10nKey(1618);
+  static const L10nKey toastTranslated = L10nKey(1619);
+  static const L10nKey toastUnarchived = L10nKey(1620);
+  static const L10nKey toastUnpinned = L10nKey(1621);
+  static const L10nKey toastUpdateStageFailed = L10nKey(1622);
+  static const L10nKey toastVersionSaved = L10nKey(1623);
+  static const L10nKey toolAlwaysAllowPrefix = L10nKey(1624);
+  static const L10nKey toolApproveChat = L10nKey(1625);
+  static const L10nKey toolApproveOnce = L10nKey(1626);
+  static const L10nKey toolApproveOptions = L10nKey(1627);
+  static const L10nKey toolApproveWithNote = L10nKey(1628);
+  static const L10nKey toolComment = L10nKey(1629);
+  static const L10nKey toolDeny = L10nKey(1630);
+  static const L10nKey toolDenyWithNote = L10nKey(1631);
+  static const L10nKey toolDiffAdded = L10nKey(1632);
+  static const L10nKey toolDiffModified = L10nKey(1633);
+  static const L10nKey toolDiffOriginal = L10nKey(1634);
+  static const L10nKey toolDiffRemoved = L10nKey(1635);
+  static const L10nKey toolDiffSplit = L10nKey(1636);
+  static const L10nKey toolDiffUnified = L10nKey(1637);
+  static const L10nKey toolFeedbackHint = L10nKey(1638);
+  static const L10nKey toolFeedbackLabel = L10nKey(1639);
+  static const L10nKey toolFeedbackPlaceholder = L10nKey(1640);
+  static const L10nKey toolNameEdit = L10nKey(1641);
+  static const L10nKey toolNameGlob = L10nKey(1642);
+  static const L10nKey toolNameGrep = L10nKey(1643);
+  static const L10nKey toolNameList = L10nKey(1644);
+  static const L10nKey toolNameLoadedSkill = L10nKey(1645);
+  static const L10nKey toolNameLoadedSkillsCount = L10nKey(1646);
+  static const L10nKey toolNameRead = L10nKey(1647);
+  static const L10nKey toolNameShell = L10nKey(1648);
+  static const L10nKey toolNameSubagent = L10nKey(1649);
+  static const L10nKey toolNameWebFetch = L10nKey(1650);
+  static const L10nKey toolNameWebSearch = L10nKey(1651);
+  static const L10nKey toolNameWrite = L10nKey(1652);
+  static const L10nKey toolRewind = L10nKey(1653);
+  static const L10nKey toolRewoundToast = L10nKey(1654);
+  static const L10nKey toolStop = L10nKey(1655);
+  static const L10nKey toolStopWithNote = L10nKey(1656);
+  static const L10nKey trayOpen = L10nKey(1657);
+  static const L10nKey trayQuit = L10nKey(1658);
+  static const L10nKey usageDurationCompound = L10nKey(1659);
+  static const L10nKey usageEstimatedNote = L10nKey(1660);
+  static const L10nKey usageFirstResponse = L10nKey(1661);
+  static const L10nKey usageFirstWord = L10nKey(1662);
+  static const L10nKey usageScopeLastRequest = L10nKey(1663);
+  static const L10nKey usageScopeLastRequestHint = L10nKey(1664);
+  static const L10nKey usageScopeWholeTurn = L10nKey(1665);
+  static const L10nKey usageScopeWholeTurnHint = L10nKey(1666);
+  static const L10nKey usageUnitDays = L10nKey(1667);
+  static const L10nKey usageUnitHours = L10nKey(1668);
+  static const L10nKey usageUnitMilliseconds = L10nKey(1669);
+  static const L10nKey usageUnitMinutes = L10nKey(1670);
+  static const L10nKey usageUnitSeconds = L10nKey(1671);
+  static const L10nKey usageUnitTokPerSec = L10nKey(1672);
+  static const L10nKey viewerCopyFailed = L10nKey(1673);
+  static const L10nKey viewerCopyPicture = L10nKey(1674);
+  static const L10nKey viewerImageFallback = L10nKey(1675);
+  static const L10nKey viewerIndexSearch = L10nKey(1676);
+  static const L10nKey viewerIndexToggle = L10nKey(1677);
+  static const L10nKey viewerMoreAttachments = L10nKey(1678);
+  static const L10nKey viewerNextItem = L10nKey(1679);
+  static const L10nKey viewerNoPreview = L10nKey(1680);
+  static const L10nKey viewerOpenApp = L10nKey(1681);
+  static const L10nKey viewerOpenFailed = L10nKey(1682);
+  static const L10nKey viewerPlay = L10nKey(1683);
+  static const L10nKey viewerPrevItem = L10nKey(1684);
+  static const L10nKey viewerSaveCopy = L10nKey(1685);
+  static const L10nKey viewerSaved = L10nKey(1686);
+  static const L10nKey viewerTextCut = L10nKey(1687);
+  static const L10nKey viewerZoomIn = L10nKey(1688);
+  static const L10nKey viewerZoomOut = L10nKey(1689);
+  static const L10nKey viewerZoomReset = L10nKey(1690);
+  static const L10nKey voiceDictateCancelled = L10nKey(1691);
+  static const L10nKey voiceDictateLocalModelRequired = L10nKey(1692);
+  static const L10nKey voiceDictateMicUnavailable = L10nKey(1693);
+  static const L10nKey voiceDictateNoSpeech = L10nKey(1694);
+  static const L10nKey voicePillContinue = L10nKey(1695);
+  static const L10nKey voicePillEndLive = L10nKey(1696);
+  static const L10nKey voicePillHandsFreeMode = L10nKey(1697);
+  static const L10nKey voicePillListening = L10nKey(1698);
+  static const L10nKey voicePillListeningToast = L10nKey(1699);
+  static const L10nKey voicePillPauseMic = L10nKey(1700);
+  static const L10nKey voicePillPaused = L10nKey(1701);
+  static const L10nKey voicePillResumeMic = L10nKey(1702);
+  static const L10nKey voicePillStartLive = L10nKey(1703);
+  static const L10nKey voicePillStop = L10nKey(1704);
 
   /// Total number of localization keys in catalog order.
-  static const int count = 1707;
+  static const int count = 1705;
 
   /// Returns all localization keys in catalog index order.
   static List<L10nKey> get values =>
@@ -1836,96 +1834,94 @@ const String _kDynamicL10nKeysPacked =
     'settings.appearance.motion\x00935\x00'
     'settings.appearance.motion_reduced\x00936\x00'
     'settings.appearance.motion_smooth\x00937\x00'
-    'settings.appearance.preset_pure_black\x00941\x00'
-    'settings.appearance.preset_sepia\x00942\x00'
-    'settings.appearance.px_unit\x00946\x00'
-    'settings.appearance.reading_width_label\x00947\x00'
-    'settings.appearance.show_tokens\x00950\x00'
-    'settings.appearance.theme\x00955\x00'
-    'settings.appearance.theme_section\x00956\x00'
-    'settings.appearance.typography_section\x00969\x00'
-    'settings.budget.custom_amount\x001018\x00'
-    'settings.budget.unlimited_toggle\x001022\x00'
-    'settings.clock_format.12h\x001025\x00'
-    'settings.clock_format.24h\x001026\x00'
-    'settings.clock_format.label\x001027\x00'
-    'settings.clock_format.system\x001028\x00'
-    'settings.desktop.heading\x001070\x00'
-    'settings.desktop.notify\x001071\x00'
-    'settings.desktop.notify_approval\x001072\x00'
-    'settings.desktop.notify_failure\x001073\x00'
-    'settings.desktop.notify_sound\x001075\x00'
-    'settings.desktop.run_startup\x001076\x00'
-    'settings.desktop.system_tray\x001077\x00'
-    'settings.language.heading\x001095\x00'
-    'settings.ota.auto_check\x001130\x00'
-    'settings.ota.channel\x001131\x00'
-    'settings.ota.channel_beta\x001132\x00'
-    'settings.ota.channel_stable\x001133\x00'
-    'settings.ota.feed_url\x001141\x00'
-    'settings.ota.repo_hint\x001149\x00'
-    'settings.ota.section_title\x001151\x00'
-    'settings.prefs.behavior_heading\x001159\x00'
-    'settings.prefs.collapse_code\x001160\x00'
-    'settings.prefs.collapse_long\x001161\x00'
-    'settings.prefs.collapse_thinking\x001162\x00'
-    'settings.prefs.confirm_delete\x001163\x00'
-    'settings.prefs.confirm_regenerate\x001164\x00'
-    'settings.prefs.follow_replies\x001165\x00'
-    'settings.prefs.message_nav\x001166\x00'
-    'settings.prefs.nav_always\x001167\x00'
-    'settings.prefs.nav_hidden\x001168\x00'
-    'settings.prefs.nav_scrolling\x001169\x00'
-    'settings.prefs.new_chat_after_delete\x001170\x00'
-    'settings.prefs.new_chat_on_assistant\x001171\x00'
-    'settings.prefs.new_chat_on_launch\x001172\x00'
-    'settings.prefs.render_math\x001173\x00'
-    'settings.prefs.render_user_md\x001174\x00'
-    'settings.prefs.rendering_heading\x001175\x00'
-    'settings.prices.auto_refresh\x001182\x00'
-    'settings.prices.auto_refresh_hint\x001183\x00'
-    'settings.prices.heading\x001184\x00'
-    'settings.profile.show_avatar\x001189\x00'
-    'settings.profile_name\x001190\x00'
-    'settings.profile_name_hint\x001191\x00'
-    'settings.profile_section\x001192\x00'
-    'settings.sleep.android_keep_ready\x001275\x00'
-    'settings.sleep.android_keep_ready_desc\x001276\x00'
-    'settings.sleep.daemon_active\x001280\x00'
-    'settings.sleep.daemon_active_desc\x001281\x00'
-    'settings.sleep.keep_awake\x001282\x00'
-    'settings.sleep.policy_deny\x001283\x00'
-    'settings.sleep.policy_pause\x001284\x00'
-    'settings.sleep.policy_sandbox\x001285\x00'
-    'settings.sleep.section_title\x001286\x00'
-    'settings.sleep.unattended_policy\x001287\x00'
-    'settings.sleep.windows_battery\x001288\x00'
-    'settings.sleep.windows_battery_desc\x001289\x00'
-    'settings.storage.reset_settings\x001328\x00'
-    'settings.storage.reset_settings_action\x001329\x00'
-    'settings.storage.reset_settings_hint\x001331\x00'
-    'settings.storage.section_title\x001335\x00'
-    'settings.subtab.agent.device\x001345\x00'
-    'settings.subtab.agent.workspace_tools\x001349\x00'
-    'settings.trust.ceiling_heading\x001361\x00'
-    'settings.trust.desc_guided\x001362\x00'
-    'settings.trust.desc_off\x001363\x00'
-    'settings.trust.desc_sandbox\x001364\x00'
-    'settings.trust.desc_strict\x001365\x00'
-    'settings.trust.guided\x001366\x00'
-    'settings.trust.mask_titles\x001367\x00'
-    'settings.trust.mask_titles_hint\x001368\x00'
-    'settings.trust.off_label\x001369\x00'
-    'settings.trust.parchment\x001370\x00'
-    'settings.trust.preset_heading\x001371\x00'
-    'settings.trust.preset_row_label\x001372\x00'
-    'settings.trust.privacy_heading\x001373\x00'
-    'settings.trust.stateless\x001374\x00'
-    'settings.trust.stateless_hint\x001375\x00'
-    'settings.trust.unchained\x001376\x00'
-    'shell.theme.day\x001410\x00'
-    'shell.theme.night\x001411\x00'
-    'shell.theme.system\x001412';
+    'settings.appearance.px_unit\x00944\x00'
+    'settings.appearance.reading_width_label\x00945\x00'
+    'settings.appearance.show_tokens\x00948\x00'
+    'settings.appearance.theme\x00953\x00'
+    'settings.appearance.theme_section\x00954\x00'
+    'settings.appearance.typography_section\x00967\x00'
+    'settings.budget.custom_amount\x001016\x00'
+    'settings.budget.unlimited_toggle\x001020\x00'
+    'settings.clock_format.12h\x001023\x00'
+    'settings.clock_format.24h\x001024\x00'
+    'settings.clock_format.label\x001025\x00'
+    'settings.clock_format.system\x001026\x00'
+    'settings.desktop.heading\x001068\x00'
+    'settings.desktop.notify\x001069\x00'
+    'settings.desktop.notify_approval\x001070\x00'
+    'settings.desktop.notify_failure\x001071\x00'
+    'settings.desktop.notify_sound\x001073\x00'
+    'settings.desktop.run_startup\x001074\x00'
+    'settings.desktop.system_tray\x001075\x00'
+    'settings.language.heading\x001093\x00'
+    'settings.ota.auto_check\x001128\x00'
+    'settings.ota.channel\x001129\x00'
+    'settings.ota.channel_beta\x001130\x00'
+    'settings.ota.channel_stable\x001131\x00'
+    'settings.ota.feed_url\x001139\x00'
+    'settings.ota.repo_hint\x001147\x00'
+    'settings.ota.section_title\x001149\x00'
+    'settings.prefs.behavior_heading\x001157\x00'
+    'settings.prefs.collapse_code\x001158\x00'
+    'settings.prefs.collapse_long\x001159\x00'
+    'settings.prefs.collapse_thinking\x001160\x00'
+    'settings.prefs.confirm_delete\x001161\x00'
+    'settings.prefs.confirm_regenerate\x001162\x00'
+    'settings.prefs.follow_replies\x001163\x00'
+    'settings.prefs.message_nav\x001164\x00'
+    'settings.prefs.nav_always\x001165\x00'
+    'settings.prefs.nav_hidden\x001166\x00'
+    'settings.prefs.nav_scrolling\x001167\x00'
+    'settings.prefs.new_chat_after_delete\x001168\x00'
+    'settings.prefs.new_chat_on_assistant\x001169\x00'
+    'settings.prefs.new_chat_on_launch\x001170\x00'
+    'settings.prefs.render_math\x001171\x00'
+    'settings.prefs.render_user_md\x001172\x00'
+    'settings.prefs.rendering_heading\x001173\x00'
+    'settings.prices.auto_refresh\x001180\x00'
+    'settings.prices.auto_refresh_hint\x001181\x00'
+    'settings.prices.heading\x001182\x00'
+    'settings.profile.show_avatar\x001187\x00'
+    'settings.profile_name\x001188\x00'
+    'settings.profile_name_hint\x001189\x00'
+    'settings.profile_section\x001190\x00'
+    'settings.sleep.android_keep_ready\x001273\x00'
+    'settings.sleep.android_keep_ready_desc\x001274\x00'
+    'settings.sleep.daemon_active\x001278\x00'
+    'settings.sleep.daemon_active_desc\x001279\x00'
+    'settings.sleep.keep_awake\x001280\x00'
+    'settings.sleep.policy_deny\x001281\x00'
+    'settings.sleep.policy_pause\x001282\x00'
+    'settings.sleep.policy_sandbox\x001283\x00'
+    'settings.sleep.section_title\x001284\x00'
+    'settings.sleep.unattended_policy\x001285\x00'
+    'settings.sleep.windows_battery\x001286\x00'
+    'settings.sleep.windows_battery_desc\x001287\x00'
+    'settings.storage.reset_settings\x001326\x00'
+    'settings.storage.reset_settings_action\x001327\x00'
+    'settings.storage.reset_settings_hint\x001329\x00'
+    'settings.storage.section_title\x001333\x00'
+    'settings.subtab.agent.device\x001343\x00'
+    'settings.subtab.agent.workspace_tools\x001347\x00'
+    'settings.trust.ceiling_heading\x001359\x00'
+    'settings.trust.desc_guided\x001360\x00'
+    'settings.trust.desc_off\x001361\x00'
+    'settings.trust.desc_sandbox\x001362\x00'
+    'settings.trust.desc_strict\x001363\x00'
+    'settings.trust.guided\x001364\x00'
+    'settings.trust.mask_titles\x001365\x00'
+    'settings.trust.mask_titles_hint\x001366\x00'
+    'settings.trust.off_label\x001367\x00'
+    'settings.trust.parchment\x001368\x00'
+    'settings.trust.preset_heading\x001369\x00'
+    'settings.trust.preset_row_label\x001370\x00'
+    'settings.trust.privacy_heading\x001371\x00'
+    'settings.trust.stateless\x001372\x00'
+    'settings.trust.stateless_hint\x001373\x00'
+    'settings.trust.unchained\x001374\x00'
+    'shell.theme.day\x001408\x00'
+    'shell.theme.night\x001409\x00'
+    'shell.theme.system\x001410';
 
 Map<String, L10nKey>? _kDynamicL10nKeysCache;
 

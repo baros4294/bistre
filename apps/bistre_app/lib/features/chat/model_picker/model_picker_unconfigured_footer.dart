@@ -61,11 +61,16 @@ Widget _railTile(
       hovered: hovered,
       highlighted: highlighted || focused,
     ),
-    child: Align(
-      alignment: AlignmentDirectional.centerStart,
-      heightFactor: 1,
-      child: BistreSpacing.only(s: 10, e: 8, t: vPad, b: vPad).pad(child),
-    ).constrain(minHeight: minHeight),
+    child: folioBookmarkedChild(
+      theme,
+      active: selected,
+      start: 3,
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        heightFactor: 1,
+        child: BistreSpacing.only(s: 13, e: 8, t: vPad, b: vPad).pad(child),
+      ).constrain(minHeight: minHeight),
+    ),
   ),
 );
 

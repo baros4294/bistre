@@ -9,6 +9,7 @@ import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -24,7 +25,6 @@ import 'studio_run_card.dart';
 import 'studio_run_comparison.dart';
 import 'studio_section_header.dart';
 import 'studio_selection_state.dart';
-import 'studio_telemetry_widgets.dart';
 import 'studio_tool_inspector.dart';
 
 export 'studio_run_card.dart' show buildGroundingSourceRow;
@@ -194,11 +194,11 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       selected: activeRunId,
       itemIds: runIds,
       reduceMotionOverride: ctrl.reduceMotionOverride,
-      borderRadius: BistreRadius.control,
-      fillColor: studioActiveSelectionFill(theme),
-      borderColor: theme.reducedEffects ? theme.borderControl : null,
-      barHeight: 16,
-      barStartInset: 8,
+      fillColor: theme.bgElevated,
+      borderColor: folioBorderColor(theme),
+      boxShadow: folioCardShadows(theme),
+      showBookmarkBar: true,
+      barStartInset: 4,
       builder: (_, keyFor, gliding) => bistreColumn([
         for (var i = 0; i < runs.length; i++) ...[
           if (i > 0) const FolioDivider(),
@@ -478,7 +478,6 @@ class _RunsDockPanelState extends State<RunsDockPanel>
             BistreSegmentedControl<WorkbenchTab>(
               key: const ValueKey<String>('workbench_tab_switcher'),
               expand: true,
-              ruled: true,
               reduceMotionOverride: ctrl.reduceMotionOverride,
               selected: tab,
               onSelected: sc.setWorkbenchTab,

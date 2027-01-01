@@ -1,15 +1,18 @@
-/// Deterministic 60 fps end-to-end Desktop showcase capture (`1920x1080`, `1.5` DPR).
+/// Deterministic 60 fps flagship Desktop showcase capture (`1920x1080`, `1.5` DPR).
 ///
-/// Regenerate cleanly from the repository root with `just demo-mp4`, or run:
-///   cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none test/demo_capture_desktop_test.dart
-///   python3 tools/assemble_demo_mp4.py --desktop --audit-only
+/// Opens directly on the rich active Bistre Atelier workspace (never a blank
+/// screen), glides through floating-sheet edge coupling, 1-row Inline Branch
+/// Compare, golden Math / Booktabs Table / Mermaid artifacts, searchable Model
+/// Picker & Context Breakdown, live streaming + filigree Tool Approval diff,
+/// acoustic Live Voice pill, Studio Workbench, filigree Command Palette,
+/// floating Provider cards + antique-brass switches, and Light <-> Dark live
+/// switching before looping seamlessly back to Frame 0.
 library;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
-import 'package:bistre_app/features/shell/chrome/global_search_modal.dart';
-import 'package:bistre_app/features/shell/chrome/inline_find_bar.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -20,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'demo_capture_harness.dart';
 import 'support/demo_caption_overlay.dart';
 import 'support/demo_pointer_overlay.dart';
+import 'support/demo_stage_cue_overlay.dart';
 import 'support/fake_context.dart' show kTestChatModel, kTestProModel;
 import 'support/gallery_harness.dart';
 
@@ -35,7 +39,7 @@ void main() {
       tester,
       physicalSize: kDesktopPhysicalSize,
       devicePixelRatio: kDesktopDevicePixelRatio,
-      initialPointerPosition: const Offset(760, 460),
+      initialPointerPosition: const Offset(760, 420),
       presetName: 'desktop',
       mp4OutputName: 'bistre-demo-60fps.mp4',
       isMobile: false,
@@ -53,63 +57,147 @@ Future<void> _recordDesktopShowcase(
   DemoRecorder rec,
   DemoPointerController ptr,
   DemoCaptionController cap,
+  DemoStageCueController cue,
 ) async {
-  // Beat 1: Clean launch / Light theme Welcome.
-  await ctrl.threadController.createNewFolio();
+  // Snapshot exact flagship starting state (`t-1` Refactor SQLite WAL actor).
+  await ctrl.threadController.selectThread('t-1');
+  await tester.pump(const Duration(seconds: 2));
   await tester.pumpAndSettle();
-  final welcomeThreadId = ctrl.threadStore.activeThread!.id;
   final initialThreads = List<EngineThread>.of(gw.threads);
-  await rec.hold(kCleanLaunchHoldFrames);
+  final initialNodes = List<EngineNode>.of(gw.nodes);
+  final initialAssistantId = ctrl.activeAssistant?.id ?? 'default_assistant';
+  final initialSidebarOpen = ctrl.sidebarOpenNotifier.value;
 
-  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'welcome');
+  // Beat 1: Flagship active Atelier workspace + tactile Ctrl+B keycap HUD
+  // + archival paper-unfurl of the Thought disclosure drawer.
+  await rec.hold(kCleanLaunchHoldFrames);
+  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'workspace');
   await rec.hold(kWelcomeOrientationHoldFrames);
 
-  // Beat 2: Multi-thread sidebar organization & Assistant Directory persona selection.
-  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'assistants');
-  final assistantsTab = find.text(l10n.t(L10nKey.sidebarTabAssistant));
-  if (assistantsTab.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, assistantsTab, fadeIn: true);
-    await rec.hold(kSimpleDwellFrames);
-
-    final rustArchitect = find.text('Rust Architect');
-    if (rustArchitect.evaluate().isNotEmpty) {
-      await glideAndTap(tester, rec, ptr, rustArchitect);
-      await rec.hold(54);
-    }
-
-    final chatsTab = find.text(l10n.t(L10nKey.sidebarTabChat));
-    if (chatsTab.evaluate().isNotEmpty) {
-      await glideAndTap(tester, rec, ptr, chatsTab);
-      await rec.hold(48);
-    }
-  }
-
-  // Record desktop Ctrl+B sidebar dock close & open across Frame 0..N.
-  for (var step = 0; step < 2; step++) {
+  Future<void> sendCtrlB() async {
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.keyB);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.keyB);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await rec.animate(30);
-    await rec.hold(24);
   }
 
-  // Beat 3: Choose a model from the vertical searchable model and provider selector.
+  await triggerDemoShortcut(
+    tester,
+    rec,
+    cue,
+    keyLabels: const <String>['Ctrl', 'B'],
+    actionLabel: 'Hide sidebar',
+    dispatch: sendCtrlB,
+    postFrames: 34,
+    keepVisible: true,
+  );
+  await rec.hold(24);
+  await triggerDemoShortcut(
+    tester,
+    rec,
+    cue,
+    keyLabels: const <String>['Ctrl', 'B'],
+    actionLabel: 'Restore sidebar',
+    dispatch: sendCtrlB,
+  );
+
+  final thoughtChip = find.textContaining('Thought');
+  if (thoughtChip.evaluate().isNotEmpty) {
+    await spotlightWidget(
+      tester,
+      rec,
+      cue,
+      thoughtChip.first,
+      label: 'Reasoning Trace Drawer',
+      dwellFrames: 34,
+    );
+    await glideAndTap(tester, rec, ptr, thoughtChip.first, fadeIn: true);
+    await clearSpotlight(rec, cue);
+    await rec.hold(54);
+    await glideAndTap(tester, rec, ptr, thoughtChip.first);
+    await rec.hold(26);
+  }
+
+  // Beat 2: Single-row Inline Branch Compare & framed diff code plate.
+  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'branch_compare');
+  await recordBranchCompareBeat(
+    tester,
+    ctrl,
+    l10n,
+    rec,
+    ptr,
+    isMobile: false,
+    stageCue: cue,
+  );
+
+  // Beat 3: Rich inline technical artifacts (golden Math, Booktabs Table, Mermaid).
+  await glideAndTap(
+    tester,
+    rec,
+    ptr,
+    find.text('Architecture & Benchmark Report'),
+    fadeIn: true,
+  );
+  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'rich_artifacts');
+  await scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 4);
+  await rec.hold(kSimpleDwellFrames);
+  await scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 78);
+  rec.captureMidKeyframeNext();
+  await rec.hold(kScreenDwellFrames);
+
+  // Beat 4: Searchable Model Picker & Context Gauge Breakdown.
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'model_picker');
   final modelSwitcher = find.byKey(const Key('composer_model_switcher'));
   if (modelSwitcher.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, modelSwitcher, fadeIn: true);
-    await rec.hold(kSimpleDwellFrames);
-
+    await spotlightWidget(
+      tester,
+      rec,
+      cue,
+      modelSwitcher,
+      label: 'Model & Effort Switcher',
+      dwellFrames: 28,
+    );
+    await glideAndTap(tester, rec, ptr, modelSwitcher);
+    await clearSpotlight(rec, cue);
+    await rec.hold(72);
     final proModelRow = find.text(kTestProModel);
     if (proModelRow.evaluate().isNotEmpty) {
       await glideAndTap(tester, rec, ptr, proModelRow);
       await rec.hold(42);
     }
   }
+  final contextRing = find.byType(ContextGaugeRing);
+  if (contextRing.evaluate().isNotEmpty) {
+    await spotlightWidget(
+      tester,
+      rec,
+      cue,
+      contextRing.first,
+      label: 'Live Context Budget Ring',
+      dwellFrames: 28,
+    );
+    await glideAndTap(tester, rec, ptr, contextRing.first);
+    await clearSpotlight(rec, cue);
+    await rec.hold(76);
+    await triggerDemoShortcut(
+      tester,
+      rec,
+      cue,
+      keyLabels: const <String>['Esc'],
+      actionLabel: 'Close breakdown',
+      dispatch: () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+      postFrames: 20,
+    );
+  }
 
-  // Beat 4: Compose and send a real prompt at ~55-65 WPM human typing speed.
-  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'compose_send');
+  // Beat 5: Live streaming reply + filigree split-diff Tool Approval card.
+  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'live_stream');
+  await glideAndTap(
+    tester,
+    rec,
+    ptr,
+    find.text('Refactor SQLite WAL actor').first,
+  );
   final composerField = find.descendant(
     of: find.byType(FolioComposer),
     matching: find.byType(EditableText),
@@ -119,119 +207,27 @@ Future<void> _recordDesktopShowcase(
     rec,
     ptr,
     composerField,
-    fadeIn: true,
     hoverVariant: DemoPointerVariant.ibeam,
   );
   await typeGradually(tester, rec, composerField, kDemoPrompt);
-  await rec.hold(36);
-
+  await rec.hold(28);
   final sendBtn = find.bySemanticsLabel(l10n.t(L10nKey.shellComposerSend));
   if (sendBtn.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, sendBtn);
   }
-  await rec.animate(10);
-
-  await glidePointer(
-    rec,
-    ptr,
-    const Offset(1120, 420),
-    steps: fittsTravelFrames((const Offset(1120, 420) - ptr.position).distance),
-  );
-
-  // Beat 5: Watch thinking, tool execution, and 60 fps streamed reply.
-  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'live_stream');
-  final liveThreadId = ctrl.threadStore.activeThread?.id ?? welcomeThreadId;
-  final liveUserNodeId = gw.nodesOf(liveThreadId).lastOrNull?.id;
+  await rec.animate(12);
+  final liveUserNodeId = gw.nodesOf('t-1').lastOrNull?.id;
   await recordLiveStreamingBeat(
     tester,
     gw,
     rec,
-    threadId: liveThreadId,
+    threadId: 't-1',
     parentUserId: liveUserNodeId,
+    desktopPointer: ptr,
+    stageCue: cue,
   );
 
-  // Beat 6: Inspect saved history & rich technical artifacts (LaTeX, GFM Table, Mermaid).
-  await glideAndTap(
-    tester,
-    rec,
-    ptr,
-    find.text('Architecture & Benchmark Report'),
-  );
-  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'rich_artifacts');
-  await scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
-  await rec.hold(kSimpleDwellFrames);
-  await scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 66);
-  rec.captureMidKeyframeNext();
-  await rec.hold(kScreenDwellFrames);
-
-  // Beat 7: Inline Find bar escalating into Global Cross-Chat Search.
-  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'search');
-  final searchOverflowBtn = find.byKey(
-    const ValueKey<String>('chat_header_overflow'),
-  );
-  if (searchOverflowBtn.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, searchOverflowBtn);
-    await tester.pumpAndSettle();
-    final searchMenuRow = find.text(l10n.t(L10nKey.shellHeaderSearchMessages));
-    if (searchMenuRow.evaluate().isNotEmpty) {
-      await glideAndTap(tester, rec, ptr, searchMenuRow.first);
-      await rec.animate(10);
-    }
-  }
-  if (ctrl.searchPanelOpen) {
-    final inlineFindField = find.descendant(
-      of: find.byType(InlineFindBar),
-      matching: find.byType(EditableText),
-    );
-    if (inlineFindField.evaluate().isNotEmpty) {
-      await typeGradually(tester, rec, inlineFindField, 'WAL');
-      await rec.hold(54);
-    }
-    final allChatsBtn = find.byKey(
-      const ValueKey<String>('inline_find_all_chats'),
-    );
-    if (allChatsBtn.evaluate().isNotEmpty) {
-      await glideAndTap(tester, rec, ptr, allChatsBtn);
-      await rec.animate(12);
-      final globalSearchField = find.descendant(
-        of: find.byType(GlobalSearchModal),
-        matching: find.byType(EditableText),
-      );
-      if (globalSearchField.evaluate().isNotEmpty) {
-        final editable = tester.widget<EditableText>(globalSearchField.first);
-        if (editable.controller.text.trim().isEmpty) {
-          await typeGradually(tester, rec, globalSearchField.first, 'WAL');
-        }
-      }
-      await tester.pump(const Duration(milliseconds: 160));
-      await rec.animate(12);
-      await rec.hold(kSimpleDwellFrames);
-      final searchHit = find.descendant(
-        of: find.byType(GlobalSearchModal),
-        matching: find.text('Refactor SQLite WAL actor'),
-      );
-      if (searchHit.evaluate().isNotEmpty) {
-        await glideAndTap(tester, rec, ptr, searchHit.first);
-        await tester.pumpAndSettle();
-      } else {
-        ctrl.settingsController.closeGlobalSearch();
-      }
-    }
-  }
-  if (ctrl.searchPanelOpen) {
-    ctrl.settingsController.toggleSearchPanel();
-    await rec.animate(8);
-  }
-
-  // Beat 8: Spatial DAG Branch Navigator & Inline Branch Comparison.
-  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'branch_compare');
-  await recordBranchCompareBeat(tester, ctrl, l10n, rec, ptr, isMobile: false);
-
-  // Beat 9: Local Offline Dictation with live waveform & inline partial span.
-  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'dictation');
-  await recordLocalDictationBeat(tester, ctrl, l10n, rec, ptr, isMobile: false);
-
-  // Beat 10: Live Voice acoustic waveform & streaming transcript overlay.
+  // Beat 6: Pillowy beveled Live Voice pill with circular bronze stop button.
   await ctrl.providerCatalogController.setActiveProviderAndModel(
     'openai',
     kTestChatModel,
@@ -240,177 +236,163 @@ Future<void> _recordDesktopShowcase(
   await tester.pump(const Duration(seconds: 5));
   await tester.pumpAndSettle();
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'live_voice');
-  await recordLiveVoiceBeat(tester, ctrl, gw, l10n, rec, ptr, isMobile: false);
+  await recordLiveVoiceBeat(
+    tester,
+    ctrl,
+    gw,
+    l10n,
+    rec,
+    ptr,
+    isMobile: false,
+    stageCue: cue,
+  );
 
-  // Beat 11: Studio Workbench (Work & Files).
+  // Beat 7: Studio Workbench (lifted Run cards, Prompt, Files).
   await ctrl.threadBranchController.refreshTodos();
   await ctrl.libraryController.ensureLibraryLoaded();
-  await rec.animate(6);
+  await rec.animate(8);
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'studio');
   final studioBtn = find.byKey(
     const ValueKey<String>('chat_header_studio_btn'),
   );
   if (studioBtn.evaluate().isNotEmpty) {
+    await spotlightWidget(
+      tester,
+      rec,
+      cue,
+      studioBtn,
+      label: 'Studio Workbench',
+      dwellFrames: 24,
+    );
     await glideAndTap(tester, rec, ptr, studioBtn);
+    await clearSpotlight(rec, cue);
   } else {
     ctrl.settingsController.openStudioPane();
-    await rec.animate(12);
+    await rec.animate(18);
   }
   await rec.hold(kSimpleDwellFrames);
-
-  final promptSection = find.text(l10n.t(L10nKey.studioTabPrompt));
-  if (promptSection.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, promptSection);
-    await rec.hold(kSimpleDwellFrames);
-  }
-
   final filesTab = find.text(l10n.t(L10nKey.studioTabFiles));
   if (filesTab.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, filesTab);
-  } else {
-    ctrl.settingsController.setWorkbenchTab(WorkbenchTab.files);
-    await rec.animate(8);
+    await rec.hold(72);
   }
-  await rec.hold(kSimpleDwellFrames);
-
   if (studioBtn.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, studioBtn);
   } else {
     ctrl.settingsController.toggleWorkbench();
-    await rec.animate(10);
+    await rec.animate(16);
   }
 
-  // Beat 12: Command Palette -> Settings (General, Appearance, Dark mode).
+  // Beat 8: Double-line filigree Command Palette with 3D Ctrl+K keycap HUD -> Settings.
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'command_menu');
-  final overflowBtn = find.byKey(
-    const ValueKey<String>('chat_header_overflow'),
-  );
-  if (overflowBtn.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, overflowBtn);
-    await rec.hold(30);
-    final paletteRow = find.text(l10n.t(L10nKey.shortcutPalette));
-    if (paletteRow.evaluate().isNotEmpty) {
-      await glideAndTap(tester, rec, ptr, paletteRow);
-    } else {
+  await triggerDemoShortcut(
+    tester,
+    rec,
+    cue,
+    keyLabels: const <String>['Ctrl', 'K'],
+    actionLabel: 'Command palette',
+    dispatch: () async {
       ctrl.settingsController.toggleCommandPalette();
-      await rec.animate(10);
-    }
-  } else {
-    ctrl.settingsController.toggleCommandPalette();
-    await rec.animate(10);
-  }
+    },
+    postFrames: 28,
+  );
   await rec.hold(kSimpleDwellFrames);
-
   final paletteSettings = find.text(l10n.t(L10nKey.shortcutSettings));
   if (paletteSettings.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, paletteSettings);
   } else {
     ctrl.settingsController.closeCommandPalette();
-    ctrl.settingsController.openSettings(SettingsTab.general);
-    await rec.animate(14);
+    ctrl.settingsController.openSettings(SettingsTab.providers);
+    await rec.animate(18);
   }
 
-  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'settings_general');
-  final generalTab = find.text(l10n.t(L10nKey.settingsTabGeneral));
-  if (generalTab.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, generalTab);
+  // Beat 9: Providers floating cards + Agent antique-brass mechanical switches.
+  await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'settings_providers');
+  final providersTab = find.text(l10n.t(L10nKey.settingsTabProviders));
+  if (providersTab.evaluate().isNotEmpty) {
+    await glideAndTap(tester, rec, ptr, providersTab);
   } else {
-    ctrl.settingsController.openSettings(SettingsTab.general);
-    await rec.animate(10);
+    ctrl.settingsController.openSettings(SettingsTab.providers);
+    await rec.animate(16);
   }
-  await rec.hold(48);
+  await rec.hold(84);
 
-  final generalSwitch = find.byType(BistreSwitch);
-  if (generalSwitch.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, generalSwitch.first);
-    await rec.hold(42);
-  }
-
-  final previewSoundBtn = find.text(
-    l10n.t(L10nKey.settingsDesktopNotifyPreview),
-  );
-  if (previewSoundBtn.evaluate().isNotEmpty) {
-    await tester.ensureVisible(previewSoundBtn.first);
-    await tester.pumpAndSettle();
-    await glideAndTap(tester, rec, ptr, previewSoundBtn);
-    await rec.hold(42);
-  }
-
-  final shortcutsRow = find.byKey(
-    const ValueKey<String>('general_shortcuts_row'),
-  );
-  if (shortcutsRow.evaluate().isNotEmpty) {
-    await tester.ensureVisible(shortcutsRow.first);
-    await tester.pumpAndSettle();
-    await glideAndTap(tester, rec, ptr, shortcutsRow);
-    await rec.hold(kSimpleDwellFrames);
+  final agentTab = find.text(l10n.t(L10nKey.settingsTabAgent));
+  if (agentTab.evaluate().isNotEmpty) {
+    await glideAndTap(tester, rec, ptr, agentTab);
+    await rec.hold(52);
+    final brassSwitch = find.byType(BistreSwitch);
+    if (brassSwitch.evaluate().isNotEmpty) {
+      await spotlightWidget(
+        tester,
+        rec,
+        cue,
+        brassSwitch.first,
+        label: 'Antique Brass Mechanical Switch',
+        dwellFrames: 34,
+      );
+      await glideAndTap(tester, rec, ptr, brassSwitch.first);
+      await clearSpotlight(rec, cue);
+      await rec.hold(56);
+    }
   }
 
+  // Beat 10: Appearance Settings: 3-option System | Light | Dark live transition.
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'settings_appearance');
   final appearanceTab = find.text(l10n.t(L10nKey.settingsTabAppearance));
   if (appearanceTab.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, appearanceTab);
   } else {
     ctrl.settingsController.openSettings(SettingsTab.appearance);
-    await rec.animate(10);
+    await rec.animate(16);
   }
-  await rec.hold(60);
+  await rec.hold(62);
 
-  final themeTrigger = find.byKey(const ValueKey('appearance_theme_dropdown'));
-  if (themeTrigger.evaluate().isNotEmpty) {
-    expect(
-      find.descendant(
-        of: themeTrigger,
-        matching: find.text(l10n.t(L10nKey.shellThemeDay)),
-      ),
-      findsOneWidget,
+  final darkSegment = find.text(l10n.t(L10nKey.shellThemeNight));
+  if (darkSegment.evaluate().isNotEmpty) {
+    await spotlightWidget(
+      tester,
+      rec,
+      cue,
+      darkSegment.first,
+      label: 'Live Twilight Theme Morph',
+      dwellFrames: 30,
     );
     await glideAndTap(
       tester,
       rec,
       ptr,
-      themeTrigger,
-      action: () => switchThemeCleanly(tester, ctrl, 'night'),
+      darkSegment.first,
+      action: () => switchThemeCleanly(tester, ctrl, 'night', rec: rec),
     );
-    expect(
-      find.descendant(
-        of: themeTrigger,
-        matching: find.text(l10n.t(L10nKey.shellThemeNight)),
-      ),
-      findsOneWidget,
-    );
+    await clearSpotlight(rec, cue);
   } else {
-    await switchThemeCleanly(tester, ctrl, 'night');
+    await switchThemeCleanly(tester, ctrl, 'night', rec: rec);
   }
-  await rec.hold(60);
+  await rec.hold(72);
 
-  final colorStudioRow = find.byKey(
-    const ValueKey<String>('appearance_customize_surfaces_toggle'),
-  );
-  if (colorStudioRow.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, colorStudioRow);
-    await rec.hold(kSimpleDwellFrames);
-  }
-
+  // Beat 11: Dark Bistre candlelit workspace -> seamless loop back to Frame 0.
   final backToChat = find.text(l10n.t(L10nKey.settingsBackToChat));
   if (backToChat.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, backToChat);
   } else {
     ctrl.settingsController.closeSettings();
-    await rec.animate(10);
+    await rec.animate(18);
   }
+  await fadeOutPointer(rec, ptr, steps: 8);
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'dark_chat');
   await rec.hold(kScreenDwellFrames);
 
-  // Beat 13: Pixel-identical loop back to Light theme Welcome.
+  await clearSpotlight(rec, cue);
   await hideCaption(rec, cap);
-  await fadeOutPointer(rec, ptr, steps: 6);
-  await restoreCleanWelcomeState(
+  await restoreFlagshipWorkspaceState(
     tester,
     ctrl,
     gw,
-    welcomeThreadId: welcomeThreadId,
     initialThreads: initialThreads,
+    initialNodes: initialNodes,
+    initialAssistantId: initialAssistantId,
+    sidebarOpen: initialSidebarOpen,
   );
   await rec.hold(kFinalHeroHoldFrames);
 }

@@ -18,6 +18,7 @@ import '../../../design/overlays/bistre_bottom_sheet.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -178,64 +179,67 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     List<EngineProvider> unconfigured,
-  ) => bistreColumn([
-    if (_openFilterMenu.isEmpty &&
-        widget.onModelSelected == null &&
-        supportsThinkingForModel(_ctrl.catalog.modelInfo)) ...[
-      const FolioDivider(),
-      BistreSpacing.xy(12, 8).pad(
-        Focus(
-          focusNode: _reasoningFocus,
-          canRequestFocus: false,
-          skipTraversal: true,
-          child: KeyedSubtree(
-            key: const Key('model_picker_reasoning_row'),
-            child: ThinkingEffortPicker(
-              value: _ctrl.settings.reasoningEffort,
-              compact: true,
-              reduceMotionOverride: _ctrl.reduceMotionOverride,
-              disabledLevels: _ctrl.disabledThinkingLevels,
-              onChanged: (v) =>
-                  unawaited(_ctrl.settingsController.setReasoningEffort(v)),
+  ) => ColoredBox(
+    color: folioRecessedFill(theme, host: theme.bgElevated),
+    child: bistreColumn([
+      if (_openFilterMenu.isEmpty &&
+          widget.onModelSelected == null &&
+          supportsThinkingForModel(_ctrl.catalog.modelInfo)) ...[
+        const FolioDivider(),
+        BistreSpacing.xy(12, 8).pad(
+          Focus(
+            focusNode: _reasoningFocus,
+            canRequestFocus: false,
+            skipTraversal: true,
+            child: KeyedSubtree(
+              key: const Key('model_picker_reasoning_row'),
+              child: ThinkingEffortPicker(
+                value: _ctrl.settings.reasoningEffort,
+                compact: true,
+                reduceMotionOverride: _ctrl.reduceMotionOverride,
+                disabledLevels: _ctrl.disabledThinkingLevels,
+                onChanged: (v) =>
+                    unawaited(_ctrl.settingsController.setReasoningEffort(v)),
+              ),
             ),
           ),
         ),
-      ),
-    ],
-    const FolioDivider(),
-    BistreSpacing.steb(12, 4, 12, 8).pad(
-      bistreColumn([
-        if (unconfigured.isNotEmpty) ...[
-          buildModelPickerUnconfiguredFooter(
+      ],
+      const FolioDivider(),
+      BistreSpacing.steb(12, 4, 12, 8).pad(
+        bistreColumn([
+          if (unconfigured.isNotEmpty) ...[
+            buildModelPickerUnconfiguredFooter(
+              theme,
+              l10n,
+              providers: unconfigured,
+              open: _unconfiguredOpen,
+              reduceMotionOverride: _ctrl.reduceMotionOverride,
+              onToggle: () =>
+                  setState(() => _unconfiguredOpen = !_unconfiguredOpen),
+              onSelectProvider: (p) {
+                widget.onDismiss();
+                _ctrl.settingsController.openSettingsAt(
+                  SettingsTab.providers,
+                  sectionKey: 'provider',
+                  providerId: p.id,
+                );
+              },
+            ),
+            const SizedBox(height: BistreSpacing.s4),
+          ],
+          buildManageProvidersRow(
             theme,
-            l10n,
-            providers: unconfigured,
-            open: _unconfiguredOpen,
-            reduceMotionOverride: _ctrl.reduceMotionOverride,
-            onToggle: () =>
-                setState(() => _unconfiguredOpen = !_unconfiguredOpen),
-            onSelectProvider: (p) {
+            label: l10n.t(L10nKey.settingsTabProviders),
+            onTap: () {
               widget.onDismiss();
-              _ctrl.settingsController.openSettingsAt(
-                SettingsTab.providers,
-                sectionKey: 'provider',
-                providerId: p.id,
-              );
+              _ctrl.settingsController.openSettings();
             },
           ),
-          const SizedBox(height: BistreSpacing.s4),
-        ],
-        buildManageProvidersRow(
-          theme,
-          label: l10n.t(L10nKey.settingsTabProviders),
-          onTap: () {
-            widget.onDismiss();
-            _ctrl.settingsController.openSettings();
-          },
-        ),
-      ]),
-    ),
-  ]);
+        ]),
+      ),
+    ]),
+  );
 
   @override
   Widget build(BuildContext context) {

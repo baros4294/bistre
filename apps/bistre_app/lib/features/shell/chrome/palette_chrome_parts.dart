@@ -57,19 +57,17 @@ class PaletteModalShell extends StatelessWidget {
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: onKeyEvent,
-          child: bistrePanel(
-            null,
-            radius: BistreRadius.sheet,
-            boxShadow: paletteElevatedShadows(theme),
-            child: ClipRRect(
-              borderRadius: BistreRadius.sheet,
-              child: FolioSurface(
-                key: surfaceKey,
-                tone: FolioTone.elevated,
-                padding: EdgeInsetsDirectional.zero,
-                borderRadius: BistreRadius.r16,
-                child: child,
-              ),
+          child: folioFiligreeFrame(
+            theme,
+            radius: BistreRadius.r16,
+            shadows: paletteElevatedShadows(theme),
+            child: FolioSurface(
+              key: surfaceKey,
+              tone: FolioTone.elevated,
+              borderColor: const Color(0x00000000),
+              padding: EdgeInsetsDirectional.zero,
+              borderRadius: BistreRadius.r16,
+              child: child,
             ),
           ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
         ),
@@ -248,7 +246,7 @@ class PaletteActionRow extends StatelessWidget {
         isSelected: isSelected,
         onHoverEnter: onHoverEnter,
         onTap: onTap,
-        padding: BistreSpacing.xy(10, 8),
+        padding: BistreSpacing.steb(13, 8, 10, 8),
         child: content,
       ),
     );

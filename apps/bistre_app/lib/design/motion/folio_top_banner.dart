@@ -3,7 +3,8 @@ import 'package:flutter/widgets.dart';
 import '../layout/label_control_layout.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
-import '../theme/bistre_decorations.dart' show folioCardShadows;
+import '../theme/bistre_decorations.dart'
+    show folioBorderColor, folioFloatingShadows, folioTopRimOverlay;
 import '../theme/bistre_theme.dart';
 import 'bistre_motion_widgets.dart';
 import 'disclosure_reveal.dart';
@@ -87,9 +88,9 @@ class FolioTopBanner extends StatelessWidget {
         : (accentColor != null
               ? BistreHsv.blendOver(
                   accent.withValues(alpha: theme.isDark ? 0.30 : 0.24),
-                  theme.borderHairline,
+                  folioBorderColor(theme),
                 )
-              : theme.borderHairline);
+              : folioBorderColor(theme));
     final hasAction =
         actionLabel != null && (onAction != null || !actionEnabled);
     final hasStamp = timestamp != null && timestamp!.trim().isNotEmpty;
@@ -133,60 +134,63 @@ class FolioTopBanner extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: stripFill,
-                    borderRadius: BistreRadius.card,
+                    borderRadius: BistreRadius.surface,
                     border: Border.all(color: stripBorder),
-                    boxShadow: folioCardShadows(theme),
+                    boxShadow: folioFloatingShadows(theme),
                   ),
                   child: ClipRRect(
-                    borderRadius: BistreRadius.card,
-                    child: bistreColumn([
-                      BistreSpacing.steb(
-                        12,
-                        isCompact ? 3 : 4,
-                        onDismiss != null ? 6 : 12,
-                        isCompact ? 3 : 4,
-                      ).pad(
-                        bistreRow([
-                          if (livePulse) ...[
-                            StreamingPulseDot(
-                              color: readableAccent,
-                              size: 5,
-                              reduceMotionOverride: reduceMotionOverride,
-                            ),
-                            const SizedBox(width: 5),
-                          ],
-                          BistreIcon(icon, size: 14, color: readableAccent),
-                          const SizedBox(width: 7),
-                          (hasAction
-                                  ? LabelControlLayout(
-                                      gap: isCompact ? 6 : 10,
-                                      stackGap: 4,
-                                      minLabelWidth: isCompact ? 64 : 80,
-                                      label: msg,
-                                      control: _buildAction(),
-                                    )
-                                  : msg)
-                              .exp,
-                          if (onDismiss != null) ...[
-                            const SizedBox(width: 4),
-                            bistreCloseButton(
-                              dismissLabel ?? message,
-                              onDismiss,
-                              size: 13,
-                              dimension: 30,
-                            ),
-                          ],
-                        ], max: true),
-                      ),
-                      if (progress != null)
-                        FolioProgressBar(
-                          progress: progress,
-                          color: accent,
-                          height: 2.0,
-                          borderless: true,
-                          reduceMotionOverride: reduceMotionOverride,
+                    borderRadius: BistreRadius.surface,
+                    child: folioTopRimOverlay(
+                      theme,
+                      child: bistreColumn([
+                        BistreSpacing.steb(
+                          12,
+                          isCompact ? 3 : 4,
+                          onDismiss != null ? 6 : 12,
+                          isCompact ? 3 : 4,
+                        ).pad(
+                          bistreRow([
+                            if (livePulse) ...[
+                              StreamingPulseDot(
+                                color: readableAccent,
+                                size: 5,
+                                reduceMotionOverride: reduceMotionOverride,
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                            BistreIcon(icon, size: 14, color: readableAccent),
+                            const SizedBox(width: 7),
+                            (hasAction
+                                    ? LabelControlLayout(
+                                        gap: isCompact ? 6 : 10,
+                                        stackGap: 4,
+                                        minLabelWidth: isCompact ? 64 : 80,
+                                        label: msg,
+                                        control: _buildAction(),
+                                      )
+                                    : msg)
+                                .exp,
+                            if (onDismiss != null) ...[
+                              const SizedBox(width: 4),
+                              bistreCloseButton(
+                                dismissLabel ?? message,
+                                onDismiss,
+                                size: 13,
+                                dimension: 30,
+                              ),
+                            ],
+                          ], max: true),
                         ),
-                    ]),
+                        if (progress != null)
+                          FolioProgressBar(
+                            progress: progress,
+                            color: accent,
+                            height: 2.0,
+                            borderless: true,
+                            reduceMotionOverride: reduceMotionOverride,
+                          ),
+                      ]),
+                    ),
                   ),
                 ),
               ),

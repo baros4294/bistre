@@ -10,6 +10,8 @@ import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart'
+    show FolioCarvedWell, folioBorderColor, folioRecessedFill;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -68,54 +70,70 @@ class _AgentWorkspaceFoldersSectionState
       minRatio: theme.reducedEffects ? 7.0 : 4.5,
     );
     return Padding(
-      padding: BistreSpacing.steb(BistreSpacing.s4, 8, BistreSpacing.s4, 8),
-      child: BistreActionRow(
-        builder: (ctx, hovered, focused) => bistreRow([
-          AdaptiveTapTarget(
-            compact: true,
-            child: PressableArea(
-              label: folder,
-              selected: active,
-              onPressed: () => unawaited(
-                ctrl.threadWorkspaceController.setActiveWorkspaceFolder(folder),
-              ),
-              child: bistreRow([
-                BistreUiIcon.folder.glyph(
-                  13,
-                  active ? activeAccent : theme.inkMuted,
-                ),
-                const SizedBox(width: 8),
-                OwnDirection(
-                  text: folder,
-                  child: InkText(
-                    folder,
-                    role: InkTextRole.codeBlock,
-                    color: active ? theme.inkPrimary : theme.inkSecondary,
-                    singleLine: true,
+      padding: BistreSpacing.steb(BistreSpacing.s4, 8, BistreSpacing.s4, 4),
+      child: FolioCarvedWell(
+        radius: BistreRadius.control,
+        fill: theme.reducedEffects
+            ? theme.bgSurface
+            : folioRecessedFill(theme, host: theme.bgElevated),
+        borderColor: folioBorderColor(theme),
+        depth: 1.05,
+        child: BistreSpacing.xy(12, 8).pad(
+          BistreActionRow(
+            builder: (ctx, hovered, focused) => bistreRow([
+              AdaptiveTapTarget(
+                compact: true,
+                child: PressableArea(
+                  label: folder,
+                  selected: active,
+                  onPressed: () => unawaited(
+                    ctrl.threadWorkspaceController.setActiveWorkspaceFolder(
+                      folder,
+                    ),
                   ),
-                ).exp,
-                if (active) ...[
-                  const SizedBox(width: 6),
-                  BistreUiIcon.check.glyph(12, activeAccent),
-                ],
-              ], max: true),
-            ),
-          ).exp,
-          RestAccessibleActions(
-            visible: hovered || focused || isTouchViewport(ctx),
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            child: AdaptiveTapTarget(
-              compact: true,
-              child: bistreCloseButton(
-                l10n.t(L10nKey.settingsAgentRemoveFolder, {'folder': folder}),
-                () => unawaited(
-                  ctrl.threadWorkspaceController.removeWorkspaceFolder(folder),
+                  child: bistreRow([
+                    BistreUiIcon.folder.glyph(
+                      13,
+                      active ? activeAccent : theme.inkMuted,
+                    ),
+                    const SizedBox(width: 8),
+                    OwnDirection(
+                      text: folder,
+                      child: InkText(
+                        folder,
+                        role: InkTextRole.codeBlock,
+                        color: active ? theme.inkPrimary : theme.inkSecondary,
+                        singleLine: true,
+                      ),
+                    ).exp,
+                    if (active) ...[
+                      const SizedBox(width: 6),
+                      BistreUiIcon.check.glyph(12, activeAccent),
+                    ],
+                  ], max: true),
                 ),
-                size: 12,
+              ).exp,
+              RestAccessibleActions(
+                visible: hovered || focused || isTouchViewport(ctx),
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                child: AdaptiveTapTarget(
+                  compact: true,
+                  child: bistreCloseButton(
+                    l10n.t(L10nKey.settingsAgentRemoveFolder, {
+                      'folder': folder,
+                    }),
+                    () => unawaited(
+                      ctrl.threadWorkspaceController.removeWorkspaceFolder(
+                        folder,
+                      ),
+                    ),
+                    size: 12,
+                  ),
+                ),
               ),
-            ),
+            ], max: true),
           ),
-        ], max: true),
+        ),
       ),
     );
   }

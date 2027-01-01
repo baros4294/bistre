@@ -7464,20 +7464,6 @@
         }
       }
     },
-    "settings.appearance.preset_pure_black": {
-      "message": "أسود نقي",
-      "context": "Theme preset card label for true AMOLED black dark palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.appearance.preset_sepia": {
-      "message": "سيبيا",
-      "context": "Theme preset card label for warm parchment sepia palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "settings.appearance.preview_body": {
       "message": "الطباعة الواضحة تجعل جلسات القراءة والبرمجة الطويلة مريحة.",
       "context": "Sample paragraph rendered inside live typography preview",
@@ -10955,15 +10941,15 @@
       "placeholders": {}
     },
     "shell.theme.day": {
-      "message": "بيستر فاتح",
-      "context": "Light Bistre theme option",
+      "message": "فاتح",
+      "context": "Light theme option",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "shell.theme.night": {
-      "message": "بيستر داكن",
-      "context": "Dark Bistre theme option",
+      "message": "داكن",
+      "context": "Dark theme option",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}

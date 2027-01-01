@@ -395,10 +395,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       context,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
     );
-    final border = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
-
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
@@ -414,101 +410,97 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                 beginOffset: const Offset(0, 0.03),
                 fade: true,
                 reduceMotionOverride: reduce,
-                child: bistrePanel(
-                  theme.bgElevated,
+                child: folioLiftedFrame(
+                  theme,
                   key: const Key('quick_setup_card_surface'),
-                  radius: BistreRadius.modal,
-                  border: border,
-                  boxShadow: folioFloatingShadows(theme),
-                  child: ClipRRect(
-                    borderRadius: BistreRadius.modal,
-                    child: bistreColumn([
-                      BistreSpacing.steb(
-                        hPad,
-                        compact ? 24 : 36,
-                        hPad,
-                        compact ? 18 : 24,
-                      ).pad(
-                        buildQuickSetupBrandHeader(
-                          context,
+                  radius: BistreRadius.r14,
+                  shadows: folioFloatingShadows(theme),
+                  rimInset: 20,
+                  child: bistreColumn([
+                    BistreSpacing.steb(
+                      hPad,
+                      compact ? 24 : 36,
+                      hPad,
+                      compact ? 18 : 24,
+                    ).pad(
+                      buildQuickSetupBrandHeader(
+                        context,
+                        theme,
+                        l10n,
+                        compact: compact,
+                      ),
+                    ),
+                    if (_saving)
+                      FolioProgressBar(
+                        key: const Key('onboarding_verify_activity_rule'),
+                        progress: null,
+                        color: theme.reducedEffects
+                            ? theme.borderControl
+                            : theme.accentWax,
+                        height: 2,
+                        borderless: true,
+                        reduceMotionOverride: reduce,
+                      )
+                    else
+                      BistreSpacing.xy(hPad, 0).pad(const FolioDivider()),
+                    BistreSpacing.steb(
+                      hPad,
+                      compact ? 18 : 24,
+                      hPad,
+                      compact ? 22 : 30,
+                    ).pad(
+                      bistreColumn([
+                        buildQuickSetupProviderSelector(
+                          theme,
+                          l10n,
+                          starters: starters,
+                          selected: selected,
+                          customId: _kCustomId,
+                          reduceMotionOverride: reduce,
+                          onSelected: _selectOption,
+                        ),
+                        const SizedBox(height: BistreSpacing.s16),
+                        RepaintBoundary(
+                          child: FolioFadeSlide(
+                            key: ValueKey<_SetupFormMode>(mode),
+                            beginOffset: const Offset(0, 0.025),
+                            duration: BistreMotion.arriving,
+                            fade: true,
+                            reduceMotionOverride: reduce,
+                            child: bistreColumn(
+                              _buildFields(l10n, mode, selected),
+                              spacing: BistreSpacing.s12,
+                            ),
+                          ),
+                        ),
+                        FolioBannerMotion(
+                          visible: _errorMessage != null,
+                          beginOffset: const Offset(0, 0.06),
+                          reduceMotionOverride: reduce,
+                          child: _errorMessage == null
+                              ? null
+                              : Padding(
+                                  padding: BistreSpacing.only(t: 10),
+                                  child: buildQuickSetupErrorBanner(
+                                    theme,
+                                    _errorMessage,
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(height: 24),
+                        buildQuickSetupFooter(
                           theme,
                           l10n,
                           compact: compact,
+                          saving: _saving,
+                          verificationFailed: _verificationFailed,
+                          onSubmit: () => unawaited(_submit()),
+                          onSaveAnyway: () => unawaited(_submit(verify: false)),
+                          onOpenProviders: widget.onOpenProviders,
                         ),
-                      ),
-                      if (_saving)
-                        FolioProgressBar(
-                          key: const Key('onboarding_verify_activity_rule'),
-                          progress: null,
-                          color: theme.reducedEffects
-                              ? theme.borderControl
-                              : theme.accentWax,
-                          height: 2,
-                          borderless: true,
-                          reduceMotionOverride: reduce,
-                        )
-                      else
-                        BistreSpacing.xy(hPad, 0).pad(const FolioDivider()),
-                      BistreSpacing.steb(
-                        hPad,
-                        compact ? 18 : 24,
-                        hPad,
-                        compact ? 22 : 30,
-                      ).pad(
-                        bistreColumn([
-                          buildQuickSetupProviderSelector(
-                            theme,
-                            l10n,
-                            starters: starters,
-                            selected: selected,
-                            customId: _kCustomId,
-                            reduceMotionOverride: reduce,
-                            onSelected: _selectOption,
-                          ),
-                          const SizedBox(height: BistreSpacing.s16),
-                          RepaintBoundary(
-                            child: FolioFadeSlide(
-                              key: ValueKey<_SetupFormMode>(mode),
-                              beginOffset: const Offset(0, 0.025),
-                              duration: BistreMotion.arriving,
-                              fade: true,
-                              reduceMotionOverride: reduce,
-                              child: bistreColumn(
-                                _buildFields(l10n, mode, selected),
-                                spacing: BistreSpacing.s12,
-                              ),
-                            ),
-                          ),
-                          FolioBannerMotion(
-                            visible: _errorMessage != null,
-                            beginOffset: const Offset(0, 0.06),
-                            reduceMotionOverride: reduce,
-                            child: _errorMessage == null
-                                ? null
-                                : Padding(
-                                    padding: BistreSpacing.only(t: 10),
-                                    child: buildQuickSetupErrorBanner(
-                                      theme,
-                                      _errorMessage,
-                                    ),
-                                  ),
-                          ),
-                          const SizedBox(height: 24),
-                          buildQuickSetupFooter(
-                            theme,
-                            l10n,
-                            compact: compact,
-                            saving: _saving,
-                            verificationFailed: _verificationFailed,
-                            onSubmit: () => unawaited(_submit()),
-                            onSaveAnyway: () =>
-                                unawaited(_submit(verify: false)),
-                            onOpenProviders: widget.onOpenProviders,
-                          ),
-                        ]),
-                      ),
-                    ]),
-                  ),
+                      ]),
+                    ),
+                  ]),
                 ),
               ),
             );

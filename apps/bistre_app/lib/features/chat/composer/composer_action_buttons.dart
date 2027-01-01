@@ -97,18 +97,47 @@ class ComposerCircleAction extends StatelessWidget {
                       : theme.bgSurface);
             final isSculptedBronze =
                 !theme.reducedEffects && (isPrimary || isMuted);
+            final isSculptedDanger = !theme.reducedEffects && isDanger;
+            final isSculptedNeutral =
+                !theme.reducedEffects &&
+                !isPrimary &&
+                !isMuted &&
+                !isDanger &&
+                enabled;
+            final dangerFill = BistreHsv.blendOver(
+              theme.statusErr.withValues(
+                alpha: pressed
+                    ? (theme.isDark ? 0.28 : 0.18)
+                    : (hovered
+                          ? (theme.isDark ? 0.22 : 0.14)
+                          : (theme.isDark ? 0.16 : 0.09)),
+              ),
+              theme.bgElevated,
+            );
+            final neutralFill = oklchSurfaceState(
+              theme.bgElevated,
+              theme,
+              hovered: hovered,
+              pressed: pressed,
+            );
             final bronzeBase = isPrimary
                 ? bg
                 : (hovered && enabled ? theme.accentWax : idleBronze);
             final decoration = BoxDecoration(
-              color: isSculptedBronze ? null : bg,
+              color: (isSculptedBronze || isSculptedDanger || isSculptedNeutral)
+                  ? null
+                  : bg,
               gradient: isSculptedBronze
-                  ? satinBronzeGradient(
+                  ? satinBronzeOrbGradient(
                       theme,
                       baseColor: bronzeBase,
                       hovered: hovered && enabled,
                       pressed: pressed && enabled,
                     )
+                  : isSculptedDanger
+                  ? folioCardSurfaceGradient(theme, base: dangerFill)
+                  : isSculptedNeutral
+                  ? folioCardSurfaceGradient(theme, base: neutralFill)
                   : null,
               shape: BoxShape.circle,
               border: isDanger
@@ -116,7 +145,7 @@ class ComposerCircleAction extends StatelessWidget {
                       color: theme.statusErr.withValues(
                         alpha: theme.reducedEffects ? 1.0 : 0.65,
                       ),
-                      width: 1.25,
+                      width: 1.15,
                     )
                   : isSculptedBronze
                   ? Border.all(
@@ -125,16 +154,52 @@ class ComposerCircleAction extends StatelessWidget {
                         theme.isDark
                             ? const Color(0xFFFFF4E0)
                             : const Color(0xFF4A270B),
-                        0.24,
+                        0.32,
                       )!,
+                    )
+                  : isSculptedNeutral
+                  ? Border.all(
+                      color: hovered || pressed
+                          ? theme.borderControl
+                          : theme.borderHairline,
                     )
                   : (!isPrimary && theme.reducedEffects)
                   ? Border.all(color: theme.borderControl)
                   : null,
               boxShadow: enabled && focused
                   ? calibratedFocusRingShadows(theme)
-                  : (isSculptedBronze ? satinBronzeShadows(theme) : null),
+                  : (isSculptedBronze
+                        ? (pressed
+                              ? satinBronzePressedShadows(
+                                  theme,
+                                  baseColor: bronzeBase,
+                                )
+                              : satinBronzeShadows(
+                                  theme,
+                                  baseColor: bronzeBase,
+                                ))
+                        : isSculptedDanger
+                        ? (pressed
+                              ? folioCardPressedShadows(
+                                  theme,
+                                  plinthTint: theme.statusErr,
+                                )
+                              : folioKeycapShadows(
+                                  theme,
+                                  plinthTint: theme.statusErr,
+                                ))
+                        : isSculptedNeutral
+                        ? (pressed
+                              ? folioCardPressedShadows(theme)
+                              : folioKeycapShadows(theme))
+                        : null),
             );
+            final glyph = BistreMorphIcon(
+              icon,
+              size: iconSize,
+              color: fg,
+              reduceMotionOverride: reduceMotionOverride,
+            ).centered;
             return Center(
               widthFactor: 1.0,
               heightFactor: 1.0,
@@ -143,12 +208,9 @@ class ComposerCircleAction extends StatelessWidget {
                 child: _composerSurface(
                   context,
                   decoration,
-                  BistreMorphIcon(
-                    icon,
-                    size: iconSize,
-                    color: fg,
-                    reduceMotionOverride: reduceMotionOverride,
-                  ).centered,
+                  isSculptedBronze
+                      ? FolioMetallicBevelOverlay(circular: true, child: glyph)
+                      : glyph,
                   reduceMotionOverride: reduceMotionOverride,
                 ),
               ),

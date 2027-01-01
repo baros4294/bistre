@@ -259,41 +259,13 @@ class _ThreadListTileState extends State<ThreadListTile> {
                 theme.bgSurface,
               );
         final rowHighlighted = widget.isBulkSelected || widget.isSelected;
-        return BistreFocusWithinRing(
-          hasFocusWithin: hasFocusWithin,
-          borderRadius: BistreRadius.control,
-          reduceMotionOverride: widget.reduceMotionOverride,
-          child: EaseDecoration(
-            decoration: BoxDecoration(
-              color: widget.isBulkSelected
-                  ? bulkFill
-                  : widget.isSelected
-                  ? activeFill
-                  : (hovered ? theme.hoverTint : null),
-              borderRadius: BistreRadius.card,
-              border: rowHighlighted
-                  ? Border.all(
-                      color: theme.reducedEffects
-                          ? theme.borderControl
-                          : theme.borderHairline,
-                    )
-                  : null,
-              boxShadow: widget.isSelected ? folioCardShadows(theme) : null,
-            ),
-            child: BistreSpacing.steb(widget.isSelected ? 7 : 10, 6, 6, 6).pad(
+        final cardContent =
+            BistreSpacing.steb(widget.isSelected ? 7 : 10, 6, 6, 6).pad(
               ConstrainedBox(
                 constraints: BoxConstraints(minHeight: rowMinHeight),
                 child: bistreRow([
                   if (widget.isSelected && !widget.selectionMode) ...[
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: theme.reducedEffects
-                            ? theme.inkPrimary
-                            : theme.accentWax,
-                        borderRadius: BistreRadius.full,
-                      ),
-                      child: const SizedBox(width: 2.5, height: 24),
-                    ),
+                    folioBookmarkBar(theme),
                     const SizedBox(width: 8),
                   ],
                   if (widget.selectionMode)
@@ -327,8 +299,34 @@ class _ThreadListTileState extends State<ThreadListTile> {
                   if (!showActions && restingMeta != null) restingMeta,
                 ], max: true),
               ),
-            ),
-          ),
+            );
+        final card = EaseDecoration(
+          decoration: widget.isSelected
+              ? folioActiveCardDecoration(
+                  theme,
+                  fill: widget.isBulkSelected ? bulkFill : activeFill,
+                )
+              : BoxDecoration(
+                  color: widget.isBulkSelected
+                      ? bulkFill
+                      : (hovered ? theme.hoverTint : null),
+                  borderRadius: BistreRadius.card,
+                  border: widget.isBulkSelected
+                      ? Border.all(color: folioBorderColor(theme))
+                      : null,
+                ),
+          child: widget.isSelected && !theme.reducedEffects
+              ? ClipRRect(
+                  borderRadius: BistreRadius.card,
+                  child: Folio3DBevelOverlay(child: cardContent),
+                )
+              : cardContent,
+        );
+        return BistreFocusWithinRing(
+          hasFocusWithin: hasFocusWithin,
+          borderRadius: BistreRadius.control,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          child: card,
         );
       },
     );

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../layout/label_control_layout.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_settings_anchor.dart';
 
@@ -76,42 +77,53 @@ Widget _buildSectionHeading(
   ], spacing: 2),
 );
 
-/// Vertical settings section with internal 1 px hairline dividers and optional
-/// editorial heading rule (zero unconditional outer double dividers).
+/// Sculpted vertical settings card grouping rows under an optional editorial
+/// heading with internal 1 px hairline dividers and warm paper elevation.
 class BistreSettingsSection extends StatelessWidget {
   const BistreSettingsSection({
     super.key,
     this.title = '',
     this.subtitle,
     this.anchorKey,
-    this.showTopDivider,
-    this.showBottomDivider = false,
+    this.flush = false,
     required this.children,
   });
 
   /// Empty when the page title above already names the section (no heading repeats it).
   final String title;
   final String? subtitle, anchorKey;
-  final bool? showTopDivider;
-  final bool showBottomDivider;
+  final bool flush;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final topRule = showTopDivider ?? title.isNotEmpty;
     final section = RepaintBoundary(
       child: bistreColumn([
         if (title.isNotEmpty) _buildSectionHeading(theme, title, subtitle),
         if (children.isNotEmpty)
-          bistreColumn([
-            if (topRule) const FolioDivider(),
-            for (var i = 0; i < children.length; i++) ...[
-              if (i > 0) const FolioDivider(),
-              children[i],
-            ],
-            if (showBottomDivider) const FolioDivider(),
-          ]),
+          FolioSurface(
+            tone: FolioTone.elevated,
+            padding: EdgeInsetsDirectional.zero,
+            borderRadius: BistreRadius.r12,
+            boxShadow: folioCardShadows(theme),
+            child: ClipRRect(
+              borderRadius: const BorderRadius.all(
+                Radius.circular(BistreRadius.r12 - 1),
+              ),
+              child: Padding(
+                padding: flush
+                    ? EdgeInsetsDirectional.zero
+                    : BistreSpacing.xy(12, 2),
+                child: bistreColumn([
+                  for (var i = 0; i < children.length; i++) ...[
+                    if (i > 0) const FolioDivider(),
+                    children[i],
+                  ],
+                ]),
+              ),
+            ),
+          ),
       ], spacing: BistreSpacing.s8),
     );
     return anchorKey == null

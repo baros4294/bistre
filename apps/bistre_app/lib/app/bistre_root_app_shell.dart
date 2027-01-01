@@ -387,13 +387,14 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
               _scheduleChromeSync(themeData);
               _syncWindowTitle();
 
-              return BistreTheme(
+              return AnimatedBistreTheme(
                 data: themeData,
-                child: WidgetsApp(
+                reduceMotion: effectiveReduceMotion,
+                builder: (_, animatedTheme) => WidgetsApp(
                   title: widget.appTitle(),
-                  color: themeData.accentWax,
+                  color: animatedTheme.accentWax,
                   textStyle: BistreTypography.bodyProse(
-                    themeData.inkPrimary,
+                    animatedTheme.inkPrimary,
                     config: look.typography,
                     isRtl: direction == TextDirection.rtl,
                   ),
@@ -408,7 +409,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
                   builder: (ctx, child) => _buildAppChild(
                     ctx,
                     child,
-                    canvasColor: themeData.bgCanvas,
+                    canvasColor: animatedTheme.bgCanvas,
                     reduceMotion: effectiveReduceMotion,
                   ),
                   home: widget.home,

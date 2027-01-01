@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../../platform/host_memory.dart' show BoundedByteLruCache;
+import '../motion/bistre_motion_widgets.dart' show CriticallyDampedSpringCurve;
 import 'bistre_contrast.dart';
 import 'bistre_palettes.dart';
 import 'bistre_theme_metrics.dart';
@@ -290,25 +293,25 @@ class BistreThemeData {
 
   static const BistreThemeData warmDark = BistreThemeData(
     isDark: true,
-    bgCanvas: Color(0xFF1F1A15),
-    bgSurface: Color(0xFF13100D),
-    bgElevated: Color(0xFF2A231D),
+    bgCanvas: Color(0xFF201B16),
+    bgSurface: Color(0xFF181411),
+    bgElevated: Color(0xFF2A231C),
     inkPrimary: Color(0xFFF4EFE7),
-    inkSecondary: Color(0xFFC8BEB0),
-    inkMuted: Color(0xFFA89D8F),
+    inkSecondary: Color(0xFFC9BFB1),
+    inkMuted: Color(0xFFAAA092),
     accentWax: Color(0xFFE0A862),
     onAccentWax: Color(0xFF16110C),
-    accentBrass: Color(0xFFE6B575),
+    accentBrass: Color(0xFFE8B876),
     statusOk: Color(0xFF84CCA0),
     statusWarn: Color(0xFFE3B26B),
     statusErr: Color(0xFFFFA9A0),
-    borderHairline: Color(0x54F4EFE7),
-    borderControl: Color(0xFF91877B),
+    borderHairline: Color(0x5CEAD2AE),
+    borderControl: Color(0xFF94897C),
     selectionFill: Color(0x36E0A862),
     hoverTint: Color(0x14F4EFE7),
-    scrim: Color(0xAD080605),
-    windowBorder: Color(0xFF362E27),
-    codeBg: Color(0xFF191511),
+    scrim: Color(0x9E13100D),
+    windowBorder: Color(0xFF362D25),
+    codeBg: Color(0xFF1B1713),
   );
 
   Color contextSegmentColor(String kind) =>
@@ -442,6 +445,41 @@ class BistreThemeData {
     syntaxThemeId,
     codeBg,
   );
+
+  /// Smoothly interpolates all color tokens between [a] and [b] for twilight
+  /// Light <-> Dark and accent crossfades.
+  static BistreThemeData lerp(BistreThemeData a, BistreThemeData b, double t) {
+    if (t <= 0.0) return a;
+    if (t >= 1.0) return b;
+    Color c(Color x, Color y) => Color.lerp(x, y, t) ?? y;
+    final aCode = a.codeBg ?? a.bgSurface;
+    final bCode = b.codeBg ?? b.bgSurface;
+    return BistreThemeData(
+      isDark: t < 0.45 ? a.isDark : b.isDark,
+      bgCanvas: c(a.bgCanvas, b.bgCanvas),
+      bgSurface: c(a.bgSurface, b.bgSurface),
+      bgElevated: c(a.bgElevated, b.bgElevated),
+      inkPrimary: c(a.inkPrimary, b.inkPrimary),
+      inkSecondary: c(a.inkSecondary, b.inkSecondary),
+      inkMuted: c(a.inkMuted, b.inkMuted),
+      accentWax: c(a.accentWax, b.accentWax),
+      onAccentWax: c(a.onAccentWax, b.onAccentWax),
+      accentBrass: c(a.accentBrass, b.accentBrass),
+      statusOk: c(a.statusOk, b.statusOk),
+      statusWarn: c(a.statusWarn, b.statusWarn),
+      statusErr: c(a.statusErr, b.statusErr),
+      borderHairline: c(a.borderHairline, b.borderHairline),
+      borderControl: c(a.borderControl, b.borderControl),
+      selectionFill: c(a.selectionFill, b.selectionFill),
+      hoverTint: c(a.hoverTint, b.hoverTint),
+      scrim: c(a.scrim, b.scrim),
+      windowBorder: c(a.windowBorder, b.windowBorder),
+      typography: b.typography,
+      reducedEffects: b.reducedEffects,
+      syntaxThemeId: b.syntaxThemeId,
+      codeBg: c(aCode, bCode),
+    );
+  }
 }
 
 /// Curated color themes with plain everyday names and WCAG-verified contrast ratios.
@@ -452,61 +490,13 @@ class BistreThemePreset {
   final String id;
   final BistreThemeData theme;
 
-  static const BistreThemeData _sepiaTheme = BistreThemeData(
-    isDark: false,
-    bgCanvas: Color(0xFFF2E6D1),
-    bgSurface: Color(0xFFE3D2B6),
-    bgElevated: Color(0xFFFBF5EA),
-    inkPrimary: Color(0xFF201811),
-    inkSecondary: Color(0xFF4A3B2F),
-    inkMuted: Color(0xFF5B4C3F),
-    accentWax: Color(0xFF7A4A18),
-    onAccentWax: Color(0xFFFCF7EE),
-    accentBrass: Color(0xFF82501A),
-    statusOk: Color(0xFF1E4F33),
-    statusWarn: Color(0xFF73450B),
-    statusErr: Color(0xFF7C1F20),
-    borderHairline: Color(0x38463524),
-    borderControl: Color(0xFF625447),
-    selectionFill: Color(0x36B8822B),
-    hoverTint: Color(0x11201811),
-    scrim: Color(0x50201811),
-    windowBorder: Color(0xFFC7B79C),
-    codeBg: Color(0xFFE9DAC0),
-  );
-
-  static const BistreThemeData _pureBlackTheme = BistreThemeData(
-    isDark: true,
-    bgCanvas: Color(0xFF000000),
-    bgSurface: Color(0xFF0A0807),
-    bgElevated: Color(0xFF171310),
-    inkPrimary: Color(0xFFEFEAE2),
-    inkSecondary: Color(0xFFC4BBAE),
-    inkMuted: Color(0xFFA39A8D),
-    accentWax: Color(0xFFE3AB64),
-    onAccentWax: Color(0xFF080605),
-    accentBrass: Color(0xFFE8B876),
-    statusOk: Color(0xFF80C79B),
-    statusWarn: Color(0xFFE0AF69),
-    statusErr: Color(0xFFFFA9A0),
-    borderHairline: Color(0x5CEFEAE2),
-    borderControl: Color(0xFF8B8379),
-    selectionFill: Color(0x3AE3AB64),
-    hoverTint: Color(0x16EFEAE2),
-    scrim: Color(0xB3000000),
-    windowBorder: Color(0xFF27231E),
-    codeBg: Color(0xFF100E0C),
-  );
-
   static const List<BistreThemePreset> presets = <BistreThemePreset>[
     BistreThemePreset(id: 'day', theme: BistreThemeData.warmSepia),
-    BistreThemePreset(id: 'sepia', theme: _sepiaTheme),
     BistreThemePreset(id: 'night', theme: BistreThemeData.warmDark),
-    BistreThemePreset(id: 'pure_black', theme: _pureBlackTheme),
   ];
 
   static String migratePresetId(String id) => switch (id) {
-    'day' || 'sepia' || 'night' || 'pure_black' => id,
+    'night' || 'pure_black' => 'night',
     _ => 'day',
   };
 
@@ -545,4 +535,83 @@ class BistreTheme extends InheritedWidget {
 
   @override
   bool updateShouldNotify(BistreTheme oldWidget) => data != oldWidget.data;
+}
+
+/// Critically damped twilight theme crossfade host (`BistreMotion.themeCrossfade`)
+/// with zero idle tickers and instant `0 ms` snap under reduced motion or High Contrast.
+class AnimatedBistreTheme extends StatefulWidget {
+  const AnimatedBistreTheme({
+    super.key,
+    required this.data,
+    required this.builder,
+    this.reduceMotion = false,
+  });
+
+  final BistreThemeData data;
+  final bool reduceMotion;
+  final Widget Function(BuildContext context, BistreThemeData theme) builder;
+
+  @override
+  State<AnimatedBistreTheme> createState() => _AnimatedBistreThemeState();
+}
+
+class _AnimatedBistreThemeState extends State<AnimatedBistreTheme>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _ctrl;
+  late BistreThemeData _begin = widget.data;
+  late BistreThemeData _end = widget.data;
+
+  BistreThemeData get _current {
+    final ctrl = _ctrl;
+    if (ctrl == null || !ctrl.isAnimating) return _end;
+    final eased = CriticallyDampedSpringCurve.open.transform(
+      ctrl.value.clamp(0.0, 1.0),
+    );
+    return BistreThemeData.lerp(_begin, _end, eased);
+  }
+
+  @override
+  void didUpdateWidget(covariant AnimatedBistreTheme oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.data == widget.data) return;
+    final snap =
+        widget.reduceMotion ||
+        widget.data.reducedEffects ||
+        oldWidget.data.reducedEffects ||
+        oldWidget.data.typography != widget.data.typography ||
+        !TickerMode.valuesOf(context).enabled;
+    if (snap) {
+      _ctrl?.stop();
+      _begin = _end = widget.data;
+      return;
+    }
+    _begin = _current;
+    _end = widget.data;
+    final ctrl = _ctrl ??= AnimationController(
+      vsync: this,
+      duration: BistreMotion.themeCrossfade,
+    );
+    unawaited(ctrl.forward(from: 0.0));
+  }
+
+  @override
+  void dispose() {
+    _ctrl?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = _ctrl;
+    if (ctrl == null) {
+      return BistreTheme(data: _end, child: widget.builder(context, _end));
+    }
+    return AnimatedBuilder(
+      animation: ctrl,
+      builder: (ctx, _) {
+        final theme = _current;
+        return BistreTheme(data: theme, child: widget.builder(ctx, theme));
+      },
+    );
+  }
 }

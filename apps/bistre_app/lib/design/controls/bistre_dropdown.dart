@@ -7,7 +7,14 @@ import '../layout/label_control_layout.dart';
 import '../motion/sliding_rubric_rail.dart';
 import '../overlays/popover_placement.dart';
 import '../primitives/ink_primitives.dart';
-import '../theme/bistre_decorations.dart' show folioCardShadows;
+import '../theme/bistre_decorations.dart'
+    show
+        Folio3DBevelOverlay,
+        FolioCarvedWell,
+        folioCardPressedShadows,
+        folioCardSurfaceGradient,
+        folioKeycapShadows,
+        folioRecessedFill;
 import '../theme/bistre_theme.dart';
 import 'bistre_dropdown_menu.dart';
 import 'bistre_focus_ring.dart';
@@ -15,8 +22,7 @@ import 'bistre_interactive.dart';
 import 'bistre_keyboard_listbox.dart';
 import 'press_feedback.dart';
 
-export 'bistre_dropdown_menu.dart'
-    show BistreDropdownOption, filterDropdownOptions;
+export 'bistre_dropdown_menu.dart' show BistreDropdownOption;
 
 /// Compact vertical dropdown picker composed strictly from Bistre's Ink Primitives.
 class BistreDropdown<T> extends StatefulWidget {
@@ -320,48 +326,74 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             isQuiet ? 10 : (widget.pill ? 12 : 10),
             isQuiet ? 5 : (widget.pill ? 5 : 6),
           );
-    final box = EaseDecoration(
-      snap: pressed,
-      decoration: bistreBox(
-        color: fill,
-        radius: radius,
-        borderColor: _open ? theme.accentBrass : restBorder,
-        boxShadow: !isForm && !isQuiet && !theme.reducedEffects
-            ? folioCardShadows(theme)
-            : null,
-      ),
-      child: pad.pad(
-        Row(
-          mainAxisSize: fillWidth ? MainAxisSize.max : MainAxisSize.min,
-          spacing: isForm ? BistreSpacing.s8 : 6,
-          children: [
-            if (current?.leading != null) current!.leading!,
-            Flexible(
-              fit: fillWidth ? FlexFit.tight : FlexFit.loose,
-              child: (isForm ? InkText.compact : InkText.caption)(
-                currentLabel,
-                color: widget.active
-                    ? theme.accentBrass
-                    : (isQuiet ? theme.inkSecondary : theme.inkPrimary),
-                fontWeight: widget.active ? FontWeight.w600 : null,
-                singleLine: true,
-              ),
+    final triggerBody = pad.pad(
+      Row(
+        mainAxisSize: fillWidth ? MainAxisSize.max : MainAxisSize.min,
+        spacing: isForm ? BistreSpacing.s8 : 6,
+        children: [
+          if (current?.leading != null) current!.leading!,
+          Flexible(
+            fit: fillWidth ? FlexFit.tight : FlexFit.loose,
+            child: (isForm ? InkText.compact : InkText.caption)(
+              currentLabel,
+              color: widget.active
+                  ? theme.accentBrass
+                  : (isQuiet ? theme.inkSecondary : theme.inkPrimary),
+              fontWeight: widget.active ? FontWeight.w600 : null,
+              singleLine: true,
             ),
-            if (current?.badge case final badge? when badge.isNotEmpty)
-              InkText.caption(
-                badge,
-                color: theme.inkSecondary,
-                tabularFigures: true,
-                singleLine: true,
-              ),
-            if (isForm)
-              SizedBox.square(dimension: 24, child: chevron.centered)
-            else
-              chevron,
-          ],
-        ),
+          ),
+          if (current?.badge case final badge? when badge.isNotEmpty)
+            InkText.caption(
+              badge,
+              color: theme.inkSecondary,
+              tabularFigures: true,
+              singleLine: true,
+            ),
+          if (isForm)
+            SizedBox.square(dimension: 24, child: chevron.centered)
+          else
+            chevron,
+        ],
       ),
     );
+    final triggerBorder = _open ? theme.accentBrass : restBorder;
+    final useCarvedForm = isForm && !_open && !theme.reducedEffects;
+    final isRaisedChip = !isQuiet && !isForm && !theme.reducedEffects;
+    final Widget box = useCarvedForm
+        ? FolioCarvedWell(
+            radius: radius,
+            fill: hovered || pressed
+                ? fill
+                : folioRecessedFill(theme, host: theme.bgElevated),
+            borderColor: triggerBorder,
+            child: triggerBody,
+          )
+        : EaseDecoration(
+            snap: pressed,
+            decoration: BoxDecoration(
+              color: isRaisedChip ? null : fill,
+              gradient: isRaisedChip
+                  ? folioCardSurfaceGradient(theme, base: fill)
+                  : null,
+              borderRadius: radius,
+              border: Border.all(color: triggerBorder),
+              boxShadow: isRaisedChip
+                  ? (pressed
+                        ? folioCardPressedShadows(theme)
+                        : folioKeycapShadows(theme))
+                  : null,
+            ),
+            child: isRaisedChip
+                ? ClipRRect(
+                    borderRadius: radius,
+                    child: Folio3DBevelOverlay(
+                      radius: radius,
+                      child: triggerBody,
+                    ),
+                  )
+                : triggerBody,
+          );
     final sized = isForm
         ? box.constrain(minHeight: 40)
         : (isQuiet ? box : box.constrain(minHeight: 32));

@@ -95,7 +95,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
   await g.shoot('shell-first-run', connected: false, theme: 'day');
   await g.shoot(
     'shell-chat-rich-table-math-mermaid',
-    theme: 'sepia',
+    theme: 'day',
     prepare: (s) => s.ctrl.threadController.selectThread('t-rich'),
   );
   await g.shoot(
@@ -105,7 +105,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
   );
   await g.shoot(
     'shell-streaming-with-queue',
-    theme: 'sepia',
+    theme: 'day',
     settle: false,
     prepare: _prepareStreamingQueue,
   );
@@ -137,7 +137,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
   );
   await g.shoot(
     'shell-error-spending-limit',
-    theme: 'pure_black',
+    theme: 'night',
     prepare: (s) => s.emit(const <BistreEvent>[
       DiagnosticRaisedEvent(key: 'diag.wallet.ceiling_exceeded'),
     ]),

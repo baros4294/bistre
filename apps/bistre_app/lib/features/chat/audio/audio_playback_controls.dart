@@ -15,6 +15,12 @@ import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart'
+    show
+        Folio3DBevelOverlay,
+        folioCardPressedShadows,
+        folioCardSurfaceGradient,
+        folioKeycapShadows;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -33,26 +39,34 @@ Color readableAudioInk(BistreThemeData theme, Color ink, Color surface) =>
       ),
     );
 
-/// Shared hairline-framed surface with 0 ms snap under reduced motion.
+/// Shared sculpted surface frame with 0 ms snap under reduced motion.
 Widget buildAudioSurfaceFrame({
   required Key surfaceKey,
   required Color fill,
   required Color borderColor,
   required bool reduceMotion,
   required Widget child,
-}) {
-  final dec = BoxDecoration(
-    color: fill,
-    borderRadius: BistreRadius.surface,
-    border: Border.all(color: borderColor),
-  );
-  return ClipRRect(
-    borderRadius: BistreRadius.surface,
-    child: reduceMotion
-        ? DecoratedBox(key: surfaceKey, decoration: dec, child: child)
-        : EaseDecoration(key: surfaceKey, decoration: dec, child: child),
-  );
-}
+}) => Builder(
+  builder: (context) {
+    final theme = BistreTheme.of(context);
+    final isSculpted = !theme.reducedEffects;
+    final dec = BoxDecoration(
+      color: isSculpted ? null : fill,
+      gradient: isSculpted ? folioCardSurfaceGradient(theme, base: fill) : null,
+      borderRadius: BistreRadius.surface,
+      border: Border.all(color: borderColor),
+    );
+    final body = isSculpted
+        ? Folio3DBevelOverlay(radius: BistreRadius.surface, child: child)
+        : child;
+    return ClipRRect(
+      borderRadius: BistreRadius.surface,
+      child: reduceMotion
+          ? DecoratedBox(key: surfaceKey, decoration: dec, child: body)
+          : EaseDecoration(key: surfaceKey, decoration: dec, child: body),
+    );
+  },
+);
 
 /// Shared borderless 32 dp text action for audio error recovery and voice pill controls.
 class AudioTextAction extends StatelessWidget {
@@ -213,33 +227,63 @@ Widget buildAudioPlaybackTransport(
         isPlaying ? L10nKey.audioPause : L10nKey.audioPlay,
       ),
       onTap: disabled ? null : onTogglePlayPause,
-      builder: (_, hovered, _) {
+      pressScale: 0.96,
+      hoverScale: 1.01,
+      stateBuilder: (_, hovered, _, pressed) {
         final baseFill = isPlaying && !theme.reducedEffects
             ? BistreHsv.blendOver(
                 theme.accentBrass.withValues(alpha: theme.isDark ? 0.24 : 0.16),
                 theme.bgElevated,
               )
             : theme.bgElevated;
-        final fill = hovered && !disabled
+        final fill = (hovered || pressed) && !disabled
             ? BistreHsv.blendOver(theme.hoverTint, baseFill)
             : baseFill;
-        return bistrePanel(
-          fill,
-          radius: BistreRadius.chip,
-          child: SizedBox.square(
-            dimension: 32,
-            child: Center(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  size: const Size.square(12),
-                  painter: _PlayPauseGlyphPainter(
-                    isPlaying: isPlaying,
-                    color: readableAudioInk(theme, accentInk, fill),
-                  ),
+        final isSculpted = !theme.reducedEffects && !disabled;
+        final glyph = SizedBox.square(
+          dimension: 32,
+          child: Center(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                size: const Size.square(12),
+                painter: _PlayPauseGlyphPainter(
+                  isPlaying: isPlaying,
+                  color: readableAudioInk(theme, accentInk, fill),
                 ),
               ),
             ),
           ),
+        );
+        return EaseDecoration(
+          snap: pressed,
+          decoration: BoxDecoration(
+            color: isSculpted ? null : fill,
+            gradient: isSculpted
+                ? folioCardSurfaceGradient(theme, base: fill)
+                : null,
+            borderRadius: BistreRadius.chip,
+            border: Border.all(
+              color: isPlaying
+                  ? theme.accentBrass
+                  : (theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline),
+            ),
+            boxShadow: isSculpted
+                ? (pressed
+                      ? folioCardPressedShadows(theme)
+                      : folioKeycapShadows(theme))
+                : null,
+          ),
+          child: isSculpted
+              ? ClipRRect(
+                  borderRadius: BistreRadius.chip,
+                  child: Folio3DBevelOverlay(
+                    radius: BistreRadius.chip,
+                    child: glyph,
+                  ),
+                )
+              : glyph,
         );
       },
     ),

@@ -8,16 +8,16 @@ import '../theme/bistre_theme.dart';
 import 'bistre_haptics.dart';
 import 'bistre_interactive.dart';
 
-/// Precision architectural mechanical toggle geometry constants (logical px).
+/// Sculpted antique-brass mechanical toggle geometry constants (logical px).
 abstract final class BistreSwitchMetrics {
-  static const double trackWidth = 44.0;
-  static const double trackHeight = 22.0;
-  static const double trackRadius = 4.5;
-  static const double thumbSize = 16.0;
-  static const double thumbRadius = 3.0;
+  static const double trackWidth = 48.0;
+  static const double trackHeight = 26.0;
+  static const double trackRadius = 13.0;
+  static const double thumbSize = 20.0;
+  static const double thumbRadius = 10.0;
   static const double thumbInset = 3.0;
-  static const double pressStretch = 2.5;
-  static const double focusRadius = 6.0;
+  static const double pressStretch = 2.0;
+  static const double focusRadius = 14.0;
 
   static final SpringDescription glideSpring =
       SpringDescription.withDampingRatio(mass: 1.0, stiffness: 520.0);
@@ -250,77 +250,121 @@ class ArchitecturalSwitchPainter extends CustomPainter {
     const trackRad = Radius.circular(BistreSwitchMetrics.trackRadius);
     final (offTrack, onTrack) = resolveTrackFills();
 
-    // 1. Machined track fill + engraved inner shadow recess when OFF.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(trackRect, trackRad),
-      _fillPaint..color = BistreHsv.lerpColor(offTrack, onTrack, t),
-    );
-    if (!theme.reducedEffects && t < 0.99) {
-      final recessTint = theme.isDark ? theme.scrim : theme.inkPrimary;
+    // 1. Machined track fill + continuous sunlit carved antique-ochre interpolation + 3D inner shadow.
+    final trackRRect = RRect.fromRectAndRadius(trackRect, trackRad);
+    final trackColor = BistreHsv.lerpColor(offTrack, onTrack, t);
+    final offStops = <Color>[
+      Color.lerp(
+        offTrack,
+        theme.isDark ? const Color(0xFF15120F) : const Color(0xFF3E2916),
+        theme.isDark ? 0.28 : 0.12,
+      )!,
+      offTrack,
+      Color.lerp(
+        offTrack,
+        theme.isDark ? const Color(0xFF3A3026) : const Color(0xFFFFFFFF),
+        theme.isDark ? 0.14 : 0.42,
+      )!,
+    ];
+    final onStops = theme.isDark
+        ? const <Color>[Color(0xFF9E7037), Color(0xFFBC8B4A), Color(0xFFD2A466)]
+        : const <Color>[
+            Color(0xFFA27B4B),
+            Color(0xFFBC9462),
+            Color(0xFFCDA978),
+          ];
+    final trackShader = !theme.reducedEffects && enabled
+        ? LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[
+              Color.lerp(offStops[0], onStops[0], t)!,
+              Color.lerp(offStops[1], onStops[1], t)!,
+              Color.lerp(offStops[2], onStops[2], t)!,
+            ],
+            stops: const <double>[0.0, 0.42, 1.0],
+          ).createShader(trackRect)
+        : null;
+    // Bright specular lower outer lip beneath the carved switch housing.
+    if (!theme.reducedEffects) {
       canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          trackRect.deflate(1.25),
-          const Radius.circular(BistreSwitchMetrics.trackRadius - 1.0),
-        ),
+        trackRRect.shift(const Offset(0, 1.0)),
         _strokePaint
           ..strokeWidth = 1.0
-          ..color = recessTint.withValues(
-            alpha: (theme.isDark ? 0.38 : 0.08) * (1.0 - t),
-          ),
+          ..color =
+              (theme.isDark ? const Color(0xFFF3D9B1) : const Color(0xFFFFFFFF))
+                  .withValues(alpha: theme.isDark ? 0.14 : 0.85),
       );
     }
+    canvas.drawRRect(
+      trackRRect,
+      _fillPaint
+        ..shader = trackShader
+        ..color = trackColor,
+    );
+    _fillPaint.shader = null;
 
-    // 2. Crisp 1 px architectural outer casing stroke.
+    // True GPU-blurred 3D inner recess shadow carved inside the track cavity.
+    if (!theme.reducedEffects) {
+      canvas.save();
+      canvas.clipRRect(trackRRect);
+      final framePath = Path.combine(
+        PathOperation.difference,
+        Path()..addRect(trackRect.inflate(10.0)),
+        Path()..addRRect(trackRRect),
+      );
+      final shadowTone = theme.isDark
+          ? const Color(0xFF13100D)
+          : const Color(0xFF2B180A);
+      canvas.save();
+      canvas.translate(0.0, 2.0);
+      canvas.drawPath(
+        framePath,
+        Paint()
+          ..color = shadowTone.withValues(
+            alpha: theme.isDark ? 0.56 : (0.28 + 0.08 * t),
+          )
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.0),
+      );
+      canvas.restore();
+      canvas.restore();
+    }
+
+    // 2. Crisp beveled brass/control outer casing stroke.
     final offBorder = resolveOffBorder();
     final onBorder = !enabled
         ? theme.borderHairline
         : theme.reducedEffects
         ? theme.borderControl
-        : onTrack;
+        : (theme.isDark ? const Color(0xFFD8AB6E) : const Color(0xFF8C6234));
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        trackRect.deflate(0.5),
-        const Radius.circular(BistreSwitchMetrics.trackRadius - 0.5),
+        trackRect.deflate(0.55),
+        const Radius.circular(BistreSwitchMetrics.trackRadius - 0.55),
       ),
       _strokePaint
-        ..strokeWidth = 1.0
+        ..strokeWidth = 1.05
         ..color = BistreHsv.lerpColor(offBorder, onBorder, t),
     );
 
-    // 3. Engraved polarity detents (`|` active bar, hollow diamond OFF mark).
+    // 3. Subtle OFF-only recessed ring detent (clean open sunlit brass track when ON).
     _paintDetents(canvas, size, t);
 
-    // 4. Machined tile thumb with bevel lip, hairline perimeter, and knurled grip.
+    // 4. Sculpted domed 3D pearl-ivory dial knob casting a real shadow onto the track.
     _paintThumb(canvas, size, t);
   }
 
   void _paintDetents(Canvas canvas, Size size, double t) {
     final cy = size.height / 2.0;
-    const bayInset = 11.5;
-    final onX = isRtl ? size.width - bayInset : bayInset;
+    const bayInset = 12.0;
     final offX = isRtl ? bayInset : size.width - bayInset;
 
-    if (t > 0.05) {
-      final alpha = (enabled ? (theme.reducedEffects ? 1.0 : 0.85) : 0.52) * t;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset(onX, cy), width: 1.6, height: 8.0),
-          const Radius.circular(0.8),
-        ),
-        _fillPaint..color = theme.onAccentWax.withValues(alpha: alpha),
-      );
-    }
-    if (t < 0.95) {
+    if (t < 0.85) {
       final alpha =
-          (enabled ? (theme.reducedEffects ? 0.85 : 0.52) : 0.28) * (1.0 - t);
-      final diamond = Path()
-        ..moveTo(offX, cy - 2.6)
-        ..lineTo(offX + 2.6, cy)
-        ..lineTo(offX, cy + 2.6)
-        ..lineTo(offX - 2.6, cy)
-        ..close();
-      canvas.drawPath(
-        diamond,
+          (enabled ? (theme.reducedEffects ? 0.85 : 0.42) : 0.24) * (1.0 - t);
+      canvas.drawCircle(
+        Offset(offX, cy),
+        2.5,
         _strokePaint
           ..strokeWidth = 1.15
           ..color = theme.inkMuted.withValues(alpha: alpha),
@@ -330,64 +374,118 @@ class ArchitecturalSwitchPainter extends CustomPainter {
 
   void _paintThumb(Canvas canvas, Size size, double t) {
     final rect = computeThumbRect(size);
-    const radius = Radius.circular(BistreSwitchMetrics.thumbRadius);
+    final radius = Radius.circular(rect.height / 2.0);
     final thumbRRect = RRect.fromRectAndRadius(rect, radius);
+    final visualT = isRtl ? (1.0 - t) : t;
 
+    // Real blurred 3D cast shadow rotating subtly as the domed knob glides across the cavity.
     if (!theme.reducedEffects && enabled) {
-      final lipColor = (theme.isDark ? theme.scrim : theme.inkPrimary)
-          .withValues(alpha: theme.isDark ? 0.46 : 0.16);
+      final shadowTone = theme.isDark
+          ? const Color(0xFF13100D)
+          : const Color(0xFF2B1608);
+      final dx = (0.5 - visualT) * 2.6;
       canvas.drawRRect(
-        RRect.fromRectAndRadius(rect.shift(const Offset(0, 1.0)), radius),
-        _fillPaint..color = lipColor,
+        RRect.fromRectAndRadius(rect.shift(Offset(dx, 2.0)), radius),
+        Paint()
+          ..color = shadowTone.withValues(alpha: theme.isDark ? 0.62 : 0.34)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.6),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect.shift(Offset(dx * 0.35, 1.0)), radius),
+        Paint()
+          ..color = shadowTone.withValues(alpha: theme.isDark ? 0.48 : 0.22)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.0),
       );
     }
 
     final (offThumb, onThumb) = resolveThumbFills();
+    final thumbColor = BistreHsv.lerpColor(offThumb, onThumb, t);
+    final offKnobStops = theme.isDark
+        ? const <Color>[Color(0xFF706253), Color(0xFF52463A), Color(0xFF332A22)]
+        : const <Color>[
+            Color(0xFFFFFFFF),
+            Color(0xFFF7F0E4),
+            Color(0xFFE0D2BC),
+          ];
+    final onKnobStops = theme.isDark
+        ? const <Color>[Color(0xFFFFF8EA), Color(0xFFF0DEC2), Color(0xFFC9AA80)]
+        : const <Color>[
+            Color(0xFFFFFFFF),
+            Color(0xFFF7F0E4),
+            Color(0xFFDDCDB5),
+          ];
+    final thumbShader = !theme.reducedEffects && enabled
+        ? RadialGradient(
+            center: Alignment(-0.28 + 0.18 * (visualT - 0.5), -0.34),
+            radius: 0.94,
+            colors: <Color>[
+              Color.lerp(offKnobStops[0], onKnobStops[0], t)!,
+              Color.lerp(offKnobStops[1], onKnobStops[1], t)!,
+              Color.lerp(offKnobStops[2], onKnobStops[2], t)!,
+            ],
+          ).createShader(rect)
+        : null;
     canvas.drawRRect(
       thumbRRect,
-      _fillPaint..color = BistreHsv.lerpColor(offThumb, onThumb, t),
+      _fillPaint
+        ..shader = thumbShader
+        ..color = thumbColor,
     );
+    _fillPaint.shader = null;
 
+    // Fine sculpted outer rim + bright upper specular highlight ring.
     final offStroke = !enabled
         ? theme.borderHairline
         : hovered
-        ? (theme.reducedEffects
-              ? theme.borderControl
-              : theme.accentBrass.withValues(alpha: theme.isDark ? 0.70 : 0.60))
-        : theme.borderControl;
+        ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
+        : (theme.isDark ? const Color(0xFF9C8D7C) : const Color(0xFF9E8D78));
     final onStroke = enabled
-        ? (theme.reducedEffects
-              ? theme.borderControl
-              : theme.onAccentWax.withValues(alpha: 0.22))
+        ? (theme.reducedEffects ? theme.borderControl : const Color(0xFF8C6338))
         : theme.borderControl.withValues(alpha: 0.55);
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        rect.deflate(0.5),
-        const Radius.circular(BistreSwitchMetrics.thumbRadius - 0.5),
+        rect.deflate(0.45),
+        Radius.circular(rect.height / 2.0 - 0.45),
       ),
       _strokePaint
-        ..strokeWidth = 1.0
+        ..strokeWidth = 0.95
         ..color = BistreHsv.lerpColor(offStroke, onStroke, t),
     );
+    if (!theme.reducedEffects && enabled) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          rect.deflate(1.5),
+          Radius.circular((rect.height / 2.0 - 1.5).clamp(1.0, 20.0)),
+        ),
+        _strokePaint
+          ..strokeWidth = 0.85
+          ..color = const Color(0xFFFFFFFF).withValues(
+            alpha: theme.isDark ? (0.18 + 0.24 * t) : (0.65 + 0.22 * t),
+          ),
+      );
+    }
 
+    // Subtle engraved triple vertical grip ribs (`|||`) centered on the domed pearl dial.
     final cx = rect.center.dx, cy = rect.center.dy;
-    final offGrip = theme.inkMuted.withValues(
-      alpha: !enabled ? 0.28 : (theme.reducedEffects ? 0.80 : 0.48),
-    );
-    final onGrip = theme.accentWax.withValues(
-      alpha: !enabled ? 0.36 : (theme.reducedEffects ? 0.85 : 0.56),
-    );
+    final offGrip = (theme.isDark ? const Color(0xFFD6CBB9) : theme.inkMuted)
+        .withValues(
+          alpha: !enabled ? 0.26 : (theme.reducedEffects ? 0.85 : 0.44),
+        );
+    final onGrip = const Color(
+      0xFF7B6247,
+    ).withValues(alpha: !enabled ? 0.34 : (theme.reducedEffects ? 0.85 : 0.64));
     final gripPaint = _gripPaint
       ..color = BistreHsv.lerpColor(offGrip, onGrip, t);
     canvas
       ..drawLine(
-        Offset(cx - 1.5, cy - 3.0),
-        Offset(cx - 1.5, cy + 3.0),
+        Offset(cx - 2.5, cy - 3.0),
+        Offset(cx - 2.5, cy + 3.0),
         gripPaint,
       )
+      ..drawLine(Offset(cx, cy - 3.5), Offset(cx, cy + 3.5), gripPaint)
       ..drawLine(
-        Offset(cx + 1.5, cy - 3.0),
-        Offset(cx + 1.5, cy + 3.0),
+        Offset(cx + 2.5, cy - 3.0),
+        Offset(cx + 2.5, cy + 3.0),
         gripPaint,
       );
   }

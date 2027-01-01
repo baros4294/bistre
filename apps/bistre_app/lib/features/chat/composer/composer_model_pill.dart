@@ -133,87 +133,105 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                         alpha: theme.isDark ? 0.55 : 0.65,
                       ),
                     );
+              final innerContent =
+                  (widget.headerEmbedded
+                          ? BistreSpacing.steb(0, 1, 4, 1)
+                          : widget.compact
+                          ? BistreSpacing.xy(4, 4)
+                          : BistreSpacing.steb(9, 5, 8, 5))
+                      .pad(
+                        bistreRow([
+                          LabIcon(
+                            iconSlug: activeProv.iconSlug,
+                            customIconPath: activeProv.customIconPath,
+                            dialect: activeProv.dialect,
+                            providerName: activeProv.name,
+                            modelId: modelName,
+                            size: widget.headerEmbedded ? 12 : 14,
+                          ),
+                          Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textDirection: TextDirection.ltr,
+                            style:
+                                (widget.headerEmbedded
+                                        ? BistreTypography.captionMeta(
+                                            theme.inkSecondary,
+                                            config: theme.typography,
+                                          )
+                                        : BistreTypography.bodyCompact(
+                                            theme.inkPrimary,
+                                            config: theme.typography,
+                                          ))
+                                    .copyWith(
+                                      fontWeight: widget.headerEmbedded
+                                          ? FontWeight.w500
+                                          : FontWeight.w600,
+                                    ),
+                          ).constrain(maxWidth: maxW).flexible,
+                          if (showEffortInline) ...[
+                            SizedBox(
+                              width: 1,
+                              height: 12,
+                              child: ColoredBox(color: hairline),
+                            ),
+                            Text(
+                              effortLabel,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              style: BistreTypography.bodyCompact(
+                                isExplicitThinkingValue(effort)
+                                    ? theme.accentBrass
+                                    : theme.inkMuted,
+                                config: theme.typography,
+                              ).copyWith(fontWeight: FontWeight.w500),
+                            ),
+                          ],
+                          VSyncDisclosureChevron(
+                            open: open,
+                            vertical: true,
+                            size: widget.headerEmbedded ? 11 : 12,
+                            color: theme.inkMuted,
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                          ),
+                        ], spacing: widget.compact ? 4 : 6),
+                      );
+              final useCarvedDeck =
+                  isDesktopDeckPill &&
+                  !open &&
+                  !hovered &&
+                  !pressed &&
+                  !theme.reducedEffects;
               return Center(
                 widthFactor: 1.0,
                 heightFactor: 1.0,
-                child: buildComposerInteractivePill(
-                  theme,
-                  open: open,
-                  hovered: hovered,
-                  reducedMotion: reducedMotion,
-                  accent: theme.accentBrass,
-                  restFill: pressed ? pressedFill : wellFill,
-                  restBorder: isDesktopDeckPill ? hairline : null,
-                  bordered:
-                      isDesktopDeckPill ||
-                      open ||
-                      ((hovered || pressed) && theme.reducedEffects),
-                  child:
-                      (widget.headerEmbedded
-                              ? BistreSpacing.steb(0, 1, 4, 1)
-                              : widget.compact
-                              ? BistreSpacing.xy(4, 4)
-                              : BistreSpacing.steb(9, 5, 8, 5))
-                          .pad(
-                            bistreRow([
-                              LabIcon(
-                                iconSlug: activeProv.iconSlug,
-                                customIconPath: activeProv.customIconPath,
-                                dialect: activeProv.dialect,
-                                providerName: activeProv.name,
-                                modelId: modelName,
-                                size: widget.headerEmbedded ? 12 : 14,
-                              ),
-                              Text(
-                                label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textDirection: TextDirection.ltr,
-                                style:
-                                    (widget.headerEmbedded
-                                            ? BistreTypography.captionMeta(
-                                                theme.inkSecondary,
-                                                config: theme.typography,
-                                              )
-                                            : BistreTypography.bodyCompact(
-                                                theme.inkPrimary,
-                                                config: theme.typography,
-                                              ))
-                                        .copyWith(
-                                          fontWeight: widget.headerEmbedded
-                                              ? FontWeight.w500
-                                              : FontWeight.w600,
-                                        ),
-                              ).constrain(maxWidth: maxW).flexible,
-                              if (showEffortInline) ...[
-                                SizedBox(
-                                  width: 1,
-                                  height: 12,
-                                  child: ColoredBox(color: hairline),
-                                ),
-                                Text(
-                                  effortLabel,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: BistreTypography.bodyCompact(
-                                    isExplicitThinkingValue(effort)
-                                        ? theme.accentBrass
-                                        : theme.inkMuted,
-                                    config: theme.typography,
-                                  ).copyWith(fontWeight: FontWeight.w500),
-                                ),
-                              ],
-                              VSyncDisclosureChevron(
+                child:
+                    (useCarvedDeck
+                            ? FolioCarvedWell(
+                                radius: BistreRadius.chip,
+                                fill: wellFill,
+                                borderColor: hairline,
+                                depth: 0.85,
+                                child: innerContent,
+                              )
+                            : buildComposerInteractivePill(
+                                theme,
                                 open: open,
-                                vertical: true,
-                                size: widget.headerEmbedded ? 11 : 12,
-                                color: theme.inkMuted,
-                                reduceMotionOverride: ctrl.reduceMotionOverride,
-                              ),
-                            ], spacing: widget.compact ? 4 : 6),
-                          ),
-                ).constrain(minHeight: widget.headerEmbedded ? 18 : 32),
+                                hovered: hovered,
+                                reducedMotion: reducedMotion,
+                                accent: theme.accentBrass,
+                                restFill: pressed ? pressedFill : wellFill,
+                                restBorder: isDesktopDeckPill ? hairline : null,
+                                bordered:
+                                    isDesktopDeckPill ||
+                                    open ||
+                                    ((hovered || pressed) &&
+                                        theme.reducedEffects),
+                                child: innerContent,
+                              ))
+                        .constrain(minHeight: widget.headerEmbedded ? 18 : 32),
               );
             },
           ),

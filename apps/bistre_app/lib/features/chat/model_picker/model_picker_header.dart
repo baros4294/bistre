@@ -85,117 +85,127 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
 
     final multiProv = providerNames.length > 1;
     final multiFam = vendorCounts.length >= 2;
-    return BistreSpacing.steb(12, 10, 12, 6).pad(
-      bistreColumn([
-        BistreListboxLiveAnnouncement(announcement: liveAnnouncement),
-        bistreRow(
-          [
-            BistreSearchField(
-              inputKey: const Key('model_picker_search'),
-              controller: _queryCtrl,
-              focusNode: _queryFocus,
-              placeholder: tr(L10nKey.chatModelSearch),
-              compact: true,
-              canvasBase: false,
-              submitOnEnter: false,
-              clearOnEscape: false,
-              counterText: totalCount > 0
-                  ? (hasFilter ? '$matchedCount / $totalCount' : '$totalCount')
-                  : null,
-              onClear: _clearFilters,
-              onSubmitted: () {
-                if (highlightedOption != null) _selectOption(highlightedOption);
-              },
-              onChanged: (_) => _mutate(() {
-                _highlightedOptionIdx = 0;
-                _keyboardHighlight = true;
-              }),
-            ).exp,
-            if (hasFilter && _queryCtrl.text.isEmpty)
-              bistreCloseButton(
-                tr(L10nKey.settingsClearSearch),
-                _clearFilters,
-                dimension: 30,
+    return ColoredBox(
+      color: folioRecessedFill(theme, host: theme.bgElevated),
+      child: bistreColumn([
+        BistreSpacing.steb(12, 10, 12, 8).pad(
+          bistreColumn([
+            BistreListboxLiveAnnouncement(announcement: liveAnnouncement),
+            bistreRow(
+              [
+                BistreSearchField(
+                  inputKey: const Key('model_picker_search'),
+                  controller: _queryCtrl,
+                  focusNode: _queryFocus,
+                  placeholder: tr(L10nKey.chatModelSearch),
+                  compact: true,
+                  canvasBase: false,
+                  submitOnEnter: false,
+                  clearOnEscape: false,
+                  counterText: totalCount > 0
+                      ? (hasFilter
+                            ? '$matchedCount / $totalCount'
+                            : '$totalCount')
+                      : null,
+                  onClear: _clearFilters,
+                  onSubmitted: () {
+                    if (highlightedOption != null)
+                      _selectOption(highlightedOption);
+                  },
+                  onChanged: (_) => _mutate(() {
+                    _highlightedOptionIdx = 0;
+                    _keyboardHighlight = true;
+                  }),
+                ).exp,
+                if (hasFilter && _queryCtrl.text.isEmpty)
+                  bistreCloseButton(
+                    tr(L10nKey.settingsClearSearch),
+                    _clearFilters,
+                    dimension: 30,
+                  ),
+                if (refreshId != null)
+                  BistreIconButton(
+                    key: const Key('model_picker_refresh'),
+                    icon: BistreUiIcon.refresh,
+                    size: 13,
+                    dimension: 30,
+                    semanticsLabel: tr(L10nKey.chatModelRefresh),
+                    onPressed: _ctrl.loadingModelsProviderId == refreshId
+                        ? null
+                        : () => unawaited(
+                            _ctrl.providerCatalogController
+                                .fetchModelsForProvider(
+                                  refreshId,
+                                  showErrorToast: true,
+                                ),
+                          ),
+                  ),
+              ],
+              spacing: 6,
+              max: true,
+            ),
+            if (multiProv || multiFam) ...[
+              const SizedBox(height: 6),
+              bistreRow(
+                [
+                  if (multiProv)
+                    filterBtn(
+                      'provider',
+                      L10nKey.modelsFilterProviderLabel,
+                      providerNames[_providerFilter] ??
+                          tr(L10nKey.chatModelAllProviders),
+                      active: _providerFilter.isNotEmpty,
+                    ),
+                  if (multiFam)
+                    filterBtn(
+                      'family',
+                      L10nKey.modelsFilterFamilyLabel,
+                      _vendorFilter.isEmpty
+                          ? tr(L10nKey.chatModelAllFamilies)
+                          : _vendorFilter,
+                      active: _vendorFilter.isNotEmpty,
+                    ),
+                ],
+                spacing: 6,
+                max: true,
               ),
-            if (refreshId != null)
-              BistreIconButton(
-                key: const Key('model_picker_refresh'),
-                icon: BistreUiIcon.refresh,
-                size: 13,
-                dimension: 30,
-                semanticsLabel: tr(L10nKey.chatModelRefresh),
-                onPressed: _ctrl.loadingModelsProviderId == refreshId
-                    ? null
-                    : () => unawaited(
-                        _ctrl.providerCatalogController.fetchModelsForProvider(
-                          refreshId,
-                          showErrorToast: true,
-                        ),
-                      ),
-              ),
-          ],
-          spacing: 6,
-          max: true,
-        ),
-        if (multiProv || multiFam) ...[
-          const SizedBox(height: 6),
-          bistreRow(
-            [
               if (multiProv)
-                filterBtn(
+                drawer(
                   'provider',
-                  L10nKey.modelsFilterProviderLabel,
-                  providerNames[_providerFilter] ??
-                      tr(L10nKey.chatModelAllProviders),
-                  active: _providerFilter.isNotEmpty,
+                  () {
+                    final live = _catalogIndex.providerMatchCounts(
+                      query: _queryCtrl.text.trim(),
+                    );
+                    return [
+                      ('', tr(L10nKey.chatModelAllProviders), live.total),
+                      for (final e in providerNames.entries)
+                        (e.key, e.value, live.byProvider[e.key] ?? 0),
+                    ];
+                  },
+                  L10nKey.modelsSearchProviders,
+                  (i) => _providerFilter == i.$1,
                 ),
               if (multiFam)
-                filterBtn(
+                drawer(
                   'family',
-                  L10nKey.modelsFilterFamilyLabel,
-                  _vendorFilter.isEmpty
-                      ? tr(L10nKey.chatModelAllFamilies)
-                      : _vendorFilter,
-                  active: _vendorFilter.isNotEmpty,
+                  () {
+                    final live = _catalogIndex.vendorMatchCounts(
+                      query: _queryCtrl.text.trim(),
+                      providerFilter: _providerFilter,
+                    );
+                    return [
+                      ('', tr(L10nKey.chatModelAllFamilies), live.total),
+                      for (final e in vendorCounts)
+                        (e.key, e.key, live.byVendor[e.key.toLowerCase()] ?? 0),
+                    ];
+                  },
+                  L10nKey.modelsSearchFamilies,
+                  (i) => _vendorFilter.toLowerCase() == i.$1.toLowerCase(),
                 ),
             ],
-            spacing: 6,
-            max: true,
-          ),
-          if (multiProv)
-            drawer(
-              'provider',
-              () {
-                final live = _catalogIndex.providerMatchCounts(
-                  query: _queryCtrl.text.trim(),
-                );
-                return [
-                  ('', tr(L10nKey.chatModelAllProviders), live.total),
-                  for (final e in providerNames.entries)
-                    (e.key, e.value, live.byProvider[e.key] ?? 0),
-                ];
-              },
-              L10nKey.modelsSearchProviders,
-              (i) => _providerFilter == i.$1,
-            ),
-          if (multiFam)
-            drawer(
-              'family',
-              () {
-                final live = _catalogIndex.vendorMatchCounts(
-                  query: _queryCtrl.text.trim(),
-                  providerFilter: _providerFilter,
-                );
-                return [
-                  ('', tr(L10nKey.chatModelAllFamilies), live.total),
-                  for (final e in vendorCounts)
-                    (e.key, e.key, live.byVendor[e.key.toLowerCase()] ?? 0),
-                ];
-              },
-              L10nKey.modelsSearchFamilies,
-              (i) => _vendorFilter.toLowerCase() == i.$1.toLowerCase(),
-            ),
-        ],
+          ]),
+        ),
+        const FolioDivider(),
       ]),
     );
   }

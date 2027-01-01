@@ -230,7 +230,7 @@ class _PassageItemState extends State<PassageItem>
     final medallion = DecoratedBox(
       decoration: BoxDecoration(
         color: theme.reducedEffects ? theme.bgSurface : null,
-        gradient: satinBronzeGradient(theme),
+        gradient: satinBronzeOrbGradient(theme),
         shape: BoxShape.circle,
         border: Border.all(
           color: theme.reducedEffects
@@ -240,29 +240,33 @@ class _PassageItemState extends State<PassageItem>
                   theme.isDark
                       ? const Color(0xFFFFF4E0)
                       : const Color(0xFF4A270B),
-                  0.24,
+                  0.32,
                 )!,
         ),
         boxShadow: satinBronzeShadows(theme),
       ),
-      child: SizedBox.square(
-        dimension: phone ? 24 : 28,
-        child: Center(
-          child: widget.prefs.showUserAvatar && widget.userAvatarPath.isNotEmpty
-              ? UserAvatarThumb(
-                  path: widget.userAvatarPath,
-                  size: phone ? 24 : 28,
-                  fallbackIcon: BistreUiIcon.user,
-                  fallbackColor: theme.onAccentWax,
-                )
-              : InkText.caption(
-                  initial,
-                  color: theme.reducedEffects
-                      ? theme.inkPrimary
-                      : theme.onAccentWax,
-                  fontWeight: FontWeight.w700,
-                  singleLine: true,
-                ),
+      child: FolioMetallicBevelOverlay(
+        circular: true,
+        child: SizedBox.square(
+          dimension: phone ? 24 : 28,
+          child: Center(
+            child:
+                widget.prefs.showUserAvatar && widget.userAvatarPath.isNotEmpty
+                ? UserAvatarThumb(
+                    path: widget.userAvatarPath,
+                    size: phone ? 24 : 28,
+                    fallbackIcon: BistreUiIcon.user,
+                    fallbackColor: theme.onAccentWax,
+                  )
+                : InkText.caption(
+                    initial,
+                    color: theme.reducedEffects
+                        ? theme.inkPrimary
+                        : theme.onAccentWax,
+                    fontWeight: FontWeight.w700,
+                    singleLine: true,
+                  ),
+          ),
         ),
       ),
     );
@@ -285,13 +289,11 @@ class _PassageItemState extends State<PassageItem>
       spacing: 8,
       max: true,
     );
-    final userRegister = DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgElevated,
-        borderRadius: BistreRadius.surface,
-        border: Border.all(color: borderColor),
-        boxShadow: folioFloatingShadows(theme),
-      ),
+    final userRegister = folioLiftedFrame(
+      theme,
+      radius: BistreRadius.r14,
+      borderColor: borderColor,
+      shadows: folioFloatingShadows(theme),
       child:
           (phone
                   ? BistreSpacing.steb(12, 9, 12, 9)

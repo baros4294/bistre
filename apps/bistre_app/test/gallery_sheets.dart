@@ -24,18 +24,17 @@ import 'package:flutter/widgets.dart';
 import 'support/fake_context.dart' show kTestChatModel, kTestMiniModel;
 import 'support/gallery_gateway.dart';
 
-const List<String> _kFourPresets = <String>[
-  'day',
-  'sepia',
-  'night',
-  'pure_black',
+const List<(String, bool)> _kContrastMatrix = <(String, bool)>[
+  ('day', false),
+  ('day', true),
+  ('night', false),
+  ('night', true),
 ];
-const List<String> _kHighContrastPresets = _kFourPresets;
-const List<String> _kSyntaxPalettes = <String>[
-  'sepia_warm',
-  'github_light',
-  'espresso_amber',
-  'slate_dark',
+const List<(String, String)> _kPresetSyntaxPairs = <(String, String)>[
+  ('day', 'sepia_warm'),
+  ('day', 'github_light'),
+  ('night', 'espresso_amber'),
+  ('night', 'slate_dark'),
 ];
 const String _kSyntaxSample =
     '// WCAG syntax check\n'
@@ -95,16 +94,24 @@ Widget buildHighContrastGrid() {
     2,
     2,
     6,
-    (i) => _highContrastTile(_kHighContrastPresets[i], usage),
+    (i) => _highContrastTile(
+      _kContrastMatrix[i].$1,
+      usage,
+      highContrast: _kContrastMatrix[i].$2,
+    ),
   );
 }
 
-Widget _highContrastTile(String presetId, NodeUsageMeta usage) {
-  final isDark = presetId == 'night' || presetId == 'pure_black';
+Widget _highContrastTile(
+  String presetId,
+  NodeUsageMeta usage, {
+  required bool highContrast,
+}) {
+  final isDark = presetId == 'night';
   final theme = BistreThemeData.resolve(
     isDark: isDark,
     themeId: presetId,
-    highContrast: true,
+    highContrast: highContrast,
   );
   return BistreTheme(
     data: theme,
@@ -122,7 +129,7 @@ Widget _highContrastTile(String presetId, NodeUsageMeta usage) {
             Row(
               children: [
                 InkText(
-                  'highContrast: $presetId',
+                  '${isDark ? 'Dark' : 'Light'}${highContrast ? ' (High Contrast)' : ''}',
                   role: InkTextRole.titleMedium,
                 ),
                 const Spacer(),
@@ -131,7 +138,7 @@ Widget _highContrastTile(String presetId, NodeUsageMeta usage) {
                   padding: BistreSpacing.xy(10, 4),
                   borderColor: theme.statusOk,
                   child: InkText.caption(
-                    'WCAG AAA',
+                    highContrast ? 'WCAG AAA' : 'WCAG AA',
                     color: theme.statusOk,
                     singleLine: true,
                   ),
@@ -198,10 +205,8 @@ Widget buildFourPresetsSyntaxGrid() => _sheetGrid(
   2,
   2,
   6,
-  (i) => _presetSyntaxTile(
-    _kFourPresets[i],
-    _kSyntaxPalettes[i % _kSyntaxPalettes.length],
-  ),
+  (i) =>
+      _presetSyntaxTile(_kPresetSyntaxPairs[i].$1, _kPresetSyntaxPairs[i].$2),
 );
 
 Widget _presetSyntaxTile(String presetId, String syntaxId) {

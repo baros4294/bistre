@@ -9,7 +9,7 @@ import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart'
-    show folioCardShadows, textScaleOf;
+    show folioCardShadows, folioLiftedFrame, textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -269,14 +269,12 @@ Widget buildPassageBranchPager(
             if (rtl ? canPrev : canNext) onDelta(rtl ? -1 : 1);
           },
         },
-        child: DecoratedBox(
+        child: folioLiftedFrame(
+          theme,
           key: const ValueKey<String>('passage_branch_pager'),
-          decoration: BoxDecoration(
-            color: theme.bgElevated,
-            borderRadius: BistreRadius.control,
-            border: Border.all(color: active ? accentInk : hairline),
-            boxShadow: folioCardShadows(theme),
-          ),
+          radius: BistreRadius.r8,
+          borderColor: active ? accentInk : hairline,
+          shadows: folioCardShadows(theme),
           child: BistreSpacing.xy(4, 2).pad(
             bistreRow([
               navBtn(

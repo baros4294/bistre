@@ -32,12 +32,12 @@ class CriticallyDampedSpringCurve extends Curve {
   });
 
   static const CriticallyDampedSpringCurve open = CriticallyDampedSpringCurve(
-    stiffness: 1850.0,
-    settleSeconds: 0.14,
+    stiffness: 1550.0,
+    settleSeconds: 0.18,
   );
   static const CriticallyDampedSpringCurve close = CriticallyDampedSpringCurve(
-    stiffness: 2600.0,
-    settleSeconds: 0.10,
+    stiffness: 2350.0,
+    settleSeconds: 0.13,
   );
 
   final double stiffness, mass, settleSeconds;
@@ -74,9 +74,9 @@ class CriticallyDampedMotionDriver {
   }
 
   static final SpringDescription _kDefaultOpenSpring =
-      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 3600.0);
+      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 2200.0);
   static final SpringDescription _kDefaultCloseSpring =
-      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 5200.0);
+      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 4100.0);
 
   /// Returns a critically damped (`ratio = 1.0`) spring calibrated to reach visual
   /// settlement (`omega * t = 8.4`, ~99.8%) at [duration].
@@ -210,6 +210,7 @@ class FolioFadeSlide extends StatefulWidget {
     this.beginOffset = const Offset(0, 0.035),
     this.beginScale = 1.0,
     this.beginOpacity = 0.0,
+    this.beginPerspectiveTilt = 0.0,
     this.scaleAlignment = Alignment.center,
     this.fade = false,
     this.duration,
@@ -220,7 +221,7 @@ class FolioFadeSlide extends StatefulWidget {
 
   final Widget child;
   final Offset beginOffset;
-  final double beginScale, beginOpacity;
+  final double beginScale, beginOpacity, beginPerspectiveTilt;
   final AlignmentGeometry scaleAlignment;
   final bool fade, reduceMotionOverride;
   final Duration? duration;
@@ -312,6 +313,24 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
   @override
   Widget build(BuildContext context) {
     if (_snap) return widget.child;
+    if (widget.beginPerspectiveTilt != 0.0) {
+      final dir = Directionality.maybeOf(context);
+      final settled = bistreScaleSlideTransition(
+        progress: _driver.animation,
+        child: widget.child,
+        scaleAlignment: widget.scaleAlignment.resolve(dir),
+        beginScale: widget.beginScale,
+        dyBegin: widget.beginOffset.dy,
+        perspectiveTilt: widget.beginPerspectiveTilt,
+      );
+      return widget.fade
+          ? FadeTransition(
+              opacity: _opacity,
+              alwaysIncludeSemantics: true,
+              child: settled,
+            )
+          : settled;
+    }
     return _wrapMotionLayer(
       context,
       child: widget.child,

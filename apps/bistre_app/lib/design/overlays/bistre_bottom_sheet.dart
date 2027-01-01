@@ -7,6 +7,8 @@ import '../layout/bistre_safe_area.dart';
 import '../motion/bistre_motion_widgets.dart';
 import '../motion/disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart'
+    show Folio3DBevelOverlay, folioCardSurfaceGradient;
 import '../theme/bistre_theme.dart';
 
 /// Hairline-framed bottom sheet with optically centered grab-handle rubric,
@@ -348,77 +350,109 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
             offset: Offset(0, _dragOffset.value),
             child: child,
           ),
-          child: ClipRRect(
-            key: _sheetKey,
-            borderRadius: topRadius,
-            child: DecoratedBox(
-              key: const Key('bistre_bottom_sheet_surface'),
-              decoration: BoxDecoration(
-                color: theme.bgElevated,
-                borderRadius: topRadius,
-                border: constrainedTablet
-                    ? BorderDirectional(
-                        top: borderSide,
-                        start: borderSide,
-                        end: borderSide,
-                      )
-                    : Border(top: borderSide),
-              ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minWidth: constrainedTablet ? 0.0 : double.infinity,
-                  maxWidth: constrainedTablet
-                      ? BistreBottomSheet.tabletMaxWidth
-                      : double.infinity,
-                  maxHeight: capH,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: topRadius,
+              boxShadow: theme.reducedEffects
+                  ? null
+                  : <BoxShadow>[
+                      BoxShadow(
+                        color: (theme.isDark ? theme.scrim : theme.inkPrimary)
+                            .withValues(alpha: theme.isDark ? 0.56 : 0.14),
+                        blurRadius: 24,
+                        spreadRadius: -2,
+                        offset: const Offset(0, -6),
+                      ),
+                    ],
+            ),
+            child: ClipRRect(
+              key: _sheetKey,
+              borderRadius: topRadius,
+              child: DecoratedBox(
+                key: const Key('bistre_bottom_sheet_surface'),
+                decoration: BoxDecoration(
+                  color: theme.reducedEffects ? theme.bgElevated : null,
+                  gradient: folioCardSurfaceGradient(theme),
+                  borderRadius: topRadius,
+                  border: constrainedTablet
+                      ? BorderDirectional(
+                          top: borderSide,
+                          start: borderSide,
+                          end: borderSide,
+                        )
+                      : Border(top: borderSide),
                 ),
-                child: BistreSafeArea(
-                  top: false,
-                  bottom: keyboardBottom == 0,
-                  start: !constrainedTablet,
-                  end: !constrainedTablet,
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: _handleScrollNotification,
-                    child: bistreColumn([
-                      if (widget.recessedHeader && widget.header != null) ...[
-                        DecoratedBox(
-                          key: const Key('bistre_sheet_recessed_header'),
-                          decoration: BoxDecoration(
-                            color: theme.reducedEffects
-                                ? theme.bgElevated
-                                : theme.recessedSurfaceOn(
-                                    theme.bgElevated,
-                                    lightDepth: 0.035,
-                                  ),
-                          ),
-                          child: bistreColumn([
+                child: Folio3DBevelOverlay(
+                  radius: topRadius,
+                  topOnly: true,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minWidth: constrainedTablet ? 0.0 : double.infinity,
+                      maxWidth: constrainedTablet
+                          ? BistreBottomSheet.tabletMaxWidth
+                          : double.infinity,
+                      maxHeight: capH,
+                    ),
+                    child: BistreSafeArea(
+                      top: false,
+                      bottom: keyboardBottom == 0,
+                      start: !constrainedTablet,
+                      end: !constrainedTablet,
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: _handleScrollNotification,
+                        child: bistreColumn([
+                          if (widget.recessedHeader &&
+                              widget.header != null) ...[
+                            DecoratedBox(
+                              key: const Key('bistre_sheet_recessed_header'),
+                              decoration: BoxDecoration(
+                                color: theme.reducedEffects
+                                    ? theme.bgElevated
+                                    : theme.recessedSurfaceOn(
+                                        theme.bgElevated,
+                                        lightDepth: 0.035,
+                                      ),
+                              ),
+                              child: bistreColumn([
+                                _buildGrabHandle(theme),
+                                BistreSpacing.steb(
+                                  16,
+                                  2,
+                                  10,
+                                  10,
+                                ).pad(widget.header!),
+                              ]),
+                            ),
+                            const FolioDivider(),
+                          ] else ...[
                             _buildGrabHandle(theme),
+                            if (widget.header != null) ...[
+                              BistreSpacing.steb(
+                                16,
+                                2,
+                                10,
+                                10,
+                              ).pad(widget.header!),
+                              if (widget.showDivider) const FolioDivider(),
+                            ],
+                          ],
+                          Padding(
+                            padding: widget.padding,
+                            child: widget.child,
+                          ).flexible,
+                          if (widget.footer != null) ...[
+                            if (widget.showDivider || widget.showFooterDivider)
+                              const FolioDivider(),
                             BistreSpacing.steb(
                               16,
-                              2,
                               10,
-                              10,
-                            ).pad(widget.header!),
-                          ]),
-                        ),
-                        const FolioDivider(),
-                      ] else ...[
-                        _buildGrabHandle(theme),
-                        if (widget.header != null) ...[
-                          BistreSpacing.steb(16, 2, 10, 10).pad(widget.header!),
-                          if (widget.showDivider) const FolioDivider(),
-                        ],
-                      ],
-                      Padding(
-                        padding: widget.padding,
-                        child: widget.child,
-                      ).flexible,
-                      if (widget.footer != null) ...[
-                        if (widget.showDivider || widget.showFooterDivider)
-                          const FolioDivider(),
-                        BistreSpacing.steb(16, 10, 16, 12).pad(widget.footer!),
-                      ],
-                    ]),
+                              16,
+                              12,
+                            ).pad(widget.footer!),
+                          ],
+                        ]),
+                      ),
+                    ),
                   ),
                 ),
               ),

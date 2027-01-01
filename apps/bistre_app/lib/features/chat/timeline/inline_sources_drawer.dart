@@ -7,6 +7,7 @@ import '../../../design/motion/sliding_rubric_rail.dart'
     show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -93,26 +94,32 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
               minApcaLc: 60.0,
             ),
           );
+    final pillBg = folioRecessedFill(theme, host: theme.bgCanvas);
     return const EdgeInsetsDirectional.only(top: 8).pad(
       bistreColumn([
-        EngravedButton(
-          key: const Key('inline_sources_toggle'),
-          label: label,
-          semanticsLabel: label,
-          expanded: _open,
-          compact: true,
-          borderless: true,
-          quiet: true,
-          icon: BistreUiIcon.globe,
-          iconSize: 12,
-          iconColor: iconInk,
-          trailing: VSyncDisclosureChevron(
-            open: _open,
-            size: 11,
-            color: _open ? theme.inkSecondary : theme.inkMuted,
-            reduceMotionOverride: widget.reduceMotionOverride,
+        bistrePanel(
+          pillBg,
+          radius: BistreRadius.full,
+          border: folioBorderColor(theme),
+          child: EngravedButton(
+            key: const Key('inline_sources_toggle'),
+            label: label,
+            semanticsLabel: label,
+            expanded: _open,
+            compact: true,
+            borderless: true,
+            quiet: true,
+            icon: BistreUiIcon.globe,
+            iconSize: 12,
+            iconColor: iconInk,
+            trailing: VSyncDisclosureChevron(
+              open: _open,
+              size: 11,
+              color: _open ? theme.inkSecondary : theme.inkMuted,
+              reduceMotionOverride: widget.reduceMotionOverride,
+            ),
+            onPressed: () => setState(() => _open = !_open),
           ),
-          onPressed: () => setState(() => _open = !_open),
         ),
         DisclosureReveal(
           open: _open,
@@ -120,20 +127,10 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
           child: const EdgeInsetsDirectional.only(top: 6).pad(
             DecoratedBox(
               decoration: BoxDecoration(
-                color: theme.reducedEffects
-                    ? theme.bgSurface
-                    : BistreHsv.blendOver(
-                        theme.bgSurface.withValues(
-                          alpha: theme.isDark ? 0.48 : 0.42,
-                        ),
-                        theme.bgCanvas,
-                      ),
+                color: theme.bgElevated,
                 borderRadius: BistreRadius.card,
-                border: Border.all(
-                  color: theme.reducedEffects
-                      ? theme.borderControl
-                      : theme.borderHairline,
-                ),
+                border: Border.all(color: folioBorderColor(theme)),
+                boxShadow: folioCardShadows(theme),
               ),
               child:
                   const EdgeInsetsDirectional.symmetric(

@@ -159,124 +159,135 @@ String updateProgressLabel(
   });
 }
 
-/// Compact inline OTA update badge tucked inside the desktop top chrome bar
-/// so routine update notices never displace the editorial document canvas.
-Widget buildInlineDesktopUpdateChip(
+/// Detached floating rounded-rectangle OTA update pill centered horizontally
+/// at the top-center over the chat canvas so update notices feel sculptural
+/// and never crowd the top header or push down the reading column.
+Widget buildFloatingUpdatePillOverlay(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   FolioController ctrl,
-) => ValueListenableBuilder(
+) => ValueListenableBuilder<UpdateDownloadProgress?>(
   valueListenable: ctrl.updateDownloadProgress,
   builder: (context, progress, _) {
     final s = ctrl.session;
-    if (s.pendingCrashReport != null ||
+    final isOnboarding =
+        !ctrl.hasConfiguredProvider && ctrl.visibleBranchNodes.isEmpty;
+    final suppressed =
+        isOnboarding ||
+        s.pendingCrashReport != null ||
         s.safeMode ||
-        s.connectivityPhase != ConnectivityPhase.connected ||
-        !ctrl.showUpdateBanner ||
-        ctrl.installingUpdate ||
-        _isOtaStaging(ctrl, progress)) {
-      return const SizedBox.shrink();
-    }
-    final spec = _resolveOtaBannerSpec(
-      l10n,
-      ctrl,
-      progress,
-      includeActiveProgress: false,
-    );
-    if (spec == null) return const SizedBox.shrink();
-    final capsuleFill = folioRecessedFill(theme);
+        s.connectivityPhase != ConnectivityPhase.connected;
+    final isStaging = _isOtaStaging(ctrl, progress);
+    final deferNonUrgent = shouldDeferNonUrgentOtaBanner(context);
+    final spec = _resolveOtaBannerSpec(l10n, ctrl, progress);
+    final visible =
+        !suppressed &&
+        spec != null &&
+        ctrl.showUpdateBanner &&
+        (!deferNonUrgent || ctrl.installingUpdate || isStaging);
+    if (!visible) return const SizedBox.shrink();
+    final compact = isCompactViewport(context);
+    final pillBorder = theme.reducedEffects
+        ? theme.borderControl
+        : BistreHsv.blendOver(
+            theme.accentWax.withValues(alpha: theme.isDark ? 0.36 : 0.24),
+            folioBorderColor(theme),
+          );
     final dotHalo = theme.reducedEffects
         ? theme.bgSurface
         : BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.26 : 0.20),
-            capsuleFill,
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.28 : 0.20),
+            theme.bgElevated,
           );
-    return Align(
-      alignment: AlignmentDirectional.centerEnd,
-      child: bistrePanel(
-        capsuleFill,
-        key: const Key('shell.inline_update_chip'),
-        radius: BistreRadius.card,
-        border: theme.reducedEffects
-            ? theme.borderControl
-            : theme.borderHairline,
-        boxShadow: folioCardShadows(theme),
-        padding: BistreSpacing.steb(9, 4, 5, 4),
-        child: bistreRow([
-          DecoratedBox(
-            decoration: BoxDecoration(color: dotHalo, shape: BoxShape.circle),
-            child: SizedBox.square(
-              dimension: 15,
-              child: bistreDot(theme.accentBrass, 6).centered,
-            ),
-          ),
-          InkText.caption(
-            spec.message,
-            color: theme.inkPrimary,
-            fontWeight: FontWeight.w500,
-            singleLine: true,
-            tabularFigures: true,
-          ).flexible,
-          if (spec.actionLabel case final label?)
-            EngravedButton(
-              label: label,
-              primary: true,
-              compact: true,
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 11,
-                vertical: 4,
+    final pill = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: compact ? 372 : 480),
+      child: folioLiftedFrame(
+        theme,
+        key: const Key('shell.floating_update_pill'),
+        radius: BistreRadius.r14,
+        borderColor: pillBorder,
+        shadows: folioFloatingShadows(theme, focused: true),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            (compact
+                    ? BistreSpacing.steb(10, 6, 6, 6)
+                    : BistreSpacing.steb(14, 7, 8, 7))
+                .pad(
+                  bistreRow([
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: dotHalo,
+                        shape: BoxShape.circle,
+                      ),
+                      child: SizedBox.square(
+                        dimension: compact ? 16 : 18,
+                        child: isStaging || ctrl.installingUpdate
+                            ? StreamingPulseDot(
+                                color: theme.accentBrass,
+                                size: 6.5,
+                                reduceMotionOverride:
+                                    ctrl.settings.reduceMotionOverride,
+                              ).centered
+                            : bistreDot(theme.accentBrass, 6.5).centered,
+                      ),
+                    ),
+                    InkText.caption(
+                      spec.message,
+                      color: theme.inkPrimary,
+                      fontWeight: FontWeight.w500,
+                      singleLine: true,
+                      tabularFigures: true,
+                    ).flexible,
+                    if (spec.actionLabel case final label?)
+                      EngravedButton(
+                        label: label,
+                        primary: true,
+                        compact: true,
+                        padding: EdgeInsetsDirectional.symmetric(
+                          horizontal: compact ? 10 : 13,
+                          vertical: 5,
+                        ),
+                        onPressed: spec.actionEnabled ? spec.onAction : null,
+                      ),
+                    if (!ctrl.stagingUpdate && !ctrl.installingUpdate)
+                      bistreCloseButton(
+                        l10n.t(L10nKey.shellDismiss),
+                        ctrl.otaStorageController.dismissUpdateBanner,
+                        size: 13,
+                        dimension: 26,
+                      ),
+                  ], spacing: compact ? 7 : 9),
+                ),
+            if (spec.barProgress case final p?)
+              FolioProgressBar(
+                progress: p < 0 ? p : p.clamp(0.0, 1.0),
+                color: theme.accentBrass,
+                reduceMotionOverride: ctrl.settings.reduceMotionOverride,
               ),
-              onPressed: spec.actionEnabled ? spec.onAction : null,
-            ),
-          bistreCloseButton(
-            l10n.t(L10nKey.shellDismiss),
-            ctrl.otaStorageController.dismissUpdateBanner,
-            size: 12,
-            dimension: 24,
-          ),
-        ], spacing: 7),
+          ],
+        ),
       ),
     );
-  },
-);
-
-Widget _buildUpdateTopBanner(
-  BistreLocalizationController l10n,
-  FolioController ctrl, {
-  bool suppressed = false,
-}) => ValueListenableBuilder(
-  valueListenable: ctrl.updateDownloadProgress,
-  builder: (context, progress, _) {
-    final isStaging = _isOtaStaging(ctrl, progress);
-    final deferNonUrgent = shouldDeferNonUrgentOtaBanner(context);
-    final handledInlineDesktop =
-        ViewportLayoutScope.isWideOf(context) &&
-        ViewportLayoutScope.canDockInspectorOf(context) &&
-        textScaleOf(context) < kHeaderStackTextScale &&
-        ctrl.visibleBranchNodes.isNotEmpty &&
-        !ctrl.installingUpdate &&
-        !isStaging;
-    final visible =
-        !suppressed &&
-        !handledInlineDesktop &&
-        ctrl.showUpdateBanner &&
-        (!deferNonUrgent || ctrl.installingUpdate || isStaging);
-    final spec = _resolveOtaBannerSpec(l10n, ctrl, progress);
-    return FolioTopBanner(
-      visible: visible && spec != null,
-      icon: spec?.icon ?? BistreUiIcon.download,
-      message: spec?.message ?? '',
-      actionLabel: spec?.actionLabel,
-      onAction: spec?.onAction,
-      actionEnabled: spec?.actionEnabled ?? true,
-      actionPrimary: true,
-      dismissLabel: l10n.t(L10nKey.shellDismiss),
-      onDismiss: ctrl.stagingUpdate || ctrl.installingUpdate
-          ? null
-          : () => ctrl.otaStorageController.dismissUpdateBanner(),
-      progress: spec?.barProgress,
-      bottomGap: 6.0,
-      reduceMotionOverride: ctrl.settings.reduceMotionOverride,
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Semantics(
+        liveRegion: true,
+        child: FolioBannerMotion(
+          visible: true,
+          beginOffset: const Offset(0, -0.18),
+          reduceMotionOverride: ctrl.settings.reduceMotionOverride,
+          child: Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              compact ? 10 : 16,
+              8,
+              compact ? 10 : 16,
+              12,
+            ),
+            child: pill,
+          ),
+        ),
+      ),
     );
   },
 );
@@ -420,7 +431,7 @@ class _LazyShellBannerSlotState extends State<_LazyShellBannerSlot> {
       : const SizedBox.shrink();
 }
 
-/// Top shell banner stack: connectivity, safe-mode, crash report, and OTA update banners.
+/// Top shell banner stack: connectivity, safe-mode, and crash report banners.
 Widget buildFolioShellBanners(
   BistreThemeData theme,
   BistreLocalizationController l10n,
@@ -430,15 +441,6 @@ Widget buildFolioShellBanners(
   final inSafeMode = ctrl.session.safeMode;
   final connPhase = ctrl.session.connectivityPhase;
   final hasConnectivityBanner = connPhase != ConnectivityPhase.connected;
-  final isOnboarding =
-      !ctrl.hasConfiguredProvider && ctrl.visibleBranchNodes.isEmpty;
-  final hasUpdateActivity =
-      !isOnboarding &&
-      (ctrl.showUpdateBanner ||
-          ctrl.stagingUpdate ||
-          ctrl.installingUpdate ||
-          ctrl.pendingUpdateVersion != null ||
-          (ctrl.updateCheck?.updateAvailable ?? false));
   final reduceMotion = ctrl.reduceMotionOverride;
   return bistreColumn([
     _LazyShellBannerSlot(
@@ -489,11 +491,5 @@ Widget buildFolioShellBanners(
         reduceMotionOverride: reduceMotion,
       ),
     ),
-    if (hasUpdateActivity)
-      _buildUpdateTopBanner(
-        l10n,
-        ctrl,
-        suppressed: hasCrash || inSafeMode || hasConnectivityBanner,
-      ),
   ]);
 }

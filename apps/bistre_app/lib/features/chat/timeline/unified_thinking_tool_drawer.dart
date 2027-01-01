@@ -12,6 +12,8 @@ import '../../../design/motion/sliding_rubric_rail.dart'
     show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart'
+    show Folio3DBevelOverlay, folioCardShadows, folioCardSurfaceGradient;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -451,11 +453,19 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                 alignment: AlignmentDirectional.centerStart,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: pillFill,
+                    color: _t.reducedEffects ? pillFill : null,
+                    gradient: folioCardSurfaceGradient(_t, base: pillFill),
                     borderRadius: BistreRadius.control,
                     border: Border.all(color: pillBorder),
+                    boxShadow: _t.reducedEffects ? null : folioCardShadows(_t),
                   ),
-                  child: BistreSpacing.xy(10, 4).pad(pillContent),
+                  child: ClipRRect(
+                    borderRadius: BistreRadius.control,
+                    child: Folio3DBevelOverlay(
+                      radius: BistreRadius.control,
+                      child: BistreSpacing.xy(10, 4).pad(pillContent),
+                    ),
+                  ),
                 ),
               )
             : BistreSpacing.symV(isLiveToolCard ? 2 : 3).pad(pillContent),

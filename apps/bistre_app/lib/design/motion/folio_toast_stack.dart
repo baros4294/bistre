@@ -125,48 +125,55 @@ class FolioToastSurface extends StatelessWidget {
       theme.bgElevated,
     ], theme.inkPrimary);
     final countdownAnim = countdown;
-    return ClipRRect(
-      borderRadius: BistreRadius.card,
-      child: Stack(
-        children: [
-          FolioSurface(
-            key: banner.surfaceKey,
-            tone: FolioTone.elevated,
-            padding: BistreSpacing.steb(
-              12,
-              8,
-              8,
-              countdownAnim != null ? 9 : 8,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BistreRadius.card,
+        boxShadow: folioFloatingShadows(theme),
+      ),
+      child: ClipRRect(
+        borderRadius: BistreRadius.card,
+        child: Stack(
+          children: [
+            FolioSurface(
+              key: banner.surfaceKey,
+              tone: FolioTone.elevated,
+              boxShadow: folioFloatingShadows(theme),
+              padding: BistreSpacing.steb(
+                12,
+                8,
+                8,
+                countdownAnim != null ? 9 : 8,
+              ),
+              child: _buildBody(context, theme, rawAccent, accent),
             ),
-            child: _buildBody(context, theme, rawAccent, accent),
-          ),
-          if (countdownAnim != null)
-            PositionedDirectional(
-              start: 0,
-              end: 0,
-              bottom: 0,
-              height: 1.5,
-              child: IgnorePointer(
-                child: RepaintBoundary(
-                  child: AnimatedBuilder(
-                    animation: countdownAnim,
-                    builder: (_, _) => Transform.scale(
-                      scaleX: reduced
-                          ? 1.0
-                          : countdownAnim.value.clamp(0.0, 1.0),
-                      alignment: AlignmentDirectional.centerStart,
-                      child: ColoredBox(
-                        key: const Key('folio_toast_countdown_rail'),
-                        color: accent.withValues(
-                          alpha: theme.isDark ? 0.65 : 0.50,
+            if (countdownAnim != null)
+              PositionedDirectional(
+                start: 0,
+                end: 0,
+                bottom: 0,
+                height: 1.5,
+                child: IgnorePointer(
+                  child: RepaintBoundary(
+                    child: AnimatedBuilder(
+                      animation: countdownAnim,
+                      builder: (_, _) => Transform.scale(
+                        scaleX: reduced
+                            ? 1.0
+                            : countdownAnim.value.clamp(0.0, 1.0),
+                        alignment: AlignmentDirectional.centerStart,
+                        child: ColoredBox(
+                          key: const Key('folio_toast_countdown_rail'),
+                          color: accent.withValues(
+                            alpha: theme.isDark ? 0.65 : 0.50,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     ).constrain(maxWidth: 560);
   }

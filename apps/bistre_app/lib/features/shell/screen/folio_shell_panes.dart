@@ -73,7 +73,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
     FolioController ctrl,
     Widget mainArea, {
     required bool firstRun,
-    required bool sidebarVisible,
+    required Animation<double> leadingProgress,
   }) => Builder(
     builder: (context) {
       final canDock = ViewportLayoutScope.canDockInspectorOf(context);
@@ -102,18 +102,6 @@ extension _FolioShellPanes on _FolioShellScreenState {
           final floatingSheet =
               !firstRun &&
               MediaQuery.sizeOf(context).width >= BistreBreakpoints.expanded;
-          final sheetChild = floatingSheet
-              ? folioFloatingSheet(
-                  theme,
-                  padding: EdgeInsetsDirectional.fromSTEB(
-                    sidebarVisible ? 0.0 : 12.0,
-                    10.0,
-                    trailingOpen ? 0.0 : 12.0,
-                    0.0,
-                  ),
-                  child: mainArea,
-                )
-              : mainArea;
           return SidebarDock(
             open: trailingOpen,
             trailing: true,
@@ -150,7 +138,25 @@ extension _FolioShellPanes on _FolioShellScreenState {
                       ),
                     ),
                   ),
-            child: sheetChild,
+            childBuilder: (_, trailingProgress) => floatingSheet
+                ? AnimatedBuilder(
+                    animation: Listenable.merge([
+                      leadingProgress,
+                      trailingProgress,
+                    ]),
+                    child: mainArea,
+                    builder: (_, inner) => folioFloatingSheet(
+                      theme,
+                      padding: EdgeInsetsDirectional.fromSTEB(
+                        12.0 * (1.0 - leadingProgress.value),
+                        10.0,
+                        12.0 * (1.0 - trailingProgress.value),
+                        0.0,
+                      ),
+                      child: inner!,
+                    ),
+                  )
+                : mainArea,
           );
         },
       );
@@ -202,8 +208,8 @@ extension _FolioShellPanes on _FolioShellScreenState {
       _nav.syncIsWide(isWide);
       if (isWide) {
         Widget? cachedSidebar;
-        return ColoredBox(
-          color: theme.bgSurface,
+        return BistrePaperAtmosphere(
+          baseColor: theme.bgSurface,
           child: ListenableBuilder(
             listenable: Listenable.merge([
               ctrl.sidebarOpenNotifier,
@@ -221,14 +227,15 @@ extension _FolioShellPanes on _FolioShellScreenState {
                 onDismissOverlay: ctrl.settingsController.dismissSidebarOverlay,
                 sidebarBuilder: (_) =>
                     cachedSidebar ??= _buildDesktopSidebar(l10n, ctrl),
-                child: _buildTrailingInspectorHost(
-                  theme,
-                  l10n,
-                  ctrl,
-                  child!,
-                  firstRun: firstRun,
-                  sidebarVisible: sidebarVisible,
-                ),
+                childBuilder: (_, leadingProgress) =>
+                    _buildTrailingInspectorHost(
+                      theme,
+                      l10n,
+                      ctrl,
+                      child!,
+                      firstRun: firstRun,
+                      leadingProgress: leadingProgress,
+                    ),
               );
             },
           ),
@@ -306,28 +313,16 @@ extension _FolioShellPanes on _FolioShellScreenState {
         max: true,
       ),
     );
-    final showInlineUpdateChip =
-        isWide &&
-        ViewportLayoutScope.canDockInspectorOf(context) &&
-        scale < kHeaderStackTextScale &&
-        ctrl.visibleBranchNodes.isNotEmpty;
     final headerContent = ValueListenableBuilder<bool>(
       valueListenable: ctrl.sidebarOpenNotifier,
       builder: (_, sidebarOpen, _) => LabelControlLayout(
         label: leadingRow,
-        control: bistreRow([
-          if (showInlineUpdateChip)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
-              child: buildInlineDesktopUpdateChip(theme, l10n, ctrl),
-            ),
-          ChatHeaderActions(
-            controller: ctrl,
-            isWide: isWide,
-            sidebarOpen: sidebarOpen,
-            onToggleSearch: _toggleSearch,
-          ),
-        ], spacing: 10),
+        control: ChatHeaderActions(
+          controller: ctrl,
+          isWide: isWide,
+          sidebarOpen: sidebarOpen,
+          onToggleSearch: _toggleSearch,
+        ),
         gap: gap,
         stackGap: 4,
         minLabelWidth: isWide ? 220 : 120,

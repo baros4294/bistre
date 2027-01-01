@@ -142,8 +142,8 @@ mixin CopiedFeedbackMixin<T extends StatefulWidget> on State<T> {
   }
 }
 
-/// Engraved recessed specimen well shared by code, Mermaid, and Math artifacts
-/// (push-pull contrast against the lifted Inquiry Card and Drafting Deck).
+/// Engraved recessed 3D specimen well shared by code, Mermaid, and Math artifacts
+/// (deep carved inset inner shadow contrasting against lifted Inquiry Cards and Drafting Deck).
 Widget buildMarkdownCardFrame(
   BistreThemeData theme, {
   required List<Widget> children,
@@ -154,16 +154,24 @@ Widget buildMarkdownCardFrame(
   final stroke =
       borderColor ??
       (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
-  return DecoratedBox(
-    decoration: BoxDecoration(
-      color: bg,
-      borderRadius: BistreRadius.card,
-      border: Border.all(color: stroke),
-    ),
-    child: ClipRRect(
-      borderRadius: BistreRadius.concentric(BistreRadius.r10, 1.0),
-      child: ColoredBox(color: bg, child: bistreColumn(children, max: true)),
-    ),
+  if (theme.reducedEffects) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BistreRadius.card,
+        border: Border.all(color: stroke),
+      ),
+      child: ClipRRect(
+        borderRadius: BistreRadius.concentric(BistreRadius.r10, 1.0),
+        child: ColoredBox(color: bg, child: bistreColumn(children, max: true)),
+      ),
+    );
+  }
+  return FolioCarvedWell(
+    fill: bg,
+    borderColor: stroke,
+    depth: 1.15,
+    child: bistreColumn(children, max: true),
   );
 }
 
@@ -186,11 +194,38 @@ Widget buildArtifactHeaderStrip(
     child: Builder(
       builder: (context) => DecoratedBox(
         decoration: BoxDecoration(
-          color: stripBg,
+          color: theme.reducedEffects ? stripBg : null,
+          gradient: theme.reducedEffects
+              ? null
+              : LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[
+                    Color.lerp(
+                      stripBg,
+                      theme.isDark
+                          ? const Color(0xFF3A3026)
+                          : const Color(0xFFFFFFFF),
+                      theme.isDark ? 0.14 : 0.36,
+                    )!,
+                    stripBg,
+                  ],
+                ),
           borderRadius: fullRadius
               ? BistreRadius.card
               : BorderRadius.vertical(top: BistreRadius.card.topLeft),
           border: fullRadius ? null : Border(bottom: BorderSide(color: rule)),
+          boxShadow: theme.reducedEffects || fullRadius
+              ? null
+              : <BoxShadow>[
+                  BoxShadow(
+                    color:
+                        (theme.isDark ? theme.scrim : const Color(0xFF3A2412))
+                            .withValues(alpha: theme.isDark ? 0.42 : 0.08),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1.5),
+                  ),
+                ],
         ),
         child: const EdgeInsetsDirectional.fromSTEB(14, 6, 8, 6).pad(
           bistreRow([

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -70,9 +71,11 @@ class SlidingRubricSelectionRail<T> extends StatefulWidget {
     this.borderRadius = BistreRadius.card,
     this.fillColor,
     this.borderColor,
-    this.barHeight = 16,
-    this.barStartInset = 11,
-    this.barWidth = kRubricMarkWidth,
+    this.boxShadow,
+    this.showBookmarkBar = false,
+    this.barHeight = 20,
+    this.barStartInset = 5,
+    this.barWidth = 2.5,
     this.barColor,
     this.fullHeightBar = false,
     this.barRadius = BistreRadius.tiny,
@@ -86,9 +89,10 @@ class SlidingRubricSelectionRail<T> extends StatefulWidget {
     bool gliding,
   )
   builder;
-  final bool reduceMotionOverride, fullHeightBar;
+  final bool reduceMotionOverride, fullHeightBar, showBookmarkBar;
   final BorderRadius borderRadius, barRadius;
   final Color? fillColor, borderColor, barColor;
+  final List<BoxShadow>? boxShadow;
   final double barHeight, barStartInset, barWidth;
 
   @override
@@ -209,21 +213,47 @@ class _SlidingRubricSelectionRailState<T>
     super.dispose();
   }
 
-  Widget _buildGlidingPill(BistreThemeData theme, Rect rect) {
-    final fill = widget.fillColor ?? theme.bgElevated;
-    final border =
-        widget.borderColor ??
-        (theme.reducedEffects ? theme.borderControl : null);
-    return SizedBox(
-      width: rect.width,
-      height: rect.height,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: fill,
-          borderRadius: widget.borderRadius,
-          border: border != null ? Border.all(color: border) : null,
-        ),
+  Widget _buildGlidingPill(BistreThemeData theme, Rect rect, double t) {
+    final baseDec = folioActiveCardDecoration(
+      theme,
+      radius: widget.borderRadius,
+      fill: widget.fillColor,
+    );
+    final inner = widget.showBookmarkBar
+        ? Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(start: widget.barStartInset),
+              child: folioBookmarkBar(
+                theme,
+                width: widget.barWidth,
+                height: widget.barHeight,
+              ),
+            ),
+          )
+        : const SizedBox.expand();
+    final card = DecoratedBox(
+      decoration: baseDec.copyWith(
+        border: widget.borderColor != null
+            ? Border.all(color: widget.borderColor!)
+            : baseDec.border,
+        boxShadow: widget.boxShadow ?? baseDec.boxShadow,
       ),
+      child: theme.reducedEffects
+          ? inner
+          : ClipRRect(
+              borderRadius: widget.borderRadius,
+              child: Folio3DBevelOverlay(
+                radius: widget.borderRadius,
+                child: inner,
+              ),
+            ),
+    );
+    final lift = math.sin(math.pi * t.clamp(0.0, 1.0));
+    final s = theme.reducedEffects ? 1.0 : 1.0 + 0.015 * lift;
+    return Transform.scale(
+      scale: s,
+      child: SizedBox(width: rect.width, height: rect.height, child: card),
     );
   }
 
@@ -259,7 +289,7 @@ class _SlidingRubricSelectionRailState<T>
                         alignment: AlignmentDirectional.topStart,
                         child: Transform.translate(
                           offset: Offset(dx, rect.top),
-                          child: _buildGlidingPill(theme, rect),
+                          child: _buildGlidingPill(theme, rect, anim.value),
                         ),
                       );
                     },

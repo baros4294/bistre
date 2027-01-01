@@ -8,6 +8,7 @@ import '../../../design/controls/bistre_status_mark.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -36,14 +37,6 @@ class ComposerAsides extends StatelessWidget {
 }
 
 Color _cardBg(BistreThemeData t) => t.bgElevated;
-
-BoxDecoration _cardDecoration(BistreThemeData t) => BoxDecoration(
-  color: _cardBg(t),
-  borderRadius: BistreRadius.card,
-  border: Border.all(
-    color: t.reducedEffects ? t.borderControl : t.borderHairline,
-  ),
-);
 
 Widget _composerCalloutBanner(
   BistreThemeData theme, {
@@ -363,22 +356,56 @@ class _SideAnswerCard extends StatelessWidget {
       const SizedBox(height: BistreSpacing.s8),
       if (compact) liveAnswer else liveAnswer.flexible,
     ]);
-    return DecoratedBox(
-      decoration: _cardDecoration(theme),
-      child:
-          BistreSpacing.steb(
-            BistreSpacing.s12,
-            compact ? 4 : 8,
-            8,
-            compact ? 4 : 10,
-          ).pad(
-            compact
-                ? ScrollEdgeFade.singleChild(
-                    fadeColor: surfaceBg,
-                    child: content,
-                  )
-                : content,
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        folioLiftedFrame(
+          theme,
+          rimInset: 16,
+          child:
+              BistreSpacing.steb(
+                BistreSpacing.s12,
+                compact ? 6 : 12,
+                8,
+                compact ? 4 : 10,
+              ).pad(
+                compact
+                    ? ScrollEdgeFade.singleChild(
+                        fadeColor: surfaceBg,
+                        child: content,
+                      )
+                    : content,
+              ),
+        ),
+        PositionedDirectional(
+          top: -5,
+          start: 16,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.reducedEffects ? theme.accentWax : null,
+                gradient: theme.reducedEffects
+                    ? null
+                    : satinBronzeGradient(theme),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(3),
+                  bottom: Radius.circular(4),
+                ),
+                border: Border.all(
+                  color: theme.reducedEffects
+                      ? theme.borderControl
+                      : (theme.isDark
+                            ? const Color(0xFFE6BC80)
+                            : const Color(0xFF5A3110)),
+                  width: 0.8,
+                ),
+                boxShadow: satinBronzeShadows(theme),
+              ),
+              child: const SizedBox(width: 14, height: 18),
+            ),
           ),
+        ),
+      ],
     ).constrain(maxHeight: viewportCap);
   }
 }

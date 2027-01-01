@@ -198,7 +198,7 @@ fn projection_splits_subpage_sections_cleanly() -> Result<(), Box<dyn std::error
 
 #[test]
 fn theme_choices_cover_all_normalized_ids() -> Result<(), Box<dyn std::error::Error>> {
-    let expected = ["system", "day", "sepia", "night", "pure_black"];
+    let expected = ["system", "day", "night"];
     for raw in expected {
         let mut s = AppSettings::default();
         raw.clone_into(&mut s.theme);
@@ -217,7 +217,7 @@ fn theme_choices_cover_all_normalized_ids() -> Result<(), Box<dyn std::error::Er
         else {
             return Err("Theme row must be SegmentedChoice".into());
         };
-        assert_eq!(*presentation, ChoicePresentation::SearchableDropdown);
+        assert_eq!(*presentation, ChoicePresentation::Segmented);
         assert_eq!(value, normalize_theme_id(raw));
         let values: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
         assert_eq!(values, expected);
@@ -276,8 +276,8 @@ fn ui_prefs_from_json_uses_canonical_fields_preserves_unknown_keys() {
     assert_eq!(fallback.chat_density, "balanced");
     assert_eq!(normalize_theme_id("system"), "system");
     assert_eq!(normalize_theme_id("night"), "night");
-    assert_eq!(normalize_theme_id("sepia"), "sepia");
-    assert_eq!(normalize_theme_id("pure_black"), "pure_black");
+    assert_eq!(normalize_theme_id("sepia"), "day");
+    assert_eq!(normalize_theme_id("pure_black"), "night");
     assert_eq!(normalize_theme_id("unknown_theme"), "day");
 }
 
@@ -523,11 +523,7 @@ fn reasoning_effort_uses_localized_keys_locale_keeps_autonyms()
             .all(|c| !c.search_terms.is_empty() && c.search_terms.contains(&c.value)),
         "locale choices must project searchable terms including locale code"
     );
-    for id in [
-        SettingId::Theme,
-        SettingId::AccentPreset,
-        SettingId::ReasoningEffort,
-    ] {
+    for id in [SettingId::AccentPreset, SettingId::ReasoningEffort] {
         let row = proj
             .sections
             .iter()

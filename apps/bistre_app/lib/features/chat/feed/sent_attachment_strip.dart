@@ -5,7 +5,7 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart'
-    show isPhoneWidth, textScaleOf;
+    show folioCardShadows, folioIconPlaque, isPhoneWidth, textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -120,7 +120,12 @@ class SentAttachmentCard extends StatelessWidget {
         );
         return bistreRow(
           [
-            icon.glyph(14, theme.accentBrass),
+            folioIconPlaque(
+              theme,
+              size: 26,
+              radius: BistreRadius.chip,
+              child: icon.glyph(13, theme.accentBrass),
+            ),
             if (stackMeta)
               bistreColumn([nameWidget, meta], spacing: 2, start: true).exp
             else ...[
@@ -333,6 +338,7 @@ class SentAttachmentStrip extends StatelessWidget {
                   key: const ValueKey<String>('sent_attachments_ledger'),
                   tone: FolioTone.elevated,
                   padding: EdgeInsetsDirectional.zero,
+                  boxShadow: folioCardShadows(theme),
                   child: ClipRRect(
                     borderRadius: const BorderRadius.all(
                       Radius.circular(BistreRadius.r10 - 1),

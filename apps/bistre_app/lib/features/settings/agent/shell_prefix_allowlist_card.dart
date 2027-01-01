@@ -12,6 +12,7 @@ import '../../../design/layout/content_direction.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -174,10 +175,27 @@ class _ShellPrefixAllowlistCardState extends State<ShellPrefixAllowlistCard> {
   ) {
     if (allEntries.isEmpty) {
       return [
-        BistreSpacing.xy(BistreSpacing.s4, 14).pad(
-          FolioEmptyState.compact(
-            icon: BistreUiIcon.terminal,
-            title: l.t(L10nKey.settingsAgentShellAllowlistEmpty),
+        BistreSpacing.xy(BistreSpacing.s4, 10).pad(
+          FolioCarvedWell(
+            radius: BistreRadius.control,
+            fill: t.reducedEffects
+                ? t.bgSurface
+                : folioRecessedFill(t, host: t.bgElevated),
+            borderColor: folioBorderColor(t),
+            depth: 1.1,
+            child: BistreSpacing.xy(12, 11).pad(
+              bistreRow(
+                [
+                  BistreUiIcon.terminal.glyph(13, t.inkSecondary),
+                  InkText.compact(
+                    l.t(L10nKey.settingsAgentShellAllowlistEmpty),
+                    color: t.inkSecondary,
+                  ).exp,
+                ],
+                spacing: BistreSpacing.s8,
+                max: true,
+              ),
+            ),
           ),
         ),
       ];

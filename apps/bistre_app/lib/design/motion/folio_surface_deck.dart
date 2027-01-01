@@ -18,7 +18,7 @@ class FolioSurfaceDeck extends StatefulWidget {
     required this.overlayOpen,
     required WidgetBuilder this.overlayBuilder,
     this.excludeBaseSubtree = false,
-    this.beginOffset = const Offset(0, 0.015),
+    this.beginOffset = const Offset(0, 0.032),
     this.enterDuration = BistreMotion.open,
     this.exitDuration = BistreMotion.close,
     this.reduceMotionOverride = false,
@@ -41,7 +41,7 @@ class FolioSurfaceDeck extends StatefulWidget {
     required this.index,
     required this.itemCount,
     required IndexedWidgetBuilder this.itemBuilder,
-    this.slidePixels = 7.0,
+    this.slidePixels = 18.0,
     Duration duration = BistreMotion.arriving,
     this.keepAlive = true,
     this.clipBehavior = true,
@@ -82,9 +82,9 @@ class FolioSurfaceDeck extends StatefulWidget {
 }
 
 class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late bool _settled = widget.overlayOpen;
-  CriticallyDampedMotionDriver? _driver;
+  CriticallyDampedMotionDriver? _driver, _depthDriver;
   final Set<int> _mounted = <int>{};
   final Map<int, Widget> _cachedSlots = <int, Widget>{};
   double _stepSign = 0.0;
@@ -114,6 +114,9 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_driver?.isAnimating == true && _indexedSnap) _driver!.snapTo(1.0);
+    if (_depthDriver?.isAnimating == true && _baseSnap) {
+      _depthDriver!.snapTo(widget.overlayOpen ? 1.0 : 0.0);
+    }
   }
 
   @override
@@ -122,6 +125,23 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
     if (widget._isOverlay) {
       if (widget.overlayOpen != old.overlayOpen) {
         _settled = widget.overlayOpen && _baseSnap;
+        final drv = _depthDriver ??= CriticallyDampedMotionDriver(
+          vsync: this,
+          initialValue: old.overlayOpen ? 1.0 : 0.0,
+          openSpring: CriticallyDampedMotionDriver.springForDuration(
+            widget.enterDuration,
+          ),
+          closeSpring: CriticallyDampedMotionDriver.springForDuration(
+            widget.exitDuration,
+          ),
+        );
+        drv.animateTo(
+          widget.overlayOpen ? 1.0 : 0.0,
+          reduced: _baseSnap,
+          spring: CriticallyDampedMotionDriver.springForDuration(
+            widget.overlayOpen ? widget.enterDuration : widget.exitDuration,
+          ),
+        );
       }
       return;
     }
@@ -157,6 +177,7 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
 
   @override
   void dispose() {
+    _depthDriver?.dispose();
     _cachedSlots.clear();
     _mounted.clear();
     _driver?.dispose();
@@ -170,35 +191,64 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
   }
 
   Widget _buildOverlay(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final hideBase = widget.overlayOpen && (_settled || _baseSnap);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Offstage(
-          offstage: hideBase,
-          child: TickerMode(
-            enabled: !hideBase,
-            child: IgnorePointer(
-              ignoring: widget.overlayOpen,
-              child: excludeInertSubtree(
-                excluding: widget.overlayOpen || widget.excludeBaseSubtree,
-                child: widget.base!,
-              ),
+    final depth = _depthDriver;
+    final baseLayer = Offstage(
+      offstage: hideBase,
+      child: TickerMode(
+        enabled: !hideBase,
+        child: IgnorePointer(
+          ignoring: widget.overlayOpen,
+          child: excludeInertSubtree(
+            excluding: widget.overlayOpen || widget.excludeBaseSubtree,
+            child: AnimatedBuilder(
+              animation: depth?.animation ?? kAlwaysDismissedAnimation,
+              child: widget.base,
+              builder: (_, child) {
+                final t = _baseSnap || depth == null
+                    ? 0.0
+                    : depth.value.clamp(0.0, 1.0);
+                final Matrix4 m;
+                if (t < 1e-4) {
+                  m = Matrix4.identity();
+                } else {
+                  final s = 1.0 - 0.036 * t;
+                  m = Matrix4.identity()
+                    ..translateByDouble(0.0, -8.0 * t, 0.0, 1.0)
+                    ..scaleByDouble(s, s, 1, 1);
+                }
+                return Transform(
+                  alignment: Alignment.center,
+                  transform: m,
+                  child: child,
+                );
+              },
             ),
           ),
         ),
-        FolioPresence(
-          visible: widget.overlayOpen,
-          animateEntrance: !_settled,
-          enterDuration: widget.enterDuration,
-          exitDuration: widget.exitDuration,
-          beginOffset: widget.beginOffset,
-          reduceMotionOverride: widget.reduceMotionOverride,
-          onEntered: _onEntered,
-          onExitComplete: widget.onOverlayDismissed,
-          child: widget.overlayOpen ? widget.overlayBuilder!(context) : null,
-        ),
-      ],
+      ),
+    );
+    return ColoredBox(
+      color: theme.bgSurface,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          baseLayer,
+          FolioPresence(
+            visible: widget.overlayOpen,
+            animateEntrance: !_settled,
+            enterDuration: widget.enterDuration,
+            exitDuration: widget.exitDuration,
+            beginOffset: widget.beginOffset,
+            beginScale: 0.972,
+            reduceMotionOverride: widget.reduceMotionOverride,
+            onEntered: _onEntered,
+            onExitComplete: widget.onOverlayDismissed,
+            child: widget.overlayOpen ? widget.overlayBuilder!(context) : null,
+          ),
+        ],
+      ),
     );
   }
 
@@ -223,10 +273,22 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
           : kAlwaysCompleteAnimation,
       child: child,
       builder: (_, c) {
-        final dx = !active || drv == null || slidePx <= 0.0 || _stepSign == 0.0
-            ? 0.0
-            : _stepSign * rtl * slidePx * (1.0 - drv.value);
-        return Transform.translate(offset: Offset(dx, 0), child: c);
+        final Matrix4 m;
+        if (!active || drv == null || slidePx <= 0.0 || _stepSign == 0.0) {
+          m = Matrix4.identity();
+        } else {
+          final t = drv.value.clamp(0.0, 1.0);
+          if (t >= 0.999) {
+            m = Matrix4.identity();
+          } else {
+            final dx = _stepSign * rtl * slidePx * (1.0 - t);
+            final s = 0.988 + 0.012 * t;
+            m = Matrix4.identity()
+              ..translateByDouble(dx, 0.0, 0.0, 1.0)
+              ..scaleByDouble(s, s, 1, 1);
+          }
+        }
+        return Transform(alignment: Alignment.center, transform: m, child: c);
       },
     );
   }

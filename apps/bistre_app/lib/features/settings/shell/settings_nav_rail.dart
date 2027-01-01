@@ -10,6 +10,12 @@ import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/overlays/overlay_focus_trap.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart'
+    show
+        Folio3DBevelOverlay,
+        folioActiveCardDecoration,
+        folioBookmarkBar,
+        folioCardShadows;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -218,46 +224,63 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
     final railColor = theme.reducedEffects
         ? theme.borderControl
         : theme.accentWax;
-    final activeFill = theme.activeSelectionFill(theme.bgSurface);
     return buildSettingsHoverTile(
       focusNode: focusNode,
       label: label,
       selected: selected,
       onTap: onTap,
-      builder: (_, hovered) => bistrePanel(
-        showResting
-            ? activeFill
-            : (!selected && hovered ? theme.hoverTint : null),
-        radius: BistreRadius.control,
-        border: showResting && theme.reducedEffects
-            ? theme.borderControl
-            : null,
-        padding: BistreSpacing.xy(12, hasSummary ? 9 : 8),
-        child: bistreRow([
-          icon.glyph(15, selected ? railColor : theme.inkSecondary),
-          const SizedBox(width: 10),
-          bistreColumn(
-            [
-              InkText(
-                label,
-                role: selected
-                    ? InkTextRole.labelStrong
-                    : InkTextRole.bodyCompact,
-                color: selected ? theme.inkPrimary : theme.inkSecondary,
-                singleLine: true,
-              ),
-              if (hasSummary)
-                InkText.caption(
-                  summary,
-                  color: selected ? theme.inkSecondary : theme.inkMuted,
-                  singleLine: true,
+      builder: (_, hovered) {
+        final content =
+            BistreSpacing.steb(
+              showResting ? 5 : 12,
+              hasSummary ? 9 : 8,
+              12,
+              hasSummary ? 9 : 8,
+            ).pad(
+              bistreRow([
+                if (showResting) ...[
+                  folioBookmarkBar(theme, height: 20),
+                  const SizedBox(width: 7),
+                ],
+                icon.glyph(15, selected ? railColor : theme.inkSecondary),
+                const SizedBox(width: 10),
+                bistreColumn(
+                  [
+                    InkText(
+                      label,
+                      role: selected
+                          ? InkTextRole.labelStrong
+                          : InkTextRole.bodyCompact,
+                      color: selected ? theme.inkPrimary : theme.inkSecondary,
+                      singleLine: true,
+                    ),
+                    if (hasSummary)
+                      InkText.caption(
+                        summary,
+                        color: selected ? theme.inkSecondary : theme.inkMuted,
+                        singleLine: true,
+                      ),
+                  ],
+                  spacing: 1,
+                  start: true,
+                ).exp,
+              ], max: true),
+            );
+        return DecoratedBox(
+          decoration: showResting
+              ? folioActiveCardDecoration(theme)
+              : BoxDecoration(
+                  color: !selected && hovered ? theme.hoverTint : null,
+                  borderRadius: BistreRadius.card,
                 ),
-            ],
-            spacing: 1,
-            start: true,
-          ).exp,
-        ], max: true),
-      ),
+          child: showResting && !theme.reducedEffects
+              ? ClipRRect(
+                  borderRadius: BistreRadius.card,
+                  child: Folio3DBevelOverlay(child: content),
+                )
+              : content,
+        );
+      },
     );
   }
 
@@ -402,12 +425,10 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
                       : null,
                   itemIds: [for (final t in visible) t.$1],
                   reduceMotionOverride: widget.reduceMotionOverride,
-                  barStartInset: 0,
-                  barWidth: 2.0,
-                  barColor: theme.reducedEffects
-                      ? theme.borderControl
-                      : theme.accentBrass,
-                  borderRadius: BistreRadius.control,
+                  fillColor: theme.bgElevated,
+                  boxShadow: folioCardShadows(theme),
+                  showBookmarkBar: true,
+                  barStartInset: 5,
                   builder: (_, keyFor, gliding) => bistreColumn(
                     _buildNavGroupChildren(
                       context,

@@ -31,15 +31,9 @@ pub(super) fn appearance_theme_section(s: &AppSettings) -> SettingSection {
                     choices: vec![
                         choice("system", "shell.theme.system", Some("system_theme")),
                         choice("day", "shell.theme.day", Some("sun")),
-                        choice("sepia", "settings.appearance.preset_sepia", Some("sun")),
                         choice("night", "shell.theme.night", Some("moon")),
-                        choice(
-                            "pure_black",
-                            "settings.appearance.preset_pure_black",
-                            Some("moon"),
-                        ),
                     ],
-                    presentation: ChoicePresentation::SearchableDropdown,
+                    presentation: ChoicePresentation::Segmented,
                 },
             ),
             make_row(

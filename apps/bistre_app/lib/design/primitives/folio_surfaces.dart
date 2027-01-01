@@ -4,6 +4,14 @@ import '../controls/bistre_interactive.dart';
 import '../controls/press_feedback.dart';
 import '../layout/bistre_safe_area.dart';
 import '../overlays/hover_hint.dart';
+import '../theme/bistre_decorations.dart'
+    show
+        Folio3DBevelOverlay,
+        folioBorderColor,
+        folioCardPressedShadows,
+        folioCardSurfaceGradient,
+        folioKeycapShadows,
+        folioTopRimOverlay;
 import '../theme/bistre_theme.dart';
 import 'ink_text.dart';
 import 'ink_text_style.dart';
@@ -117,24 +125,41 @@ class FolioSurface extends StatelessWidget {
         padding == EdgeInsetsDirectional.zero || padding == EdgeInsets.zero
         ? child
         : padding.pad(child);
-    return DecoratedBox(
+    final radius = customBorderRadius ?? BistreRadius.circular(borderRadius);
+    final is3DElevated =
+        !theme.reducedEffects &&
+        tone == FolioTone.elevated &&
+        boxShadow != null &&
+        boxShadow!.isNotEmpty;
+    final resolvedRadius = radius is BorderRadius
+        ? radius
+        : BistreRadius.circular(borderRadius);
+    final box = DecoratedBox(
       decoration: BoxDecoration(
-        color: fill,
-        borderRadius: customBorderRadius ?? BistreRadius.circular(borderRadius),
+        color: is3DElevated ? null : fill,
+        gradient: is3DElevated
+            ? folioCardSurfaceGradient(theme, base: fill)
+            : null,
+        borderRadius: radius,
         border: bordered
             ? Border.all(
-                color:
-                    borderColor ??
-                    (theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.borderHairline),
+                color: borderColor ?? folioBorderColor(theme),
                 width: borderWidth,
               )
             : null,
         boxShadow: boxShadow,
       ),
-      child: body,
+      child: is3DElevated
+          ? ClipRRect(
+              borderRadius: radius,
+              child: Folio3DBevelOverlay(
+                radius: resolvedRadius,
+                child: folioTopRimOverlay(theme, inset: 12, child: body),
+              ),
+            )
+          : body,
     );
+    return box;
   }
 }
 
@@ -257,30 +282,27 @@ class InkChip extends StatelessWidget {
           onTap: onSelected,
           selected: selected,
           semanticsLabel: semanticsLabel ?? label,
-          pressScale: 0.98,
-          stateBuilder: (context, hovered, _, pressed) => Center(
-            widthFactor: 1.0,
-            heightFactor: 1.0,
-            child: EaseDecoration(
-              snap: pressed,
-              decoration: bistreBox(
-                color: oklchSurfaceState(
-                  selected
-                      ? theme.activeSelectionFill(theme.bgSurface)
-                      : theme.bgSurface,
-                  theme,
-                  hovered: hovered,
-                  pressed: pressed,
-                ),
-                borderColor: selected
-                    ? (theme.reducedEffects
-                          ? theme.borderControl
-                          : theme.accentBrass)
-                    : (hovered || pressed || theme.reducedEffects
-                          ? theme.borderControl
-                          : theme.borderHairline),
-                radius: BistreRadius.control,
-              ),
+          pressScale: 0.978,
+          hoverScale: 1.006,
+          stateBuilder: (context, hovered, _, pressed) {
+            final bg = oklchSurfaceState(
+              selected
+                  ? theme.activeSelectionFill(theme.bgElevated)
+                  : theme.bgElevated,
+              theme,
+              hovered: hovered,
+              pressed: pressed,
+            );
+            final borderColor = selected
+                ? (theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.accentBrass)
+                : (hovered || pressed || theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline);
+            final isSculpted = !theme.reducedEffects;
+            final chipContent = ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
               child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
                 Center(
                   widthFactor: 1,
@@ -295,8 +317,37 @@ class InkChip extends StatelessWidget {
                   ], spacing: 6),
                 ),
               ),
-            ).constrain(minHeight: 36, minWidth: 36),
-          ),
+            );
+            return Center(
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: EaseDecoration(
+                snap: pressed,
+                decoration: BoxDecoration(
+                  color: bg,
+                  gradient: isSculpted
+                      ? folioCardSurfaceGradient(theme, base: bg)
+                      : null,
+                  borderRadius: BistreRadius.control,
+                  border: Border.all(color: borderColor),
+                  boxShadow: isSculpted
+                      ? (pressed
+                            ? folioCardPressedShadows(theme)
+                            : folioKeycapShadows(theme))
+                      : null,
+                ),
+                child: isSculpted
+                    ? ClipRRect(
+                        borderRadius: BistreRadius.control,
+                        child: Folio3DBevelOverlay(
+                          radius: BistreRadius.control,
+                          child: chipContent,
+                        ),
+                      )
+                    : chipContent,
+              ),
+            );
+          },
         ),
       ),
     );

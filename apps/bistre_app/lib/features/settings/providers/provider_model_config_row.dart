@@ -107,17 +107,30 @@ class ProviderListOverview extends StatelessWidget {
             announce: true,
           )
         else
-          BistreSettingsSection(
-            children: [
+          bistreColumn(
+            [
               for (final p in shown)
-                ProviderListRow(
-                  provider: p,
-                  selected: false,
-                  cardRow: true,
-                  isActiveGlobal: activeProviderId == p.id && p.isReady,
-                  onTap: () => onSelectProvider(p),
+                folioLiftedFrame(
+                  theme,
+                  radius: BistreRadius.r12,
+                  borderColor: activeProviderId == p.id && p.isReady
+                      ? (theme.reducedEffects
+                            ? theme.borderControl
+                            : theme.accentWax.withValues(
+                                alpha: theme.isDark ? 0.36 : 0.28,
+                              ))
+                      : folioBorderColor(theme),
+                  child: ProviderListRow(
+                    provider: p,
+                    selected: false,
+                    cardRow: true,
+                    isActiveGlobal: activeProviderId == p.id && p.isReady,
+                    onTap: () => onSelectProvider(p),
+                  ),
                 ),
             ],
+            spacing: 10,
+            max: true,
           ),
       ],
       spacing: spacing,

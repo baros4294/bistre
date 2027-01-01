@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import '../motion/bistre_motion_widgets.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart'
+    show folioBrassMedallion, folioFiligreeFrame, paletteElevatedShadows;
 import '../theme/bistre_theme.dart';
 
 export 'bistre_bottom_sheet.dart';
@@ -385,18 +387,35 @@ class BistreModalDialog extends StatelessWidget {
             child.flexible,
             ..._footerSlots(theme, padFooter: false),
           ], spacing: BistreSpacing.s12);
-    return FolioSurface(
+    final surface = FolioSurface(
       tone: FolioTone.elevated,
-      borderColor: borderColor,
+      borderColor: recessedHeader ? const Color(0x00000000) : borderColor,
       borderRadius: BistreRadius.r14,
       padding: recessedHeader ? EdgeInsetsDirectional.zero : padding,
-      boxShadow: theme.floatingShadow,
+      boxShadow: recessedHeader ? null : theme.floatingShadow,
       child: body,
     );
+    return recessedHeader
+        ? folioFiligreeFrame(
+            theme,
+            shadows: paletteElevatedShadows(theme),
+            child: surface,
+          )
+        : surface;
   }
 
   Widget? _buildHeaderIcon(BistreThemeData theme) {
     if (icon == null) return null;
+    if (recessedHeader && iconColor == null) {
+      final fg = theme.reducedEffects
+          ? theme.inkPrimary
+          : (theme.isDark ? const Color(0xFFFFF5E2) : const Color(0xFF3A1E0A));
+      return folioBrassMedallion(
+        theme,
+        size: 32,
+        child: BistreIcon(icon!, size: 16, color: fg),
+      );
+    }
     final tint = iconColor ?? theme.accentBrass;
     return BistreIcon(icon!, size: 18, color: tint);
   }

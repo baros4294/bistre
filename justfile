@@ -115,7 +115,7 @@ test-goldens:
 test-goldens:
     $env:BISTRE_CAPTURE_GALLERY='1'; $env:BISTRE_GOLDENS='compare'; flutter test --no-pub -P gallery -j 4
 
-# Capture via direct raw-RGBA ffmpeg pipe at CRF 1 and audit 1080p60 H.264 MP4 walkthroughs
+# Capture via direct raw-RGBA ffmpeg pipe at CRF 14 and audit 1080p60 H.264 MP4 walkthroughs
 # and static hero PNGs under apps/bistre_app/build/demo_mp4/. Publish all 4 assembled assets
 # to the orphan `assets` branch (`demos/bistre-demo-desktop.png`, `demos/bistre-demo-mobile.png`,
 # `demos/bistre-demo-60fps.mp4`, and `demos/bistre-demo-mobile-60fps.mp4`) to keep `main` lightweight.
@@ -124,7 +124,7 @@ demo-mp4 *flags:
     cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none -j 2 test/demo_capture_desktop_test.dart test/demo_capture_mobile_test.dart
     python3 tools/assemble_demo_mp4.py {{ if flags == "" { "--all --audit-only" } else { flags } }}
 
-# Capture via direct raw-RGBA ffmpeg pipe at CRF 1 and audit 1080p60 H.264 MP4 walkthroughs and hero PNGs.
+# Capture via direct raw-RGBA ffmpeg pipe at CRF 14 and audit 1080p60 H.264 MP4 walkthroughs and hero PNGs.
 [windows]
 demo-mp4 *flags:
     Set-Location apps/bistre_app; $env:BISTRE_CAPTURE_DEMO='1'; flutter test --no-pub --timeout=none -j 2 test/demo_capture_desktop_test.dart test/demo_capture_mobile_test.dart

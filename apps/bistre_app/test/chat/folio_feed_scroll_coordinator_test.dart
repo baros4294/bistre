@@ -6,6 +6,7 @@ import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
@@ -211,6 +212,81 @@ void main() {
         lessThanOrEqualTo(2.0),
         reason: 'Destination thread must stay anchored at bottom, not pulled by stale reveal.',
       );
+    },
+  );
+
+  testWidgets(
+    'single-pass anchored feed growth reconciles hit-test geometry for newly revealed trailing buttons',
+    (tester) async {
+      final prevFatal = WidgetController.hitTestWarningShouldBeFatal;
+      WidgetController.hitTestWarningShouldBeFatal = true;
+      addTearDown(
+        () => WidgetController.hitTestWarningShouldBeFatal = prevFatal,
+      );
+
+      final ctrl = AnchoredFeedScrollController(
+        shouldAnchorToBottom: (_, _) => true,
+      );
+      addTearDown(ctrl.dispose);
+
+      var expanded = false;
+      var taps = 0;
+      late StateSetter setLocalState;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StatefulBuilder(
+            builder: (_, setState) {
+              setLocalState = setState;
+              return SizedBox(
+                width: 400,
+                height: 300,
+                child: AnchoredFeedScrollView(
+                  controller: ctrl,
+                  slivers: <Widget>[
+                    SliverList(
+                      delegate: SliverChildListDelegate(<Widget>[
+                        const SizedBox(height: 500),
+                        if (expanded)
+                          SizedBox(
+                            height: 160,
+                            child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: GestureDetector(
+                                key: const Key('anchored_trailing_action'),
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => taps++,
+                                child: const SizedBox(
+                                  width: 140,
+                                  height: 40,
+                                  child: Text('Approve'),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ]),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      ctrl.jumpTo(ctrl.position.maxScrollExtent);
+      await tester.pump();
+
+      setLocalState(() => expanded = true);
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        ctrl.position.maxScrollExtent - ctrl.position.pixels,
+        closeTo(0, 1),
+      );
+      await tester.tap(find.byKey(const Key('anchored_trailing_action')));
+      await tester.pump();
+      expect(taps, 1);
     },
   );
 }

@@ -94,7 +94,7 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
       'find_in_chat',
     ),
     (BistreUiIcon.chat, L10nKey.shortcutSearch, onTriggerSearch, 'search'),
-    (BistreUiIcon.server, L10nKey.studioTitle, sc.toggleWorkbench, null),
+    (BistreUiIcon.studio, L10nKey.studioTitle, sc.toggleWorkbench, null),
     (BistreUiIcon.sidebar, L10nKey.shortcutSidebar, onToggleSidebar, 'sidebar'),
     if (hasThread && hasMessages && onTriggerExport != null)
       (

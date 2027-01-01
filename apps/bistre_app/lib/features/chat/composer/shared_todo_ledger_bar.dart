@@ -12,6 +12,7 @@ import '../../../design/motion/sliding_rubric_rail.dart'
     show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -531,114 +532,107 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
           MediaQuery.paddingOf(context).vertical,
     );
     final listMaxHeight = (availHeight * 0.34).clamp(96.0, 320.0);
-    final hairline = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
+    final hairline = folioBorderColor(theme);
 
-    return bistrePanel(
-      theme.bgElevated,
+    return folioLiftedFrame(
+      theme,
       key: const Key('shared_todo_ledger_bar'),
-      radius: BistreRadius.card,
-      border: hairline,
-      child: ClipRRect(
-        borderRadius: BistreRadius.card,
-        child: bistreColumn([
-          BistreInteractive(
-            key: const Key('shared_todo_ledger_toggle'),
-            semanticsLabel: l10n.t(L10nKey.chatTodoLedgerSemantics, countArgs),
-            expanded: _expanded,
-            onTap: () => setState(() => _expanded = !_expanded),
-            builder: (_, hovered, _) => ColoredBox(
-              color: hovered ? theme.hoverTint : const Color(0x00000000),
-              child: BistreSpacing.steb(12, 10, 10, 8).pad(
-                bistreColumn([
-                  bistreRow(
-                    [
-                      _statusGlyph(
-                        allDone ? 'completed' : 'pending_header',
-                        statusColor,
-                        key: const Key('shared_todo_header_glyph'),
-                      ),
-                      InkText.caption(
-                        l10n.t(L10nKey.chatTodoLedgerBadge, countArgs),
-                        key: const Key('shared_todo_header_badge'),
-                        color: allDone ? theme.statusOk : theme.inkSecondary,
-                        fontWeight: FontWeight.w600,
+      borderColor: hairline,
+      child: bistreColumn([
+        BistreInteractive(
+          key: const Key('shared_todo_ledger_toggle'),
+          semanticsLabel: l10n.t(L10nKey.chatTodoLedgerSemantics, countArgs),
+          expanded: _expanded,
+          onTap: () => setState(() => _expanded = !_expanded),
+          builder: (_, hovered, _) => ColoredBox(
+            color: hovered ? theme.hoverTint : const Color(0x00000000),
+            child: BistreSpacing.steb(12, 10, 10, 8).pad(
+              bistreColumn([
+                bistreRow(
+                  [
+                    _statusGlyph(
+                      allDone ? 'completed' : 'pending_header',
+                      statusColor,
+                      key: const Key('shared_todo_header_glyph'),
+                    ),
+                    InkText.caption(
+                      l10n.t(L10nKey.chatTodoLedgerBadge, countArgs),
+                      key: const Key('shared_todo_header_badge'),
+                      color: allDone ? theme.statusOk : theme.inkSecondary,
+                      fontWeight: FontWeight.w600,
+                      singleLine: true,
+                      tabularFigures: true,
+                    ),
+                    if (_expanded)
+                      const Spacer()
+                    else
+                      InkText.compact(
+                        summary.headline.title,
+                        key: const Key('shared_todo_header_title'),
+                        color: theme.inkPrimary,
+                        fontWeight: FontWeight.w500,
                         singleLine: true,
-                        tabularFigures: true,
-                      ),
-                      if (_expanded)
-                        const Spacer()
-                      else
-                        InkText.compact(
-                          summary.headline.title,
-                          key: const Key('shared_todo_header_title'),
-                          color: theme.inkPrimary,
-                          fontWeight: FontWeight.w500,
-                          singleLine: true,
-                        ).exp,
-                      VSyncDisclosureChevron(
-                        key: const Key('shared_todo_header_chevron'),
-                        open: _expanded,
-                        vertical: true,
-                        size: 14,
-                        color: theme.inkMuted,
-                        reduceMotionOverride: widget.reduceMotionOverride,
-                      ),
-                    ],
-                    spacing: BistreSpacing.s8,
-                    max: true,
-                  ),
-                  const SizedBox(height: 6),
-                  SizedBox(
-                    height: 6,
-                    width: double.infinity,
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        key: const Key('shared_todo_progress_bar'),
-                        painter: TodoProgressPainter(
-                          animation: _progCtrl,
-                          from: _fromProg,
-                          to: _toProg,
-                          color: progressColor,
-                          trackColor: theme.contextRingTrack,
-                          trackBorderColor: hairline,
-                          isRtl:
-                              Directionality.of(context) == TextDirection.rtl,
-                        ),
+                      ).exp,
+                    VSyncDisclosureChevron(
+                      key: const Key('shared_todo_header_chevron'),
+                      open: _expanded,
+                      vertical: true,
+                      size: 14,
+                      color: theme.inkMuted,
+                      reduceMotionOverride: widget.reduceMotionOverride,
+                    ),
+                  ],
+                  spacing: BistreSpacing.s8,
+                  max: true,
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  height: 6,
+                  width: double.infinity,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      key: const Key('shared_todo_progress_bar'),
+                      painter: TodoProgressPainter(
+                        animation: _progCtrl,
+                        from: _fromProg,
+                        to: _toProg,
+                        color: progressColor,
+                        trackColor: theme.contextRingTrack,
+                        trackBorderColor: hairline,
+                        isRtl: Directionality.of(context) == TextDirection.rtl,
                       ),
                     ),
                   ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+        DisclosureReveal(
+          open: _expanded,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          child: bistreColumn([
+            const FolioDivider(),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: listMaxHeight),
+              child: ScrollEdgeFade.singleChild(
+                fadeColor: theme.bgElevated,
+                padding: EdgeInsetsDirectional.zero,
+                child: bistreColumn([
+                  for (var i = 0; i < todos.length; i++) ...[
+                    if (i > 0) const FolioDivider(),
+                    _buildTodoRow(theme, l10n, todos[i]),
+                  ],
                 ]),
               ),
             ),
-          ),
-          DisclosureReveal(
-            open: _expanded,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            child: bistreColumn([
+            if (widget.onCreateTodo != null) ...[
               const FolioDivider(),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: listMaxHeight),
-                child: ScrollEdgeFade.singleChild(
-                  fadeColor: theme.bgElevated,
-                  padding: EdgeInsetsDirectional.zero,
-                  child: bistreColumn([
-                    for (var i = 0; i < todos.length; i++) ...[
-                      if (i > 0) const FolioDivider(),
-                      _buildTodoRow(theme, l10n, todos[i]),
-                    ],
-                  ]),
-                ),
-              ),
-              if (widget.onCreateTodo != null) ...[
-                const FolioDivider(),
-                _buildAddFooter(theme, l10n),
-              ],
-            ]),
-          ),
-        ]),
-      ),
+              _buildAddFooter(theme, l10n),
+            ],
+          ]),
+        ),
+      ]),
     );
   }
 }
