@@ -42,13 +42,13 @@ Widget buildStreamingPassageCard(
   ];
   final headerPrefix = bistreRow([
     if (prefs.showModelIcon)
-      providerLabIcon(provider, modelId: modelId, size: 16),
+      providerLabIcon(provider, modelId: modelId, size: 14),
     Text(
       assistantName,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: BistreTypography.labelStrong(
-        theme.inkPrimary,
+        theme.inkSecondary,
         config: theme.typography,
         isRtl: Directionality.maybeOf(context) == TextDirection.rtl,
       ),
@@ -123,9 +123,9 @@ Widget buildStreamingPassageCard(
               ? null
               : bistreColumn(contentChildren, max: true);
           return BistreSpacing.only(
-            t: 14,
-            b: 20,
-          ).pad(bistreColumn([headerRow, ?body], spacing: 10));
+            t: 18,
+            b: 22,
+          ).pad(bistreColumn([headerRow, ?body], spacing: 12));
         },
       ),
     ),
