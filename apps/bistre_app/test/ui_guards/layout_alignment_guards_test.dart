@@ -341,7 +341,7 @@ void main() {
   });
 
   testWidgets(
-    'Guard 6: rendered Markdown blockquotes, callouts, feed omit bare left bars',
+    'Guard 6: folio margin rules use thin directional start borders (<= 2.5 dp) and forbid physical left or oversized bars',
     (tester) async {
       const sampleMarkdown = '''
 > Archival quotation rendered inside a rounded container.
@@ -380,13 +380,14 @@ void main() {
       );
 
       final theme = BistreThemePreset.presets.first.theme;
+      // Thin directional gilt/vermilion margin rule (<= 2.5 dp) is valid.
       await pumpFresh(
         tester,
         DecoratedBox(
-          key: const Key('guard6_bad_bar'),
+          key: const Key('guard6_good_rule'),
           decoration: BoxDecoration(
             border: BorderDirectional(
-              start: BorderSide(color: theme.accentBrass, width: 3),
+              start: BorderSide(color: theme.accentWax, width: 2.0),
             ),
           ),
           child: const SizedBox(width: 120, height: 24),
@@ -397,9 +398,45 @@ void main() {
       expect(
         findStandaloneColorizedBlockquoteViolations(
           tester,
-          find.byKey(const Key('guard6_bad_bar')),
+          find.byKey(const Key('guard6_good_rule')),
         ),
-        hasLength(1),
+        isEmpty,
+      );
+
+      // Oversized (> 2.5 dp) directional bar or physical non-RTL Border(left) fails.
+      await pumpFresh(
+        tester,
+        Column(
+          key: const Key('guard6_bad_bars'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(color: theme.accentBrass, width: 3.5),
+                ),
+              ),
+              child: const SizedBox(width: 120, height: 24),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: theme.accentWax, width: 2.0),
+                ),
+              ),
+              child: const SizedBox(width: 120, height: 24),
+            ),
+          ],
+        ),
+        size: const Size(320, 120),
+        settle: true,
+      );
+      expect(
+        findStandaloneColorizedBlockquoteViolations(
+          tester,
+          find.byKey(const Key('guard6_bad_bars')),
+        ),
+        hasLength(2),
       );
     },
   );

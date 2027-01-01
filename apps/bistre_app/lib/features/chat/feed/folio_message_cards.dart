@@ -63,21 +63,46 @@ class CompactionSummaryCard extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final text = content ?? node?.content ?? '';
+    if (theme.reducedEffects) {
+      return BistreSpacing.symV(10).pad(
+        FolioSurface(
+          padding: BistreSpacing.steb(14, 12, 14, 12),
+          child: bistreColumn([
+            BistrePanelHeader(
+              title: l10n.t(L10nKey.chatCompactedTitle),
+              titleColor: theme.accentBrass,
+              leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
+            ),
+            InkText.compact(
+              text,
+              color: theme.inkSecondary,
+              textDirection: contentDirection(text),
+            ),
+          ], spacing: 8),
+        ),
+      );
+    }
     return BistreSpacing.symV(10).pad(
-      FolioSurface(
-        padding: BistreSpacing.steb(14, 12, 14, 12),
-        child: bistreColumn([
-          BistrePanelHeader(
-            title: l10n.t(L10nKey.chatCompactedTitle),
-            titleColor: theme.accentBrass,
-            leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          border: BorderDirectional(
+            start: BorderSide(color: theme.accentBrass, width: 1.5),
           ),
-          InkText.compact(
-            text,
-            color: theme.inkSecondary,
-            textDirection: contentDirection(text),
-          ),
-        ], spacing: 8),
+        ),
+        child: BistreSpacing.steb(14, 4, 0, 4).pad(
+          bistreColumn([
+            BistrePanelHeader(
+              title: l10n.t(L10nKey.chatCompactedTitle),
+              titleColor: theme.accentBrass,
+              leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
+            ),
+            InkText.compact(
+              text,
+              color: theme.inkSecondary,
+              textDirection: contentDirection(text),
+            ),
+          ], spacing: 6),
+        ),
       ),
     );
   }
@@ -139,26 +164,56 @@ mixin InlineEditCardMixin<T extends StatefulWidget>
   }
 }
 
-/// Centers one feed item inside the reading measure (`720 dp` default, with
-/// optional rail breakout for `800 dp` code or `960 dp` split compare).
+/// Places one feed item inside the print-and-ink reading measure (`720 dp`
+/// default, with optional rail breakout for `800 dp` code or `960 dp` split
+/// compare) using asymmetric editorial margins on wide desktop viewports.
 class ReadingColumn extends StatelessWidget {
   const ReadingColumn({super.key, required this.child, this.maxWidthOverride});
 
   final Widget child;
   final double? maxWidthOverride;
 
+  /// Shared asymmetric alignment for wide desktop reading sheets (`-0.22`
+  /// directional start bias gives a tighter spine margin and generous outer
+  /// breathing room, automatically mirrored in RTL).
+  static AlignmentDirectional editorialAlignment(
+    BuildContext context, {
+    required double availableWidth,
+    required double measureWidth,
+  }) => !isPhoneWidth(context) && availableWidth > measureWidth + 96.0
+      ? const AlignmentDirectional(-0.22, 0.0)
+      : AlignmentDirectional.center;
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final readingWidth = (maxWidthOverride ?? theme.typography.readingWidthPx)
         .clamp(BistreSpacing.readingWidthMin, BistreSpacing.readingWidthMax);
-    final horizontalPad = isPhoneWidth(context)
-        ? BistreSpacing.s12
-        : BistreSpacing.s24;
-    return BistreSpacing.sym(horizontalPad)
-        .pad(child)
-        .constrain(maxWidth: readingWidth)
-        .centered;
+    final phone = isPhoneWidth(context);
+    return LayoutBuilder(
+      builder: (ctx, constraints) {
+        final avail = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(ctx).width;
+        final asymmetric = !phone && avail > readingWidth + 96.0;
+        final pad = phone
+            ? BistreSpacing.sym(BistreSpacing.s12)
+            : (asymmetric
+                  ? BistreSpacing.steb(36, 0, 24, 0)
+                  : BistreSpacing.sym(BistreSpacing.s24));
+        return Align(
+          alignment: editorialAlignment(
+            ctx,
+            availableWidth: avail,
+            measureWidth: readingWidth,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: readingWidth),
+            child: pad.pad(child),
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -236,77 +291,87 @@ class BranchFoldBannerCard extends StatelessWidget {
     final hc = theme.reducedEffects;
     final accent = hc ? theme.borderControl : theme.accentBrass;
     final border = hc ? theme.borderControl : theme.borderHairline;
-    final bg = hc
-        ? theme.bgSurface
-        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.62 : 0.58);
-    return BistreSpacing.symV(8).pad(
-      bistrePanel(
-        bg,
-        key: const ValueKey<String>('branch_fold_banner'),
-        radius: BistreRadius.card,
-        border: border,
-        padding: BistreSpacing.xy(14, 10),
-        child: bistreColumn([
-          SizedBox(
-            width: double.infinity,
-            child: bistreWrap(
+    final body = bistreColumn([
+      SizedBox(
+        width: double.infinity,
+        child: bistreWrap(
+          [
+            bistreWrap(
               [
-                bistreWrap(
-                  [
-                    bistreRow([
-                      BistreUiIcon.branchTree.glyph(13, accent),
-                      InkText.label(
-                        l10n.t(L10nKey.chatBranchFoldTitle),
-                        color: accent,
-                        isHeader: true,
-                      ).flexible,
-                    ], spacing: 6),
-                    if (fold.foldedCount > 0) ...[
-                      ColoredBox(
-                        color: border,
-                        child: const SizedBox(width: 1, height: 11),
-                      ),
-                      InkText(
-                        l10n.t(L10nKey.chatBranchFoldCount, {
-                          'count': fold.foldedCount,
-                        }),
-                        role: InkTextRole.sectionEyebrow,
-                        color: theme.inkMuted,
-                        tabularFigures: true,
-                      ),
-                    ],
-                  ],
-                  spacing: BistreSpacing.s8,
-                  runSpacing: BistreSpacing.s4,
-                  center: true,
-                ),
-                if (onUnfold != null)
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatBranchFoldUnfold),
-                    trailing: VSyncDisclosureChevron(
-                      open: unfolding,
-                      vertical: true,
-                      size: 12,
-                      color: theme.inkSecondary,
-                      reduceMotionOverride: reduceMotionOverride,
-                    ),
-                    compact: true,
-                    onPressed: unfolding ? null : onUnfold,
+                bistreRow([
+                  BistreUiIcon.branchTree.glyph(13, accent),
+                  InkText.label(
+                    l10n.t(L10nKey.chatBranchFoldTitle),
+                    color: accent,
+                    isHeader: true,
+                  ).flexible,
+                ], spacing: 6),
+                if (fold.foldedCount > 0) ...[
+                  ColoredBox(
+                    color: border,
+                    child: const SizedBox(width: 1, height: 11),
                   ),
+                  InkText(
+                    l10n.t(L10nKey.chatBranchFoldCount, {
+                      'count': fold.foldedCount,
+                    }),
+                    role: InkTextRole.sectionEyebrow,
+                    color: theme.inkMuted,
+                    tabularFigures: true,
+                  ),
+                ],
               ],
               spacing: BistreSpacing.s8,
-              runSpacing: BistreSpacing.s8,
-              alignment: WrapAlignment.spaceBetween,
+              runSpacing: BistreSpacing.s4,
               center: true,
             ),
-          ),
-          InkText.compact(
-            fold.summary,
-            color: theme.inkSecondary,
-            textDirection: contentDirection(fold.summary),
-          ),
-        ], spacing: 6),
+            if (onUnfold != null)
+              EngravedButton(
+                label: l10n.t(L10nKey.chatBranchFoldUnfold),
+                trailing: VSyncDisclosureChevron(
+                  open: unfolding,
+                  vertical: true,
+                  size: 12,
+                  color: theme.inkSecondary,
+                  reduceMotionOverride: reduceMotionOverride,
+                ),
+                compact: true,
+                borderless: !hc,
+                quiet: !hc,
+                onPressed: unfolding ? null : onUnfold,
+              ),
+          ],
+          spacing: BistreSpacing.s8,
+          runSpacing: BistreSpacing.s8,
+          alignment: WrapAlignment.spaceBetween,
+          center: true,
+        ),
       ),
+      InkText.compact(
+        fold.summary,
+        color: theme.inkSecondary,
+        textDirection: contentDirection(fold.summary),
+      ),
+    ], spacing: 6);
+    return BistreSpacing.symV(8).pad(
+      hc
+          ? bistrePanel(
+              theme.bgSurface,
+              key: const ValueKey<String>('branch_fold_banner'),
+              radius: BistreRadius.card,
+              border: theme.borderControl,
+              padding: BistreSpacing.xy(14, 10),
+              child: body,
+            )
+          : DecoratedBox(
+              key: const ValueKey<String>('branch_fold_banner'),
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(color: theme.accentBrass, width: 1.5),
+                ),
+              ),
+              child: BistreSpacing.steb(14, 4, 0, 4).pad(body),
+            ),
     );
   }
 }

@@ -52,13 +52,13 @@ class _HeaderBranchSwitcherState extends State<HeaderBranchSwitcher> {
 
     return BistreSpacing.only(s: 4).pad(
       bistreRow([
-        ColoredBox(
-          color: theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline,
-          child: const SizedBox(width: 1, height: 14),
-        ),
-        const SizedBox(width: 6),
+        if (theme.reducedEffects) ...[
+          ColoredBox(
+            color: theme.borderControl,
+            child: const SizedBox(width: 1, height: 14),
+          ),
+          const SizedBox(width: 6),
+        ],
         anchoredPopoverTrigger(
           targetKey: _anchorKey,
           controller: _menu,

@@ -381,16 +381,14 @@ Widget frameDrawerSurface(
   required bool isLiveToolCard,
   required bool reduceMotionOverride,
 }) {
-  final border = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  Widget card(Color fill, Color stroke, Widget child) => ClipRRect(
+  final Color? border = theme.reducedEffects ? theme.borderControl : null;
+  Widget card(Color fill, Color? stroke, Widget child) => ClipRRect(
     borderRadius: BistreRadius.card,
     child: DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
         borderRadius: BistreRadius.card,
-        border: Border.all(color: stroke),
+        border: stroke == null ? null : Border.all(color: stroke),
       ),
       child: ColoredBox(color: fill, child: child),
     ),
@@ -427,13 +425,31 @@ Widget frameDrawerSurface(
     return card(fill, stroke, BistreSpacing.xy(14, 12).pad(bodyCol));
   }
   if (isLiveToolCard) {
-    return card(
-      theme.isDark
-          ? theme.bgSurface.withValues(alpha: 0.52)
-          : theme.bgElevated.withValues(alpha: 0.68),
-      border,
-      bistreColumn([
-        BistreSpacing.xy(12, 7).pad(bodyCol),
+    if (theme.reducedEffects) {
+      return card(
+        theme.bgSurface,
+        border,
+        bistreColumn([
+          BistreSpacing.xy(12, 7).pad(bodyCol),
+          RepaintBoundary(
+            child: LiveHairlineActivityRule(
+              active: true,
+              color: theme.accentBrass,
+              reduceMotionOverride: reduceMotionOverride,
+            ),
+          ),
+        ]),
+      );
+    }
+    return DecoratedBox(
+      key: const ValueKey<String>('thinking_margin_rule'),
+      decoration: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(color: theme.accentBrass, width: 1.5),
+        ),
+      ),
+      child: bistreColumn([
+        BistreSpacing.steb(14, 3, 0, 4).pad(bodyCol),
         RepaintBoundary(
           child: LiveHairlineActivityRule(
             active: true,
@@ -445,13 +461,22 @@ Widget frameDrawerSurface(
     );
   }
   if (!hasTools) {
-    final fill = theme.reducedEffects
-        ? theme.bgSurface
-        : BistreHsv.blendOver(
-            theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.44),
-            theme.bgCanvas,
-          );
-    return card(fill, border, BistreSpacing.xy(12, 5).pad(bodyCol));
+    if (theme.reducedEffects) {
+      return card(
+        theme.bgSurface,
+        border,
+        BistreSpacing.xy(12, 5).pad(bodyCol),
+      );
+    }
+    return DecoratedBox(
+      key: const ValueKey<String>('thinking_margin_rule'),
+      decoration: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(color: theme.accentBrass, width: 1.5),
+        ),
+      ),
+      child: BistreSpacing.steb(14, 2, 0, 2).pad(bodyCol),
+    );
   }
   return bodyCol;
 }

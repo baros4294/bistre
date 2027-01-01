@@ -320,71 +320,88 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
       ),
     );
-    final outerH = compact ? 12.0 : 24.0;
     final bottomMargin = short ? 2.0 : ((compact && keyboardOpen) ? 8.0 : 12.0);
-    return BistreSpacing.steb(
-      outerH,
-      short ? 0 : (scale >= kHeaderStackTextScale ? 8 : 6),
-      outerH,
-      bottomMargin,
-    ).pad(
-      bistreColumn([
-        _bannerMotion(
-          ctrl.backoffRetryAt != null,
-          ctrl.backoffRetryAt == null
-              ? null
-              : ComposerBackoffNotice(
-                  retryAt: ctrl.backoffRetryAt!,
-                  attempt: ctrl.sessionOpsController.backoffAttempt,
-                  reasonDetail: ctrl.sessionOpsController.retryReasonDetail,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onRetryNow: () => unawaited(ctrl.retryNow()),
-                ),
-        ),
-        _bannerMotion(
-          ComposerAsides.shows(ctrl),
-          ComposerAsides.shows(ctrl) ? ComposerAsides(controller: ctrl) : null,
-        ),
-        _bannerMotion(
-          ComposerNotice.shows(ctrl),
-          ComposerNotice.shows(ctrl)
-              ? ComposerNotice(controller: ctrl, animate: false)
-              : null,
-          beginOffset: const Offset(0, 0.10),
-        ),
-        _bannerMotion(
-          ctrl.activeTodos.isNotEmpty,
-          ctrl.activeTodos.isNotEmpty
-              ? SharedTodoLedgerBar(
-                  todos: ctrl.activeTodos,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onCreateTodo: (title) => unawaited(ctrl.createTodo(title)),
-                  onToggleTodo: (todo) =>
-                      unawaited(ctrl.toggleTodoStatus(todo.id)),
-                  onUpdateTodoTitle: (todo, newTitle) =>
-                      unawaited(ctrl.updateTodo(todo.id, title: newTitle)),
-                  onDeleteTodo: (todo) => unawaited(ctrl.deleteTodo(todo.id)),
-                  onOpenProofLink: (todo, link) => unawaited(
-                    dispatchTodoProofLink(
-                      todo,
-                      link,
-                      onRevealNode: (tid, nid) => ctrl.revealNode(
-                        tid.isNotEmpty ? tid : (ctrl.activeThread?.id ?? ''),
-                        nid,
-                      ),
-                      onOpenWebLink: BistreHostBridge.openWebLink,
-                      onOpenFile: BistreHostBridge.openFile,
-                      onCopyText: (text) =>
-                          Clipboard.setData(ClipboardData(text: text)),
-                      onCopied: () => ctrl.showToast(L10nKey.toastCopied),
+    final topMargin = short
+        ? 0.0
+        : (scale >= kHeaderStackTextScale ? 8.0 : 6.0);
+    final column = bistreColumn([
+      _bannerMotion(
+        ctrl.backoffRetryAt != null,
+        ctrl.backoffRetryAt == null
+            ? null
+            : ComposerBackoffNotice(
+                retryAt: ctrl.backoffRetryAt!,
+                attempt: ctrl.sessionOpsController.backoffAttempt,
+                reasonDetail: ctrl.sessionOpsController.retryReasonDetail,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onRetryNow: () => unawaited(ctrl.retryNow()),
+              ),
+      ),
+      _bannerMotion(
+        ComposerAsides.shows(ctrl),
+        ComposerAsides.shows(ctrl) ? ComposerAsides(controller: ctrl) : null,
+      ),
+      _bannerMotion(
+        ComposerNotice.shows(ctrl),
+        ComposerNotice.shows(ctrl)
+            ? ComposerNotice(controller: ctrl, animate: false)
+            : null,
+        beginOffset: const Offset(0, 0.10),
+      ),
+      _bannerMotion(
+        ctrl.activeTodos.isNotEmpty,
+        ctrl.activeTodos.isNotEmpty
+            ? SharedTodoLedgerBar(
+                todos: ctrl.activeTodos,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onCreateTodo: (title) => unawaited(ctrl.createTodo(title)),
+                onToggleTodo: (todo) =>
+                    unawaited(ctrl.toggleTodoStatus(todo.id)),
+                onUpdateTodoTitle: (todo, newTitle) =>
+                    unawaited(ctrl.updateTodo(todo.id, title: newTitle)),
+                onDeleteTodo: (todo) => unawaited(ctrl.deleteTodo(todo.id)),
+                onOpenProofLink: (todo, link) => unawaited(
+                  dispatchTodoProofLink(
+                    todo,
+                    link,
+                    onRevealNode: (tid, nid) => ctrl.revealNode(
+                      tid.isNotEmpty ? tid : (ctrl.activeThread?.id ?? ''),
+                      nid,
                     ),
+                    onOpenWebLink: BistreHostBridge.openWebLink,
+                    onOpenFile: BistreHostBridge.openFile,
+                    onCopyText: (text) =>
+                        Clipboard.setData(ClipboardData(text: text)),
+                    onCopied: () => ctrl.showToast(L10nKey.toastCopied),
                   ),
-                )
-              : null,
-        ),
-        _buildTriggerMenu(l10n),
-        sheet,
-      ]).constrain(maxWidth: 720.0).centered,
+                ),
+              )
+            : null,
+      ),
+      _buildTriggerMenu(l10n),
+      sheet,
+    ]);
+    return LayoutBuilder(
+      builder: (ctx, constraints) {
+        final avail = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(ctx).width;
+        final asymmetric = !compact && avail > 720.0 + 96.0;
+        final pad = compact
+            ? BistreSpacing.steb(12, topMargin, 12, bottomMargin)
+            : (asymmetric
+                  ? BistreSpacing.steb(36, topMargin, 24, bottomMargin)
+                  : BistreSpacing.steb(24, topMargin, 24, bottomMargin));
+        return Align(
+          alignment: asymmetric
+              ? const AlignmentDirectional(-0.22, 0.0)
+              : AlignmentDirectional.center,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720.0),
+            child: pad.pad(column),
+          ),
+        );
+      },
     );
   }
 }

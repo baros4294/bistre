@@ -61,20 +61,35 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
     );
   }
 
-  Widget _buildHeader(
+  Widget _buildThumbBar(
     BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
+    final size = MediaQuery.sizeOf(context);
+    final kbOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (kbOpen && size.height < BistreBreakpoints.shortViewportHeight) {
+      return const SizedBox.shrink();
+    }
     final resolvedTitle = resolveThreadDisplayTitle(ctrl.activeThread, l10n);
     final dag = ctrl.dagProjection;
-    return bistreColumn([
-      ConstrainedBox(
-        constraints: const BoxConstraints(
-          minHeight: BistreSpacing.topBarHeight,
+    final hc = theme.reducedEffects;
+    return DecoratedBox(
+      key: const ValueKey<String>('shell.mobile_thumb_bar'),
+      decoration: BoxDecoration(
+        color: theme.bgCanvas,
+        border: Border(
+          top: BorderSide(
+            color: hc
+                ? theme.borderControl
+                : theme.borderHairline.withValues(alpha: 0.65),
+          ),
         ),
-        child: BistreSpacing.xy(10, 6).pad(
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48.0),
+        child: BistreSpacing.xy(8, 2).pad(
           bistreRow([
             ValueListenableBuilder<bool>(
               valueListenable: _mobileSidebarCtrl.openNotifier,
@@ -116,9 +131,7 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
           ], spacing: 4),
         ),
       ),
-      const FolioDivider(),
-      buildFolioShellBanners(theme, l10n, ctrl),
-    ]);
+    );
   }
 
   Widget _buildReadyShell(
@@ -168,10 +181,13 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
       showHeaderDivider: false,
       header: ListenableBuilder(
         listenable: ctrl.stores.header,
-        builder: (ctx, _) => _buildHeader(ctx, theme, l10n, ctrl),
+        builder: (ctx, _) => buildFolioShellBanners(theme, l10n, ctrl),
       ),
       body: workspace,
-      footer: const SizedBox.shrink(),
+      footer: ListenableBuilder(
+        listenable: ctrl.stores.header,
+        builder: (ctx, _) => _buildThumbBar(ctx, theme, l10n, ctrl),
+      ),
     );
     final drawerHost = ListenableSelector<(bool, bool)>(
       listenable: ctrl.stores.modal,

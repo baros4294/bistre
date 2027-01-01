@@ -177,21 +177,25 @@ class BistreSearchField extends StatelessWidget {
         border: Border(bottom: BorderSide(color: bottomColor)),
       );
     }
-    final host = canvasBase ? theme.bgCanvas : theme.bgElevated;
-    final fill = focused || theme.reducedEffects
-        ? theme.bgElevated
-        : theme.recessedSurfaceOn(host, lightDepth: 0.04);
-    final border = focused
-        ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
-        : (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
+    if (!theme.reducedEffects) {
+      return BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: focused
+                ? theme.accentBrass
+                : theme.borderHairline.withValues(alpha: 0.72),
+            width: focused ? 1.5 : 1.0,
+          ),
+        ),
+      );
+    }
+    final fill = theme.bgElevated;
     final focusShadow = focused
         ? <BoxShadow>[
             BoxShadow(
-              color:
-                  (theme.reducedEffects
-                          ? theme.borderControl
-                          : theme.accentBrass)
-                      .withValues(alpha: theme.isDark ? 0.30 : 0.22),
+              color: theme.borderControl.withValues(
+                alpha: theme.isDark ? 0.30 : 0.22,
+              ),
               spreadRadius: 1.0,
             ),
           ]
@@ -199,7 +203,7 @@ class BistreSearchField extends StatelessWidget {
     return bistreBox(
       color: fill,
       radius: borderRadius ?? BistreRadius.control,
-      borderColor: border,
+      borderColor: theme.borderControl,
       boxShadow: focusShadow,
     );
   }

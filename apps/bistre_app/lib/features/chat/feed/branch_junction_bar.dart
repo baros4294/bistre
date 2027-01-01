@@ -165,7 +165,10 @@ class _BranchJunctionBarState extends State<BranchJunctionBar> {
           return bistreRow(
             [
               leftCluster,
-              ColoredBox(color: rule, child: const SizedBox(height: 1)).exp,
+              if (hc || widget.comparing)
+                ColoredBox(color: rule, child: const SizedBox(height: 1)).exp
+              else
+                const Spacer(),
               pager,
             ],
             spacing: BistreSpacing.s8,
@@ -194,23 +197,19 @@ Widget buildPassageBranchPager(
   final hc = theme.reducedEffects, active = comparing || navigatorOpen;
   final hairline = hc ? theme.borderControl : theme.borderHairline;
   final accentInk = hc ? theme.borderControl : theme.accentBrass;
-  final fill = hc
+  final Color? fill = hc
       ? theme.bgSurface
       : active
       ? BistreHsv.blendOver(
           theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.10),
           theme.bgSurface,
         )
-      : theme.recessedSurfaceOn(
-          theme.bgCanvas,
-          lightDepth: 0.03,
-          darkDepth: 0.22,
-        );
-  final borderColor = active
-      ? (hc
-            ? theme.borderControl
-            : theme.accentBrass.withValues(alpha: theme.isDark ? 0.44 : 0.34))
-      : hairline;
+      : null;
+  final Color? borderColor = hc
+      ? theme.borderControl
+      : active
+      ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.44 : 0.34)
+      : null;
   final indicator = l10n.t(L10nKey.chatBranchIndicator, {
     'current': index + 1,
     'total': total,

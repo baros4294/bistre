@@ -39,6 +39,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
           onQuoteSelection: (s) =>
               quote(ctrl.composerDraftController.quoteSelectedText, s),
           onFocusComposer: _composerFocus.requestFocus,
+          onReadingScrollChanged: _onReadingScrollChanged,
         ),
       ),
     );
@@ -204,6 +205,108 @@ extension _FolioShellPanes on _FolioShellScreenState {
     ),
   );
 
+  Widget _buildRecedingDesktopHeader(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) {
+    final header = _buildShellHeader(context, theme, l10n, ctrl);
+    if (theme.reducedEffects) return header;
+    return ValueListenableBuilder<bool>(
+      valueListenable: _readingReceded,
+      builder: (_, receded, child) => _RecedingFolioHeader(
+        receded:
+            receded &&
+            !ctrl.searchPanelOpen &&
+            ctrl.visibleBranchNodes.isNotEmpty,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        child: child!,
+      ),
+      child: header,
+    );
+  }
+
+  Widget _buildPhoneTopFindSlot(BuildContext context, FolioController ctrl) {
+    final scale = textScaleOf(context);
+    final tightPhone =
+        ViewportLayoutScope.isTightPhoneOf(context) || scale >= 1.5;
+    final hPad = tightPhone ? 8.0 : 12.0;
+    return _inlineFind.buildSlot(
+          hPad: hPad,
+          ctrl: ctrl,
+          onClose: _toggleSearch,
+          onOpenGlobalSearch: _openGlobalSearchFromInlineFind,
+          onDismissed: _dismissInlineFind,
+        ) ??
+        const SizedBox.shrink();
+  }
+
+  Widget _buildMobileThumbBar(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) {
+    final size = MediaQuery.sizeOf(context);
+    final kbOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (kbOpen && size.height < BistreBreakpoints.shortViewportHeight) {
+      return const SizedBox.shrink();
+    }
+    final toggleLabel = l10n.t(L10nKey.sidebarToggle);
+    final scale = textScaleOf(context);
+    final tightPhone =
+        ViewportLayoutScope.isTightPhoneOf(context) || scale >= 1.5;
+    final gap = tightPhone ? 2.0 : 4.0;
+    final hc = theme.reducedEffects;
+    return DecoratedBox(
+      key: const ValueKey<String>('shell.mobile_thumb_bar'),
+      decoration: BoxDecoration(
+        color: theme.bgCanvas,
+        border: Border(
+          top: BorderSide(
+            color: hc
+                ? theme.borderControl
+                : theme.borderHairline.withValues(alpha: 0.65),
+          ),
+        ),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48.0),
+        child: BistreSpacing.xy(tightPhone ? 6.0 : 10.0, 2.0).pad(
+          bistreRow(
+            [
+              ValueListenableBuilder<bool>(
+                valueListenable: _nav.sidebarOpenListenable(
+                  ctrl,
+                  isWide: false,
+                ),
+                builder: (_, open, _) => BistreIconButton(
+                  icon: BistreUiIcon.sidebar,
+                  dimension: tightPhone ? 30.0 : 34.0,
+                  color: open ? theme.inkPrimary : theme.inkSecondary,
+                  expanded: open,
+                  semanticsLabel: toggleLabel,
+                  tooltip: toggleLabel,
+                  onPressed: () => _nav.toggleSidebar(ctrl, isWide: false),
+                ),
+              ),
+              HeaderTitleRow(active: ctrl.activeThread, controller: ctrl).exp,
+              ChatHeaderActions(
+                controller: ctrl,
+                isWide: false,
+                sidebarOpen: false,
+                onToggleSearch: _toggleSearch,
+              ),
+            ],
+            spacing: gap,
+            max: true,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildShellHeader(
     BuildContext context,
     BistreThemeData theme,
@@ -225,7 +328,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
             builder: (_, open, _) => BistreIconButton(
               icon: BistreUiIcon.sidebar,
               dimension: tightPhone ? 30.0 : 34.0,
-              color: open ? theme.inkPrimary : theme.inkSecondary,
+              color: open ? theme.inkSecondary : theme.inkMuted,
               expanded: open,
               semanticsLabel: toggleLabel,
               tooltip: isWide
@@ -273,7 +376,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
           tightPhone ? 4.0 : 8.0,
         ).pad(headerContent),
       ),
-      const FolioDivider(),
+      if (theme.reducedEffects) const FolioDivider(),
       ?_inlineFind.buildSlot(
         hPad: hPad,
         ctrl: ctrl,
@@ -283,4 +386,90 @@ extension _FolioShellPanes on _FolioShellScreenState {
       ),
     ]);
   }
+}
+
+/// GPU-composited (`FadeTransition`) wrapper that lets desktop typographic
+/// navigation recede completely during active reading and reveal smoothly on
+/// hover, keyboard focus, or returning to top.
+class _RecedingFolioHeader extends StatefulWidget {
+  const _RecedingFolioHeader({
+    required this.receded,
+    required this.reduceMotionOverride,
+    required this.child,
+  });
+
+  final bool receded, reduceMotionOverride;
+  final Widget child;
+
+  @override
+  State<_RecedingFolioHeader> createState() => _RecedingFolioHeaderState();
+}
+
+class _RecedingFolioHeaderState extends State<_RecedingFolioHeader>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _anim;
+  bool _hovered = false, _focused = false;
+
+  bool get _shouldRecede => widget.receded && !_hovered && !_focused;
+
+  @override
+  void initState() {
+    super.initState();
+    _anim = AnimationController(
+      vsync: this,
+      value: _shouldRecede ? 0.0 : 1.0,
+      duration: BistreMotion.arriving,
+    );
+  }
+
+  void _syncAnimation() {
+    final target = _shouldRecede ? 0.0 : 1.0;
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    )) {
+      _anim.value = target;
+      return;
+    }
+    unawaited(_anim.animateTo(target, curve: BistreMotion.easeOut));
+  }
+
+  @override
+  void didUpdateWidget(covariant _RecedingFolioHeader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.receded != widget.receded) _syncAnimation();
+  }
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) {
+      if (!_hovered) {
+        _hovered = true;
+        _syncAnimation();
+      }
+    },
+    onExit: (_) {
+      if (_hovered) {
+        _hovered = false;
+        _syncAnimation();
+      }
+    },
+    child: Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (v) {
+        if (_focused != v) {
+          _focused = v;
+          _syncAnimation();
+        }
+      },
+      child: FadeTransition(opacity: _anim, child: widget.child),
+    ),
+  );
 }

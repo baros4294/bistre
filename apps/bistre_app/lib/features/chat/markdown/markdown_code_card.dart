@@ -149,16 +149,15 @@ Widget buildMarkdownCardFrame(
   Color? borderColor,
 }) {
   final bg = surfaceColor ?? (theme.isDark ? theme.bgCanvas : theme.bgElevated);
-  final stroke =
-      borderColor ??
-      (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
+  final Color? stroke =
+      borderColor ?? (theme.reducedEffects ? theme.borderControl : null);
   return ClipRRect(
     borderRadius: BistreRadius.surface,
     child: DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
         borderRadius: BistreRadius.surface,
-        border: Border.all(color: stroke),
+        border: stroke == null ? null : Border.all(color: stroke),
       ),
       child: ColoredBox(color: bg, child: bistreColumn(children, max: true)),
     ),

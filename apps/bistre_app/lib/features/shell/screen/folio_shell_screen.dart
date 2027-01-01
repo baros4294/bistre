@@ -51,6 +51,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   final _composerFocus = FocusNode();
   final _inlineFind = LazyInlineFindController();
   final _nav = ShellNavigationCoordinator();
+  final ValueNotifier<bool> _readingReceded = ValueNotifier<bool>(false);
 
   bool Function()? _settingsBackHandler;
   bool _hadConfiguredProvider = false, _wasSettingsOpen = false;
@@ -160,11 +161,18 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   void dispose() {
     _setControllerListeners(widget.controller, attach: false);
     _detachHostListeners?.call();
+    _readingReceded.dispose();
     _nav.dispose();
     _chatFocusScope.dispose();
     _composerFocus.dispose();
     _inlineFind.dispose();
     super.dispose();
+  }
+
+  void _onReadingScrollChanged(bool scrolled) {
+    if (_readingReceded.value != scrolled) {
+      _readingReceded.value = scrolled;
+    }
   }
 
   void _onProviderReadinessChanged() {
@@ -331,18 +339,28 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
+    final isWide = ViewportLayoutScope.isWideOf(context);
     final workspace = _buildWorkspaceColumn(ctrl);
     final mainArea = BistreScaffold(
       showHeaderDivider: false,
       header: ListenableBuilder(
         listenable: ctrl.stores.header,
         builder: (context, _) => bistreColumn([
-          _buildShellHeader(context, theme, l10n, ctrl),
+          if (isWide)
+            _buildRecedingDesktopHeader(context, theme, l10n, ctrl)
+          else
+            _buildPhoneTopFindSlot(context, ctrl),
           buildFolioShellBanners(theme, l10n, ctrl),
         ]),
       ),
       body: _buildTrailingInspectorHost(l10n, ctrl, workspace),
-      footer: const SizedBox.shrink(),
+      footer: isWide
+          ? const SizedBox.shrink()
+          : ListenableBuilder(
+              listenable: ctrl.stores.header,
+              builder: (context, _) =>
+                  _buildMobileThumbBar(context, theme, l10n, ctrl),
+            ),
     );
     final baseLayout = _buildBaseLayout(theme, l10n, ctrl, mainArea);
     final chatScoped = _shortcutsScope(

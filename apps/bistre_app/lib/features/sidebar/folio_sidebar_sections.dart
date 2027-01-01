@@ -180,7 +180,10 @@ Widget sidebarSectionHeader(
   bool isPinnedGroup = false,
   Widget? trailing,
 }) => bistreColumn([
-  if (!isFirst) BistreSpacing.steb(2, 6, 2, 8).pad(const FolioDivider()),
+  if (!isFirst)
+    theme.reducedEffects
+        ? BistreSpacing.steb(2, 6, 2, 8).pad(const FolioDivider())
+        : const SizedBox(height: 12),
   BistreSpacing.steb(11, isFirst ? 6 : 0, 10, 5).pad(
     bistreRow(
       [
@@ -256,7 +259,7 @@ Widget sidebarQuietFooter(
 }) => ListenableBuilder(
   listenable: ctrl.prefs.panelRevision,
   builder: (context, _) => bistreColumn([
-    BistreSpacing.xy(14, 0).pad(const FolioDivider()),
+    if (theme.reducedEffects) BistreSpacing.xy(14, 0).pad(const FolioDivider()),
     BistreSpacing.steb(8, 6, 12, 8).pad(
       bistreRow(
         [

@@ -39,12 +39,14 @@ class FolioMessageFeed extends StatefulWidget {
     required this.onReplyToPassage,
     this.onFocusComposer,
     this.onQuoteSelection,
+    this.onReadingScrollChanged,
   });
 
   final FolioController controller;
   final ValueChanged<String> onReplyToPassage;
   final VoidCallback? onFocusComposer;
   final ValueChanged<String>? onQuoteSelection;
+  final ValueChanged<bool>? onReadingScrollChanged;
 
   @override
   State<FolioMessageFeed> createState() => _FolioMessageFeedState();
@@ -79,10 +81,19 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       _coordinator.showJumpToLatest,
       _coordinator.navRailCooldown.scrollActive,
     ]);
+    _coordinator.hasScrolledTop.addListener(_notifyReadingScroll);
+  }
+
+  void _notifyReadingScroll() {
+    widget.onReadingScrollChanged?.call(
+      _coordinator.hasScrolledTop.value &&
+          widget.controller.visibleBranchNodes.isNotEmpty,
+    );
   }
 
   @override
   void dispose() {
+    _coordinator.hasScrolledTop.removeListener(_notifyReadingScroll);
     CodeHighlightGate.ready.removeListener(_onHighlightGateReady);
     _coordinator.dispose();
     _codeWrapOverrides.dispose();
@@ -150,7 +161,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               ),
             ),
           ),
-          if (visibleNodes.isNotEmpty)
+          if (visibleNodes.isNotEmpty && BistreTheme.of(context).reducedEffects)
             Align(
               alignment: AlignmentDirectional.topCenter,
               child: IgnorePointer(

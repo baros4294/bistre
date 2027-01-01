@@ -5,7 +5,6 @@ import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/folio_presence.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -36,7 +35,8 @@ class ComposerPopoverAnchorScope extends InheritedWidget {
       sheetKey != oldWidget.sheetKey;
 }
 
-/// Elevated composer dock surface used by [FolioComposer].
+/// Unboxed print-and-ink writing ledge used by [FolioComposer] in standard
+/// editions, preserving full [borderControl] framing in High Contrast.
 Widget bistreComposerSheet(
   BistreThemeData theme, {
   Key? key,
@@ -44,15 +44,23 @@ Widget bistreComposerSheet(
   bool reduceMotionOverride = false,
   required Widget child,
 }) {
-  final idleBorder = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  final decoration = BoxDecoration(
-    color: theme.bgElevated,
-    borderRadius: BistreRadius.modal,
-    border: Border.all(color: focused ? theme.accentBrass : idleBorder),
-    boxShadow: folioFloatingShadows(theme, focused: focused),
-  );
+  final decoration = theme.reducedEffects
+      ? BoxDecoration(
+          color: theme.bgElevated,
+          borderRadius: BistreRadius.modal,
+          border: Border.all(color: theme.borderControl),
+        )
+      : BoxDecoration(
+          color: theme.bgCanvas,
+          border: Border(
+            top: BorderSide(
+              color: focused
+                  ? theme.accentBrass
+                  : theme.borderHairline.withValues(alpha: 0.72),
+              width: focused ? 1.5 : 1.0,
+            ),
+          ),
+        );
   final Widget sheet = (theme.reducedEffects || reduceMotionOverride)
       ? DecoratedBox(key: key, decoration: decoration, child: child)
       : EaseDecoration(key: key, decoration: decoration, child: child);

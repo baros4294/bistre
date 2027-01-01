@@ -108,13 +108,11 @@ void main() {
       expect(tester.widget<EaseDecoration>(pinnedTile).snap, isTrue);
 
       // Step through the spring until glide stops and verify no post-glide
-      // EaseDecoration animation starts after the resting pill appears.
+      // EaseDecoration animation starts after the resting indicator appears.
       await tester.pumpAndSettle(const Duration(milliseconds: 300));
-      final settledBg =
-          (tester.widget<EaseDecoration>(pinnedTile).decoration
-                  as BoxDecoration)
-              .color;
-      expect(settledBg, isNotNull);
+      final settledDec =
+          tester.widget<EaseDecoration>(pinnedTile).decoration as BoxDecoration;
+      expect(settledDec.color != null || settledDec.border != null, isTrue);
 
       // Unrelated parent rebuild must not restart animation or alter selection.
       setHostState(() {});

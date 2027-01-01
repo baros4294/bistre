@@ -368,7 +368,7 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface> {
     final env = _env,
         theme = env.theme,
         wrap = _effectiveWrap,
-        surface = theme.codeCardSurface;
+        surface = theme.reducedEffects ? theme.codeCardSurface : theme.bgCanvas;
     final headerText = _labelCache.resolve(
       env.l10n,
       language: _ctrl.language,
@@ -398,6 +398,76 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface> {
         child: codeBody,
       );
     }
+    final actions = _buildHeaderActions(env, surface, wrap);
+    final Widget framed = theme.reducedEffects
+        ? buildMarkdownCardFrame(
+            theme,
+            surfaceColor: surface,
+            children: <Widget>[
+              buildArtifactHeaderStrip(
+                theme,
+                sheetSurface: surface,
+                icon: codeLanguageIcon(_ctrl.language),
+                fullRadius: _folded,
+                label: InkText(
+                  headerText,
+                  role: InkTextRole.sectionEyebrow,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                  tabularFigures: true,
+                ),
+                actions: actions,
+              ),
+              DisclosureReveal(
+                open: !_folded,
+                reduceMotionOverride: env.reduceMotion,
+                child: bistreColumn([
+                  const FolioDivider(),
+                  codeBody,
+                ], max: true),
+              ),
+            ],
+          )
+        : DecoratedBox(
+            key: const ValueKey<String>('code_block_margin_rule'),
+            decoration: BoxDecoration(
+              border: BorderDirectional(
+                start: BorderSide(color: theme.accentWax, width: 2.0),
+              ),
+            ),
+            child: BistreSpacing.steb(14, 2, 0, 2).pad(
+              bistreColumn([
+                SelectionContainer.disabled(
+                  child: BistreSpacing.only(b: _folded ? 0 : 4).pad(
+                    bistreRow([
+                      BistreIcon.accent(
+                        codeLanguageIcon(_ctrl.language),
+                        size: 12,
+                      ),
+                      const SizedBox(width: 6),
+                      InkText(
+                        headerText,
+                        role: InkTextRole.sectionEyebrow,
+                        color: theme.inkMuted,
+                        singleLine: true,
+                        tabularFigures: true,
+                      ).exp,
+                      if (actions.isNotEmpty)
+                        bistreRow(
+                          actions,
+                          spacing: isTouchErgonomicsFor(context) ? 10 : 2,
+                        ),
+                    ], max: true),
+                  ),
+                ),
+                DisclosureReveal(
+                  open: !_folded,
+                  reduceMotionOverride: env.reduceMotion,
+                  child: codeBody,
+                ),
+              ], max: true),
+            ),
+          );
     return buildHoverFocusRegion(
       includeFocusSemantics: true,
       onHoverChanged: (v) {
@@ -408,33 +478,7 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface> {
       },
       child: ContextMenuRegion(
         entriesBuilder: _contextMenuEntries,
-        child: buildMarkdownCardFrame(
-          theme,
-          surfaceColor: surface,
-          children: <Widget>[
-            buildArtifactHeaderStrip(
-              theme,
-              sheetSurface: surface,
-              icon: codeLanguageIcon(_ctrl.language),
-              fullRadius: _folded,
-              label: InkText(
-                headerText,
-                role: InkTextRole.sectionEyebrow,
-                color: theme.reducedEffects
-                    ? theme.inkPrimary
-                    : theme.inkSecondary,
-                singleLine: true,
-                tabularFigures: true,
-              ),
-              actions: _buildHeaderActions(env, surface, wrap),
-            ),
-            DisclosureReveal(
-              open: !_folded,
-              reduceMotionOverride: env.reduceMotion,
-              child: bistreColumn([const FolioDivider(), codeBody], max: true),
-            ),
-          ],
-        ),
+        child: framed,
       ),
     );
   }

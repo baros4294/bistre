@@ -250,30 +250,38 @@ class _ThreadListTileState extends State<ThreadListTile> {
                 widget.isConfirmingDelete ||
                 _menuOpen ||
                 (isTouchPlatform && widget.isSelected));
-        final activeFill = theme.activeSelectionFill(theme.bgSurface);
-        final bulkFill = theme.reducedEffects
+        final hc = theme.reducedEffects;
+        final activeFill = hc ? theme.bgElevated : null;
+        final bulkFill = hc
             ? theme.bgElevated
             : BistreHsv.blendOver(
-                theme.accentWax.withValues(alpha: theme.isDark ? 0.22 : 0.14),
+                theme.accentWax.withValues(alpha: theme.isDark ? 0.16 : 0.10),
                 theme.bgSurface,
               );
         final rowHighlighted = widget.isBulkSelected || widget.isSelected;
+        final BoxDecoration rowDecoration = hc
+            ? bistreBox(
+                color: widget.isBulkSelected
+                    ? bulkFill
+                    : widget.isSelected
+                    ? activeFill
+                    : (hovered ? theme.hoverTint : null),
+                radius: BistreRadius.control,
+                borderColor: rowHighlighted ? theme.borderControl : null,
+              )
+            : BoxDecoration(
+                color: widget.isBulkSelected
+                    ? bulkFill
+                    : widget.isSelected
+                    ? activeFill
+                    : (hovered ? theme.hoverTint : null),
+              );
         return BistreFocusWithinRing(
           hasFocusWithin: hasFocusWithin,
-          borderRadius: BistreRadius.control,
+          borderRadius: hc ? BistreRadius.control : BorderRadius.zero,
           reduceMotionOverride: widget.reduceMotionOverride,
           child: EaseDecoration(
-            decoration: bistreBox(
-              color: widget.isBulkSelected
-                  ? bulkFill
-                  : widget.isSelected
-                  ? activeFill
-                  : (hovered ? theme.hoverTint : null),
-              radius: BistreRadius.control,
-              borderColor: rowHighlighted && theme.reducedEffects
-                  ? theme.borderControl
-                  : null,
-            ),
+            decoration: rowDecoration,
             child: BistreSpacing.steb(11, 5, 6, 5).pad(
               ConstrainedBox(
                 constraints: BoxConstraints(minHeight: rowMinHeight),
@@ -288,7 +296,10 @@ class _ThreadListTileState extends State<ThreadListTile> {
                       ),
                       reduceMotionOverride: widget.reduceMotionOverride,
                       onTap: widget.onToggleBulkSelect ?? widget.onTap,
-                    ),
+                    )
+                  else if (widget.isSelected && hc)
+                    BistreSpacing.only(e: 7)
+                        .pad(bistreDot(theme.inkPrimary, 5.5)),
                   BistreInteractive(
                     focusNode: widget.focusNode,
                     selected: rowHighlighted,

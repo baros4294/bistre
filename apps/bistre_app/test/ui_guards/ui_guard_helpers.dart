@@ -161,9 +161,13 @@ bool _isColorizedAccentSide(BorderSide side) =>
     BistreOklch.fromArgb(side.color.toARGB32()).c > 0.03;
 
 /// Guard 6: Walks the mounted widget subtree at [root] and returns any
-/// standalone colorized left-border blockquote/callout violations (bars with
-/// `width > 1.5 dp` or left-only/start-only colorized accents without a
-/// rounded-rectangle container).
+/// disallowed standalone left-border bar violations:
+/// - Physical `Border(left: ...)` accent bars (non-RTL-aware) without a
+///   rounded-rectangle container are forbidden.
+/// - Oversized (`width > 2.5 dp`) standalone start-border bars without a
+///   rounded-rectangle container are forbidden.
+/// - Thin (`<= 2.5 dp`) RTL-aware `BorderDirectional(start: ...)` vermilion or
+///   gilt margin rules are permitted by the Bistre Folio print-and-ink contract.
 List<String> findStandaloneColorizedBlockquoteViolations(
   WidgetTester tester,
   Finder root,
@@ -190,24 +194,30 @@ List<String> findStandaloneColorizedBlockquoteViolations(
       if (widget.decoration is BoxDecoration) {
         final box = widget.decoration as BoxDecoration;
         final border = box.border;
-        BorderSide? startSide;
-        var hasOpposite = false;
         if (border is Border) {
-          startSide = border.left;
-          hasOpposite = _isVisibleSide(border.right);
+          final left = border.left;
+          final hasRight = _isVisibleSide(border.right);
+          if (_isVisibleSide(left) && !hasRight) {
+            final violatesWidth = left.width > 1.5;
+            final violatesColor = _isColorizedAccentSide(left);
+            if ((violatesWidth || violatesColor) &&
+                !insideRoundedContainer &&
+                !hasOwnRounded) {
+              violations.add(
+                'Physical non-RTL Border(left) bar (width=${left.width.toStringAsFixed(1)} dp) without rounded-rectangle container',
+              );
+            }
+          }
         } else if (border is BorderDirectional) {
-          startSide = border.start;
-          hasOpposite = _isVisibleSide(border.end);
-        }
-        if (startSide != null && _isVisibleSide(startSide)) {
-          final violatesWidth = startSide.width > 1.5;
-          final violatesColor =
-              !hasOpposite && _isColorizedAccentSide(startSide);
-          if ((violatesWidth || violatesColor) &&
+          final startSide = border.start;
+          final hasEnd = _isVisibleSide(border.end);
+          if (_isVisibleSide(startSide) &&
+              !hasEnd &&
+              startSide.width > 2.5 &&
               !insideRoundedContainer &&
               !hasOwnRounded) {
             violations.add(
-              'Standalone colorized left-border bar (width=${startSide.width.toStringAsFixed(1)} dp, leftOnly=${!hasOpposite}) without rounded-rectangle container',
+              'Oversized directional start margin rule (width=${startSide.width.toStringAsFixed(1)} dp > 2.5 dp) without rounded-rectangle container',
             );
           }
         }
@@ -224,8 +234,9 @@ List<String> findStandaloneColorizedBlockquoteViolations(
   return violations;
 }
 
-/// Guard 6: Asserts that [root] contains zero standalone colorized left-border
-/// blockquote/callout bars without a rounded-rectangle container.
+/// Guard 6: Asserts that [root] obeys the Bistre Folio directional margin-rule
+/// contract (zero physical `Border(left)` bars and zero oversized `> 2.5 dp`
+/// standalone start bars).
 void expectNoStandaloneColorizedBlockquoteBars(
   WidgetTester tester,
   Finder root, {
@@ -237,7 +248,7 @@ void expectNoStandaloneColorizedBlockquoteBars(
     isEmpty,
     reason:
         reason ??
-        'Standalone colorized left-border bars without rounded-rectangle corners found: $violations',
+        'Disallowed standalone left-border bar violations found: $violations',
   );
 }
 

@@ -419,8 +419,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
               if (ctrl.sidebarTab == SidebarTab.chat &&
                   ctrl.sidebarThreadScope != SidebarThreadScope.active)
                 buildSidebarScopeBanner(theme, l10n, ctrl)
+              else if (theme.reducedEffects)
+                BistreSpacing.xy(12, 0).pad(const FolioDivider())
               else
-                BistreSpacing.xy(12, 0).pad(const FolioDivider()),
+                const SizedBox(height: 2),
               FolioSurfaceDeck.indexed(
                 index: ctrl.sidebarTab.index,
                 itemCount: SidebarTab.values.length,

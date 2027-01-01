@@ -150,7 +150,13 @@ class HeaderTitleRow extends StatelessWidget {
               text: displayTitle,
               child: InkText(
                 displayTitle,
-                role: InkTextRole.titleMedium,
+                role: compact
+                    ? InkTextRole.titleMedium
+                    : InkTextRole.editorialTitle,
+                color: theme.reducedEffects
+                    ? theme.inkPrimary
+                    : theme.inkSecondary,
+                fontWeight: FontWeight.w400,
                 singleLine: true,
                 softWrap: false,
                 textAlign:
@@ -226,13 +232,16 @@ class HeaderTitleRow extends StatelessWidget {
     flex: 0,
     child: BistreSpacing.only(s: 6).pad(
       bistreRow([
-        ColoredBox(
-          color: theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline,
-          child: const SizedBox(width: 1, height: 14),
-        ),
-        const SizedBox(width: 8),
+        if (theme.reducedEffects) ...[
+          ColoredBox(
+            color: theme.borderControl,
+            child: const SizedBox(width: 1, height: 14),
+          ),
+          const SizedBox(width: 8),
+        ] else ...[
+          bistreDot(theme.accentBrass.withValues(alpha: 0.65), 3.5),
+          const SizedBox(width: 7),
+        ],
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 168),
           child: OwnDirection(
@@ -240,7 +249,7 @@ class HeaderTitleRow extends StatelessWidget {
             child: InkText.caption(
               name,
               key: const ValueKey<String>('shell.header_assistant_cue'),
-              color: theme.inkSecondary,
+              color: theme.inkMuted,
               singleLine: true,
               softWrap: false,
             ),

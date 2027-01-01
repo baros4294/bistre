@@ -255,7 +255,7 @@ class _ResizeDividerState extends State<ResizeDivider>
     final activeEmphasis = _dragging || _showKeyboardFocus;
     final restColor = theme.reducedEffects
         ? theme.borderControl
-        : theme.borderHairline;
+        : const Color(0x00000000);
     final activeColor = theme.reducedEffects
         ? theme.borderControl
         : theme.accentBrass;

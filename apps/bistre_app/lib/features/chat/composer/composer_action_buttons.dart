@@ -106,14 +106,8 @@ class ComposerCircleAction extends StatelessWidget {
                       ),
                       width: 1.25,
                     )
-                  : !isPrimary
-                  ? Border.all(
-                      color: theme.reducedEffects
-                          ? theme.borderControl
-                          : (hovered && enabled
-                                ? theme.borderControl
-                                : theme.borderHairline),
-                    )
+                  : (!isPrimary && theme.reducedEffects)
+                  ? Border.all(color: theme.borderControl)
                   : null,
               boxShadow: enabled && focused
                   ? calibratedFocusRingShadows(theme)

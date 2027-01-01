@@ -1,4 +1,5 @@
 import 'dart:async' show unawaited;
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -163,7 +164,7 @@ class _FolioWelcomeCanvas extends StatelessWidget {
     );
     final colophonAccent = BistreAccentOption.readableInk(
       theme.accentWax,
-      <Color>[theme.bgSurface, theme.bgCanvas],
+      <Color>[theme.bgCanvas, theme.bgSurface],
       theme.inkPrimary,
       minRatio: theme.reducedEffects ? 7.0 : 4.5,
     );
@@ -188,28 +189,21 @@ class _FolioWelcomeCanvas extends StatelessWidget {
             fade: true,
             duration: BistreMotion.arriving,
             reduceMotionOverride: reduce,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgSurface,
-                borderRadius: BistreRadius.surface,
-                border: theme.reducedEffects
-                    ? Border.all(color: theme.borderControl)
-                    : null,
-              ),
-              child: SizedBox.square(
-                dimension: compact ? 42 : 48,
-                child: Center(
-                  child: buildAssistantIconGlyph(
-                    context,
-                    assistant?.iconSlug,
-                    size: compact ? 20 : 22,
-                    color: colophonAccent,
-                  ),
-                ),
-              ),
+            child: _EditorialColophonOrnament(
+              giltColor: giltAccent,
+              vermilionColor: colophonAccent,
+              compact: compact,
+              customGlyph: isDefaultAssistant
+                  ? null
+                  : buildAssistantIconGlyph(
+                      context,
+                      assistant.iconSlug,
+                      size: compact ? 15 : 17,
+                      color: colophonAccent,
+                    ),
             ),
           ),
-          SizedBox(height: compact ? BistreSpacing.s12 : BistreSpacing.s16),
+          SizedBox(height: compact ? BistreSpacing.s16 : 20),
           FolioFadeSlide(
             beginOffset: const Offset(0, 0.04),
             fade: true,
@@ -240,13 +234,7 @@ class _FolioWelcomeCanvas extends StatelessWidget {
                   singleLine: true,
                 ),
                 if (workspace.isNotEmpty) ...[
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: giltAccent,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const SizedBox.square(dimension: 4),
-                  ),
+                  _GiltLozenge(color: giltAccent, size: 4.5),
                   bistreRow([
                     BistreUiIcon.folder.glyph(12, theme.inkMuted),
                     InkText.caption(
@@ -264,7 +252,7 @@ class _FolioWelcomeCanvas extends StatelessWidget {
               center: true,
             ),
           ),
-          const SizedBox(height: BistreSpacing.s24),
+          SizedBox(height: compact ? 20 : BistreSpacing.s24),
           FolioFadeSlide(
             beginOffset: const Offset(0, 0.04),
             fade: true,
@@ -273,7 +261,7 @@ class _FolioWelcomeCanvas extends StatelessWidget {
             reduceMotionOverride: reduce,
             child: bistreWrap(
               [
-                EngravedButton(
+                _MastheadActionLink(
                   key: const Key('welcome_entry_assistant'),
                   label: l10n.t(L10nKey.sidebarTabAssistant),
                   leading: buildAssistantIconGlyph(
@@ -282,39 +270,35 @@ class _FolioWelcomeCanvas extends StatelessWidget {
                     size: 14,
                     color: colophonAccent,
                   ),
-                  tonal: true,
-                  borderless: !theme.reducedEffects,
-                  compact: true,
-                  onPressed: _openAssistants,
+                  accentColor: colophonAccent,
+                  onTap: _openAssistants,
                 ),
                 ValueListenableBuilder<int>(
                   valueListenable: controller.voiceControlsState,
                   builder: (_, _, _) {
                     final active = voice.liveVoiceActive;
-                    return EngravedButton(
+                    return _MastheadActionLink(
                       key: const Key('welcome_entry_voice'),
                       label: l10n.t(L10nKey.composerLiveVoicePill),
-                      icon: BistreUiIcon.audioLines,
-                      iconSize: 14,
-                      iconColor: active ? colophonAccent : giltAccent,
-                      tonal: true,
-                      borderless: !theme.reducedEffects,
-                      compact: true,
-                      selected: active,
-                      onPressed: () =>
-                          unawaited(voice.toggleLiveVoiceSession()),
+                      leading: BistreUiIcon.audioLines.glyph(
+                        14,
+                        active ? colophonAccent : giltAccent,
+                      ),
+                      accentColor: active ? colophonAccent : giltAccent,
+                      active: active,
+                      onTap: () => unawaited(voice.toggleLiveVoiceSession()),
                     );
                   },
                 ),
               ],
-              spacing: BistreSpacing.s8,
+              spacing: BistreSpacing.s24,
               runSpacing: BistreSpacing.s8,
               alignment: WrapAlignment.center,
               center: true,
             ),
           ),
           if (recentFolios.isNotEmpty) ...[
-            const SizedBox(height: BistreSpacing.s24),
+            SizedBox(height: compact ? BistreSpacing.s24 : 36),
             FolioFadeSlide(
               beginOffset: const Offset(0, 0.04),
               fade: true,
@@ -322,28 +306,54 @@ class _FolioWelcomeCanvas extends StatelessWidget {
               delay: const Duration(milliseconds: 85),
               reduceMotionOverride: reduce,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
+                constraints: const BoxConstraints(maxWidth: 500),
                 child: Column(
                   key: const Key('welcome_recent_folios'),
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(
-                        start: BistreSpacing.s12,
-                        bottom: BistreSpacing.s8,
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            color: theme.reducedEffects
+                                ? theme.borderControl
+                                : theme.borderHairline.withValues(alpha: 0.7),
+                          ),
+                        ),
                       ),
-                      child: InkText(
-                        l10n.t(L10nKey.chatModelSectionRecent),
-                        role: InkTextRole.sectionEyebrow,
-                        color: theme.inkMuted,
-                        singleLine: true,
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          bottom: BistreSpacing.s8,
+                        ),
+                        child: bistreRow(
+                          [
+                            InkText(
+                              l10n.t(L10nKey.chatModelSectionRecent),
+                              role: InkTextRole.sectionEyebrow,
+                              color: theme.inkMuted,
+                              singleLine: true,
+                            ).exp,
+                            InkText.caption(
+                              '0${recentFolios.length}',
+                              color: giltAccent,
+                              singleLine: true,
+                              tabularFigures: true,
+                              textDirection: TextDirection.ltr,
+                            ),
+                          ],
+                          spacing: BistreSpacing.s8,
+                          max: true,
+                        ),
                       ),
                     ),
+                    const SizedBox(height: BistreSpacing.s4),
                     for (var i = 0; i < recentFolios.length; i++) ...[
-                      if (i > 0) const SizedBox(height: BistreSpacing.s4),
+                      if (i > 0) const SizedBox(height: 2),
                       _RecentFolioRow(
+                        index: i + 1,
                         thread: recentFolios[i],
+                        giltColor: giltAccent,
                         compact: compact,
                         onOpen: () => unawaited(
                           controller.selectThread(recentFolios[i].id),
@@ -361,14 +371,118 @@ class _FolioWelcomeCanvas extends StatelessWidget {
   }
 }
 
+class _GiltLozenge extends StatelessWidget {
+  const _GiltLozenge({required this.color, this.size = 5.5});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Transform.rotate(
+    angle: math.pi / 4,
+    child: DecoratedBox(
+      decoration: BoxDecoration(color: color),
+      child: SizedBox.square(dimension: size),
+    ),
+  );
+}
+
+class _EditorialColophonOrnament extends StatelessWidget {
+  const _EditorialColophonOrnament({
+    required this.giltColor,
+    required this.vermilionColor,
+    required this.compact,
+    this.customGlyph,
+  });
+
+  final Color giltColor, vermilionColor;
+  final bool compact;
+  final Widget? customGlyph;
+
+  @override
+  Widget build(BuildContext context) {
+    final wing = ColoredBox(
+      color: giltColor.withValues(alpha: 0.42),
+      child: SizedBox(width: compact ? 22 : 34, height: 1),
+    );
+    return bistreRow([
+      wing,
+      customGlyph ?? _GiltLozenge(color: vermilionColor, size: compact ? 6 : 7),
+      wing,
+    ], spacing: compact ? 10 : 12);
+  }
+}
+
+class _MastheadActionLink extends StatelessWidget {
+  const _MastheadActionLink({
+    super.key,
+    required this.label,
+    required this.leading,
+    required this.accentColor,
+    required this.onTap,
+    this.active = false,
+  });
+
+  final String label;
+  final Widget leading;
+  final Color accentColor;
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final hc = theme.reducedEffects;
+    return AdaptiveTapTarget(
+      child: BistreInteractive(
+        onTap: onTap,
+        selected: active,
+        semanticsLabel: label,
+        focusBorderRadius: 0,
+        builder: (_, hovered, focused) => DecoratedBox(
+          decoration: BoxDecoration(
+            border: hc
+                ? Border.all(color: theme.borderControl)
+                : (active || hovered || focused
+                      ? Border(
+                          bottom: BorderSide(color: accentColor, width: 1.5),
+                        )
+                      : null),
+          ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 6,
+              vertical: 6,
+            ),
+            child: bistreRow([
+              leading,
+              InkText.label(
+                label,
+                color: active || hovered
+                    ? theme.inkPrimary
+                    : theme.inkSecondary,
+                singleLine: true,
+              ),
+            ], spacing: 6),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _RecentFolioRow extends StatelessWidget {
   const _RecentFolioRow({
+    required this.index,
     required this.thread,
+    required this.giltColor,
     required this.compact,
     required this.onOpen,
   });
 
+  final int index;
   final EngineThread thread;
+  final Color giltColor;
   final bool compact;
   final VoidCallback onOpen;
 
@@ -377,42 +491,59 @@ class _RecentFolioRow extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final title = thread.title.trim();
+    final ordinal = index.toString().padLeft(2, '0');
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final titleStyle = BistreTypography.editorialTitle(
+      theme.inkPrimary,
+      config: theme.typography,
+      sizeOverride: compact ? 16.0 : 17.5,
+      isRtl: isRtl,
+    ).copyWith(fontWeight: FontWeight.w400, height: 1.32);
     final timeLabel = thread.updatedAtMs > 0
         ? l10n.formatClockTime(
             DateTime.fromMillisecondsSinceEpoch(thread.updatedAtMs),
           )
         : '';
+    final hc = theme.reducedEffects;
     return BistreInteractive(
       onTap: onOpen,
       semanticsLabel: title,
-      focusBorderRadius: BistreRadius.r10,
+      focusBorderRadius: 0,
       builder: (context, hovered, focused) {
-        final fill = (hovered || focused)
-            ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
-            : theme.bgSurface;
+        final active = hovered || focused;
         return DecoratedBox(
           decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BistreRadius.card,
-            border: theme.reducedEffects
+            color: active ? theme.hoverTint : null,
+            border: hc
                 ? Border.all(color: theme.borderControl)
-                : null,
+                : (active
+                      ? BorderDirectional(
+                          start: BorderSide(color: theme.accentWax, width: 1.5),
+                        )
+                      : null),
           ),
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: compact ? 44 : 38),
+            constraints: BoxConstraints(minHeight: compact ? 44 : 42),
             child: Padding(
               padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: BistreSpacing.s12,
-                vertical: BistreSpacing.s8,
+                horizontal: BistreSpacing.s8,
+                vertical: 10,
               ),
               child: bistreRow(
                 [
-                  BistreUiIcon.document.glyph(14, theme.accentBrass),
-                  InkText.compact(
-                    title,
-                    color: theme.inkPrimary,
+                  InkText.caption(
+                    ordinal,
+                    color: giltColor,
                     singleLine: true,
+                    tabularFigures: true,
+                    textDirection: TextDirection.ltr,
+                  ),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     textDirection: contentDirection(title),
+                    style: titleStyle,
                   ).exp,
                   if (timeLabel.isNotEmpty)
                     InkText.caption(
@@ -423,7 +554,7 @@ class _RecentFolioRow extends StatelessWidget {
                       textDirection: TextDirection.ltr,
                     ),
                 ],
-                spacing: BistreSpacing.s8,
+                spacing: BistreSpacing.s12,
                 max: true,
               ),
             ),
