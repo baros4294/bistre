@@ -85,7 +85,12 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
 
   void _jumpToNode(EngineNode node) {
     widget.onClose();
-    unawaited(widget.controller.revealNode(node.threadId, node.id));
+    unawaited(
+      widget.controller.threadBranchController.revealNode(
+        node.threadId,
+        node.id,
+      ),
+    );
   }
 
   Widget _buildSearchBar(
@@ -180,7 +185,7 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
         widget.controller.prefs,
       ]),
       builder: (context, _) {
-        final pinned = widget.controller.pinnedNodes;
+        final pinned = widget.controller.threadStore.pinnedNodes;
         _syncIndex(pinned, l10n);
         final filterOptions = buildPinnedFilterOptions(
           pinned,

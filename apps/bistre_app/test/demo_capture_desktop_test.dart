@@ -166,12 +166,19 @@ Future<void> _recordDesktopShowcase(
 
   // Beat 7: Inline Find bar escalating into Global Cross-Chat Search.
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'search');
-  final searchHeaderBtn = find.bySemanticsLabel(
-    l10n.t(L10nKey.shellHeaderSearchMessages),
+  final searchOverflowBtn = find.byKey(
+    const ValueKey<String>('chat_header_overflow'),
   );
-  if (searchHeaderBtn.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, searchHeaderBtn);
-    await rec.animate(10);
+  if (searchOverflowBtn.evaluate().isNotEmpty) {
+    await glideAndTap(tester, rec, ptr, searchOverflowBtn);
+    await tester.pumpAndSettle();
+    final searchMenuRow = find.text(l10n.t(L10nKey.shellHeaderSearchMessages));
+    if (searchMenuRow.evaluate().isNotEmpty) {
+      await glideAndTap(tester, rec, ptr, searchMenuRow.first);
+      await rec.animate(10);
+    }
+  }
+  if (ctrl.searchPanelOpen) {
     final inlineFindField = find.descendant(
       of: find.byType(InlineFindBar),
       matching: find.byType(EditableText),
@@ -207,12 +214,12 @@ Future<void> _recordDesktopShowcase(
         await glideAndTap(tester, rec, ptr, searchHit.first);
         await tester.pumpAndSettle();
       } else {
-        ctrl.closeGlobalSearch();
+        ctrl.settingsController.closeGlobalSearch();
       }
     }
   }
   if (ctrl.searchPanelOpen) {
-    ctrl.toggleSearchPanel();
+    ctrl.settingsController.toggleSearchPanel();
     await rec.animate(8);
   }
 
@@ -236,7 +243,7 @@ Future<void> _recordDesktopShowcase(
   await recordLiveVoiceBeat(tester, ctrl, gw, l10n, rec, ptr, isMobile: false);
 
   // Beat 11: Studio Workbench (Work & Files).
-  await ctrl.refreshTodos();
+  await ctrl.threadBranchController.refreshTodos();
   await ctrl.libraryController.ensureLibraryLoaded();
   await rec.animate(6);
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'studio');
@@ -246,7 +253,7 @@ Future<void> _recordDesktopShowcase(
   if (studioBtn.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, studioBtn);
   } else {
-    ctrl.openStudioPane();
+    ctrl.settingsController.openStudioPane();
     await rec.animate(12);
   }
   await rec.hold(kSimpleDwellFrames);
@@ -261,7 +268,7 @@ Future<void> _recordDesktopShowcase(
   if (filesTab.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, filesTab);
   } else {
-    ctrl.setWorkbenchTab(WorkbenchTab.files);
+    ctrl.settingsController.setWorkbenchTab(WorkbenchTab.files);
     await rec.animate(8);
   }
   await rec.hold(kSimpleDwellFrames);
@@ -269,7 +276,7 @@ Future<void> _recordDesktopShowcase(
   if (studioBtn.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, studioBtn);
   } else {
-    ctrl.toggleWorkbench();
+    ctrl.settingsController.toggleWorkbench();
     await rec.animate(10);
   }
 
@@ -285,11 +292,11 @@ Future<void> _recordDesktopShowcase(
     if (paletteRow.evaluate().isNotEmpty) {
       await glideAndTap(tester, rec, ptr, paletteRow);
     } else {
-      ctrl.toggleCommandPalette();
+      ctrl.settingsController.toggleCommandPalette();
       await rec.animate(10);
     }
   } else {
-    ctrl.toggleCommandPalette();
+    ctrl.settingsController.toggleCommandPalette();
     await rec.animate(10);
   }
   await rec.hold(kSimpleDwellFrames);
@@ -298,8 +305,8 @@ Future<void> _recordDesktopShowcase(
   if (paletteSettings.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, paletteSettings);
   } else {
-    ctrl.closeCommandPalette();
-    ctrl.openSettings(SettingsTab.general);
+    ctrl.settingsController.closeCommandPalette();
+    ctrl.settingsController.openSettings(SettingsTab.general);
     await rec.animate(14);
   }
 
@@ -308,7 +315,7 @@ Future<void> _recordDesktopShowcase(
   if (generalTab.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, generalTab);
   } else {
-    ctrl.openSettings(SettingsTab.general);
+    ctrl.settingsController.openSettings(SettingsTab.general);
     await rec.animate(10);
   }
   await rec.hold(48);
@@ -344,7 +351,7 @@ Future<void> _recordDesktopShowcase(
   if (appearanceTab.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, appearanceTab);
   } else {
-    ctrl.openSettings(SettingsTab.appearance);
+    ctrl.settingsController.openSettings(SettingsTab.appearance);
     await rec.animate(10);
   }
   await rec.hold(60);
@@ -389,7 +396,7 @@ Future<void> _recordDesktopShowcase(
   if (backToChat.evaluate().isNotEmpty) {
     await glideAndTap(tester, rec, ptr, backToChat);
   } else {
-    ctrl.closeSettings();
+    ctrl.settingsController.closeSettings();
     await rec.animate(10);
   }
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'dark_chat');

@@ -129,9 +129,9 @@ class FolioToastSurface extends StatelessWidget {
       borderRadius: BistreRadius.card,
       child: Stack(
         children: [
-          FolioSurface.elevated(
+          FolioSurface(
             key: banner.surfaceKey,
-            borderRadius: BistreRadius.r10,
+            tone: FolioTone.elevated,
             padding: BistreSpacing.steb(
               12,
               8,

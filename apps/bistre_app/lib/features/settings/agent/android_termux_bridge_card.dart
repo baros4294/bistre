@@ -137,7 +137,7 @@ List<Widget> buildAndroidPowerSettingsRows(
   BistreSettingRow(
     anchorKey: 'agent.android_battery',
     label: l10n.t(L10nKey.settingsSleepAndroidBattery),
-    trailing: ctrl.powerStatus.androidBatteryUnrestricted
+    trailing: ctrl.session.powerStatus.androidBatteryUnrestricted
         ? BistreStatusNote(label: l10n.t(L10nKey.settingsSleepAndroidBatteryOk))
         : EngravedButton(
             label: l10n.t(L10nKey.settingsSleepAndroidBatteryAllow),

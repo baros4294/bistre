@@ -9,7 +9,6 @@ import '../../../design/motion/bistre_motion_widgets.dart'
     show CriticallyDampedMotionDriver;
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';

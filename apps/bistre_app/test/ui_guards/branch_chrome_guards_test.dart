@@ -164,72 +164,74 @@ void main() {
     expect(stepped, 1);
   });
 
-  testWidgets('Guard 13: disclosure chevrons align to trailing column edge', (
-    tester,
-  ) async {
-    const todo = EngineTodoItemRecord(
-      id: 'todo-1',
-      threadId: 'thread-1',
-      title: 'Inspect WAL checkpoint',
-      status: 'in_progress',
-      updatedAtMs: 1700000000000,
-    );
-    await pumpFresh(
-      tester,
-      Align(
-        alignment: AlignmentDirectional.topStart,
-        child: SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: BistreSpacing.s8,
-            children: <Widget>[
-              UnifiedThinkingToolDrawer(
-                key: const Key('guard13_thinking_drawer'),
-                steps: const <TurnTimelineStep>[
-                  ThoughtTimelineStep(
-                    id: 'th-1',
-                    index: 0,
-                    text: 'Checking WAL checkpoint invariants.',
-                    durationMs: 2100,
-                  ),
-                ],
-                totalDurationMs: 2100,
-                reduceMotionOverride: true,
-                onCopyCode: (_) {},
-              ),
-              const SharedTodoLedgerBar(
-                key: Key('guard13_todo_ledger'),
-                todos: <EngineTodoItemRecord>[todo],
-                reduceMotionOverride: true,
-              ),
-            ],
+  testWidgets(
+    'Guard 13: thinking pill stays compact and todo ledger chevron aligns to trailing edge',
+    (tester) async {
+      const todo = EngineTodoItemRecord(
+        id: 'todo-1',
+        threadId: 'thread-1',
+        title: 'Inspect WAL checkpoint',
+        status: 'in_progress',
+        updatedAtMs: 1700000000000,
+      );
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: AlignmentDirectional.topStart,
+          child: SizedBox(
+            width: 480,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s8,
+              children: <Widget>[
+                UnifiedThinkingToolDrawer(
+                  key: const Key('guard13_thinking_drawer'),
+                  steps: const <TurnTimelineStep>[
+                    ThoughtTimelineStep(
+                      id: 'th-1',
+                      index: 0,
+                      text: 'Checking WAL checkpoint invariants.',
+                      durationMs: 2100,
+                    ),
+                  ],
+                  totalDurationMs: 2100,
+                  reduceMotionOverride: true,
+                  onCopyCode: (_) {},
+                ),
+                const SharedTodoLedgerBar(
+                  key: Key('guard13_todo_ledger'),
+                  todos: <EngineTodoItemRecord>[todo],
+                  reduceMotionOverride: true,
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-      size: const Size(640, 320),
-      settle: true,
-    );
+        size: const Size(640, 320),
+        settle: true,
+      );
 
-    final drawerRect = tester.getRect(
-      find.byKey(const Key('guard13_thinking_drawer')),
-    );
-    final drawerChevron = tester.getRect(
-      find.descendant(
-        of: find.byKey(const Key('guard13_thinking_drawer')),
-        matching: find.byType(VSyncDisclosureChevron),
-      ),
-    );
-    final ledgerChevron = tester.getRect(
-      find.byKey(const Key('shared_todo_header_chevron')),
-    );
-    expect(drawerRect.right - drawerChevron.right, lessThanOrEqualTo(20.0));
-    expect(
-      (drawerChevron.right - ledgerChevron.right).abs(),
-      lessThanOrEqualTo(6.0),
-    );
-  });
+      final drawerRect = tester.getRect(
+        find.byKey(const Key('guard13_thinking_drawer')),
+      );
+      final drawerChevron = tester.getRect(
+        find.descendant(
+          of: find.byKey(const Key('guard13_thinking_drawer')),
+          matching: find.byType(VSyncDisclosureChevron),
+        ),
+      );
+      final ledgerRect = tester.getRect(
+        find.byKey(const Key('guard13_todo_ledger')),
+      );
+      final ledgerChevron = tester.getRect(
+        find.byKey(const Key('shared_todo_header_chevron')),
+      );
+      expect(drawerChevron.left, greaterThan(drawerRect.left));
+      expect(drawerChevron.right, lessThan(drawerRect.left + 240.0));
+      expect(ledgerRect.right - ledgerChevron.right, lessThanOrEqualTo(20.0));
+    },
+  );
 
   testWidgets('Guard 14: diagnostic banner tints critical errors, aligns row', (
     tester,

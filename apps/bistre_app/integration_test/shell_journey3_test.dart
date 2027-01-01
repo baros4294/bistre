@@ -69,7 +69,10 @@ _bootRealShell(
       EngineSettingMutation.textValue('active_provider_id', provider.id),
     );
     await gateway.applySettingMutation(
-      const EngineSettingMutation.textValue('active_model_id', 'shell-j3-model'),
+      const EngineSettingMutation.textValue(
+        'active_model_id',
+        'shell-j3-model',
+      ),
     );
   }
 
@@ -110,7 +113,7 @@ void main() {
       expect(await gateway.listNodes(ctrl.activeThread!.id), isEmpty);
       expect(find.byType(FolioSidebar), findsOneWidget);
 
-      ctrl.toggleCommandPalette();
+      ctrl.settingsController.toggleCommandPalette();
       await _settle(tester);
       expect(find.byType(CommandPalette), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -144,18 +147,18 @@ void main() {
       await ctrl.reloadActiveNodes(ctrl.activeThread!.id);
       await _settle(tester);
 
-      ctrl.toggleWorkbench();
+      ctrl.settingsController.toggleWorkbench();
       await _settle(tester);
       expect(find.byType(RunsDockPanel), findsOneWidget);
 
-      ctrl.toggleCommandPalette();
+      ctrl.settingsController.toggleCommandPalette();
       await _settle(tester);
       expect(find.byType(CommandPalette), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await _settle(tester);
       expect(ctrl.commandPaletteOpen, isFalse);
 
-      ctrl.openSettings();
+      ctrl.settingsController.openSettings();
       await _settle(tester);
       expect(find.byType(SettingsWorkspace), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -199,7 +202,7 @@ void main() {
 
     // Interrupt sidebar spring mid-flight three times.
     for (var i = 0; i < 3; i++) {
-      ctrl.toggleSidebar();
+      ctrl.settingsController.toggleSidebar();
       await tester.pump(const Duration(milliseconds: 32));
     }
     await _settle(tester);
@@ -209,7 +212,7 @@ void main() {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    ctrl.toggleSidebar();
+    ctrl.settingsController.toggleSidebar();
     await tester.pump();
     expect(find.byType(FolioSidebar), findsOneWidget);
     tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
@@ -243,15 +246,17 @@ void main() {
         providerBaseUrl: server.baseUrl,
       );
 
-      await ctrl.submitPassage('Trigger shell error banner');
+      await ctrl.composerDraftController.submitPassage(
+        'Trigger shell error banner',
+      );
       await waitUntil(
-        () => !ctrl.isStreaming && ctrl.lastDiagnosticKey != null,
+        () => !ctrl.isStreaming && ctrl.session.lastDiagnosticKey != null,
         tester: tester,
       );
-      expect(ctrl.lastDiagnosticKey, isNotNull);
+      expect(ctrl.session.lastDiagnosticKey, isNotNull);
 
       // Verify settings and command palette still open and dismiss cleanly during error state.
-      ctrl.openSettings();
+      ctrl.settingsController.openSettings();
       await _settle(tester);
       expect(find.byType(SettingsWorkspace), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -262,7 +267,7 @@ void main() {
       server
         ..failNextChatStatus = null
         ..nextChunks = const <String>['Shell recovered cleanly.'];
-      await ctrl.submitPassage('Recover after error');
+      await ctrl.composerDraftController.submitPassage('Recover after error');
       await waitUntil(() => !ctrl.isStreaming, tester: tester);
       final nodes = await gateway.listNodes(ctrl.activeThread!.id);
       expect(

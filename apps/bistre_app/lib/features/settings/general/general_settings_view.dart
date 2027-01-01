@@ -6,7 +6,6 @@ import '../../../app/shell_notifiers.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/primitives/user_avatar_thumb.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -90,7 +89,7 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
       filterSpec: '*.png;*.webp;*.jpg;*.jpeg',
     );
     if (chosen?.isNotEmpty ?? false) {
-      await widget.controller.setProfileAvatarPath(chosen!);
+      await widget.controller.settingsController.setProfileAvatarPath(chosen!);
     }
   }
 
@@ -192,7 +191,8 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
             EngravedButton(
               label: tr(L10nKey.settingsProfileAvatarClear),
               compact: true,
-              onPressed: () => unawaited(ctrl.setProfileAvatarPath('')),
+              onPressed: () =>
+                  unawaited(ctrl.settingsController.setProfileAvatarPath('')),
             ),
         ],
       ),

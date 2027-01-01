@@ -54,6 +54,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
   TextEditingController _ctrl(ProviderFormField f) => _fields.ctrl(f);
   FocusNode _node(ProviderFormField f) => _fields.node(f);
+  ProviderCatalogController get _pc =>
+      widget.controller.providerCatalogController;
 
   @override
   Listenable get listenedController => widget.controller.stores.settings;
@@ -111,7 +113,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   }
 
   void _maybeScrollToPendingSection({bool fromBuildPhase = false}) {
-    if (widget.controller.pendingSettingsSectionKey != 'provider') return;
+    if (widget.controller.settingsController.pendingSettingsSectionKey !=
+        'provider')
+      return;
     final providers = widget.controller.providers;
     final needSelect = _selectedId == null && providers.isNotEmpty;
     if (!_creating && _subpage == _ProviderSubpage.main && !needSelect) return;
@@ -179,12 +183,11 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     String headers,
     String body,
   ) async {
-    final ok = await widget.controller.providerCatalogController
-        .saveProviderOverrides(
-          providerId: providerId,
-          headersJson: headers,
-          bodyJson: body,
-        );
+    final ok = await _pc.saveProviderOverrides(
+      providerId: providerId,
+      headersJson: headers,
+      bodyJson: body,
+    );
     if (ok && mounted && _selectedId == providerId) {
       setState(() {
         _savedHeadersJson = headers;
@@ -317,13 +320,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   Future<void> _flushUnsavedConfig(EngineProvider p) async {
     final (name, url, model) = _trimmedFields();
     if (!_isConfigDirty(p) || name.isEmpty || url.isEmpty) return;
-    final ok = await widget.controller.providerCatalogController
-        .saveProviderConfig(
-          providerId: p.id,
-          name: name,
-          baseUrl: url,
-          defaultModel: model,
-        );
+    final ok = await _pc.saveProviderConfig(
+      providerId: p.id,
+      name: name,
+      baseUrl: url,
+      defaultModel: model,
+    );
     if (ok && mounted && _selectedId == p.id) {
       setState(() => _synced = (name, url, model));
     }
@@ -333,7 +335,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     String providerId, {
     required int epoch,
   }) async {
-    final cfg = await widget.controller.loadProviderAdvanced(providerId);
+    final cfg = await _pc.loadProviderAdvanced(providerId);
     if (mounted && _selectedId == providerId && _advLoadEpoch == epoch) {
       setState(() {
         _advConfig = cfg;
@@ -343,9 +345,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   }
 
   void _deleteSelected(EngineProvider selected) => unawaited(() async {
-    await widget.controller.providerCatalogController.deleteProvider(
-      selected.id,
-    );
+    await _pc.deleteProvider(selected.id);
     if (!mounted) return;
     setState(() {
       _clearDetailSelection();
@@ -372,12 +372,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         if (closeSubpage) _subpage = _ProviderSubpage.main;
       });
     }
-    unawaited(
-      widget.controller.providerCatalogController.saveProviderAdvanced(
-        selected.id,
-        nextCfg,
-      ),
-    );
+    unawaited(_pc.saveProviderAdvanced(selected.id, nextCfg));
   }
 
   Widget _buildActiveSurface(

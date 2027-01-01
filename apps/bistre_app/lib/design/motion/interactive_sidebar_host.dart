@@ -54,13 +54,14 @@ class InteractiveSidebarHost extends StatefulWidget {
     required this.child,
     this.gestureEnabled = true,
     this.reduceMotionOverride = false,
+    this.fullScreen = false,
     this.onOpenChanged,
   });
 
   final InteractiveSidebarController controller;
   final WidgetBuilder sidebarBuilder;
   final Widget child;
-  final bool gestureEnabled, reduceMotionOverride;
+  final bool gestureEnabled, reduceMotionOverride, fullScreen;
   final ValueChanged<bool>? onOpenChanged;
 
   static const double maxDrawerWidth = 304.0, drawerWidthFactor = 0.84;
@@ -234,13 +235,15 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     if (!_panelMounted) return null;
     final isClosed = _phase == InteractiveDrawerPhase.closed;
     final sidebarChild = _cachedSidebarChild ??= widget.sidebarBuilder(context);
-    final framed = DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        border: BorderDirectional(end: BorderSide(color: edgeColor)),
-      ),
-      child: sidebarChild,
-    );
+    final framed = widget.fullScreen
+        ? sidebarChild
+        : DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              border: BorderDirectional(end: BorderSide(color: edgeColor)),
+            ),
+            child: sidebarChild,
+          );
     return Offstage(
       offstage: isClosed,
       child: TickerMode(
@@ -297,10 +300,12 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     );
     return LayoutBuilder(
       builder: (_, constraints) {
-        final drawerW = math.min(
-          InteractiveSidebarHost.maxDrawerWidth,
-          constraints.maxWidth * InteractiveSidebarHost.drawerWidthFactor,
-        );
+        final drawerW = widget.fullScreen
+            ? constraints.maxWidth
+            : math.min(
+                InteractiveSidebarHost.maxDrawerWidth,
+                constraints.maxWidth * InteractiveSidebarHost.drawerWidthFactor,
+              );
         final enabled = widget.gestureEnabled;
         return GestureDetector(
           behavior: HitTestBehavior.translucent,

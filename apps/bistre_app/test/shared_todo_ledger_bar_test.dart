@@ -19,7 +19,7 @@ _bootBranchController() async {
   );
   final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
   await ctrl.lifecycleController.bootstrap('memory');
-  await ctrl.selectThread(thread.id);
+  await ctrl.threadController.selectThread(thread.id);
   return (gw, ctrl, thread, leaf);
 }
 
@@ -74,17 +74,17 @@ void main() {
       addTearDown(ctrl.dispose);
 
       gw.gate('createTodo');
-      final future = ctrl.createTodo('Write migration');
-      expect(ctrl.activeTodos, hasLength(1));
-      expect(ctrl.activeTodos.first.title, 'Write migration');
-      expect(ctrl.activeTodos.first.createdAtNodeId, leaf.id);
+      final future = ctrl.threadBranchController.createTodo('Write migration');
+      expect(ctrl.threadStore.activeTodos, hasLength(1));
+      expect(ctrl.threadStore.activeTodos.first.title, 'Write migration');
+      expect(ctrl.threadStore.activeTodos.first.createdAtNodeId, leaf.id);
 
       gw.release('createTodo');
       final created = await future;
       expect(created, isNotNull);
-      expect(ctrl.activeTodos, hasLength(1));
-      expect(ctrl.activeTodos.first.id, created!.id);
-      expect(ctrl.activeTodos.first.createdAtNodeId, leaf.id);
+      expect(ctrl.threadStore.activeTodos, hasLength(1));
+      expect(ctrl.threadStore.activeTodos.first.id, created!.id);
+      expect(ctrl.threadStore.activeTodos.first.createdAtNodeId, leaf.id);
       final call = gw.callsTo('createTodo').single;
       expect(call.named['createdAtNodeId'], leaf.id);
     },
@@ -96,18 +96,24 @@ void main() {
       final (gw, ctrl, _, leaf) = await _bootBranchController();
       addTearDown(ctrl.dispose);
 
-      final created = await ctrl.createTodo('Verify proofs');
+      final created = await ctrl.threadBranchController.createTodo(
+        'Verify proofs',
+      );
       expect(created, isNotNull);
 
-      final completed = await ctrl.toggleTodoStatus(created!.id);
+      final completed = await ctrl.threadBranchController.toggleTodoStatus(
+        created!.id,
+      );
       expect(completed?.isCompleted, isTrue);
       expect(completed?.completedAtNodeId, leaf.id);
-      expect(ctrl.activeTodos.single.completedAtNodeId, leaf.id);
+      expect(ctrl.threadStore.activeTodos.single.completedAtNodeId, leaf.id);
 
-      final reopened = await ctrl.toggleTodoStatus(created.id);
+      final reopened = await ctrl.threadBranchController.toggleTodoStatus(
+        created.id,
+      );
       expect(reopened?.isPending, isTrue);
       expect(reopened?.completedAtNodeId, isNull);
-      expect(ctrl.activeTodos.single.completedAtNodeId, isNull);
+      expect(ctrl.threadStore.activeTodos.single.completedAtNodeId, isNull);
       expect(gw.callsTo('updateTodo'), hasLength(2));
     },
   );
@@ -116,14 +122,17 @@ void main() {
     final (gw, ctrl, _, leaf) = await _bootBranchController();
     addTearDown(ctrl.dispose);
 
-    final created = await ctrl.createTodo('Old title');
-    await ctrl.toggleTodoStatus(created!.id);
-    expect(ctrl.activeTodos.single.completedAtNodeId, leaf.id);
+    final created = await ctrl.threadBranchController.createTodo('Old title');
+    await ctrl.threadBranchController.toggleTodoStatus(created!.id);
+    expect(ctrl.threadStore.activeTodos.single.completedAtNodeId, leaf.id);
 
-    final renamed = await ctrl.updateTodo(created.id, title: 'Renamed title');
+    final renamed = await ctrl.threadBranchController.updateTodo(
+      created.id,
+      title: 'Renamed title',
+    );
     expect(renamed?.title, 'Renamed title');
     expect(renamed?.completedAtNodeId, leaf.id);
-    expect(ctrl.activeTodos.single.completedAtNodeId, leaf.id);
+    expect(ctrl.threadStore.activeTodos.single.completedAtNodeId, leaf.id);
     expect(gw.callsTo('updateTodo').last.named['completedAtNodeId'], isNull);
   });
 
@@ -131,23 +140,27 @@ void main() {
     final (gw, ctrl, _, _) = await _bootBranchController();
     addTearDown(ctrl.dispose);
 
-    final created = await ctrl.createTodo('Keep intact');
-    expect(ctrl.activeTodos, hasLength(1));
+    final created = await ctrl.threadBranchController.createTodo('Keep intact');
+    expect(ctrl.threadStore.activeTodos, hasLength(1));
 
     gw.on<EngineTodoItemRecord>('updateTodo', (_) {
       throw StateError('diag.storage.io: disk_full');
     });
-    final failedUpdate = await ctrl.toggleTodoStatus(created!.id);
+    final failedUpdate = await ctrl.threadBranchController.toggleTodoStatus(
+      created!.id,
+    );
     expect(failedUpdate, isNull);
-    expect(ctrl.activeTodos.single.isPending, isTrue);
+    expect(ctrl.threadStore.activeTodos.single.isPending, isTrue);
 
     gw.on<bool>('deleteTodo', (_) {
       throw StateError('diag.storage.io: disk_full');
     });
-    final failedDelete = await ctrl.deleteTodo(created.id);
+    final failedDelete = await ctrl.threadBranchController.deleteTodo(
+      created.id,
+    );
     expect(failedDelete, isFalse);
-    expect(ctrl.activeTodos, hasLength(1));
-    expect(ctrl.activeTodos.single.id, created.id);
+    expect(ctrl.threadStore.activeTodos, hasLength(1));
+    expect(ctrl.threadStore.activeTodos.single.id, created.id);
   });
 
   test('stale branch switch ignores late todo mutation response', () async {
@@ -158,18 +171,18 @@ void main() {
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     addTearDown(ctrl.dispose);
     await ctrl.lifecycleController.bootstrap('memory');
-    await ctrl.selectThread(threadA.id);
+    await ctrl.threadController.selectThread(threadA.id);
 
     gw.gate('createTodo');
-    final pendingCreate = ctrl.createTodo('Stale task');
-    expect(ctrl.activeTodos, hasLength(1));
+    final pendingCreate = ctrl.threadBranchController.createTodo('Stale task');
+    expect(ctrl.threadStore.activeTodos, hasLength(1));
 
-    await ctrl.selectThread(threadB.id);
-    expect(ctrl.activeTodos, isEmpty);
+    await ctrl.threadController.selectThread(threadB.id);
+    expect(ctrl.threadStore.activeTodos, isEmpty);
 
     gw.release('createTodo');
     await pendingCreate;
-    expect(ctrl.activeTodos, isEmpty);
+    expect(ctrl.threadStore.activeTodos, isEmpty);
   });
 
   test('dispatchTodoProofLink routes every TodoProofKind', () async {

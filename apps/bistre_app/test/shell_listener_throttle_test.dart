@@ -7,7 +7,7 @@ import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart'
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
-import 'package:bistre_app/features/shell/screen/folio_mobile_shell_screen.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_screen.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -54,7 +54,7 @@ void main() {
 
     await pumpThemed(
       tester,
-      FolioMobileShellScreen(controller: ctrl),
+      FolioShellScreen(controller: ctrl),
       size: ShellLayout.phone.size,
     );
     await tester.pumpAndSettle(const Duration(milliseconds: 250));

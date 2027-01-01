@@ -35,7 +35,9 @@ Future<void> approvePlanRun(
 ) async {
   await ctrl.threadController.setActiveThreadMode('act');
   if (ctrl.activeThreadMode == 'act') {
-    await ctrl.submitPassage(l10n.t(L10nKey.planApprovalExecutePrompt));
+    await ctrl.composerDraftController.submitPassage(
+      l10n.t(L10nKey.planApprovalExecutePrompt),
+    );
   }
 }
 

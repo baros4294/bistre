@@ -232,7 +232,7 @@ void main() {
   );
 
   testWidgets(
-    'Guard 22: mobile composer fits one row at 100%, clean 2-row at 200%',
+    'Guard 22: mobile composer keeps +, Context Ring, and Send on one row at 100% and 200%',
     (tester) async {
       final phone = await ShellHarness.pump(
         tester,
@@ -241,9 +241,9 @@ void main() {
       );
       addTearDown(phone.dispose);
 
-      final controls = <Finder>[
+      final modelSwitcher = find.byKey(const Key('composer_model_switcher'));
+      final composerControls = <Finder>[
         find.byKey(const Key('composer_add_button')),
-        find.byKey(const Key('composer_model_switcher')),
         find.byType(ContextGaugeRing),
         find.byKey(const ValueKey('composer_send')),
       ];
@@ -251,12 +251,18 @@ void main() {
       for (final size in const <Size>[Size(360, 780), Size(320, 640)]) {
         configureTestView(tester, size);
         await tester.pumpAndSettle();
+        expect(modelSwitcher, findsOneWidget);
         expectHorizontalCenterAlignment(
           tester,
-          controls,
+          composerControls,
           reason:
               'Mobile composer bar at ${size.width.toInt()} dp must fit one row',
         );
+        final addRect = tester.getRect(composerControls[0]);
+        final gaugeRect = tester.getRect(composerControls[1]);
+        final sendRect = tester.getRect(composerControls[2]);
+        expect(gaugeRect.left, greaterThanOrEqualTo(addRect.right - 0.5));
+        expect(gaugeRect.right, lessThanOrEqualTo(sendRect.left + 0.5));
       }
 
       for (final (size, minModelW) in const <(Size, double)>[
@@ -265,22 +271,19 @@ void main() {
       ]) {
         configureTestView(tester, size, textScale: 2.0);
         await tester.pumpAndSettle();
-        final addRect = tester.getRect(controls[0]);
-        final modelRect = tester.getRect(controls[1]);
-        final gaugeRect = tester.getRect(controls[2]);
-        final sendRect = tester.getRect(controls[3]);
-        expect(
-          (addRect.center.dy - modelRect.center.dy).abs(),
-          lessThanOrEqualTo(1.5),
-        );
-        expect(modelRect.left, greaterThanOrEqualTo(addRect.right - 0.5));
+        final modelRect = tester.getRect(modelSwitcher);
+        final addRect = tester.getRect(composerControls[0]);
+        final gaugeRect = tester.getRect(composerControls[1]);
+        final sendRect = tester.getRect(composerControls[2]);
         expect(modelRect.width, greaterThanOrEqualTo(minModelW));
-        expect(gaugeRect.top, greaterThan(addRect.bottom - 2.0));
-        expect(
-          (gaugeRect.center.dy - sendRect.center.dy).abs(),
-          lessThanOrEqualTo(1.5),
+        expect(modelRect.bottom, lessThan(addRect.top));
+        expectHorizontalCenterAlignment(
+          tester,
+          composerControls,
+          reason:
+              'Mobile composer bar at ${size.width.toInt()} dp / 200% must stay aligned on one row',
         );
-        expect((gaugeRect.left - addRect.left).abs(), lessThanOrEqualTo(2.0));
+        expect(gaugeRect.left, greaterThanOrEqualTo(addRect.right - 0.5));
         expect(gaugeRect.right, lessThanOrEqualTo(sendRect.left + 0.5));
       }
       expect(tester.takeException(), isNull);

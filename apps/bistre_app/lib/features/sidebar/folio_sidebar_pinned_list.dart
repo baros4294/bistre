@@ -58,8 +58,8 @@ class SidebarPinnedList extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final pinnedThreads = ctrl.pinnedThreads;
-    final pinnedNodes = ctrl.filteredPinnedNodes;
+    final pinnedThreads = ctrl.historyWindowController.pinnedThreads;
+    final pinnedNodes = ctrl.historyWindowController.filteredPinnedNodes;
     if (pinnedThreads.isEmpty && pinnedNodes.isEmpty) {
       final hasFilter = ctrl.sidebarFilter.trim().isNotEmpty;
       return SidebarEmptyListState(
@@ -72,7 +72,9 @@ class SidebarPinnedList extends StatelessWidget {
         actionKey: hasFilter
             ? const ValueKey<String>('sidebar_pinned_empty_clear_filter')
             : null,
-        onAction: hasFilter ? () => ctrl.setSidebarFilter('') : null,
+        onAction: hasFilter
+            ? () => ctrl.settingsController.setSidebarFilter('')
+            : null,
       );
     }
     final entries = <_SidebarPinnedEntry>[
@@ -108,7 +110,8 @@ class SidebarPinnedList extends StatelessWidget {
             trailing: EngravedButton(
               label: l10n.t(L10nKey.chatPinnedRepliesOpen),
               compact: true,
-              onPressed: () => onCloseThen(ctrl.togglePinnedPanel),
+              onPressed: () =>
+                  onCloseThen(ctrl.settingsController.togglePinnedPanel),
             ),
           ),
         _PinnedNodeItem(:final node, :final showTopDivider) => bistreColumn([
@@ -155,8 +158,11 @@ class _SidebarPinnedNodeRow extends StatelessWidget {
     final branchCue = _resolveBranchCue(l10n);
     final touch =
         isTouchPlatform || ViewportLayoutScope.isTouchViewportOf(context);
-    void jump() =>
-        onCloseThen(() => unawaited(ctrl.revealNode(node.threadId, node.id)));
+    void jump() => onCloseThen(
+      () => unawaited(
+        ctrl.threadBranchController.revealNode(node.threadId, node.id),
+      ),
+    );
     void unpin() =>
         unawaited(ctrl.threadBranchController.togglePinNode(node.id));
     return BistreActionRow(
@@ -268,8 +274,8 @@ class _SidebarPinnedNodeRow extends StatelessWidget {
 
   String? _resolveBranchCue(BistreLocalizationController l10n) {
     if (ctrl.activeThread?.id == node.threadId &&
-        ctrl.dagProjection.hasMultipleBranches) {
-      final branch = ctrl.dagProjection.branches
+        ctrl.threadStore.dagProjection.hasMultipleBranches) {
+      final branch = ctrl.threadStore.dagProjection.branches
           .where((b) => b.nodeId == node.id)
           .firstOrNull;
       if (branch != null) {

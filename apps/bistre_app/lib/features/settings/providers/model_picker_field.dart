@@ -201,7 +201,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     if (mounted &&
         ctrl.modelsForProvider(pid).isEmpty &&
         ctrl.loadingModelsProviderId != pid) {
-      await ctrl.fetchModelsForProvider(pid);
+      await ctrl.providerCatalogController.fetchModelsForProvider(pid);
     }
   }
 

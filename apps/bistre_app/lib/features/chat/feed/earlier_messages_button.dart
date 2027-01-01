@@ -28,7 +28,9 @@ class _EarlierMessagesButtonState extends State<EarlierMessagesButton> {
     setState(() => _loading = true);
     try {
       final anchor = widget.controller.visibleBranchNodes.firstOrNull?.id;
-      if (!await widget.controller.loadEarlierNodes() || anchor == null) return;
+      if (!await widget.controller.historyWindowController.loadEarlierNodes() ||
+          anchor == null)
+        return;
       widget.controller.revealRequest
         ..value = null
         ..value = anchor;

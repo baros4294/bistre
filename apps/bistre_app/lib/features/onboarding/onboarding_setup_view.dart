@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
+import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -193,19 +194,11 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     if (_saving) return;
     final l10n = BistreLocalizations.of(context);
     final selected = _resolveSelected(_starterProviders());
-    return switch (_resolveMode(selected)) {
-      _SetupFormMode.keyedStarter => _submitKeyedStarter(
-        l10n,
-        selected!,
-        verify: verify,
-      ),
-      _SetupFormMode.keylessStarter => _submitKeylessStarter(
-        l10n,
-        selected!,
-        verify: verify,
-      ),
-      _SetupFormMode.customServer => _submitCustomServer(l10n, verify: verify),
-    };
+    if (_resolveMode(selected) == _SetupFormMode.keyedStarter) {
+      await _submitKeyedStarter(l10n, selected!, verify: verify);
+    } else {
+      await _submitEndpoint(l10n, selected, verify: verify);
+    }
   }
 
   Future<void> _submitKeyedStarter(
@@ -217,19 +210,19 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     if (key.isEmpty && _failField(l10n.t(L10nKey.providerSetupErrorKey), 0)) {
       return;
     }
+    final catalog = widget.controller.providerCatalogController;
     await _runSave(
       l10n,
       verify: verify,
       action: () => verify
-          ? widget.controller.providerCatalogController
-                .verifyAndSaveProviderApiKey(selected.id, key)
-          : widget.controller.saveProviderApiKey(selected.id, key),
+          ? catalog.verifyAndSaveProviderApiKey(selected.id, key)
+          : catalog.saveProviderApiKey(selected.id, key),
     );
   }
 
-  Future<void> _submitKeylessStarter(
+  Future<void> _submitEndpoint(
     BistreLocalizationController l10n,
-    EngineProvider selected, {
+    EngineProvider? selected, {
     required bool verify,
   }) async {
     final url = _ctrls[1].text.trim();
@@ -242,69 +235,48 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     }
     final model = _ctrls[2].text.trim();
     final key = _ctrls[3].text.trim();
-    await _runSave(
-      l10n,
-      verify: verify,
-      localName: selected.name,
-      localHost: displayServerHost(url),
-      action: () async {
-        final catalog = widget.controller.providerCatalogController;
-        if (verify) {
-          return catalog.verifyAndSaveProviderConfig(
-            provider: selected,
-            baseUrl: url,
-            defaultModel: model,
-            apiKey: key,
-          );
-        }
-        if (key.isNotEmpty &&
-            !(await catalog.saveProviderApiKey(selected.id, key))) {
-          return false;
-        }
-        return catalog.saveProviderConfig(
-          providerId: selected.id,
-          baseUrl: url,
-          defaultModel: model,
-          isEnabled: true,
-          activate: true,
-        );
-      },
-    );
-  }
-
-  Future<void> _submitCustomServer(
-    BistreLocalizationController l10n, {
-    required bool verify,
-  }) async {
-    final url = _ctrls[1].text.trim();
-    if (validateProviderSetupFields(l10n: l10n, baseUrl: url) case (
-      final idx,
-      final msg,
-    )) {
-      _failField(msg, idx);
-      return;
-    }
     final host = Uri.tryParse(url)?.host.trim() ?? '';
-    final name = host.isNotEmpty
-        ? host
-        : l10n.t(L10nKey.providerSetupLocalOption);
+    final name =
+        selected?.name ??
+        (host.isNotEmpty ? host : l10n.t(L10nKey.providerSetupLocalOption));
+    final catalog = widget.controller.providerCatalogController;
     await _runSave(
       l10n,
       verify: verify,
       localName: name,
       localHost: displayServerHost(url),
       action: () async {
-        final catalog = widget.controller.providerCatalogController;
+        if (selected != null) {
+          if (verify) {
+            return catalog.verifyAndSaveProviderConfig(
+              provider: selected,
+              baseUrl: url,
+              defaultModel: model,
+              apiKey: key,
+            );
+          }
+          if (key.isNotEmpty &&
+              !(await catalog.saveProviderApiKey(selected.id, key))) {
+            return false;
+          }
+          return catalog.saveProviderConfig(
+            providerId: selected.id,
+            baseUrl: url,
+            defaultModel: model,
+            isEnabled: true,
+            activate: true,
+          );
+        }
         final create = verify
             ? catalog.verifyAndCreateCustomProvider
             : catalog.createProvider;
         return (await create(
               name: name,
               baseUrl: url,
-              defaultModel: _ctrls[2].text.trim(),
+              defaultModel: model,
               dialect: 'custom_openai',
               iconSlug: 'server',
-              apiKey: _ctrls[3].text.trim(),
+              apiKey: key,
             )) !=
             null;
       },
@@ -330,7 +302,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       if (!ok) {
         _errorMessage = resolveProviderVerifyError(
           l10n,
-          widget.controller.lastDiagnosticKey,
+          widget.controller.session.lastDiagnosticKey,
           verify: verify,
           providerName: localName,
           serverHost: localHost,
@@ -368,8 +340,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     EngineProvider? selected,
   ) {
     final tr = l10n.t;
-    return switch (mode) {
-      _SetupFormMode.keyedStarter => [
+    if (mode == _SetupFormMode.keyedStarter) {
+      return [
         _field(
           0,
           'quick_setup_api_key_input',
@@ -379,51 +351,38 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           toggleKey: 'quick_setup_toggle_key',
           onToggle: () => setState(() => _showKey = !_showKey),
         ),
-      ],
-      _SetupFormMode.keylessStarter => _buildEndpointFields(
-        tr,
-        urlPlaceholder: selected!.baseUrl.isNotEmpty
-            ? selected.baseUrl
+      ];
+    }
+    final baseUrl = selected?.baseUrl ?? '';
+    final defaultModel = selected?.defaultModel ?? '';
+    return [
+      _field(
+        1,
+        'quick_setup_server_url_input',
+        L10nKey.providerFieldBaseUrl,
+        baseUrl.isNotEmpty
+            ? baseUrl
             : tr(L10nKey.providerSetupServerUrlPlaceholder),
-        modelPlaceholder: selected.defaultModel.isNotEmpty
-            ? selected.defaultModel
+      ),
+      _field(
+        2,
+        'quick_setup_model_input',
+        L10nKey.providerFieldModel,
+        defaultModel.isNotEmpty
+            ? defaultModel
             : tr(L10nKey.providerFieldModelPlaceholder),
       ),
-      _SetupFormMode.customServer => _buildEndpointFields(
-        tr,
-        urlPlaceholder: tr(L10nKey.providerSetupServerUrlPlaceholder),
-        modelPlaceholder: tr(L10nKey.providerFieldModelPlaceholder),
+      _field(
+        3,
+        'quick_setup_custom_api_key_input',
+        L10nKey.providerSetupOptionalApiKey,
+        tr(L10nKey.providerFieldApiKeyPlaceholder),
+        revealed: _showCustomKey,
+        toggleKey: 'quick_setup_toggle_custom_key',
+        onToggle: () => setState(() => _showCustomKey = !_showCustomKey),
       ),
-    };
+    ];
   }
-
-  List<Widget> _buildEndpointFields(
-    String Function(L10nKey, [Map<String, Object?>]) tr, {
-    required String urlPlaceholder,
-    required String modelPlaceholder,
-  }) => [
-    _field(
-      1,
-      'quick_setup_server_url_input',
-      L10nKey.providerFieldBaseUrl,
-      urlPlaceholder,
-    ),
-    _field(
-      2,
-      'quick_setup_model_input',
-      L10nKey.providerFieldModel,
-      modelPlaceholder,
-    ),
-    _field(
-      3,
-      'quick_setup_custom_api_key_input',
-      L10nKey.providerSetupOptionalApiKey,
-      tr(L10nKey.providerFieldApiKeyPlaceholder),
-      revealed: _showCustomKey,
-      toggleKey: 'quick_setup_toggle_custom_key',
-      onToggle: () => setState(() => _showCustomKey = !_showCustomKey),
-    ),
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -448,8 +407,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact =
-                constraints.maxWidth < 600 || textScaleOf(context) >= 1.5;
-            final hPad = compact ? 16.0 : 24.0;
+                constraints.maxWidth < 560 || textScaleOf(context) >= 1.5;
+            final hPad = compact ? 20.0 : 36.0;
             final card = RepaintBoundary(
               child: FolioFadeSlide(
                 beginOffset: const Offset(0, 0.03),
@@ -458,39 +417,44 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                 child: bistrePanel(
                   theme.bgElevated,
                   key: const Key('quick_setup_card_surface'),
-                  radius: BistreRadius.sheet,
+                  radius: BistreRadius.modal,
                   border: border,
+                  boxShadow: folioFloatingShadows(theme),
                   child: ClipRRect(
-                    borderRadius: BistreRadius.sheet,
+                    borderRadius: BistreRadius.modal,
                     child: bistreColumn([
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: theme.bgSurface,
-                          border: Border(bottom: BorderSide(color: border)),
+                      BistreSpacing.steb(
+                        hPad,
+                        compact ? 24 : 36,
+                        hPad,
+                        compact ? 18 : 24,
+                      ).pad(
+                        buildQuickSetupBrandHeader(
+                          context,
+                          theme,
+                          l10n,
+                          compact: compact,
                         ),
-                        child: bistreColumn([
-                          BistreSpacing.steb(hPad, 20, hPad, 16).pad(
-                            buildQuickSetupBrandHeader(
-                              context,
-                              theme,
-                              l10n,
-                              compact: compact,
-                            ),
-                          ),
-                          if (_saving)
-                            FolioProgressBar(
-                              key: const Key('onboarding_verify_activity_rule'),
-                              progress: null,
-                              color: theme.reducedEffects
-                                  ? theme.borderControl
-                                  : theme.accentBrass,
-                              height: 2,
-                              borderless: true,
-                              reduceMotionOverride: reduce,
-                            ),
-                        ]),
                       ),
-                      BistreSpacing.steb(hPad, 18, hPad, 20).pad(
+                      if (_saving)
+                        FolioProgressBar(
+                          key: const Key('onboarding_verify_activity_rule'),
+                          progress: null,
+                          color: theme.reducedEffects
+                              ? theme.borderControl
+                              : theme.accentWax,
+                          height: 2,
+                          borderless: true,
+                          reduceMotionOverride: reduce,
+                        )
+                      else
+                        BistreSpacing.xy(hPad, 0).pad(const FolioDivider()),
+                      BistreSpacing.steb(
+                        hPad,
+                        compact ? 18 : 24,
+                        hPad,
+                        compact ? 22 : 30,
+                      ).pad(
                         bistreColumn([
                           buildQuickSetupProviderSelector(
                             theme,
@@ -529,7 +493,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                                     ),
                                   ),
                           ),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 24),
                           buildQuickSetupFooter(
                             theme,
                             l10n,
@@ -548,10 +512,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                 ),
               ),
             );
-            return constraints.maxWidth > 540
+            return constraints.maxWidth > 500
                 ? Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 540),
+                      constraints: const BoxConstraints(maxWidth: 480),
                       child: card,
                     ),
                   )

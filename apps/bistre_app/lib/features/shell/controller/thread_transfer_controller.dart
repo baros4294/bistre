@@ -1,18 +1,77 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/services.dart';
 
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/file_transfer_host.dart';
+import '../../../platform/desktop_host_helpers.dart' show invokeChannelBool;
 import '../../../platform/host_bridge.dart';
 import '../../../platform/pasted_file_staging.dart';
+import '../../../platform/target_platform.dart';
 import '../../chat/audio/audio_playback_session.dart';
 import 'folio_controller.dart';
 import 'kv_persistence_helper.dart';
 import 'stores/thread_workspace_helpers.dart';
+
+/// Outcome of a cross-platform save-file flow ([BistreFileTransferHost.saveFileWith]).
+enum SaveFileResult { cancelled, saved, writeFailed, commitFailed }
+
+/// Coordinates local file exports across Windows, Linux, and Android SAF.
+class BistreFileTransferHost {
+  static const MethodChannel _channel = MethodChannel('bistre/desktop_host');
+
+  @visibleForTesting
+  static bool? requireSafCommitOverride;
+
+  static bool get _requiresSafCommit =>
+      !kExcludeAndroidHost && (requireSafCommitOverride ?? kTargetIsAndroid);
+
+  static Future<bool> commitSavedFile(String path) async =>
+      !_requiresSafCommit ||
+      await invokeChannelBool(_channel, 'commitSavedFile', <String, Object?>{
+        'path': path,
+      });
+
+  static Future<void> discardSavedFile(String path) async {
+    if (_requiresSafCommit) {
+      await invokeChannelBool(_channel, 'discardSavedFile', <String, Object?>{
+        'path': path,
+      });
+    }
+  }
+
+  static Future<SaveFileResult> saveFileWith({
+    required String title,
+    required String defaultName,
+    required String filterLabel,
+    required String filterSpec,
+    required Future<bool> Function(String destPath) writeToPath,
+  }) async {
+    final chosen = await BistreHostBridge.saveLocalFile(
+      title: title,
+      defaultName: defaultName,
+      filterLabel: filterLabel,
+      filterSpec: filterSpec,
+    );
+    if (chosen == null || chosen.isEmpty) return SaveFileResult.cancelled;
+    var wrote = false;
+    try {
+      wrote = await writeToPath(chosen);
+    } on Object catch (e) {
+      debugPrint('[bistre] non-fatal save_file_write: $e');
+    }
+    if (!wrote) {
+      await discardSavedFile(chosen);
+      return SaveFileResult.writeFailed;
+    }
+    return await commitSavedFile(chosen)
+        ? SaveFileResult.saved
+        : SaveFileResult.commitFailed;
+  }
+}
 
 /// Manages thread export, import, backup, file transfer, attachment/media
 /// viewer actions, and turn details inspection.

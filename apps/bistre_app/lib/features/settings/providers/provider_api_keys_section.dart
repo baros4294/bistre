@@ -157,7 +157,10 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     await onFlushUnsavedConfig();
     final isFirstKey = storedKeys.isEmpty;
     final ok = isFirstKey
-        ? await controller.saveProviderApiKey(provider.id, apiKeyCtrl.text)
+        ? await controller.providerCatalogController.saveProviderApiKey(
+            provider.id,
+            apiKeyCtrl.text,
+          )
         : await controller.providerCatalogController.addProviderApiKey(
             provider.id,
             apiKeyCtrl.text,
@@ -167,7 +170,10 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     await onReloadStoredKeys();
     if (!isFirstKey && autoFetchModels) {
       unawaited(
-        controller.fetchModelsForProvider(provider.id, showErrorToast: true),
+        controller.providerCatalogController.fetchModelsForProvider(
+          provider.id,
+          showErrorToast: true,
+        ),
       );
     }
   }
@@ -280,18 +286,18 @@ class ProviderVaultRecoveryStrip extends StatelessWidget {
   final FolioController controller;
 
   static bool isVaultUnavailable(FolioController ctrl) =>
-      (ctrl.health?.vaultState ?? 'unlocked') != 'unlocked' ||
-      ctrl.settingsDiagnostic?.key == 'diag.crypto.vault_unavailable';
+      (ctrl.session.health?.vaultState ?? 'unlocked') != 'unlocked' ||
+      ctrl.session.settingsDiagnostic?.key == 'diag.crypto.vault_unavailable';
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final detail = controller.health?.vaultDetail?.trim();
+    final detail = controller.session.health?.vaultDetail?.trim();
     return BistreSettingAnchor(
       anchorKey: 'providers.enabled',
       borderRadius: BistreRadius.surface,
-      child: FolioSurface.callout(
+      child: FolioSurface(
         key: const Key('providers_vault_recovery_strip'),
         borderColor: theme.statusErr.withValues(alpha: 0.45),
         padding: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s12),
@@ -322,7 +328,8 @@ class ProviderVaultRecoveryStrip extends StatelessWidget {
             confirmLabel: l10n.t(L10nKey.settingsVaultResetConfirm),
             icon: BistreUiIcon.refresh,
             dangerHint: true,
-            onConfirmed: () => unawaited(controller.resetVault()),
+            onConfirmed: () =>
+                unawaited(controller.otaStorageController.resetVault()),
           ),
         ),
       ),

@@ -341,15 +341,6 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     bool isLiveToolCard = false,
   }) {
     final hasLiveStatus = widget.isStreaming && widget.liveStatusWidget != null;
-    Widget metaText(String text, {Color? color, int flex = 1}) => Flexible(
-      flex: flex,
-      child: InkText.caption(
-        text,
-        color: color,
-        singleLine: true,
-        tabularFigures: true,
-      ),
-    );
     final approvalAccent = switch (pendingRisk) {
       ToolApprovalRiskLevel.destructive => _t.statusErr,
       ToolApprovalRiskLevel.workspaceWrite => _t.statusWarn,
@@ -371,10 +362,83 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ? BistreUiIcon.info.glyph(12, _t.statusErr)
         : hasTools
         ? BistreUiIcon.check.glyph(12, _t.statusOk)
-        : BistreUiIcon.think.glyph(12, _t.accentBrass);
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              color: _t.reducedEffects
+                  ? _t.bgSurface
+                  : _t.accentBrass.withValues(alpha: _t.isDark ? 0.24 : 0.18),
+              shape: BoxShape.circle,
+            ),
+            child: SizedBox.square(
+              dimension: 12,
+              child: bistreDot(_t.accentBrass, 5).centered,
+            ),
+          );
     final labelColor = hasFailedTool
         ? _t.statusErr
         : (isLiveToolCard ? _t.inkPrimary : _t.inkSecondary);
+    final isWarmPill = pendingRisk == null && !isLiveToolCard && !hasTools;
+    final pillFill = _t.reducedEffects
+        ? _t.bgSurface
+        : (_t.isDark
+              ? _t.recessedSurfaceOn(_t.bgCanvas, darkDepth: 0.34)
+              : BistreHsv.blendOver(
+                  _t.bgSurface.withValues(alpha: 0.62),
+                  _t.bgCanvas,
+                ));
+    final pillBorder = _t.reducedEffects ? _t.borderControl : _t.borderHairline;
+    final pillContent = bistreRow(
+      [
+        pendingRisk != null ? BistreSpacing.only(e: 2).pad(glyph) : glyph,
+        if (pendingRisk != null)
+          Flexible(
+            child: InkText.label(label, color: _t.inkPrimary, singleLine: true),
+          )
+        else
+          Flexible(
+            child: InkText.caption(
+              label,
+              color: isWarmPill ? _t.inkPrimary : labelColor,
+              fontWeight: isWarmPill ? FontWeight.w500 : FontWeight.w400,
+              singleLine: true,
+              tabularFigures: true,
+            ),
+          ),
+        if (hasLiveStatus)
+          BistreSpacing.only(s: 2).pad(widget.liveStatusWidget!).flexible
+        else if (durationLabel.isNotEmpty)
+          Flexible(
+            child: BistreSpacing.only(s: 2).pad(
+              InkText.caption(
+                durationLabel,
+                singleLine: true,
+                tabularFigures: true,
+                textDirection: TextDirection.ltr,
+              ),
+            ),
+          ),
+        if (pendingRisk == null)
+          VSyncDisclosureChevron(
+            open: open,
+            vertical: true,
+            size: 11,
+            color: open ? _t.inkSecondary : _t.inkMuted,
+            reduceMotionOverride: widget.reduceMotionOverride,
+          ),
+        if (!isWarmPill) const Spacer(),
+        if (widget.hasSignature)
+          bistreRow([
+            BistreUiIcon.shield.glyph(11, _t.inkMuted),
+            InkText.caption(
+              _l.t(L10nKey.chatPeekSignatureVerified),
+              singleLine: true,
+              tabularFigures: true,
+            ),
+          ], spacing: 3),
+      ],
+      spacing: 6,
+      max: !isWarmPill,
+    );
     final row = ActivityRowTap(
       semanticsLabel: label,
       expanded: open,
@@ -382,61 +446,19 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       child: PressFeedback(
         pressScale: kRowPressScale,
         hoverScale: 1,
-        child: BistreSpacing.symV(isLiveToolCard ? 2 : 3).pad(
-          bistreRow(
-            [
-              bistreRow([
-                pendingRisk != null
-                    ? BistreSpacing.only(e: 2).pad(glyph)
-                    : glyph,
-                pendingRisk != null
-                    ? Flexible(
-                        flex: 2,
-                        child: InkText.label(
-                          label,
-                          color: _t.inkPrimary,
-                          singleLine: true,
-                        ),
-                      )
-                    : metaText(label, color: labelColor, flex: 2),
-                if (hasLiveStatus)
-                  BistreSpacing.only(s: 2)
-                      .pad(widget.liveStatusWidget!)
-                      .flexible
-                else if (durationLabel.isNotEmpty)
-                  Flexible(
-                    child: BistreSpacing.only(s: 2).pad(
-                      InkText.caption(
-                        durationLabel,
-                        singleLine: true,
-                        tabularFigures: true,
-                        textDirection: TextDirection.ltr,
-                      ),
-                    ),
+        child: isWarmPill
+            ? Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: pillFill,
+                    borderRadius: BistreRadius.control,
+                    border: Border.all(color: pillBorder),
                   ),
-              ], spacing: 6).exp,
-              if (widget.hasSignature)
-                bistreRow([
-                  BistreUiIcon.shield.glyph(11, _t.inkMuted),
-                  InkText.caption(
-                    _l.t(L10nKey.chatPeekSignatureVerified),
-                    singleLine: true,
-                    tabularFigures: true,
-                  ),
-                ], spacing: 3),
-              if (pendingRisk == null)
-                VSyncDisclosureChevron(
-                  open: open,
-                  vertical: true,
-                  size: 11,
-                  color: open ? _t.inkSecondary : _t.inkMuted,
-                  reduceMotionOverride: widget.reduceMotionOverride,
+                  child: BistreSpacing.xy(10, 4).pad(pillContent),
                 ),
-            ],
-            spacing: 6,
-            max: true,
-          ),
-        ),
+              )
+            : BistreSpacing.symV(isLiveToolCard ? 2 : 3).pad(pillContent),
       ),
     );
     if (pendingRisk == null || hasLiveStatus) return row;

@@ -93,7 +93,12 @@ void main() {
         ..holdAfterFirstChunk = holdGate
         ..firstChunkSent = firstChunkSent;
 
-      expect(await ctrl1.submitPassage('Run in daemon background'), isTrue);
+      expect(
+        await ctrl1.composerDraftController.submitPassage(
+          'Run in daemon background',
+        ),
+        isTrue,
+      );
       await firstChunkSent.future.timeout(const Duration(seconds: 8));
 
       // Close UI client and disconnect IPC without stopping bistre-daemon.
@@ -148,7 +153,12 @@ void main() {
         ..holdAfterFirstChunk = holdGate
         ..firstChunkSent = firstChunkSent;
 
-      expect(await ctrl1.submitPassage('Hold open across reopen'), isTrue);
+      expect(
+        await ctrl1.composerDraftController.submitPassage(
+          'Hold open across reopen',
+        ),
+        isTrue,
+      );
       await firstChunkSent.future.timeout(const Duration(seconds: 8));
 
       // Disconnect client 1 while daemon run is still active.
@@ -183,7 +193,10 @@ void main() {
         ..holdAfterFirstChunk = null
         ..firstChunkSent = null
         ..nextChunks = const <String>['Recovered after reattached cancel.'];
-      expect(await ctrl2.submitPassage('Follow up turn'), isTrue);
+      expect(
+        await ctrl2.composerDraftController.submitPassage('Follow up turn'),
+        isTrue,
+      );
       expect(
         await _waitForAssistantAndIdle(
           gateway,
@@ -242,7 +255,12 @@ void main() {
       server.nextChunks = const <String>[
         'Turn succeeded after daemon restart.',
       ];
-      expect(await ctrl2.submitPassage('Verify live daemon restart'), isTrue);
+      expect(
+        await ctrl2.composerDraftController.submitPassage(
+          'Verify live daemon restart',
+        ),
+        isTrue,
+      );
       expect(
         await _waitForAssistantAndIdle(
           gateway,

@@ -9,6 +9,7 @@ import '../../../design/motion/sliding_rubric_rail.dart'
     show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -141,31 +142,32 @@ mixin CopiedFeedbackMixin<T extends StatefulWidget> on State<T> {
   }
 }
 
-/// Unified folio sheet shared by code, table, Mermaid, and Math artifacts.
+/// Engraved recessed specimen well shared by code, Mermaid, and Math artifacts
+/// (push-pull contrast against the lifted Inquiry Card and Drafting Deck).
 Widget buildMarkdownCardFrame(
   BistreThemeData theme, {
   required List<Widget> children,
   Color? surfaceColor,
   Color? borderColor,
 }) {
-  final bg = surfaceColor ?? (theme.isDark ? theme.bgCanvas : theme.bgElevated);
+  final bg = surfaceColor ?? theme.codeCardSurface;
   final stroke =
       borderColor ??
       (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
-  return ClipRRect(
-    borderRadius: BistreRadius.surface,
-    child: DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        borderRadius: BistreRadius.surface,
-        border: Border.all(color: stroke),
-      ),
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BistreRadius.card,
+      border: Border.all(color: stroke),
+    ),
+    child: ClipRRect(
+      borderRadius: BistreRadius.concentric(BistreRadius.r10, 1.0),
       child: ColoredBox(color: bg, child: bistreColumn(children, max: true)),
     ),
   );
 }
 
-/// Calm blended tonal header strip shared across reading-stream artifact folio sheets.
+/// Unified hairline specimen header strip shared across code, table, Mermaid, and Math plates.
 Widget buildArtifactHeaderStrip(
   BistreThemeData theme, {
   required Color sheetSurface,
@@ -174,22 +176,34 @@ Widget buildArtifactHeaderStrip(
   required List<Widget> actions,
   bool fullRadius = false,
 }) {
-  final headerSurface = resolveArtifactHeaderSurface(theme, sheetSurface);
+  final rule = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  final stripBg = theme.reducedEffects
+      ? theme.bgSurface
+      : folioRecessedFill(theme, host: sheetSurface);
   return SelectionContainer.disabled(
     child: Builder(
-      builder: (context) => bistrePanel(
-        headerSurface,
-        radius: fullRadius
-            ? BistreRadius.surface
-            : BorderRadius.vertical(top: BistreRadius.surface.topLeft),
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 8, 6),
-        child: bistreRow([
-          BistreIcon.accent(icon, size: 13),
-          const SizedBox(width: 7),
-          label.exp,
-          if (actions.isNotEmpty)
-            bistreRow(actions, spacing: isTouchErgonomicsFor(context) ? 10 : 2),
-        ], max: true),
+      builder: (context) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: stripBg,
+          borderRadius: fullRadius
+              ? BistreRadius.card
+              : BorderRadius.vertical(top: BistreRadius.card.topLeft),
+          border: fullRadius ? null : Border(bottom: BorderSide(color: rule)),
+        ),
+        child: const EdgeInsetsDirectional.fromSTEB(14, 6, 8, 6).pad(
+          bistreRow([
+            BistreIcon.accent(icon, size: 13),
+            const SizedBox(width: 7),
+            label.exp,
+            if (actions.isNotEmpty)
+              bistreRow(
+                actions,
+                spacing: isTouchErgonomicsFor(context) ? 4 : 2,
+              ),
+          ], max: true),
+        ),
       ),
     ),
   );

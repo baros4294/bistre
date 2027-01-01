@@ -78,7 +78,9 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
   }
 
   Future<void> _persistEndpoint(String nextEndpoint) async {
-    await widget.controller.setWebSearchEndpoint(nextEndpoint);
+    await widget.controller.assistantCatalogController.setWebSearchEndpoint(
+      nextEndpoint,
+    );
     if (mounted) _lastSyncedEndpoint = widget.controller.webSearchEndpoint;
   }
 
@@ -109,13 +111,15 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
     if (next == 'off' || next == 'auto') {
       if (!isImeComposing(_urlCtrl.value)) _urlCtrl.clear();
       unawaited(
-        widget.controller.setWebSearchEndpoint(next == 'off' ? '' : 'auto'),
+        widget.controller.assistantCatalogController.setWebSearchEndpoint(
+          next == 'off' ? '' : 'auto',
+        ),
       );
     } else {
       final clean = _urlCtrl.text.trim();
       if (clean.isNotEmpty && isValidSettingsHttpUrl(clean)) {
         unawaited(
-          widget.controller.setWebSearchEndpoint(
+          widget.controller.assistantCatalogController.setWebSearchEndpoint(
             next == 'searxng' ? 'searxng:$clean' : clean,
           ),
         );

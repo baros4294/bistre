@@ -273,7 +273,7 @@ void main() {
 
     gw.calls.clear();
     expect(ctrl.settingsOpen, isFalse);
-    expect(ctrl.workbenchOpen, isFalse);
+    expect(ctrl.settingsController.workbenchOpen, isFalse);
 
     await ctrl.threadActivationController.refreshAfterRun(chat.id);
     expect(gw.callsTo('getHealth'), isEmpty);
@@ -286,14 +286,14 @@ void main() {
     expect(ctrl.session.recentRunsStale, isTrue);
 
     // Opening Settings fetches stale health and storageStats.
-    ctrl.openSettings(SettingsTab.data);
+    ctrl.settingsController.openSettings(SettingsTab.data);
     await Future<void>.delayed(Duration.zero);
     expect(gw.callsTo('getHealth'), hasLength(1));
     expect(gw.callsTo('getStorageStats'), hasLength(1));
     expect(ctrl.session.settingsMetricsStale, isFalse);
 
     // Opening the Runs Dock fetches stale recent runs.
-    ctrl.openStudioPane();
+    ctrl.settingsController.openStudioPane();
     await Future<void>.delayed(Duration.zero);
     expect(
       gw

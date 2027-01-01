@@ -98,10 +98,8 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
             : baseLabel;
         final restFill = theme.reducedEffects
             ? theme.bgSurface
-            : theme.bgSurface.withValues(alpha: theme.isDark ? 0.65 : 0.72);
-        final outline = theme.reducedEffects
-            ? theme.borderControl
-            : theme.borderHairline;
+            : const Color(0x00000000);
+        final outline = theme.reducedEffects ? theme.borderControl : null;
         const dim = 32.0;
         return AdaptiveTapTarget(
           compact: true,
@@ -129,14 +127,15 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
                         open: isOpen,
                         hovered: hovered,
                         reducedMotion: reducedMotion,
-                        accent: theme.accentBrass,
+                        accent: theme.accentWax,
+                        bordered: theme.reducedEffects || isOpen,
                         restFill: restFill,
                         restBorder: outline,
                         hoverBorder: theme.borderControl,
                         child: BistreUiIcon.plus
                             .glyph(
-                              15,
-                              isOpen ? theme.accentBrass : theme.inkSecondary,
+                              16,
+                              isOpen ? theme.accentWax : theme.inkSecondary,
                             )
                             .centered,
                       ),

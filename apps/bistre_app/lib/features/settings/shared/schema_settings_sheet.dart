@@ -84,8 +84,15 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
   }
 
   void _ensureProjection() {
-    if (widget.controller.settingsProjection.sections.isEmpty) {
-      unawaited(widget.controller.refreshSettingsProjection());
+    if (widget
+        .controller
+        .settingsController
+        .settingsProjection
+        .sections
+        .isEmpty) {
+      unawaited(
+        widget.controller.settingsController.refreshSettingsProjection(),
+      );
     }
   }
 
@@ -340,7 +347,7 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
     return ListenableBuilder(
       listenable: widget.controller.prefs,
       builder: (context, _) {
-        final proj = widget.controller.settingsProjection;
+        final proj = widget.controller.settingsController.settingsProjection;
         final sections = widget.sectionIds != null
             ? [for (final id in widget.sectionIds!) ?proj.sectionById(id)]
             : proj.sections;

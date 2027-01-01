@@ -415,7 +415,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
           identityAndPrompt: _buildIdentityAndPrompt(theme, l10n),
           modelAndCapabilities: _buildModelAndCapabilities(),
           saveFailed: _saveFailed,
-          lastDiagnosticKey: widget.controller.lastDiagnosticKey,
+          lastDiagnosticKey: widget.controller.session.lastDiagnosticKey,
           reduceMotionOverride: widget.controller.reduceMotionOverride,
           onDismissError: () => setState(() => _saveFailed = false),
         ),

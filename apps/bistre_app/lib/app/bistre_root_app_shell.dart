@@ -11,8 +11,55 @@ import '../l10n/bistre_localizations.dart';
 import '../platform/host_bridge.dart';
 import '../platform/host_memory.dart';
 import '../platform/target_platform.dart';
-import 'app_appearance.dart';
 import 'listenable_selector.dart';
+
+/// Everything the root `WidgetsApp` and theme depend on. The root listens only to this value
+/// (plus locale), so ordinary controller notifications never rebuild the whole app.
+@immutable
+class AppAppearance {
+  const AppAppearance({
+    required this.isDark,
+    this.themeId = '',
+    required this.accentPreset,
+    required this.customAccentHex,
+    required this.typography,
+    required this.reducedEffects,
+    this.reduceMotion = false,
+    this.syntaxThemeId = '',
+    this.customTheme = BistreCustomThemeOverrides.empty,
+  });
+
+  final bool isDark, reducedEffects, reduceMotion;
+  final String themeId, accentPreset, customAccentHex, syntaxThemeId;
+  final BistreTypographyConfig typography;
+  final BistreCustomThemeOverrides customTheme;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AppAppearance &&
+      other.isDark == isDark &&
+      other.themeId == themeId &&
+      other.accentPreset == accentPreset &&
+      other.customAccentHex == customAccentHex &&
+      other.typography == typography &&
+      other.reducedEffects == reducedEffects &&
+      other.reduceMotion == reduceMotion &&
+      other.syntaxThemeId == syntaxThemeId &&
+      other.customTheme == customTheme;
+
+  @override
+  int get hashCode => Object.hash(
+    isDark,
+    themeId,
+    accentPreset,
+    customAccentHex,
+    typography,
+    reducedEffects,
+    reduceMotion,
+    syntaxThemeId,
+    customTheme,
+  );
+}
 
 /// Paints the minimal Frame 1 canvas matching the active warm dark or sepia theme
 /// without allocating controllers or mounting `WidgetsApp`.
@@ -85,7 +132,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
       _bootReady = true;
       return;
     }
-    _bootReady = ctrl.bootState != BootState.loading;
+    _bootReady = ctrl.session.bootState != BootState.loading;
     if (!_bootReady && !_listeningBoot) {
       ctrl.session.addListener(_onBootStateChanged);
       _listeningBoot = true;
@@ -99,7 +146,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   }
 
   void _onBootStateChanged() {
-    if (widget.folioController.bootState == BootState.loading) return;
+    if (widget.folioController.session.bootState == BootState.loading) return;
     _detachBootListener(widget.folioController);
     if (mounted && !_bootReady) setState(() => _bootReady = true);
   }
@@ -158,7 +205,9 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   void _syncSystemBrightness() {
     final brightness =
         WidgetsBinding.instance.platformDispatcher.platformBrightness;
-    widget.folioController.setSystemBrightness(brightness == Brightness.dark);
+    widget.folioController.settingsController.setSystemBrightness(
+      brightness == Brightness.dark,
+    );
   }
 
   @override
@@ -194,7 +243,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   void _syncWindowTitle() {
     if (!_isDesktop ||
         !_firstFrameDone ||
-        widget.folioController.bootState == BootState.loading) {
+        widget.folioController.session.bootState == BootState.loading) {
       return;
     }
     final title = (widget.windowTitle ?? widget.appTitle)();
@@ -205,7 +254,8 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   }
 
   void _scheduleChromeSync(BistreThemeData theme) {
-    if (_isDesktop && widget.folioController.bootState == BootState.loading) {
+    if (_isDesktop &&
+        widget.folioController.session.bootState == BootState.loading) {
       return;
     }
     if (!_firstFrameDone) {

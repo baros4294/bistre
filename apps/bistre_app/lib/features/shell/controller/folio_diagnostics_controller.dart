@@ -1,13 +1,11 @@
 import 'dart:async';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/theme/bistre_theme.dart';
 import '../../../platform/host_memory.dart';
 import 'folio_controller.dart';
-import 'folio_controller_base.dart';
 
-/// Manages diagnostics, crash reports, low-memory mode, code-wrap preferences,
-/// context-limit/model-info sync, agent runs refresh, and folder/context sync.
+/// Manages diagnostics, crash reports, low-memory mode, context-limit/model-info
+/// sync, agent runs refresh, and folder/context sync.
 class FolioDiagnosticsController {
   FolioDiagnosticsController(this._folio);
 
@@ -17,7 +15,6 @@ class FolioDiagnosticsController {
   SessionStore get _ses => _folio.session;
   ThreadStore get _ts => _folio.threadStore;
   CatalogStore get _cat => _folio.catalog;
-  UiPrefsStore get _prefs => _folio.prefs;
 
   void setPendingCrashReport(String? report) {
     final clean = report?.trim();
@@ -43,13 +40,6 @@ class FolioDiagnosticsController {
         : Duration.zero;
     _folio.notify(StoreMask.session | StoreMask.appearance);
   }
-
-  bool codeWrapFor(double width, {double textScale = 1.0}) =>
-      switch (_prefs.settings.codeWrapMode) {
-        'on' => true,
-        'off' => false,
-        _ => width / textScale.clamp(0.1, 10.0) < BistreBreakpoints.compactPane,
-      };
 
   Future<void> retryNow() async {
     final threadId = _ts.activeThread?.id;
@@ -153,71 +143,4 @@ class FolioDiagnosticsController {
     }
     return _gw.resolveContextMentions(threadId, mentions);
   }
-}
-
-/// Forwarding facade on [FolioController] delegating to [FolioDiagnosticsController].
-mixin FolioDiagnosticsFacade on FolioControllerBase {
-  FolioDiagnosticsController get diagnosticsController;
-
-  @override
-  bool isThreadStreaming(String threadId) =>
-      session.isThreadActiveOrPending(threadId, now());
-  @override
-  String get workspaceRootPath => threadStore.workspaceRootPath;
-  @override
-  String? get lastDiagnosticDetail =>
-      session.diagnosticFor(threadStore.activeThread?.id)?.detail;
-
-  String? get pendingCrashReport => session.pendingCrashReport;
-  bool get safeMode => session.safeMode;
-  EngineHealth? get health => session.health;
-  BootState get bootState => session.bootState;
-  DateTime? get backoffRetryAt => session.backoffRetryAt;
-  String? get lastDiagnosticKey => session.lastDiagnosticKey;
-  String? get lastDiagnosticReason => session.lastDiagnosticReason;
-  DateTime? get lastDiagnosticAt => session.lastDiagnosticAt;
-  ConnectivityPhase get connectivityPhase => session.connectivityPhase;
-  ThreadDiagnosticState? get settingsDiagnostic => session.settingsDiagnostic;
-  List<EngineAgentRun> get agentRuns => session.agentRuns;
-  List<EngineSteeringMessage> get pendingSteering =>
-      session.pendingSteeringFor(activeThread?.id);
-  EnginePowerGuardStatus get powerStatus => session.powerStatus;
-  List<EngineBackgroundTask> get backgroundTasks =>
-      session.chatState.backgroundTasks;
-  String get sideQuestion => session.chatState.sideQuestion;
-  String? get sideAnswer => session.chatState.sideAnswer;
-  List<EngineProject> get projects => catalog.projects;
-
-  bool get hasAnyActiveRun => activeRunCount > 0;
-
-  int get activeRunCount {
-    var count = 0;
-    for (final r in session.agentRuns) {
-      if (r.isActive) count++;
-    }
-    return count + session.pendingStartThreadIds(now()).length;
-  }
-
-  void setPendingCrashReport(String? report) =>
-      diagnosticsController.setPendingCrashReport(report);
-  void dismissCrashReport() => diagnosticsController.dismissCrashReport();
-  Future<void> copyCrashReport() => diagnosticsController.copyCrashReport();
-  void setLowMemoryMode(bool enabled) =>
-      diagnosticsController.setLowMemoryMode(enabled);
-  bool codeWrapFor(double width, {double textScale = 1.0}) =>
-      diagnosticsController.codeWrapFor(width, textScale: textScale);
-  Future<void> retryNow() => diagnosticsController.retryNow();
-  void clearDiagnostic() => diagnosticsController.clearDiagnostic();
-  void dismissToast({bool triggerExpire = false}) =>
-      diagnosticsController.dismissToast(triggerExpire: triggerExpire);
-  int? get activeContextLimitOrFetch =>
-      diagnosticsController.activeContextLimitOrFetch;
-  int? get activeContextLimit => diagnosticsController.activeContextLimit;
-  EngineModelCatalogInfo? get activeModelInfo =>
-      diagnosticsController.activeModelInfo;
-  Future<bool> refreshAgentRuns() => diagnosticsController.refreshAgentRuns();
-  void syncChatFolder() => diagnosticsController.syncChatFolder();
-  Future<EngineResolveContextResponse> resolveContextMentions(
-    List<EngineContextMentionRequest> mentions,
-  ) => diagnosticsController.resolveContextMentions(mentions);
 }

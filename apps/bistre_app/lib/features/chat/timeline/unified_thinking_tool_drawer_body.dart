@@ -445,13 +445,7 @@ Widget frameDrawerSurface(
     );
   }
   if (!hasTools) {
-    final fill = theme.reducedEffects
-        ? theme.bgSurface
-        : BistreHsv.blendOver(
-            theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.44),
-            theme.bgCanvas,
-          );
-    return card(fill, border, BistreSpacing.xy(12, 5).pad(bodyCol));
+    return BistreSpacing.symV(2).pad(bodyCol);
   }
   return bodyCol;
 }

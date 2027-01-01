@@ -46,6 +46,12 @@ class AppearanceFontPickerRow extends StatelessWidget {
           : L10nKey.settingsAppearanceProseFont,
     );
     final selectedFamily = isMono ? s.monoFontFamily : s.proseFontFamily;
+    final displayFamily = switch (selectedFamily) {
+      '' => isMono ? BistreTypography.fontMono : BistreTypography.fontProse,
+      BistreTypography.fontDisplay => 'Source Serif 4',
+      _ => selectedFamily,
+    };
+    final sc = controller.settingsController;
     return BistreSettingRow(
       anchorKey: isMono ? 'appearance.mono_font' : 'appearance.prose_font',
       label: label,
@@ -56,9 +62,7 @@ class AppearanceFontPickerRow extends StatelessWidget {
               ? 'appearance_mono_font_dropdown'
               : 'appearance_prose_font_dropdown',
         ),
-        label: selectedFamily.isNotEmpty
-            ? selectedFamily
-            : (isMono ? BistreTypography.fontMono : BistreTypography.fontProse),
+        label: displayFamily,
         semanticsLabel: label,
         expanded: open,
         compact: true,
@@ -82,19 +86,20 @@ class AppearanceFontPickerRow extends StatelessWidget {
                     .where((f) => f.isMonospaceHint)
                     .toList(growable: false)
               : controller.systemFonts,
+          isMono: isMono,
           filterCtrl: filterCtrl,
           filterFocus: filterFocus,
           filter: filter,
           selectedFamily: selectedFamily,
           onFilterChanged: onFilterChanged,
-          onReset: () => unawaited(
-            (isMono ? controller.resetMonoFont : controller.resetProseFont)(),
-          ),
+          onReset: () =>
+              unawaited((isMono ? sc.resetMonoFont : sc.resetProseFont)()),
+          onPickBundled: isMono
+              ? null
+              : (family) => unawaited(sc.applyBundledProseFont(family)),
           onBrowse: onBrowse,
           onPickFont: (f) => unawaited(
-            (isMono
-                ? controller.applyLocalMonoFont
-                : controller.applyLocalProseFont)(
+            (isMono ? sc.applyLocalMonoFont : sc.applyLocalProseFont)(
               familyLabel: f.familyName,
               filePath: f.filePath,
             ),

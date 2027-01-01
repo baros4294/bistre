@@ -13,11 +13,11 @@ void main() {
     final h = await ShellHarness.pump(tester);
     addTearDown(h.dispose);
 
-    h.controller.openGlobalSearch();
+    h.controller.settingsController.openGlobalSearch();
     await tester.pumpAndSettle();
     expect(h.controller.prefs.globalSearchOpen, isTrue);
 
-    h.controller.openSettings();
+    h.controller.settingsController.openSettings();
     await tester.pumpAndSettle();
     expect(h.controller.settingsOpen, isTrue);
     expect(h.controller.prefs.globalSearchOpen, isFalse);
@@ -33,11 +33,11 @@ void main() {
     final h = await ShellHarness.pump(tester);
     addTearDown(h.dispose);
 
-    h.controller.togglePinnedPanel();
+    h.controller.settingsController.togglePinnedPanel();
     await tester.pumpAndSettle();
     expect(h.controller.pinnedPanelOpen, isTrue);
 
-    h.controller.openSettings();
+    h.controller.settingsController.openSettings();
     await tester.pumpAndSettle();
     expect(h.controller.settingsOpen, isTrue);
     expect(h.controller.pinnedPanelOpen, isFalse);
@@ -53,14 +53,14 @@ void main() {
     final h = await ShellHarness.pump(tester);
     addTearDown(h.dispose);
 
-    h.controller.openRewindMenu();
+    h.controller.settingsController.openRewindMenu();
     await tester.pumpAndSettle();
-    expect(h.controller.rewindMenuOpen, isTrue);
+    expect(h.controller.settingsController.rewindMenuOpen, isTrue);
 
-    h.controller.openSettings();
+    h.controller.settingsController.openSettings();
     await tester.pumpAndSettle();
     expect(h.controller.settingsOpen, isTrue);
-    expect(h.controller.rewindMenuOpen, isFalse);
+    expect(h.controller.settingsController.rewindMenuOpen, isFalse);
 
     await tester.tap(find.text(h.l10n.t(L10nKey.settingsBackToChat)));
     await tester.pumpAndSettle();

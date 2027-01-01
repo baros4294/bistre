@@ -117,53 +117,34 @@ DiffLinePalette resolveDiffLinePalette(
     );
   }
 
+  DiffLinePalette deltaPalette(Color tone) {
+    final bg = theme.reducedEffects
+        ? baseSurface
+        : BistreHsv.blendOver(
+            tone.withValues(alpha: theme.isDark ? 0.15 : 0.10),
+            baseSurface,
+          );
+    final gutterBg = theme.reducedEffects
+        ? theme.bgSurface
+        : BistreHsv.blendOver(
+            tone.withValues(alpha: theme.isDark ? 0.22 : 0.16),
+            baseSurface,
+          );
+    final solved = solveFg(bg, tone);
+    return DiffLinePalette(
+      bg: bg,
+      gutterBg: gutterBg,
+      signColor: solved,
+      codeColor: solveFg(bg, theme.inkPrimary),
+      dividerColor: divider,
+      stripe: solved,
+      stripeWidth: 1.5,
+    );
+  }
+
   return switch (kind) {
-    DiffLineKind.added => () {
-      final bg = theme.reducedEffects
-          ? baseSurface
-          : BistreHsv.blendOver(
-              theme.statusOk.withValues(alpha: theme.isDark ? 0.15 : 0.10),
-              baseSurface,
-            );
-      final gutterBg = theme.reducedEffects
-          ? theme.bgSurface
-          : BistreHsv.blendOver(
-              theme.statusOk.withValues(alpha: theme.isDark ? 0.22 : 0.16),
-              baseSurface,
-            );
-      return DiffLinePalette(
-        bg: bg,
-        gutterBg: gutterBg,
-        signColor: solveFg(bg, theme.statusOk),
-        codeColor: solveFg(bg, theme.inkPrimary),
-        dividerColor: divider,
-        stripe: solveFg(bg, theme.statusOk),
-        stripeWidth: 1.5,
-      );
-    }(),
-    DiffLineKind.removed => () {
-      final bg = theme.reducedEffects
-          ? baseSurface
-          : BistreHsv.blendOver(
-              theme.statusErr.withValues(alpha: theme.isDark ? 0.15 : 0.10),
-              baseSurface,
-            );
-      final gutterBg = theme.reducedEffects
-          ? theme.bgSurface
-          : BistreHsv.blendOver(
-              theme.statusErr.withValues(alpha: theme.isDark ? 0.22 : 0.16),
-              baseSurface,
-            );
-      return DiffLinePalette(
-        bg: bg,
-        gutterBg: gutterBg,
-        signColor: solveFg(bg, theme.statusErr),
-        codeColor: solveFg(bg, theme.inkPrimary),
-        dividerColor: divider,
-        stripe: solveFg(bg, theme.statusErr),
-        stripeWidth: 1.5,
-      );
-    }(),
+    DiffLineKind.added => deltaPalette(theme.statusOk),
+    DiffLineKind.removed => deltaPalette(theme.statusErr),
     DiffLineKind.hunk => () {
       final accent = focusedHunk ? theme.accentWax : theme.accentBrass;
       final bg = theme.reducedEffects
@@ -249,41 +230,48 @@ DiffBlocksPlan buildUnifiedDiffBlocks(
         numbered.add(DiffUnifiedLineBlock(line: l, lineNumber: null));
     }
   }
-  return _foldUnifiedRuns(numbered, enableContextFolds: enableContextFolds);
+  return _foldContextRuns<DiffUnifiedLineBlock>(
+    numbered,
+    enableContextFolds: enableContextFolds,
+    isContext: (b) => b.line.kind == DiffLineKind.context,
+    hasHunk: (b) => b.hunkIndex != null,
+    buildFold: (seq, slice) =>
+        DiffContextFoldBlock(id: 'u-fold-$seq', unifiedLines: slice),
+  );
 }
 
-DiffBlocksPlan _foldUnifiedRuns(
-  List<DiffUnifiedLineBlock> items, {
+DiffBlocksPlan _foldContextRuns<T extends DiffDisplayBlock>(
+  List<T> items, {
   required bool enableContextFolds,
+  required bool Function(T item) isContext,
+  required bool Function(T item) hasHunk,
+  required DiffContextFoldBlock Function(int seq, List<T> slice) buildFold,
 }) {
   final blocks = <DiffDisplayBlock>[];
   final hunkIndices = <int>[];
   var i = 0, foldSeq = 0;
   while (i < items.length) {
     final item = items[i];
-    if (enableContextFolds && item.line.kind == DiffLineKind.context) {
+    if (enableContextFolds && isContext(item)) {
       var j = i;
-      while (j < items.length && items[j].line.kind == DiffLineKind.context) {
+      while (j < items.length && isContext(items[j])) {
         j++;
       }
-      final runLen = j - i;
-      if (runLen >= _kFoldMinContextRun) {
-        blocks.addAll(items.sublist(i, i + _kFoldContextEdge));
-        blocks.add(
-          DiffContextFoldBlock(
-            id: 'u-fold-${foldSeq++}',
-            unifiedLines: items.sublist(
-              i + _kFoldContextEdge,
-              j - _kFoldContextEdge,
+      if (j - i >= _kFoldMinContextRun) {
+        blocks
+          ..addAll(items.sublist(i, i + _kFoldContextEdge))
+          ..add(
+            buildFold(
+              foldSeq++,
+              items.sublist(i + _kFoldContextEdge, j - _kFoldContextEdge),
             ),
-          ),
-        );
-        blocks.addAll(items.sublist(j - _kFoldContextEdge, j));
+          )
+          ..addAll(items.sublist(j - _kFoldContextEdge, j));
         i = j;
         continue;
       }
     }
-    if (item.hunkIndex != null) hunkIndices.add(blocks.length);
+    if (hasHunk(item)) hunkIndices.add(blocks.length);
     blocks.add(item);
     i++;
   }
@@ -322,50 +310,17 @@ DiffBlocksPlan buildSplitDiffBlocks(
     final n = r.right != null ? newLine++ : null;
     numbered.add(DiffSplitRowBlock(row: r, oldLine: o, newLine: n));
   }
-  return _foldSplitRuns(numbered, enableContextFolds: enableContextFolds);
-}
-
-bool _isSplitContextRow(DiffSplitRowBlock b) =>
-    !b.row.isHeader &&
-    b.row.leftKind == DiffLineKind.context &&
-    b.row.rightKind == DiffLineKind.context;
-
-DiffBlocksPlan _foldSplitRuns(
-  List<DiffSplitRowBlock> items, {
-  required bool enableContextFolds,
-}) {
-  final blocks = <DiffDisplayBlock>[];
-  final hunkIndices = <int>[];
-  var i = 0, foldSeq = 0;
-  while (i < items.length) {
-    final item = items[i];
-    if (enableContextFolds && _isSplitContextRow(item)) {
-      var j = i;
-      while (j < items.length && _isSplitContextRow(items[j])) {
-        j++;
-      }
-      final runLen = j - i;
-      if (runLen >= _kFoldMinContextRun) {
-        blocks.addAll(items.sublist(i, i + _kFoldContextEdge));
-        blocks.add(
-          DiffContextFoldBlock(
-            id: 's-fold-${foldSeq++}',
-            splitRows: items.sublist(
-              i + _kFoldContextEdge,
-              j - _kFoldContextEdge,
-            ),
-          ),
-        );
-        blocks.addAll(items.sublist(j - _kFoldContextEdge, j));
-        i = j;
-        continue;
-      }
-    }
-    if (item.hunkIndex != null) hunkIndices.add(blocks.length);
-    blocks.add(item);
-    i++;
-  }
-  return DiffBlocksPlan(blocks: blocks, hunkBlockIndices: hunkIndices);
+  return _foldContextRuns<DiffSplitRowBlock>(
+    numbered,
+    enableContextFolds: enableContextFolds,
+    isContext: (b) =>
+        !b.row.isHeader &&
+        b.row.leftKind == DiffLineKind.context &&
+        b.row.rightKind == DiffLineKind.context,
+    hasHunk: (b) => b.hunkIndex != null,
+    buildFold: (seq, slice) =>
+        DiffContextFoldBlock(id: 's-fold-$seq', splitRows: slice),
+  );
 }
 
 /// Interactive hairline context-fold bar with critically damped [DisclosureReveal].

@@ -103,7 +103,9 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
       );
       if (!ok) return;
     }
-    await ctrl.checkForUpdates(feedUrlOverride: url.isNotEmpty ? url : null);
+    await ctrl.otaStorageController.checkForUpdates(
+      feedUrlOverride: url.isNotEmpty ? url : null,
+    );
   }
 
   Widget _compactBtn(
@@ -130,7 +132,8 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
     final sample =
         progress ??
         UpdateDownloadProgress(
-          version: check?.latestVersion ?? ctrl.health?.coreVersion ?? '',
+          version:
+              check?.latestVersion ?? ctrl.session.health?.coreVersion ?? '',
           downloadedBytes: 0,
           totalBytes: check?.downloadSizeBytes ?? 0,
           phase: 'downloading',
@@ -157,7 +160,7 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
     final tr = l10n.t, ctrl = widget.controller;
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(vertical: 12),
-      child: FolioSurface.hairline(
+      child: FolioSurface(
         padding: BistreSpacing.xy(BistreSpacing.s16, 14),
         child: bistreColumn([
           bistreWrap(
@@ -262,7 +265,7 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final tr = l10n.t, ctrl = widget.controller, check = ctrl.updateCheck;
-    final installedVersion = ctrl.health?.coreVersion;
+    final installedVersion = ctrl.session.health?.coreVersion;
     final isUpToDate = check != null && !check.updateAvailable;
     final checkIsPrimary =
         check?.updateAvailable != true && ctrl.pendingUpdateVersion == null;

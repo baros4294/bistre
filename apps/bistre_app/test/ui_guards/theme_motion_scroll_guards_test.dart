@@ -138,12 +138,15 @@ void main() {
         tester,
         Builder(
           builder: (context) {
-            openEnabled = BistreMotion.openDuration(context);
+            openEnabled = BistreMotion.duration(context, BistreMotion.open);
             return MediaQuery(
               data: const MediaQueryData(disableAnimations: true),
               child: Builder(
                 builder: (reducedContext) {
-                  openReduced = BistreMotion.openDuration(reducedContext);
+                  openReduced = BistreMotion.duration(
+                    reducedContext,
+                    BistreMotion.open,
+                  );
                   return const SizedBox.shrink();
                 },
               ),

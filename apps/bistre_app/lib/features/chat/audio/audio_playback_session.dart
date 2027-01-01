@@ -17,13 +17,8 @@ class AudioTrackDescriptor {
     this.transcript = '',
   });
 
-  /// Stable attachment key shared across feed cards and the lightbox viewer
-  /// (`blobRelPath` / `ComposerAttachment.id`).
-  final String id;
-  final String path;
-  final String title;
+  final String id, path, title, transcript;
   final int sizeBytes;
-  final String transcript;
 }
 
 /// Immutable per-track playback metadata and lifecycle state.
@@ -72,13 +67,11 @@ abstract interface class AudioHostAdapter {
     Duration startPosition = Duration.zero,
     double playbackRate = 1.0,
   });
-
   Future<bool> pause();
   Future<bool> resume();
   Future<bool> seek(Duration position);
   Future<bool> setRate(double rate);
   Future<void> stop();
-
   Future<HostAudioProbeResult?> probe({
     required String path,
     int barCount = 44,
@@ -105,21 +98,16 @@ class BistreAudioHostAdapter implements AudioHostAdapter {
 
   @override
   Future<bool> pause() => BistreHostBridge.pauseAudioPlayback();
-
   @override
   Future<bool> resume() => BistreHostBridge.resumeAudioPlayback();
-
   @override
   Future<bool> seek(Duration position) =>
       BistreHostBridge.seekAudioPlayback(position);
-
   @override
   Future<bool> setRate(double rate) =>
       BistreHostBridge.setAudioPlaybackRate(rate);
-
   @override
   Future<void> stop() => BistreHostBridge.stopAudioPlayback();
-
   @override
   Future<HostAudioProbeResult?> probe({
     required String path,
@@ -135,17 +123,16 @@ class _TrackEntry {
   final ValueNotifier<Duration> position = ValueNotifier<Duration>(
     Duration.zero,
   );
-  bool probing = false;
-  bool hostEngineLoaded = false;
+  bool probing = false, hostEngineLoaded = false;
+
+  bool get isAtEnd =>
+      snapshot.duration > Duration.zero && position.value >= snapshot.duration;
 
   void dispose() => position.dispose();
 }
 
 /// Shared single-track audio playback session synchronized across the chat
 /// feed (`SentAttachmentStrip`) and attachment lightbox (`AttachmentViewerModal`).
-///
-/// Playback progress is driven exclusively by native host callbacks; this
-/// controller never falls back to a simulated timer or synthetic waveform.
 class AudioPlaybackSession extends ChangeNotifier {
   AudioPlaybackSession({
     AudioHostAdapter host = const BistreAudioHostAdapter(),
@@ -160,27 +147,44 @@ class AudioPlaybackSession extends ChangeNotifier {
   int _playbackGeneration = 0;
   bool _disposed = false;
 
-  /// Currently active track ID (playing, paused, or buffering), if any.
   String? get activeTrackId => _activeTrackId;
 
-  /// Returns the current immutable snapshot for [trackId].
   AudioTrackSnapshot snapshotFor(String trackId) =>
       _tracks[trackId]?.snapshot ?? const AudioTrackSnapshot();
 
-  /// Returns the narrow [ValueListenable] driving playhead position for [trackId].
   ValueListenable<Duration> positionListenableFor(String trackId) =>
       _ensureEntry(AudioTrackDescriptor(id: trackId, path: '', title: ''))
           .position;
 
-  /// Registers [track] and probes its decoded duration and real waveform peaks
-  /// off the UI isolate once per track ID.
   void ensureLoaded(AudioTrackDescriptor track) {
     if (_disposed || track.id.isEmpty) return;
     final entry = _ensureEntry(track);
-    if (entry.snapshot.metadataLoaded || entry.probing || track.path.isEmpty) {
-      return;
+    if (!entry.snapshot.metadataLoaded &&
+        !entry.probing &&
+        track.path.isNotEmpty) {
+      unawaited(_probeTrack(entry));
     }
-    unawaited(_probeTrack(entry));
+  }
+
+  static Duration _clampMs(int ms, Duration duration) {
+    final maxMs = duration.inMilliseconds;
+    return Duration(
+      milliseconds: maxMs > 0 ? ms.clamp(0, maxMs) : (ms < 0 ? 0 : ms),
+    );
+  }
+
+  Future<void> _guardedHost(
+    _TrackEntry entry,
+    bool Function() isStale,
+    Future<void> Function() action,
+  ) async {
+    try {
+      await action();
+    } catch (err) {
+      if (isStale()) return;
+      entry.hostEngineLoaded = false;
+      _setTrackError(entry, _formatHostError(err));
+    }
   }
 
   /// Starts or resumes playback of [track], enforcing single-track exclusivity.
@@ -191,19 +195,14 @@ class AudioPlaybackSession extends ChangeNotifier {
       _setTrackError(entry, 'Audio file path is unavailable.');
       return;
     }
-
     if (!entry.snapshot.metadataLoaded && !entry.probing) {
       unawaited(_probeTrack(entry));
     }
 
-    // Resume directly when this track is already loaded and paused on the host.
     if (_activeTrackId == track.id &&
         entry.hostEngineLoaded &&
         entry.snapshot.state == AudioPlaybackState.paused) {
-      final atEnd =
-          entry.snapshot.duration > Duration.zero &&
-          entry.position.value >= entry.snapshot.duration;
-      if (!atEnd) {
+      if (!entry.isAtEnd) {
         await resume(track.id);
         return;
       }
@@ -211,10 +210,8 @@ class AudioPlaybackSession extends ChangeNotifier {
       entry.position.value = Duration.zero;
     }
 
-    // Pause/deactivate any other track to enforce single-track exclusivity.
     if (_activeTrackId != null && _activeTrackId != track.id) {
-      final prev = _tracks[_activeTrackId!];
-      if (prev != null) {
+      if (_tracks[_activeTrackId!] case final prev?) {
         prev.hostEngineLoaded = false;
         if (prev.snapshot.state == AudioPlaybackState.playing ||
             prev.snapshot.state == AudioPlaybackState.buffering) {
@@ -231,10 +228,7 @@ class AudioPlaybackSession extends ChangeNotifier {
 
     final gen = ++_playbackGeneration;
     _activeTrackId = track.id;
-    final atEnd =
-        entry.snapshot.duration > Duration.zero &&
-        entry.position.value >= entry.snapshot.duration;
-    if (atEnd) {
+    if (entry.isAtEnd) {
       if (_disposed) return;
       entry.position.value = Duration.zero;
     }
@@ -245,14 +239,15 @@ class AudioPlaybackSession extends ChangeNotifier {
     );
     _safeNotify();
 
-    try {
+    bool stale() => _disposed || gen != _playbackGeneration;
+    await _guardedHost(entry, stale, () async {
       final started = await _host.play(
         path: entry.descriptor.path,
         title: entry.descriptor.title,
         startPosition: startPos,
         playbackRate: entry.snapshot.speed,
       );
-      if (_disposed || gen != _playbackGeneration) return;
+      if (stale()) return;
       if (!started) {
         entry.hostEngineLoaded = false;
         _setTrackError(
@@ -267,25 +262,22 @@ class AudioPlaybackSession extends ChangeNotifier {
         clearErrorDetail: true,
       );
       _safeNotify();
-    } catch (err) {
-      if (_disposed || gen != _playbackGeneration) return;
-      entry.hostEngineLoaded = false;
-      _setTrackError(entry, _formatHostError(err));
-    }
+    });
   }
 
   /// Pauses playback of [trackId] while preserving its exact playhead offset.
   Future<void> pause(String trackId) async {
     if (_disposed || _activeTrackId != trackId) return;
     final entry = _tracks[trackId];
-    if (entry == null) return;
-    if (entry.snapshot.state != AudioPlaybackState.playing &&
-        entry.snapshot.state != AudioPlaybackState.buffering) {
+    if (entry == null ||
+        (entry.snapshot.state != AudioPlaybackState.playing &&
+            entry.snapshot.state != AudioPlaybackState.buffering)) {
       return;
     }
-    try {
+    bool stale() => _disposed || _activeTrackId != trackId;
+    await _guardedHost(entry, stale, () async {
       final paused = await _host.pause();
-      if (_disposed || _activeTrackId != trackId) return;
+      if (stale()) return;
       if (!paused) {
         await _host.stop();
         entry.hostEngineLoaded = false;
@@ -294,11 +286,7 @@ class AudioPlaybackSession extends ChangeNotifier {
         state: AudioPlaybackState.paused,
       );
       _safeNotify();
-    } catch (err) {
-      if (_disposed || _activeTrackId != trackId) return;
-      entry.hostEngineLoaded = false;
-      _setTrackError(entry, _formatHostError(err));
-    }
+    });
   }
 
   /// Resumes a paused track from its preserved playhead offset.
@@ -310,9 +298,10 @@ class AudioPlaybackSession extends ChangeNotifier {
       await play(entry.descriptor);
       return;
     }
-    try {
+    bool stale() => _disposed || _activeTrackId != trackId;
+    await _guardedHost(entry, stale, () async {
       final resumed = await _host.resume();
-      if (_disposed || _activeTrackId != trackId) return;
+      if (stale()) return;
       if (!resumed) {
         entry.hostEngineLoaded = false;
         await play(entry.descriptor);
@@ -323,11 +312,7 @@ class AudioPlaybackSession extends ChangeNotifier {
         clearErrorDetail: true,
       );
       _safeNotify();
-    } catch (err) {
-      if (_disposed || _activeTrackId != trackId) return;
-      entry.hostEngineLoaded = false;
-      _setTrackError(entry, _formatHostError(err));
-    }
+    });
   }
 
   /// Seeks [trackId] to [position] and synchronizes the native host if active.
@@ -335,22 +320,14 @@ class AudioPlaybackSession extends ChangeNotifier {
     if (_disposed) return;
     final entry = _tracks[trackId];
     if (entry == null) return;
-    final maxMs = entry.snapshot.duration.inMilliseconds;
-    final clampedMs = maxMs > 0
-        ? position.inMilliseconds.clamp(0, maxMs)
-        : position.inMilliseconds < 0
-        ? 0
-        : position.inMilliseconds;
-    final clamped = Duration(milliseconds: clampedMs);
+    final clamped = _clampMs(position.inMilliseconds, entry.snapshot.duration);
     entry.position.value = clamped;
     if (_activeTrackId == trackId && entry.hostEngineLoaded) {
-      try {
-        await _host.seek(clamped);
-      } catch (err) {
-        if (_disposed || _activeTrackId != trackId) return;
-        entry.hostEngineLoaded = false;
-        _setTrackError(entry, _formatHostError(err));
-      }
+      await _guardedHost(
+        entry,
+        () => _disposed || _activeTrackId != trackId,
+        () => _host.seek(clamped),
+      );
     }
   }
 
@@ -374,8 +351,7 @@ class AudioPlaybackSession extends ChangeNotifier {
   /// Retries playback after an error state.
   Future<void> retry(AudioTrackDescriptor track) async {
     if (_disposed) return;
-    final entry = _ensureEntry(track);
-    entry.hostEngineLoaded = false;
+    final entry = _ensureEntry(track)..hostEngineLoaded = false;
     entry.snapshot = entry.snapshot.copyWith(
       state: AudioPlaybackState.idle,
       clearErrorDetail: true,
@@ -390,80 +366,60 @@ class AudioPlaybackSession extends ChangeNotifier {
     ++_playbackGeneration;
     final activeId = _activeTrackId;
     _activeTrackId = null;
-    if (activeId != null) {
-      final entry = _tracks[activeId];
-      if (entry != null) {
-        entry.hostEngineLoaded = false;
-        entry.snapshot = entry.snapshot.copyWith(
-          state: AudioPlaybackState.idle,
-        );
-      }
+    if (activeId != null && _tracks[activeId] != null) {
+      final entry = _tracks[activeId]!..hostEngineLoaded = false;
+      entry.snapshot = entry.snapshot.copyWith(state: AudioPlaybackState.idle);
     }
     _safeNotify();
     await _host.stop();
   }
 
+  _TrackEntry? get _activeEntry =>
+      _disposed || _activeTrackId == null ? null : _tracks[_activeTrackId!];
+
   /// Handles periodic progress callbacks emitted by the native host runner.
   void handleHostProgress(HostMediaPlaybackProgress progress) {
-    if (_disposed || _activeTrackId == null) return;
-    final entry = _tracks[_activeTrackId!];
+    final entry = _activeEntry;
     if (entry == null) return;
-
     var changed = false;
-    var nextSnapshot = entry.snapshot;
-    final progressDuration = Duration(milliseconds: progress.durationMs);
-    if (progressDuration > Duration.zero &&
-        progressDuration != nextSnapshot.duration) {
-      nextSnapshot = nextSnapshot.copyWith(duration: progressDuration);
+    var next = entry.snapshot;
+    final dur = Duration(milliseconds: progress.durationMs);
+    if (dur > Duration.zero && dur != next.duration) {
+      next = next.copyWith(duration: dur);
       changed = true;
     }
-
-    final maxMs = nextSnapshot.duration.inMilliseconds;
-    final clampedPos = maxMs > 0
-        ? Duration(milliseconds: progress.positionMs.clamp(0, maxMs))
-        : Duration(
-            milliseconds: progress.positionMs < 0 ? 0 : progress.positionMs,
-          );
-    if (entry.position.value != clampedPos) {
-      entry.position.value = clampedPos;
-    }
-
+    final clampedPos = _clampMs(progress.positionMs, next.duration);
+    if (entry.position.value != clampedPos) entry.position.value = clampedPos;
     if (progress.isPlaying &&
-        nextSnapshot.state != AudioPlaybackState.playing &&
-        nextSnapshot.state != AudioPlaybackState.error) {
-      nextSnapshot = nextSnapshot.copyWith(
+        next.state != AudioPlaybackState.playing &&
+        next.state != AudioPlaybackState.error) {
+      next = next.copyWith(
         state: AudioPlaybackState.playing,
         clearErrorDetail: true,
       );
       changed = true;
     } else if (!progress.isPlaying &&
-        nextSnapshot.state == AudioPlaybackState.playing) {
-      nextSnapshot = nextSnapshot.copyWith(state: AudioPlaybackState.paused);
+        next.state == AudioPlaybackState.playing) {
+      next = next.copyWith(state: AudioPlaybackState.paused);
       changed = true;
     }
-
     if (changed) {
-      entry.snapshot = nextSnapshot;
+      entry.snapshot = next;
       _safeNotify();
     }
   }
 
   /// Handles end-of-stream completion emitted by the native host runner.
   void handleHostCompleted([int durationMs = 0]) {
-    if (_disposed || _activeTrackId == null) return;
-    final entry = _tracks[_activeTrackId!];
+    final entry = _activeEntry;
     if (entry == null) return;
     entry.hostEngineLoaded = false;
-    var nextSnapshot = entry.snapshot;
-    if (durationMs > 0 && nextSnapshot.duration == Duration.zero) {
-      nextSnapshot = nextSnapshot.copyWith(
-        duration: Duration(milliseconds: durationMs),
-      );
+    var next = entry.snapshot;
+    if (durationMs > 0 && next.duration == Duration.zero) {
+      next = next.copyWith(duration: Duration(milliseconds: durationMs));
     }
-    if (nextSnapshot.duration > Duration.zero) {
-      entry.position.value = nextSnapshot.duration;
-    }
-    entry.snapshot = nextSnapshot.copyWith(
+    if (next.duration > Duration.zero) entry.position.value = next.duration;
+    entry.snapshot = next.copyWith(
       state: AudioPlaybackState.paused,
       clearErrorDetail: true,
     );
@@ -472,81 +428,67 @@ class AudioPlaybackSession extends ChangeNotifier {
 
   /// Handles runtime decode/playback errors emitted by the native host runner.
   void handleHostFailed([String? detail]) {
-    if (_disposed || _activeTrackId == null) return;
-    final entry = _tracks[_activeTrackId!];
+    final entry = _activeEntry;
     if (entry == null) return;
     entry.hostEngineLoaded = false;
-    final message = (detail != null && detail.trim().isNotEmpty)
-        ? detail.trim()
-        : 'Audio playback failed on this device.';
-    _setTrackError(entry, message);
+    final trimmed = detail?.trim() ?? '';
+    _setTrackError(
+      entry,
+      trimmed.isNotEmpty ? trimmed : 'Audio playback failed on this device.',
+    );
   }
 
   _TrackEntry _ensureEntry(AudioTrackDescriptor track) {
     final existing = _tracks[track.id];
     if (existing != null) {
       if (track.path.isNotEmpty || track.title.isNotEmpty) {
+        final d = existing.descriptor;
         existing.descriptor = AudioTrackDescriptor(
           id: track.id,
-          path: track.path.isNotEmpty ? track.path : existing.descriptor.path,
-          title: track.title.isNotEmpty
-              ? track.title
-              : existing.descriptor.title,
-          sizeBytes: track.sizeBytes > 0
-              ? track.sizeBytes
-              : existing.descriptor.sizeBytes,
+          path: track.path.isNotEmpty ? track.path : d.path,
+          title: track.title.isNotEmpty ? track.title : d.title,
+          sizeBytes: track.sizeBytes > 0 ? track.sizeBytes : d.sizeBytes,
           transcript: track.transcript.isNotEmpty
               ? track.transcript
-              : existing.descriptor.transcript,
+              : d.transcript,
         );
       }
       return existing;
     }
-    final created = _TrackEntry(track);
-    _tracks[track.id] = created;
-    return created;
+    return _tracks[track.id] = _TrackEntry(track);
   }
 
   Future<void> _probeTrack(_TrackEntry entry) async {
     entry.probing = true;
     try {
       final path = entry.descriptor.path;
-      DecodedAudioWaveform? decoded;
-      if (path.toLowerCase().endsWith('.wav')) {
-        decoded = await decodeWavFileOffIsolate(
-          path,
-          barCount: defaultBarCount,
-        );
-      }
+      final isWav = path.toLowerCase().endsWith('.wav');
+      DecodedAudioWaveform? decoded = isWav
+          ? await decodeWavFileOffIsolate(path, barCount: defaultBarCount)
+          : null;
       if (decoded == null) {
-        final hostProbe = await _host.probe(
-          path: path,
-          barCount: defaultBarCount,
-        );
-        if (hostProbe != null) {
+        if (await _host.probe(path: path, barCount: defaultBarCount)
+            case final p?) {
           decoded = (
-            duration: Duration(milliseconds: hostProbe.durationMs),
-            bars: hostProbe.peaks,
+            duration: Duration(milliseconds: p.durationMs),
+            bars: p.peaks,
           );
-        } else if (!path.toLowerCase().endsWith('.wav')) {
-          // Last-resort check for RIFF/WAV bytes stored under another extension.
+        } else if (!isWav) {
           decoded = await decodeWavFileOffIsolate(
             path,
             barCount: defaultBarCount,
           );
         }
       }
-      if (_disposed) return;
-      if (decoded != null) {
-        entry.snapshot = entry.snapshot.copyWith(
-          duration: decoded.duration > Duration.zero
-              ? decoded.duration
-              : entry.snapshot.duration,
-          waveformBars: decoded.bars,
-          metadataLoaded: true,
-        );
-        _safeNotify();
-      }
+      if (_disposed || decoded == null) return;
+      entry.snapshot = entry.snapshot.copyWith(
+        duration: decoded.duration > Duration.zero
+            ? decoded.duration
+            : entry.snapshot.duration,
+        waveformBars: decoded.bars,
+        metadataLoaded: true,
+      );
+      _safeNotify();
     } on Object catch (err) {
       debugPrint('[bistre] non-fatal audio_probe: $err');
     } finally {
@@ -562,7 +504,7 @@ class AudioPlaybackSession extends ChangeNotifier {
     _safeNotify();
   }
 
-  String _formatHostError(Object err) {
+  static String _formatHostError(Object err) {
     final text = err.toString().trim();
     if (text.isEmpty) return 'Audio playback failed.';
     return text.length > 160 ? '${text.substring(0, 157)}...' : text;

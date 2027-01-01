@@ -39,3 +39,16 @@ flutter:
     - family: Inter
       fonts:
         - asset: assets/fonts/inter-variable.ttf
+    - family: SourceSerif4
+      fonts:
+        - asset: assets/fonts/source-serif-4-regular.ttf
+          weight: 400
+        - asset: assets/fonts/source-serif-4-italic.ttf
+          weight: 400
+          style: italic
+        - asset: assets/fonts/source-serif-4-medium.ttf
+          weight: 500
+        - asset: assets/fonts/source-serif-4-semibold.ttf
+          weight: 600
+        - asset: assets/fonts/source-serif-4-bold.ttf
+          weight: 700

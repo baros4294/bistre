@@ -344,33 +344,17 @@ class BistreHostBridge {
     void Function(String? detail) cb,
   ) => _attachListener(_mediaPlaybackFailedListeners, cb);
 
-  static void detachMediaPlaybackFailedListener(
-    void Function(String? detail) cb,
-  ) => _mediaPlaybackFailedListeners.remove(cb);
-
   static VoidCallback attachMediaPlaybackProgressListener(
     void Function(HostMediaPlaybackProgress progress) cb,
   ) => _attachListener(_mediaPlaybackProgressListeners, cb);
-
-  static void detachMediaPlaybackProgressListener(
-    void Function(HostMediaPlaybackProgress progress) cb,
-  ) => _mediaPlaybackProgressListeners.remove(cb);
 
   static VoidCallback attachMediaPlaybackCompletedListener(
     void Function(int durationMs) cb,
   ) => _attachListener(_mediaPlaybackCompletedListeners, cb);
 
-  static void detachMediaPlaybackCompletedListener(
-    void Function(int durationMs) cb,
-  ) => _mediaPlaybackCompletedListeners.remove(cb);
-
   static VoidCallback attachFilesDroppedListener(
     void Function(List<String> paths) cb,
   ) => _attachListener(_filesDroppedListeners, cb);
-
-  static void detachFilesDroppedListener(
-    void Function(List<String> paths) cb,
-  ) => _filesDroppedListeners.remove(cb);
 
   static VoidCallback attachMicPcmListener(
     void Function(String pcmBase64) cb,
@@ -535,12 +519,6 @@ class BistreHostBridge {
 
   static bool isSafeLocalFolder(String rawPath) =>
       _resolveSafeLocalEntity(rawPath, isDir: true) != null;
-  static Future<bool> isSafeLocalFolderAsync(String rawPath) async =>
-      await _resolveSafeLocalEntityAsync(rawPath, isDir: true) != null;
-  static bool isSafeLocalFile(String rawPath) =>
-      _resolveSafeLocalEntity(rawPath, isDir: false) != null;
-  static Future<bool> isSafeLocalFileAsync(String rawPath) async =>
-      await _resolveSafeLocalEntityAsync(rawPath, isDir: false) != null;
   static String? webLink(String url) => webLinkImpl(url);
 
   static Future<bool> openWebLink(String url) async {

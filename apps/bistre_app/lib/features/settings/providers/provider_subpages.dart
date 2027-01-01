@@ -129,6 +129,9 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     }
   }
 
+  ProviderCatalogController get _pc =>
+      widget.controller.providerCatalogController;
+
   void _commitEndpointOverride({bool fromDeactivate = false}) {
     if (!widget.configLoaded || isImeComposing(_endpointCtrl.value)) return;
     final nextPath = _endpointCtrl.text.trim();
@@ -136,12 +139,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     final next = _cfg.copyWith(endpointPathOverride: nextPath);
     if (fromDeactivate) {
       _cfg = next;
-      unawaited(
-        widget.controller.providerCatalogController.saveProviderAdvanced(
-          widget.provider.id,
-          next,
-        ),
-      );
+      unawaited(_pc.saveProviderAdvanced(widget.provider.id, next));
       return;
     }
     _patch(next);
@@ -175,14 +173,12 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     if (!widget.configLoaded || !_validateAndFocusOverrides(l10n)) {
       return false;
     }
-    final headers = widget.headersCtrl.text;
-    final body = widget.bodyCtrl.text;
-    final ok = await widget.controller.providerCatalogController
-        .saveProviderOverrides(
-          providerId: widget.provider.id,
-          headersJson: headers,
-          bodyJson: body,
-        );
+    final headers = widget.headersCtrl.text, body = widget.bodyCtrl.text;
+    final ok = await _pc.saveProviderOverrides(
+      providerId: widget.provider.id,
+      headersJson: headers,
+      bodyJson: body,
+    );
     if (ok) {
       _savedHeaders = headers;
       _savedBody = body;
@@ -207,10 +203,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     if (!widget.configLoaded) return;
     final providerId = widget.provider.id;
     setState(() => _cfg = next);
-    await widget.controller.providerCatalogController.saveProviderAdvanced(
-      providerId,
-      next,
-    );
+    await _pc.saveProviderAdvanced(providerId, next);
     if (mounted && widget.provider.id == providerId) widget.onSaved(next);
   }
 
@@ -227,7 +220,9 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
       final path = override.startsWith('/') ? override : '/$override';
       return '$base$path';
     }
-    return ctrl.resolveProviderEndpoint(effectiveDialect, p.baseUrl).chatUrl;
+    return ctrl.providerCatalogController
+        .resolveProviderEndpoint(effectiveDialect, p.baseUrl)
+        .chatUrl;
   }
 
   Widget _advToggle(
@@ -245,6 +240,27 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     onChanged: (v) => _patch(patch(v)),
   );
 
+  Widget _dropdown(
+    String keyName,
+    L10nKey labelKey,
+    String selected,
+    List<(String, L10nKey)> pairs,
+    ProviderAdvancedConfig Function(String v) patch, {
+    L10nKey? descKey,
+  }) {
+    final l10n = BistreLocalizations.of(context);
+    return settingsDropdownRow(
+      dropdownKey: ValueKey(keyName),
+      label: l10n.t(labelKey),
+      description: descKey == null ? null : l10n.t(descKey),
+      selected: selected,
+      searchable: true,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+      onSelected: (v) => _patch(patch(v)),
+      options: settingsDropdownOptions(l10n, pairs),
+    );
+  }
+
   Widget _buildProtocolSection(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -253,30 +269,26 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     final ctrl = widget.controller, p = widget.provider;
     final isAnthropic = wire == 'anthropic_messages';
     final isGemini = wire == 'gemini_interactions';
-    final chatUrl = _previewChatUrl(ctrl, p, wire);
-    final reqLabel = l10n.t(L10nKey.settingsProviderRequestsGoTo);
     return BistreSettingsSection(
       title: l10n.t(L10nKey.settingsProviderProtocolHeading),
       children: [
         if (p.dialect == 'custom_openai')
-          settingsDropdownRow(
-            dropdownKey: const ValueKey('provider_custom_format_dropdown'),
-            label: l10n.t(L10nKey.settingsProviderApiFormat),
-            selected: _cfg.customDialect,
-            searchable: true,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            onSelected: (v) => _patch(_cfg.copyWith(customDialect: v)),
-            options: settingsDropdownOptions(l10n, const [
+          _dropdown(
+            'provider_custom_format_dropdown',
+            L10nKey.settingsProviderApiFormat,
+            _cfg.customDialect,
+            const [
               ('openai_chat', L10nKey.settingsProviderFormatChat),
               ('openai_responses', L10nKey.settingsProviderFormatResponses),
               ('anthropic_messages', L10nKey.settingsProviderFormatAnthropic),
               ('gemini_interactions', L10nKey.settingsProviderFormatGemini),
-            ]),
+            ],
+            (v) => _cfg.copyWith(customDialect: v),
           ),
         BistreSettingRow(
-          label: reqLabel,
+          label: l10n.t(L10nKey.settingsProviderRequestsGoTo),
           trailing: SettingsLtrMetricText(
-            chatUrl,
+            _previewChatUrl(ctrl, p, wire),
             key: const ValueKey('provider_endpoint_url_pill'),
             role: InkTextRole.codeBlock,
             color: theme.inkPrimary,
@@ -291,18 +303,16 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
           technical: true,
           onSubmitted: _commitEndpointOverride,
         ),
-        settingsDropdownRow(
-          dropdownKey: const ValueKey('provider_auth_mode_dropdown'),
-          label: l10n.t(L10nKey.settingsProviderAuthMode),
-          selected: _cfg.authHeaderMode,
-          searchable: true,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onSelected: (v) => _patch(_cfg.copyWith(authHeaderMode: v)),
-          options: settingsDropdownOptions(l10n, const [
+        _dropdown(
+          'provider_auth_mode_dropdown',
+          L10nKey.settingsProviderAuthMode,
+          _cfg.authHeaderMode,
+          const [
             ('native', L10nKey.settingsProviderAuthNative),
             ('bearer_only', L10nKey.settingsProviderAuthBearer),
             ('query_param', L10nKey.settingsProviderAuthQuery),
-          ]),
+          ],
+          (v) => _cfg.copyWith(authHeaderMode: v),
         ),
         _advToggle(
           l10n.t(L10nKey.settingsProviderAutoFetch),
@@ -350,21 +360,19 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
           ),
         ),
       if (isAnthropic || isGemini || wire == 'openai_responses') ...[
-        settingsDropdownRow(
-          dropdownKey: const ValueKey('provider_service_tier_dropdown'),
-          label: l10n.t(L10nKey.settingsProviderServiceTier),
-          description: l10n.t(L10nKey.settingsProviderServiceTierHint),
-          selected: _cfg.serviceTier,
-          searchable: true,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onSelected: (v) => _patch(_cfg.copyWith(serviceTier: v)),
-          options: settingsDropdownOptions(l10n, [
+        _dropdown(
+          'provider_service_tier_dropdown',
+          L10nKey.settingsProviderServiceTier,
+          _cfg.serviceTier,
+          [
             ('auto', L10nKey.settingsProviderTierAuto),
             ('standard', L10nKey.settingsProviderTierStandard),
             ('flex', L10nKey.settingsProviderTierFlex),
             ('priority', L10nKey.settingsProviderTierPriority),
             if (isAnthropic) ('fast', L10nKey.settingsProviderTierFast),
-          ]),
+          ],
+          (v) => _cfg.copyWith(serviceTier: v),
+          descKey: L10nKey.settingsProviderServiceTierHint,
         ),
         if (wire == 'openai_responses' || isGemini)
           _advToggle(

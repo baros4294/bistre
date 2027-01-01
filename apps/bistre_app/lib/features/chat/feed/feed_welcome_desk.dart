@@ -80,8 +80,8 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
             ? ProviderQuickSetupCard(
                 key: const ValueKey('first_run_setup_card'),
                 controller: widget.controller,
-                onOpenProviders: () =>
-                    widget.controller.openSettings(SettingsTab.providers),
+                onOpenProviders: () => widget.controller.settingsController
+                    .openSettings(SettingsTab.providers),
               ).constrain(maxWidth: 960)
             : ReadingColumn(
                 child: RepaintBoundary(
@@ -91,7 +91,7 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
                   ),
                 ),
               );
-        _cached = SingleChildScrollView(
+        final scroll = SingleChildScrollView(
           controller: widget.scrollController,
           padding: widget.needsSetup
               ? BistreSpacing.xy(pad, pad)
@@ -100,6 +100,12 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
               .align(AlignmentDirectional.center)
               .constrain(minHeight: minHeight),
         );
+        _cached = widget.needsSetup
+            ? ColoredBox(
+                color: BistreTheme.of(context).bgSurface,
+                child: scroll,
+              )
+            : scroll;
         return _cached!;
       },
     );

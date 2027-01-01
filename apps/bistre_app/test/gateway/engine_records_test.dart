@@ -421,11 +421,13 @@ void main() {
         defaultThreadTitle: 'New chat',
       );
       addTearDown(galleryCtrl.dispose);
-      final spend = await galleryCtrl.walletSpendBreakdown(sinceUnixMs: 0);
+      final spend = await galleryCtrl.otaStorageController.walletSpendBreakdown(
+        sinceUnixMs: 0,
+      );
       expect(spend.totalRequests, 48);
       expect(spend.byModel.first.key, kTestChatModel);
       expect(spend.byPurpose.first.key, 'chat');
-      final csv = await galleryCtrl.exportWalletLedger(
+      final csv = await galleryCtrl.otaStorageController.exportWalletLedger(
         sinceUnixMs: 0,
         format: 'csv',
       );
@@ -438,7 +440,7 @@ void main() {
       );
       addTearDown(ctrl.dispose);
       final revBefore = ctrl.catalog.providerKeysRevision;
-      expect(await ctrl.resetVault(), isTrue);
+      expect(await ctrl.otaStorageController.resetVault(), isTrue);
       expect(ctrl.catalog.providerKeysRevision, revBefore + 1);
       expect(ctrl.providers.every((p) => !p.hasApiKey), isTrue);
       expect(ctrl.toastKey, L10nKey.settingsVaultResetDone);

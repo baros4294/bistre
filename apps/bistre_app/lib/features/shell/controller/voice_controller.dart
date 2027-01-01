@@ -99,8 +99,8 @@ abstract class _VoiceControllerBase {
               : null,
           onAction: needsLocalModel
               ? () {
-                  _folio.dismissToast();
-                  _folio.openSettingsAt(
+                  _folio.diagnosticsController.dismissToast();
+                  _folio.settingsController.openSettingsAt(
                     SettingsTab.defaultModels,
                     anchorKey: 'providers.local_stt',
                   );

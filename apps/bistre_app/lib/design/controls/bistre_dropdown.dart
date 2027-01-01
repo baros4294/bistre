@@ -6,8 +6,8 @@ import 'package:flutter/widgets.dart';
 import '../layout/label_control_layout.dart';
 import '../motion/sliding_rubric_rail.dart';
 import '../overlays/popover_placement.dart';
-import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart' show folioCardShadows;
 import '../theme/bistre_theme.dart';
 import 'bistre_dropdown_menu.dart';
 import 'bistre_focus_ring.dart';
@@ -279,7 +279,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               ? hoverPressTint(theme, pressed: pressed)
               : null)
         : oklchSurfaceState(
-            isForm || _open ? theme.bgElevated : theme.bgSurface,
+            theme.bgElevated,
             theme,
             hovered: hovered,
             pressed: pressed,
@@ -302,11 +302,11 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               : hovered || pressed
               ? theme.borderHairline
               : theme.borderHairline.withValues(alpha: 0))
-        : (widget.pill && !theme.reducedEffects && !hovered && !pressed
-              ? theme.borderHairline
-              : hovered || pressed
+        : (hovered || pressed
               ? hoverBorder
-              : theme.borderControl);
+              : (theme.reducedEffects || isForm
+                    ? theme.borderControl
+                    : theme.borderHairline));
     final chevron = VSyncDisclosureChevron(
       open: _open,
       vertical: true,
@@ -318,7 +318,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         ? BistreSpacing.steb(BistreSpacing.s12, 7, BistreSpacing.s4, 7)
         : BistreSpacing.xy(
             isQuiet ? 10 : (widget.pill ? 12 : 10),
-            isQuiet ? 5 : (widget.pill ? 6 : 7),
+            isQuiet ? 5 : (widget.pill ? 5 : 6),
           );
     final box = EaseDecoration(
       snap: pressed,
@@ -326,6 +326,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         color: fill,
         radius: radius,
         borderColor: _open ? theme.accentBrass : restBorder,
+        boxShadow: !isForm && !isQuiet && !theme.reducedEffects
+            ? folioCardShadows(theme)
+            : null,
       ),
       child: pad.pad(
         Row(
@@ -362,13 +365,20 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     final sized = isForm
         ? box.constrain(minHeight: 40)
         : (isQuiet ? box : box.constrain(minHeight: 32));
-    return switch (widget.minTriggerWidth) {
+    final constrained = switch (widget.minTriggerWidth) {
       final minW? when !widget.expand => ConstrainedBox(
         constraints: BoxConstraints(minWidth: minW),
         child: sized,
       ),
       _ => sized,
     };
+    return isForm
+        ? constrained
+        : Center(
+            heightFactor: 1.0,
+            widthFactor: widget.expand ? null : 1.0,
+            child: constrained,
+          );
   }
 
   @override
@@ -387,6 +397,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       child: CompositedTransformTarget(
         link: _link,
         child: AdaptiveTapTarget(
+          compact: !widget.formField,
           child: BistreInteractive(
             focusNode: _triggerFocus,
             semanticsLabel: widget.semanticsLabel ?? currentLabel,

@@ -155,23 +155,20 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
     );
   }
 
-  Widget _buildRowBody(
-    BuildContext context,
-    BistreThemeData theme,
-    BistreLocalizationController l10n, {
-    required String runTitle,
-    required String statusText,
-    required BistreStatusShape statusShape,
-    required Color statusColor,
-    required String elapsed,
-    required String costText,
-    required bool isSelected,
-    required bool showStaticSelection,
-    required Color activeFill,
-    bool hovered = false,
-    bool hasFocusWithin = false,
-  }) {
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
     final run = widget.run;
+    final ctrl = widget.controller;
+    final (statusKey, statusShape, statusColor) = runStatusPresentation(
+      theme,
+      run.status,
+    );
+    final statusText = l10n.t(statusKey);
+    final runTitle = resolveStudioRunTitle(ctrl, l10n, run.threadId);
+    final elapsed = formatStudioDurationMs(l10n, studioRunDurationMs(run));
+    final costText = formatLocalizedUsd(l10n, run.costMicros);
     final clockText = formatStudioClockTime(context, l10n, run.updatedAtMs);
     final modeKey = runModeKey(run.mode);
     final stepSummary = run.maxSteps > 0
@@ -181,13 +178,20 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
       if (modeKey != null) l10n.t(modeKey),
       l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
     ]);
+    final isSelected = widget.isSelected;
+    final showStaticSelection = isSelected && !widget.railGliding;
+    final activeFill = studioActiveSelectionFill(theme);
 
-    return bistrePanel(
-      showStaticSelection ? activeFill : (hovered ? theme.hoverTint : null),
+    Widget buildBody(
+      BuildContext ctx, {
+      bool hov = false,
+      bool foc = false,
+    }) => bistrePanel(
+      showStaticSelection ? activeFill : (hov ? theme.hoverTint : null),
       radius: BistreRadius.control,
       border: showStaticSelection && theme.reducedEffects
           ? theme.borderControl
-          : (hasFocusWithin ? theme.accentBrass : null),
+          : (foc ? theme.accentBrass : null),
       padding: BistreSpacing.steb(8, 8, 6, 8),
       child: Padding(
         key: ValueKey<String>('studio_run_rubric_${run.id}'),
@@ -231,20 +235,18 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
                       setState(() => _expanded = opening);
                       if (opening) {
                         unawaited(
-                          widget.controller.toolApprovalController
-                              .hydrateRunSteps(run.id),
+                          ctrl.toolApprovalController.hydrateRunSteps(run.id),
                         );
                       }
                     },
-                    builder: (_, hov, _) => SizedBox.square(
+                    builder: (_, h, _) => SizedBox.square(
                       dimension: 24,
                       child: VSyncDisclosureChevron(
                         open: _expanded,
                         vertical: true,
                         size: 16,
-                        color: hov ? theme.inkPrimary : theme.inkMuted,
-                        reduceMotionOverride:
-                            widget.controller.reduceMotionOverride,
+                        color: h ? theme.inkPrimary : theme.inkMuted,
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
                       ).centered,
                     ),
                   ),
@@ -293,57 +295,20 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
                   color: theme.accentBrass,
                   height: 2.0,
                   borderless: true,
-                  reduceMotionOverride: widget.controller.reduceMotionOverride,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
                 ),
               ),
-            _buildDetails(context, theme, l10n, elapsed, costText, stepSummary),
+            _buildDetails(ctx, theme, l10n, elapsed, costText, stepSummary),
           ],
           spacing: 3,
           start: true,
         ),
       ),
     );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final run = widget.run;
-    final ctrl = widget.controller;
-    final (statusKey, statusShape, statusColor) = runStatusPresentation(
-      theme,
-      run.status,
-    );
-    final statusText = l10n.t(statusKey);
-    final runTitle = resolveStudioRunTitle(ctrl, l10n, run.threadId);
-    final elapsed = formatStudioDurationMs(l10n, studioRunDurationMs(run));
-    final costText = formatLocalizedUsd(l10n, run.costMicros);
-    final isSelected = widget.isSelected;
-    final showStaticSelection = isSelected && !widget.railGliding;
-    final activeFill = studioActiveSelectionFill(theme);
-
-    Widget row(BuildContext ctx, {bool hov = false, bool foc = false}) =>
-        _buildRowBody(
-          ctx,
-          theme,
-          l10n,
-          runTitle: runTitle,
-          statusText: statusText,
-          statusShape: statusShape,
-          statusColor: statusColor,
-          elapsed: elapsed,
-          costText: costText,
-          isSelected: isSelected,
-          showStaticSelection: showStaticSelection,
-          activeFill: activeFill,
-          hovered: hov,
-          hasFocusWithin: foc,
-        );
 
     final interactiveRow = RepaintBoundary(
       child: run.threadId.isEmpty
-          ? Builder(builder: row)
+          ? Builder(builder: buildBody)
           : BistreActionRow(
               selected: isSelected,
               builder: (ctx, hovered, hasFocusWithin) => BistreInteractive(
@@ -353,10 +318,10 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
                 onTap: () {
                   widget.onSelectRun?.call();
                   if (run.threadId != ctrl.activeThread?.id) {
-                    unawaited(ctrl.selectThread(run.threadId));
+                    unawaited(ctrl.threadController.selectThread(run.threadId));
                   }
                 },
-                builder: (innerCtx, innerHover, _) => row(
+                builder: (innerCtx, innerHover, _) => buildBody(
                   innerCtx,
                   hov: hovered || innerHover,
                   foc: hasFocusWithin,

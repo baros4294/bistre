@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
@@ -28,7 +29,34 @@ export 'disclosure_activity_rows.dart'
 export 'inline_sources_drawer.dart' show ActivityRowTap;
 export 'tool_approval_controls.dart'
     show ToolApprovalPreview, ToolApprovalResponder, synthesizePendingEditDiff;
-export 'tool_args_cache.dart' show ScopedToolApprovalCallback;
+
+const int _kToolArgsCacheLimit = 128;
+final Map<String, Map<String, Object?>> _toolArgsCache =
+    <String, Map<String, Object?>>{};
+
+/// Decodes tool call `argumentsJson` into a map, memoized with a bounded 128-entry LRU cache.
+Map<String, Object?> decodeToolArgsMapCached(String raw) {
+  if (raw.trim().isEmpty) return const <String, Object?>{};
+  final cached = _toolArgsCache.remove(raw);
+  if (cached != null) {
+    _toolArgsCache[raw] = cached;
+    return cached;
+  }
+  Map<String, Object?> parsed;
+  try {
+    final v = jsonDecode(raw);
+    parsed = v is Map<String, Object?>
+        ? Map<String, Object?>.unmodifiable(v)
+        : const <String, Object?>{};
+  } on FormatException {
+    parsed = const <String, Object?>{};
+  }
+  if (_toolArgsCache.length >= _kToolArgsCacheLimit) {
+    _toolArgsCache.remove(_toolArgsCache.keys.first);
+  }
+  _toolArgsCache[raw] = parsed;
+  return parsed;
+}
 
 /// One borderless tool row along the guide rail.
 class ToolTimelineRow extends StatefulWidget {

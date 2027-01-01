@@ -15,8 +15,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../../shell/controller/mcp_permission_helpers.dart'
-    show setMcpToolEnabledFromContext;
 import 'composer_slash_commands.dart';
 import 'composer_toolbar_layout.dart';
 import 'context_gauge_ring.dart';
@@ -350,7 +348,7 @@ Widget? buildComposerMediaControl(
         info: info,
         value: ctrl.mediaOptions,
         reduceMotionOverride: ctrl.reduceMotionOverride,
-        onChanged: (v) => unawaited(ctrl.setMediaOptions(v)),
+        onChanged: (v) => unawaited(ctrl.settingsController.setMediaOptions(v)),
       )
     : null;
 
@@ -378,7 +376,7 @@ Widget buildComposerContextGauge(
     valueListenable: ctrl.contextBreakdown,
     builder: (context, usage, _) => ContextGaugeRing(
       usage: usage,
-      limitTokens: ctrl.activeContextLimitOrFetch,
+      limitTokens: ctrl.diagnosticsController.activeContextLimitOrFetch,
       size: compact ? 16 : 18,
       sessionSpendMicros: ctrl.activeThreadSpendMicros,
       uploadedFilesCount: ctrl.attachments.length,
@@ -392,7 +390,8 @@ Widget buildComposerContextGauge(
               await ctrl.threadBranchController.compactActiveThread();
             }
           : null,
-      onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
+      onOpenPrices: () =>
+          ctrl.settingsController.openSettings(SettingsTab.trust),
       skillsState: ctrl.memoryCronController.skillsState,
       onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
       onToggleSkill: activeThreadId == null

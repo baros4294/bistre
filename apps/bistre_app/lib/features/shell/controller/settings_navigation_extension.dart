@@ -5,8 +5,6 @@ import 'package:flutter/foundation.dart' show Listenable, VoidCallback;
 import '../../../bridge/bistre_engine.dart';
 import 'folio_controller.dart';
 
-export 'settings_controller_facade.dart';
-
 /// Sidebar, settings panel, modals, command palette, rewind menu, and workbench
 /// navigation state mixed into [SettingsController].
 mixin SettingsNavigationMixin
@@ -50,7 +48,7 @@ mixin SettingsNavigationMixin
       _setSidebarOpen(false, dismissSettings: false);
 
   void _ensureAllThreadsIf(bool cond) {
-    if (cond && folio.hasMoreThreads) {
+    if (cond && folio.threadStore.hasMoreThreads) {
       unawaited(folio.threadController.ensureAllThreadsLoaded());
     }
   }
@@ -96,8 +94,10 @@ mixin SettingsNavigationMixin
       prefs.pendingSettingsSectionKey = null;
 
   void _openSettingsAndNotify(SettingsTab tab) {
-    if (folio.inspectingTurnNode != null) folio.closeTurnDetails();
-    if (folio.previewingAttachment != null) folio.closeAttachmentPreview();
+    if (folio.inspectingTurnNode != null)
+      folio.threadTransferController.closeTurnDetails();
+    if (folio.previewingAttachment != null)
+      folio.threadTransferController.closeAttachmentPreview();
     unawaited(
       folio.lifecycleController.ensureSecondaryPostBootMetadataLoaded(),
     );
@@ -151,13 +151,6 @@ mixin SettingsNavigationMixin
   void closeSettings() {
     final mask = _clearOpenSettingsMask();
     if (mask != 0) folio.notify(mask);
-  }
-
-  void setSettingsTab(SettingsTab tab) {
-    if (prefs.settingsTab == tab && prefs.settingsOpen) return;
-    prefs.settingsTab = tab;
-    if (tab == SettingsTab.appearance) unawaited(ensureSystemFontsLoaded());
-    folio.notify(StoreMask.panel | StoreMask.settingsPanel);
   }
 
   void togglePinnedPanel() {
@@ -220,13 +213,13 @@ mixin SettingsNavigationMixin
       ..studioFilesRevealVersion += 1
       ..workbenchOpen = true
       ..workbenchTab = WorkbenchTab.files;
-    unawaited(folio.refreshCheckpoints());
-    unawaited(folio.refreshThreadSummary());
+    unawaited(folio.libraryController.refreshCheckpoints());
+    unawaited(folio.historyWindowController.refreshThreadSummary());
     folio.notify(StoreMask.panel);
   }
 
   void openRewindMenu({String? checkpointId}) {
-    unawaited(folio.refreshCheckpoints());
+    unawaited(folio.libraryController.refreshCheckpoints());
     prefs
       ..rewindMenuOpen = true
       ..rewindCheckpointId = checkpointId
@@ -242,10 +235,10 @@ mixin SettingsNavigationMixin
       unawaited(folio.agentRunController.refreshRunsAndPower());
     }
     if (tab == WorkbenchTab.files) {
-      unawaited(folio.refreshChatFiles());
-      unawaited(folio.refreshCheckpoints());
+      unawaited(folio.libraryController.refreshChatFiles());
+      unawaited(folio.libraryController.refreshCheckpoints());
     }
-    unawaited(folio.refreshThreadSummary());
+    unawaited(folio.historyWindowController.refreshThreadSummary());
   }
 
   void _finishWorkbenchTransition(bool opened) {
@@ -275,8 +268,14 @@ mixin SettingsNavigationMixin
 
   bool dismissActiveModal({bool includeWorkspace = false}) {
     for (final (open, dismiss) in <(bool, VoidCallback)>[
-      (media.previewingAttachment != null, folio.closeAttachmentPreview),
-      (media.inspectingTurnNode != null, folio.closeTurnDetails),
+      (
+        media.previewingAttachment != null,
+        folio.threadTransferController.closeAttachmentPreview,
+      ),
+      (
+        media.inspectingTurnNode != null,
+        folio.threadTransferController.closeTurnDetails,
+      ),
       (prefs.pinnedPanelOpen, closePinnedPanel),
       (prefs.rewindMenuOpen, closeRewindMenu),
       (prefs.globalSearchOpen, closeGlobalSearch),

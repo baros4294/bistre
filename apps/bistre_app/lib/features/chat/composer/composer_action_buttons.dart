@@ -58,7 +58,7 @@ class ComposerCircleAction extends StatelessWidget {
         : isDanger
         ? theme.statusErr
         : isMuted
-        ? theme.inkMuted
+        ? (theme.reducedEffects ? theme.inkMuted : theme.onAccentWax)
         : theme.inkPrimary;
     return AdaptiveTapTarget(
       compact: true,
@@ -71,8 +71,11 @@ class ComposerCircleAction extends StatelessWidget {
           pressScale: 0.96,
           hoverScale: 1.012,
           showDefaultFocusRing: false,
-          focusBorderRadius: BistreRadius.r6,
           stateBuilder: (_, hovered, focused, pressed) {
+            final idleBronze = BistreHsv.blendOver(
+              theme.accentWax.withValues(alpha: theme.isDark ? 0.78 : 0.88),
+              theme.bgElevated,
+            );
             final bg = isPrimary
                 ? (pressed || hovered
                       ? opaqueStateFill(
@@ -86,19 +89,28 @@ class ComposerCircleAction extends StatelessWidget {
                     alpha: pressed ? 0.34 : (hovered ? 0.26 : 0.18),
                   )
                 : isMuted
-                ? (hovered && enabled
-                      ? theme.hoverTint
-                      : theme.reducedEffects
+                ? (theme.reducedEffects
                       ? theme.bgSurface
-                      : theme.bgSurface.withValues(
-                          alpha: theme.isDark ? 0.72 : 0.85,
-                        ))
+                      : (hovered && enabled ? theme.accentWax : idleBronze))
                 : (pressed || hovered
                       ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
                       : theme.bgSurface);
+            final isSculptedBronze =
+                !theme.reducedEffects && (isPrimary || isMuted);
+            final bronzeBase = isPrimary
+                ? bg
+                : (hovered && enabled ? theme.accentWax : idleBronze);
             final decoration = BoxDecoration(
-              color: bg,
-              borderRadius: BistreRadius.control,
+              color: isSculptedBronze ? null : bg,
+              gradient: isSculptedBronze
+                  ? satinBronzeGradient(
+                      theme,
+                      baseColor: bronzeBase,
+                      hovered: hovered && enabled,
+                      pressed: pressed && enabled,
+                    )
+                  : null,
+              shape: BoxShape.circle,
               border: isDanger
                   ? Border.all(
                       color: theme.statusErr.withValues(
@@ -106,18 +118,22 @@ class ComposerCircleAction extends StatelessWidget {
                       ),
                       width: 1.25,
                     )
-                  : !isPrimary
+                  : isSculptedBronze
                   ? Border.all(
-                      color: theme.reducedEffects
-                          ? theme.borderControl
-                          : (hovered && enabled
-                                ? theme.borderControl
-                                : theme.borderHairline),
+                      color: Color.lerp(
+                        bronzeBase,
+                        theme.isDark
+                            ? const Color(0xFFFFF4E0)
+                            : const Color(0xFF4A270B),
+                        0.24,
+                      )!,
                     )
+                  : (!isPrimary && theme.reducedEffects)
+                  ? Border.all(color: theme.borderControl)
                   : null,
               boxShadow: enabled && focused
                   ? calibratedFocusRingShadows(theme)
-                  : null,
+                  : (isSculptedBronze ? satinBronzeShadows(theme) : null),
             );
             return Center(
               widthFactor: 1.0,

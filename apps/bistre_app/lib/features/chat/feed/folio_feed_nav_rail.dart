@@ -48,7 +48,9 @@ class FolioNavRailCooldown {
   /// Shows the nav rail in `while_scrolling` mode and extends its 5 s deadline
   /// in O(1) without cancelling/recreating timers on every scroll delta.
   void bump() {
-    if (_controller.messageNavVisibility != 'while_scrolling') return;
+    if (_controller.settingsController.messageNavVisibility !=
+        'while_scrolling')
+      return;
     scrollActive.value = true;
     if (_hovering || _focused) {
       cancelTimer();
@@ -129,7 +131,7 @@ class FolioFeedNavRail extends StatelessWidget {
       }
     }
     if (navigable < 2) return false;
-    final vis = controller.messageNavVisibility;
+    final vis = controller.settingsController.messageNavVisibility;
     if (vis == 'always') return true;
     final hasRoom = availableWidth != null
         ? canShowForWidth(context, availableWidth)
@@ -162,12 +164,13 @@ class FolioFeedNavRail extends StatelessWidget {
 
   void _focusBranch(String nodeId) {
     coordinator.navRailCooldown.bump();
-    controller.focusBranchNode(nodeId);
+    controller.threadBranchController.focusBranchNode(nodeId);
   }
 
   @override
   Widget build(BuildContext context) {
-    final always = controller.messageNavVisibility == 'always';
+    final always =
+        controller.settingsController.messageNavVisibility == 'always';
     final cooldown = coordinator.navRailCooldown;
     final paddedRail = BistreSpacing.only(e: kFeedTrailingOverlayInset)
         .pad(
@@ -175,11 +178,12 @@ class FolioFeedNavRail extends StatelessWidget {
             valueListenable: cooldown.scrollActive,
             builder: (context, railScrollActive, _) {
               final whileScrolling =
-                  controller.messageNavVisibility == 'while_scrolling';
+                  controller.settingsController.messageNavVisibility ==
+                  'while_scrolling';
               return MessageNavRail(
                 nodes: visibleNodes,
                 renderRows: coordinator.matchingProjection.rows,
-                dagProjection: controller.dagProjection,
+                dagProjection: controller.threadStore.dagProjection,
                 visible: always || (whileScrolling && railScrollActive),
                 revealOnFocus: whileScrolling,
                 reduceMotionOverride: controller.reduceMotionOverride,

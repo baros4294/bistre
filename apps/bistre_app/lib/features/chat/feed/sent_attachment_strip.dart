@@ -319,15 +319,17 @@ class SentAttachmentStrip extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const FolioDivider(),
-                    FolioSurface.frameless(
+                    FolioSurface(
                       tone: FolioTone.canvas,
                       backgroundColor: const Color(0x00000000),
+                      bordered: false,
+                      padding: EdgeInsetsDirectional.zero,
                       borderRadius: 0,
                       child: ledgerColumn,
                     ),
                   ],
                 )
-              : FolioSurface.hairline(
+              : FolioSurface(
                   key: const ValueKey<String>('sent_attachments_ledger'),
                   tone: FolioTone.elevated,
                   padding: EdgeInsetsDirectional.zero,

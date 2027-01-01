@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../../app/app_appearance.dart';
+import '../../../app/bistre_root_app_shell.dart' show AppAppearance;
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/theme/bistre_theme.dart';

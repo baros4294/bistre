@@ -39,9 +39,13 @@ Widget buildBootStateGate(
   bool restoreMainWindowBounds = true,
 }) => ListenableSelector<(BootState, String?, String?)>(
   listenable: ctrl.session,
-  selector: () => ctrl.bootState == BootState.failed
-      ? (BootState.failed, ctrl.lastDiagnosticKey, ctrl.lastDiagnosticDetail)
-      : (ctrl.bootState, null, null),
+  selector: () => ctrl.session.bootState == BootState.failed
+      ? (
+          BootState.failed,
+          ctrl.session.lastDiagnosticKey,
+          ctrl.lastDiagnosticDetail,
+        )
+      : (ctrl.session.bootState, null, null),
   builder: (context, boot, _) => switch (boot.$1) {
     BootState.loading =>
       kTargetIsDesktop
@@ -217,14 +221,14 @@ List<Widget> buildSharedChatModalOverlays({
         initialQuery: globalSearchInitialQuery,
         visible: visible,
         onExitComplete: onExitComplete,
-        onClose: controller.closeGlobalSearch,
+        onClose: controller.settingsController.closeGlobalSearch,
         onSelectHit: onSelectGlobalSearchHit,
       ),
     ),
     ShellOverlayHost<String>(
       listenable: listenable,
-      resolvePayload: () => controller.rewindMenuOpen
-          ? (controller.rewindCheckpointId ?? '')
+      resolvePayload: () => controller.settingsController.rewindMenuOpen
+          ? (controller.settingsController.rewindCheckpointId ?? '')
           : null,
       reduceMotionOverride: reduce,
       builder: (cpId, visible, onExitComplete) => FolioPresence(
@@ -235,7 +239,7 @@ List<Widget> buildSharedChatModalOverlays({
         child: TurnRewindOverlay(
           controller: controller,
           checkpointId: cpId.isEmpty ? null : cpId,
-          onClose: controller.closeRewindMenu,
+          onClose: controller.settingsController.closeRewindMenu,
         ),
       ),
     ),
@@ -247,7 +251,7 @@ List<Widget> buildSharedChatModalOverlays({
         controller: controller,
         visible: visible,
         onExitComplete: onExitComplete,
-        onClose: controller.closePinnedPanel,
+        onClose: controller.settingsController.closePinnedPanel,
       ),
     ),
     ShellOverlayHost<EngineNode>(
@@ -259,7 +263,7 @@ List<Widget> buildSharedChatModalOverlays({
         controller: controller,
         visible: visible,
         onExitComplete: onExitComplete,
-        onClose: controller.closeTurnDetails,
+        onClose: controller.threadTransferController.closeTurnDetails,
       ),
     ),
     ShellOverlayHost<ComposerAttachment>(
@@ -314,7 +318,7 @@ Widget buildFolioModalOverlays({
         reduceMotionOverride: reduce,
         builder: (visible, onExitComplete) => FolioModalBackdrop(
           debugLabel: 'workbench_drawer',
-          onDismiss: controller.closeWorkbench,
+          onDismiss: controller.settingsController.closeWorkbench,
           visible: visible,
           onExitComplete: onExitComplete,
           reduceMotionOverride: controller.reduceMotionOverride,
@@ -369,7 +373,7 @@ Widget _buildAttachmentViewerModal(
     initialIndex: ctrl.previewingAttachmentIndex,
     onSelectAttachment: transfer.selectPreviewAttachment,
     reduceMotionOverride: ctrl.reduceMotionOverride,
-    onClose: ctrl.closeAttachmentPreview,
+    onClose: ctrl.threadTransferController.closeAttachmentPreview,
     audioSession: transfer.audioSession,
     onOpenFolder: when(
       transfer.canOpenFolderOf(att),

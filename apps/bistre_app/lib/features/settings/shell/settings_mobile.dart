@@ -19,8 +19,8 @@ import '../general/general_settings_view.dart';
 import '../providers/budget_safety_settings_view.dart';
 import '../providers/default_models_settings_view.dart';
 import '../providers/providers_settings_view.dart';
-import '../shared/settings_error_banner.dart';
 import '../shared/settings_helpers.dart' show disposeNotifiers;
+import '../shared/settings_layout_surface.dart' show SettingsErrorBanner;
 import '../shared/settings_search.dart';
 import 'settings_mobile_card.dart';
 import 'settings_nav_rail.dart';
@@ -102,7 +102,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
 
   void _openMobilePage(SettingsTab tab, [SettingsSearchMatch? match]) {
     _lastOpenedMobileTab = tab;
-    widget.controller.openSettingsAt(
+    widget.controller.settingsController.openSettingsAt(
       tab,
       sectionKey: match?.entry.sectionKey,
       settingKey: match?.entry.anchorKey,
@@ -145,7 +145,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     );
     final chatBtn = _quietHeaderBtn(
       l10n.t(L10nKey.settingsChat),
-      ctrl.closeSettings,
+      ctrl.settingsController.closeSettings,
     );
     final rootHeading = bistreRow(
       [
@@ -235,7 +235,13 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     );
     final visible = [
       for (final t in kSettingsTabs)
-        if (settingsTabMatches(l10n, ctrl.settingsProjection, t, q)) t,
+        if (settingsTabMatches(
+          l10n,
+          ctrl.settingsController.settingsProjection,
+          t,
+          q,
+        ))
+          t,
     ];
     if (visible.isEmpty) {
       return FolioEmptyState(
@@ -266,7 +272,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    if ((ctrl.pendingSettingsSectionKey != null ||
+    if ((ctrl.settingsController.pendingSettingsSectionKey != null ||
             ctrl.prefs.pendingSettingsAnchorKey != null) &&
         _mobilePage != ctrl.settingsTab) {
       _mobilePage = ctrl.settingsTab;
@@ -352,7 +358,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
           summary: settingsTabSummary(l10n, ctrl, t.$1),
           matches: settingsMatchingEntries(
             l10n,
-            ctrl.settingsProjection,
+            ctrl.settingsController.settingsProjection,
             t.$1,
             query,
           ),
@@ -396,25 +402,28 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     FolioController ctrl, {
     required Widget child,
     bool active = true,
-  }) => SettingsAnchorScope(
-    pendingAnchorKey: active ? ctrl.prefs.pendingSettingsAnchorKey : null,
-    navigationSeq: ctrl.prefs.settingsNavigationSeq,
-    reduceMotionOverride: ctrl.reduceMotionOverride,
-    onAnchorConsumed: ctrl.prefs.clearSettingsTarget,
-    onHighlightCleared: ctrl.clearHighlightedSetting,
-    announcementForAnchor: (anchorKey) {
-      final entry = settingsSearchEntryByAnchor(
-        ctrl.settingsProjection,
-        anchorKey,
-      );
-      return entry == null
-          ? null
-          : l10n.t(L10nKey.settingsSearchRevealed, {
-              'label': settingsSearchEntryLabel(l10n, entry),
-            });
-    },
-    child: child,
-  );
+  }) {
+    final sc = ctrl.settingsController;
+    return SettingsAnchorScope(
+      pendingAnchorKey: active ? ctrl.prefs.pendingSettingsAnchorKey : null,
+      navigationSeq: ctrl.prefs.settingsNavigationSeq,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      onAnchorConsumed: ctrl.prefs.clearSettingsTarget,
+      onHighlightCleared: sc.clearHighlightedSetting,
+      announcementForAnchor: (anchorKey) {
+        final entry = settingsSearchEntryByAnchor(
+          sc.settingsProjection,
+          anchorKey,
+        );
+        return entry == null
+            ? null
+            : l10n.t(L10nKey.settingsSearchRevealed, {
+                'label': settingsSearchEntryLabel(l10n, entry),
+              });
+      },
+      child: child,
+    );
+  }
 
   Widget buildActivePage(FolioController ctrl, SettingsTab tab) {
     final registrar = backRegistrarFor(tab);

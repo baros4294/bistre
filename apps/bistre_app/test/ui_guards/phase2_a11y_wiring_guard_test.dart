@@ -149,7 +149,7 @@ void main() {
       );
       addTearDown(h.dispose);
 
-      h.controller.openSettings(SettingsTab.defaultModels);
+      h.controller.settingsController.openSettings(SettingsTab.defaultModels);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       final sttFinder = find.byType(LocalSttSettingsSection);
@@ -183,9 +183,9 @@ void main() {
         findsOneWidget,
       );
 
-      h.controller.closeSettings();
+      h.controller.settingsController.closeSettings();
       await tester.pumpAndSettle();
-      h.controller.openSettings(SettingsTab.defaultModels);
+      h.controller.settingsController.openSettings(SettingsTab.defaultModels);
       await tester.pumpAndSettle();
       await scrollSettingsTo(tester, sttFinder);
       for (final id in const [
@@ -234,7 +234,7 @@ void main() {
     (tester) async {
       final h = await ShellHarness.pump(tester);
       addTearDown(h.dispose);
-      h.controller.openSettings();
+      h.controller.settingsController.openSettings();
       await tester.pumpAndSettle();
       final wsElem = tester.element(find.byType(SettingsWorkspace));
       final focusCtx = FocusManager.instance.primaryFocus?.context;
@@ -270,7 +270,7 @@ void main() {
         BistreAndroidApp(l10nController: l10n, folioController: mobileCtrl),
       );
       await tester.pumpAndSettle();
-      mobileCtrl.openSettings();
+      mobileCtrl.settingsController.openSettings();
       await tester.pumpAndSettle();
 
       for (final (_, labelKey, _) in kSettingsTabs) {
@@ -380,7 +380,7 @@ void main() {
       final h = await ShellHarness.pump(tester, gateway: gw);
       addTearDown(h.dispose);
 
-      h.controller.openSettings(SettingsTab.trust);
+      h.controller.settingsController.openSettings(SettingsTab.trust);
       await tester.pumpAndSettle();
       await scrollSettingsTo(
         tester,
@@ -413,7 +413,9 @@ void main() {
       final lockedGw = _lockedVaultGateway();
       final lockedShell = await ShellHarness.pump(tester, gateway: lockedGw);
       addTearDown(lockedShell.dispose);
-      lockedShell.controller.openSettings(SettingsTab.providers);
+      lockedShell.controller.settingsController.openSettings(
+        SettingsTab.providers,
+      );
       await tester.pumpAndSettle();
 
       final resetBtn = find.byKey(const Key('providers_vault_reset_btn'));

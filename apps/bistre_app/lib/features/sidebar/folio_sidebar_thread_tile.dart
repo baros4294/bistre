@@ -14,6 +14,7 @@ import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/primitives/ink_text_style.dart';
+import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -250,11 +251,11 @@ class _ThreadListTileState extends State<ThreadListTile> {
                 widget.isConfirmingDelete ||
                 _menuOpen ||
                 (isTouchPlatform && widget.isSelected));
-        final activeFill = theme.activeSelectionFill(theme.bgSurface);
+        final activeFill = theme.bgElevated;
         final bulkFill = theme.reducedEffects
             ? theme.bgElevated
             : BistreHsv.blendOver(
-                theme.accentWax.withValues(alpha: theme.isDark ? 0.22 : 0.14),
+                theme.accentWax.withValues(alpha: theme.isDark ? 0.22 : 0.12),
                 theme.bgSurface,
               );
         final rowHighlighted = widget.isBulkSelected || widget.isSelected;
@@ -263,21 +264,38 @@ class _ThreadListTileState extends State<ThreadListTile> {
           borderRadius: BistreRadius.control,
           reduceMotionOverride: widget.reduceMotionOverride,
           child: EaseDecoration(
-            decoration: bistreBox(
+            decoration: BoxDecoration(
               color: widget.isBulkSelected
                   ? bulkFill
                   : widget.isSelected
                   ? activeFill
                   : (hovered ? theme.hoverTint : null),
-              radius: BistreRadius.control,
-              borderColor: rowHighlighted && theme.reducedEffects
-                  ? theme.borderControl
+              borderRadius: BistreRadius.card,
+              border: rowHighlighted
+                  ? Border.all(
+                      color: theme.reducedEffects
+                          ? theme.borderControl
+                          : theme.borderHairline,
+                    )
                   : null,
+              boxShadow: widget.isSelected ? folioCardShadows(theme) : null,
             ),
-            child: BistreSpacing.steb(11, 5, 6, 5).pad(
+            child: BistreSpacing.steb(widget.isSelected ? 7 : 10, 6, 6, 6).pad(
               ConstrainedBox(
                 constraints: BoxConstraints(minHeight: rowMinHeight),
                 child: bistreRow([
+                  if (widget.isSelected && !widget.selectionMode) ...[
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: theme.reducedEffects
+                            ? theme.inkPrimary
+                            : theme.accentWax,
+                        borderRadius: BistreRadius.full,
+                      ),
+                      child: const SizedBox(width: 2.5, height: 24),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   if (widget.selectionMode)
                     SidebarBulkCheckbox(
                       visible: true,

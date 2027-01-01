@@ -124,7 +124,7 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
       return;
     }
     _med.setLiveVoiceTranscript(heard, isUser: true);
-    await _folio.submitPassage(heard);
+    await _folio.composerDraftController.submitPassage(heard);
   }
 
   Future<void> stopLiveVoice() async {

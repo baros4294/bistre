@@ -38,6 +38,7 @@ class ResizeDivider extends StatefulWidget {
     this.keyboardStep = 16.0,
     this.enabled = true,
     this.reduceMotionOverride = false,
+    this.hideIdleLine = false,
   }) : assert(hitExtent >= 8.0);
 
   final double width, defaultWidth, minWidth, maxWidth;
@@ -46,7 +47,7 @@ class ResizeDivider extends StatefulWidget {
   final String semanticsLabel;
   final String? semanticsHint;
   final double hitExtent, keyboardStep;
-  final bool enabled, reduceMotionOverride;
+  final bool enabled, reduceMotionOverride, hideIdleLine;
 
   @override
   State<ResizeDivider> createState() => _ResizeDividerState();
@@ -322,7 +323,9 @@ class _ResizeDividerState extends State<ResizeDivider>
                   builder: (_, _) => CustomPaint(
                     painter: _ResizeDividerPainter(
                       progress: _chromeAnim.value,
-                      restColor: restColor,
+                      restColor: widget.hideIdleLine
+                          ? restColor.withValues(alpha: 0)
+                          : restColor,
                       activeColor: activeColor,
                       focusHaloColor: focusHaloColor,
                       activeEmphasis: activeEmphasis,

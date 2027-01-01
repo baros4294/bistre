@@ -63,6 +63,7 @@ List<String> _findLeftAccentBars(WidgetTester tester, Finder root) {
   final hits = <String>[];
   void visit(Element el) {
     final w = el.widget;
+    if (w is Offstage && w.offstage) return;
     final box = el.renderObject;
     if (box is RenderBox && box.hasSize && box.attached) {
       final sz = box.size;
@@ -190,38 +191,44 @@ void main() {
     },
   );
 
-  testWidgets('Guard 16: active rows omit vertical left accent bars', (
-    tester,
-  ) async {
-    final harness = await ShellHarness.pump(
-      tester,
-      gateway: seedBranchedGateway(withAssistant: true),
-    );
-    addTearDown(harness.dispose);
-    configureTestView(tester, _kDesktop1440);
-    await tester.pumpAndSettle();
+  testWidgets(
+    'Guard 16: active thread card uses one inset bookmark and picker/palette rows omit vertical bars',
+    (tester) async {
+      final harness = await ShellHarness.pump(
+        tester,
+        gateway: seedBranchedGateway(withAssistant: true),
+      );
+      addTearDown(harness.dispose);
+      configureTestView(tester, _kDesktop1440);
+      await tester.pumpAndSettle();
 
-    expect(_findLeftAccentBars(tester, find.byType(ThreadListTile)), isEmpty);
+      final threadBars = _findLeftAccentBars(
+        tester,
+        find.byType(ThreadListTile),
+      );
+      expect(threadBars, hasLength(1));
+      expect(threadBars.single, startsWith('DecoratedBox('));
 
-    await tester.tap(find.text(harness.t(L10nKey.sidebarTabAssistant)));
-    await tester.pumpAndSettle();
-    expect(_findLeftAccentBars(tester, find.byType(FolioSidebar)), isEmpty);
+      await tester.tap(find.text(harness.t(L10nKey.sidebarTabAssistant)));
+      await tester.pumpAndSettle();
+      expect(_findLeftAccentBars(tester, find.byType(FolioSidebar)), isEmpty);
 
-    harness.controller.toggleCommandPalette();
-    await tester.pumpAndSettle();
-    expect(find.byType(CommandPalette), findsOneWidget);
-    expect(_findLeftAccentBars(tester, find.byType(CommandPalette)), isEmpty);
-    harness.controller.closeCommandPalette();
-    await tester.pumpAndSettle();
+      harness.controller.settingsController.toggleCommandPalette();
+      await tester.pumpAndSettle();
+      expect(find.byType(CommandPalette), findsOneWidget);
+      expect(_findLeftAccentBars(tester, find.byType(CommandPalette)), isEmpty);
+      harness.controller.settingsController.closeCommandPalette();
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('composer_model_switcher')));
-    await tester.pumpAndSettle();
-    expect(
-      _findLeftAccentBars(tester, find.byType(ModelPickerPopover)),
-      isEmpty,
-    );
-    expect(tester.takeException(), isNull);
-  });
+      await tester.tap(find.byKey(const Key('composer_model_switcher')));
+      await tester.pumpAndSettle();
+      expect(
+        _findLeftAccentBars(tester, find.byType(ModelPickerPopover)),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'Guard 17: banners clear scrolled feed without orphaned header bars',
@@ -247,7 +254,9 @@ void main() {
       final harness = await ShellHarness.pump(tester, gateway: gw);
       addTearDown(harness.dispose);
       configureTestView(tester, _kDesktop1440);
-      await harness.controller.checkForUpdates(background: true);
+      await harness.controller.otaStorageController.checkForUpdates(
+        background: true,
+      );
       await tester.pumpAndSettle();
 
       final banner = find.byType(FolioTopBanner);
@@ -326,7 +335,7 @@ void main() {
       );
       addTearDown(harness.dispose);
       configureTestView(tester, _kDesktop1440);
-      harness.controller.openSettings(SettingsTab.general);
+      harness.controller.settingsController.openSettings(SettingsTab.general);
       await tester.pumpAndSettle();
 
       expect(find.byType(SettingsWorkspace), findsOneWidget);

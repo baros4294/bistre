@@ -9,7 +9,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_rows.dart' show settingsTrailingActionWidth;
 
@@ -81,7 +81,7 @@ class StorageResetLedger extends StatelessWidget {
               L10nKey.settingsStorageResetSettingsAction,
               L10nKey.settingsStorageResetSettingsConfirm,
               BistreUiIcon.refresh,
-              ctrl.resetUserSettings,
+              ctrl.settingsController.resetUserSettings,
               key: const Key('storage_reset_settings_btn'),
             ),
           ),
@@ -142,7 +142,7 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
 
   Future<void> _pickRestoreFile() async {
     final l10n = BistreLocalizations.of(context);
-    final chosen = await BistreDesktopHost.pickLocalFile(
+    final chosen = await BistreHostBridge.pickLocalFile(
       title: l10n.t(L10nKey.settingsStorageRestoreDb),
       filterLabel: l10n.t(L10nKey.fileFilterDatabase),
       filterSpec: '*.sqlite3',
@@ -158,7 +158,7 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
     final ctrl = widget.controller;
     try {
       await ctrl.gateway.restoreDatabase(srcPath);
-      await ctrl.rehydrateAfterDatabaseRestore();
+      await ctrl.settingsController.rehydrateAfterDatabaseRestore();
       if (ctrl.disposed) return;
       ctrl.showToast(L10nKey.toastDatabaseRestored, tone: ToastTone.ok);
     } catch (e) {

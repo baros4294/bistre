@@ -264,7 +264,7 @@ abstract class SettingsControllerBase {
           actionKey: L10nKey.settingsImportAnyway,
           duration: const Duration(seconds: 12),
           onAction: () {
-            folio.dismissToast();
+            folio.diagnosticsController.dismissToast();
             unawaited(importSettingsJson(raw, allowLoosening: true));
           },
         );
@@ -388,10 +388,6 @@ abstract class SettingsControllerBase {
   Future<void> setProfileAvatarPath(String path) => applySettingMutation(
     EngineSettingMutation.textValue('user_avatar_path', path.trim()),
   );
-
-  bool get isPersistentMode =>
-      session.chatState.threadPersistentOverride ??
-      prefs.settings.persistentMode;
 
   void setSystemBrightness(bool isDark) {
     if (prefs.systemIsDark == isDark) return;

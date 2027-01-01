@@ -293,7 +293,7 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
           controller: ctrl,
           provider: p,
           modelCount: loadedModels.length,
-          resolvedEndpointUrl: ctrl
+          resolvedEndpointUrl: ctrl.providerCatalogController
               .resolveProviderEndpoint(p.dialect, p.baseUrl)
               .chatUrl,
         ),
@@ -407,7 +407,10 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
             modelFilterFocus: fields.node(ProviderFormField.modelFilter),
             onLoadModels: () async {
               await widget.onSaveConfig();
-              await ctrl.fetchModelsForProvider(p.id, showErrorToast: true);
+              await ctrl.providerCatalogController.fetchModelsForProvider(
+                p.id,
+                showErrorToast: true,
+              );
             },
             onChanged: widget.onFieldChanged,
             onSubmitted: () => unawaited(widget.onSaveConfig()),

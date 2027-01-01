@@ -74,7 +74,7 @@ void main() {
       final threads = harness.controller.threads;
       final t1 = threads.firstWhere((t) => t.title == 'Streaming Thread');
       final t2 = threads.firstWhere((t) => t.title == 'Idle Thread');
-      await harness.controller.selectThread(t1.id);
+      await harness.controller.threadController.selectThread(t1.id);
       await pumpFrames(tester, 4);
 
       final overrides = CodeWrapOverrides();
@@ -100,7 +100,7 @@ void main() {
       expect(harness.controller.isStreaming, isTrue);
       expect(_feedLiveAnnouncements(tester), isNot(contains(completedText)));
 
-      await harness.controller.selectThread(t2.id);
+      await harness.controller.threadController.selectThread(t2.id);
       await tester.pump();
       expect(harness.controller.activeThread?.id, t2.id);
       expect(harness.controller.isStreaming, isFalse);
@@ -123,7 +123,7 @@ void main() {
       final t1 = harness.controller.threads.firstWhere(
         (t) => t.title == 'Streaming Thread',
       );
-      await harness.controller.selectThread(t1.id);
+      await harness.controller.threadController.selectThread(t1.id);
       await pumpFrames(tester, 4);
 
       final completedText = harness.t(L10nKey.studioRunStatusCompleted);
@@ -149,7 +149,7 @@ void main() {
       final t2 = harness.controller.threads.firstWhere(
         (t) => t.title == 'Idle Thread',
       );
-      await harness.controller.selectThread(t2.id);
+      await harness.controller.threadController.selectThread(t2.id);
       // Pump 1 frame so first anchor jump runs while 2 retries remain queued.
       await tester.pump();
 
@@ -193,13 +193,13 @@ void main() {
       final t2 = harness.controller.threads.firstWhere(
         (t) => t.title == 'Idle Thread',
       );
-      await harness.controller.selectThread(t1.id);
+      await harness.controller.threadController.selectThread(t1.id);
       await pumpFrames(tester, 4);
 
       final firstNodeId = harness.controller.visibleBranchNodes.first.id;
       harness.controller.revealRequest.value = firstNodeId;
       // Switch threads immediately while up to 6 _revealIndex frames are queued.
-      await harness.controller.selectThread(t2.id);
+      await harness.controller.threadController.selectThread(t2.id);
       await pumpFrames(tester, 8);
 
       final scrollView = tester.widget<AnchoredFeedScrollView>(

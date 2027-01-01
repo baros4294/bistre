@@ -10,7 +10,6 @@ import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/layout/plain_preview.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/primitives/tap_target_expander.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -278,8 +277,10 @@ Widget toolMonoScrollBox(
     );
   }
   if (frameless) {
-    return FolioSurface.frameless(
+    return FolioSurface(
       backgroundColor: bg,
+      bordered: false,
+      padding: EdgeInsetsDirectional.zero,
       borderRadius: 0,
       child: content,
     );

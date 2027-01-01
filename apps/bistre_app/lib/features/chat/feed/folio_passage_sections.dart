@@ -137,12 +137,15 @@ extension _PassageSections on _PassageItemState {
           )
         : null;
     final isRtl = Directionality.maybeOf(context) == TextDirection.rtl;
-    final metaStyle = BistreTypography.captionMeta(
-      theme.inkMuted,
-      config: theme.typography,
-      tabularFigures: true,
-      isRtl: isRtl,
-    );
+    final metaStyle =
+        BistreTypography.codeBlock(
+          theme.inkMuted,
+          config: theme.typography,
+          tabularFigures: true,
+        ).copyWith(
+          fontSize: (theme.typography.baseFontSizePx - 3.0).clamp(10.5, 16.0),
+          height: 1.35,
+        );
     final showLeadingIcon = !isAssistant || item.prefs.showModelIcon;
     return bistreRow(
       [
@@ -184,11 +187,21 @@ extension _PassageSections on _PassageItemState {
                   l10n.isolate(speaker),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: BistreTypography.labelStrong(
-                    isAssistant ? theme.inkPrimary : theme.inkSecondary,
-                    config: theme.typography,
-                    isRtl: isRtl,
-                  ),
+                  style: isAssistant
+                      ? BistreTypography.titleMedium(
+                          theme.inkPrimary,
+                          config: theme.typography,
+                          isRtl: isRtl,
+                        ).copyWith(
+                          fontSize: (theme.typography.baseFontSizePx + 1.5)
+                              .clamp(14.5, 22.0),
+                          height: 1.25,
+                        )
+                      : BistreTypography.labelStrong(
+                          theme.inkSecondary,
+                          config: theme.typography,
+                          isRtl: isRtl,
+                        ),
                 ),
               if (modelLabel != null)
                 Text(
@@ -339,7 +352,8 @@ extension _PassageSections on _PassageItemState {
           SentAttachmentStrip(
             attachments: item.node.attachments,
             attachmentPath: item.attachmentPath,
-            audioSession: item.controller?.audioPlaybackSession,
+            audioSession:
+                item.controller?.threadTransferController.audioSession,
             frameless: !isAssistant,
             reduceMotionOverride: item.reduceMotionOverride,
             onOpenAttachment: item.onOpenAttachment,

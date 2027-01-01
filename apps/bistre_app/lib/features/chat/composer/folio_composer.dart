@@ -27,7 +27,6 @@ import 'composer_phone_controls.dart';
 import 'composer_slash_commands.dart' show canApplyAsyncComposerInsert;
 import 'composer_toolbar_layout.dart' show ComposerToolbarLayout;
 import 'composer_trigger_menu.dart';
-import 'draft_breakdown_debouncer.dart';
 import 'folio_composer_parts.dart';
 import 'shared_todo_ledger_bar.dart';
 import 'thinking_control.dart' show isExplicitThinkingValue;
@@ -106,7 +105,8 @@ class _FolioComposerState extends State<FolioComposer> {
     widget.controller,
     compact: compact,
     overLimit:
-        widget.controller.lastDiagnosticKey == 'diag.provider.context_overflow',
+        widget.controller.session.lastDiagnosticKey ==
+        'diag.provider.context_overflow',
     draftText: () => _session.textController.text,
   );
 
@@ -256,9 +256,9 @@ class _FolioComposerState extends State<FolioComposer> {
         _bannerSlide(ComposerAttachmentsTray(controller: ctrl)),
       BistreSpacing.steb(
         hPad,
-        shortCompact ? 5 : (compact ? 10 : 13),
+        shortCompact ? 6 : (compact ? 12 : 14),
         hPad,
-        shortCompact ? 1 : (compact ? 4 : 6),
+        shortCompact ? 2 : (compact ? 6 : 8),
       ).pad(composerField),
       _buildActionBar(
         l10n,
@@ -312,7 +312,7 @@ class _FolioComposerState extends State<FolioComposer> {
           child: _buildSheetBody(
             theme,
             l10n,
-            ctrl.activeModelInfo,
+            ctrl.diagnosticsController.activeModelInfo,
             compact: compact,
             shortCompact: short,
             scale: scale,
@@ -329,62 +329,124 @@ class _FolioComposerState extends State<FolioComposer> {
       bottomMargin,
     ).pad(
       bistreColumn([
-        _bannerMotion(
-          ctrl.backoffRetryAt != null,
-          ctrl.backoffRetryAt == null
-              ? null
-              : ComposerBackoffNotice(
-                  retryAt: ctrl.backoffRetryAt!,
-                  attempt: ctrl.sessionOpsController.backoffAttempt,
-                  reasonDetail: ctrl.sessionOpsController.retryReasonDetail,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onRetryNow: () => unawaited(ctrl.retryNow()),
-                ),
-        ),
-        _bannerMotion(
-          ComposerAsides.shows(ctrl),
-          ComposerAsides.shows(ctrl) ? ComposerAsides(controller: ctrl) : null,
-        ),
-        _bannerMotion(
-          ComposerNotice.shows(ctrl),
-          ComposerNotice.shows(ctrl)
-              ? ComposerNotice(controller: ctrl, animate: false)
-              : null,
-          beginOffset: const Offset(0, 0.10),
-        ),
-        _bannerMotion(
-          ctrl.activeTodos.isNotEmpty,
-          ctrl.activeTodos.isNotEmpty
-              ? SharedTodoLedgerBar(
-                  todos: ctrl.activeTodos,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onCreateTodo: (title) => unawaited(ctrl.createTodo(title)),
-                  onToggleTodo: (todo) =>
-                      unawaited(ctrl.toggleTodoStatus(todo.id)),
-                  onUpdateTodoTitle: (todo, newTitle) =>
-                      unawaited(ctrl.updateTodo(todo.id, title: newTitle)),
-                  onDeleteTodo: (todo) => unawaited(ctrl.deleteTodo(todo.id)),
-                  onOpenProofLink: (todo, link) => unawaited(
-                    dispatchTodoProofLink(
-                      todo,
-                      link,
-                      onRevealNode: (tid, nid) => ctrl.revealNode(
-                        tid.isNotEmpty ? tid : (ctrl.activeThread?.id ?? ''),
-                        nid,
-                      ),
-                      onOpenWebLink: BistreHostBridge.openWebLink,
-                      onOpenFile: BistreHostBridge.openFile,
-                      onCopyText: (text) =>
-                          Clipboard.setData(ClipboardData(text: text)),
-                      onCopied: () => ctrl.showToast(L10nKey.toastCopied),
+            _bannerMotion(
+              ctrl.session.backoffRetryAt != null,
+              ctrl.session.backoffRetryAt == null
+                  ? null
+                  : ComposerBackoffNotice(
+                      retryAt: ctrl.session.backoffRetryAt!,
+                      attempt: ctrl.sessionOpsController.backoffAttempt,
+                      reasonDetail: ctrl.sessionOpsController.retryReasonDetail,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onRetryNow: () =>
+                          unawaited(ctrl.diagnosticsController.retryNow()),
                     ),
-                  ),
-                )
-              : null,
-        ),
-        _buildTriggerMenu(l10n),
-        sheet,
-      ]).constrain(maxWidth: 720.0).centered,
+            ),
+            _bannerMotion(
+              ComposerAsides.shows(ctrl),
+              ComposerAsides.shows(ctrl)
+                  ? ComposerAsides(controller: ctrl)
+                  : null,
+            ),
+            _bannerMotion(
+              ComposerNotice.shows(ctrl),
+              ComposerNotice.shows(ctrl)
+                  ? ComposerNotice(controller: ctrl, animate: false)
+                  : null,
+              beginOffset: const Offset(0, 0.10),
+            ),
+            _bannerMotion(
+              ctrl.threadStore.activeTodos.isNotEmpty,
+              ctrl.threadStore.activeTodos.isNotEmpty
+                  ? SharedTodoLedgerBar(
+                      todos: ctrl.threadStore.activeTodos,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onCreateTodo: (title) => unawaited(
+                        ctrl.threadBranchController.createTodo(title),
+                      ),
+                      onToggleTodo: (todo) => unawaited(
+                        ctrl.threadBranchController.toggleTodoStatus(todo.id),
+                      ),
+                      onUpdateTodoTitle: (todo, newTitle) => unawaited(
+                        ctrl.threadBranchController.updateTodo(
+                          todo.id,
+                          title: newTitle,
+                        ),
+                      ),
+                      onDeleteTodo: (todo) => unawaited(
+                        ctrl.threadBranchController.deleteTodo(todo.id),
+                      ),
+                      onOpenProofLink: (todo, link) => unawaited(
+                        dispatchTodoProofLink(
+                          todo,
+                          link,
+                          onRevealNode: (tid, nid) =>
+                              ctrl.threadBranchController.revealNode(
+                                tid.isNotEmpty
+                                    ? tid
+                                    : (ctrl.activeThread?.id ?? ''),
+                                nid,
+                              ),
+                          onOpenWebLink: BistreHostBridge.openWebLink,
+                          onOpenFile: BistreHostBridge.openFile,
+                          onCopyText: (text) =>
+                              Clipboard.setData(ClipboardData(text: text)),
+                          onCopied: () => ctrl.showToast(L10nKey.toastCopied),
+                        ),
+                      ),
+                    )
+                  : null,
+            ),
+            _buildTriggerMenu(l10n),
+            sheet,
+          ])
+          .constrain(
+            maxWidth: theme.typography.readingWidthPx.clamp(
+              BistreSpacing.readingWidthMin,
+              BistreSpacing.readingWidthMax,
+            ),
+          )
+          .centered,
     );
+  }
+}
+
+/// Debounces live composer draft text changes by 250 ms before asking core for
+/// an updated context breakdown, dropping out-of-order and stale-thread replies.
+class DraftBreakdownDebouncer {
+  DraftBreakdownDebouncer(this._controller);
+
+  final FolioController _controller;
+  Timer? _timer;
+  int _seq = 0;
+  bool _disposed = false;
+
+  void schedule(String text, {required bool Function() isMounted}) {
+    if (_disposed) return;
+    _timer?.cancel();
+    final seq = ++_seq;
+    final threadId = _controller.activeThread?.id;
+    _timer = Timer(
+      const Duration(milliseconds: 250),
+      () => unawaited(
+        _controller.nonFatalVoid('draft_context_breakdown', () async {
+          final breakdown = await _controller.threadBranchController
+              .contextBreakdownWithDraft(text);
+          if (_disposed ||
+              !isMounted() ||
+              seq != _seq ||
+              _controller.activeThread?.id != threadId) {
+            return;
+          }
+          _controller.contextBreakdown.value = breakdown;
+        }),
+      ),
+    );
+  }
+
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    _seq++;
   }
 }

@@ -8,17 +8,13 @@ import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/primitives/tap_target_expander.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../../shell/controller/mcp_permission_helpers.dart'
-    show updateMcpServerConfig;
 import '../shared/settings_helpers.dart' show SettingsTextFields;
 
-export '../../shell/controller/mcp_permission_helpers.dart'
-    show updateMcpServerConfig;
+export '../../shell/controller/mcp_controller.dart' show updateMcpServerConfig;
 
 /// Per-server stdio environment variable configuration editor for an MCP server.
 /// Values are masked on entry and sealed into the OS vault by core on save.

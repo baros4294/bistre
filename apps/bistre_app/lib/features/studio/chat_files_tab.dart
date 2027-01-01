@@ -45,7 +45,10 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   final Set<String> _loadingDiffIds = <String>{};
 
   ChatFileFilter get _filter =>
-      ChatFileFilter.values.asNameMap()[widget.controller.studioFilesFilter] ??
+      ChatFileFilter.values.asNameMap()[widget
+          .controller
+          .settingsController
+          .studioFilesFilter] ??
       ChatFileFilter.all;
 
   @override
@@ -62,8 +65,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   }
 
   void _refresh() {
-    unawaited(widget.controller.refreshChatFiles());
-    unawaited(widget.controller.refreshCheckpoints());
+    unawaited(widget.controller.libraryController.refreshChatFiles());
+    unawaited(widget.controller.libraryController.refreshCheckpoints());
   }
 
   String? _diffForCheckpoint(EngineCheckpoint cp) {
@@ -121,7 +124,9 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               ctrl.threadTransferController.openSentAttachment(f.attachment),
           onShowInChat: () {
             if (ctrl.activeThread?.id case final threadId?) {
-              unawaited(ctrl.revealNode(threadId, f.nodeId));
+              unawaited(
+                ctrl.threadBranchController.revealNode(threadId, f.nodeId),
+              );
             }
           },
         ),
@@ -188,7 +193,9 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           : const ValueKey<String>('studio_files_reset_filter'),
       onAction: _filter == ChatFileFilter.all
           ? null
-          : () => ctrl.setStudioFilesFilter(ChatFileFilter.all.name),
+          : () => ctrl.settingsController.setStudioFilesFilter(
+              ChatFileFilter.all.name,
+            ),
       padding: BistreSpacing.symV(6),
     );
 
@@ -204,7 +211,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 semanticsLabel: l10n.t(L10nKey.studioTabFiles),
                 reduceMotionOverride: ctrl.reduceMotionOverride,
                 selected: _filter,
-                onSelected: (v) => ctrl.setStudioFilesFilter(v.name),
+                onSelected: (v) =>
+                    ctrl.settingsController.setStudioFilesFilter(v.name),
                 options: [
                   for (final (v, k) in const [
                     (ChatFileFilter.all, L10nKey.studioFilesAll),
@@ -380,8 +388,9 @@ class _FileChangesetRow extends StatelessWidget {
                   label: l10n.t(L10nKey.toolRewind),
                   compact: true,
                   leading: BistreUiIcon.rewind.glyph(12, theme.inkSecondary),
-                  onPressed: () =>
-                      controller.openRewindMenu(checkpointId: cp.id),
+                  onPressed: () => controller.settingsController.openRewindMenu(
+                    checkpointId: cp.id,
+                  ),
                 ),
               ],
               spacing: 6,

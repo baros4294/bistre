@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../controls/bistre_focus_ring.dart';
@@ -176,3 +178,93 @@ BistreIconButton bistreCloseButton(
   semanticsLabel: semanticsLabel,
   onPressed: onPressed,
 );
+
+/// GPU-composited VSYNC icon morph for stateful glyph transitions.
+class BistreMorphIcon extends StatefulWidget {
+  const BistreMorphIcon(
+    this.icon, {
+    super.key,
+    this.size = 16,
+    this.color,
+    this.semanticsLabel = '',
+    this.reduceMotionOverride = false,
+  });
+
+  final BistreUiIcon icon;
+  final double size;
+  final Color? color;
+  final String semanticsLabel;
+  final bool reduceMotionOverride;
+
+  @override
+  State<BistreMorphIcon> createState() => _BistreMorphIconState();
+}
+
+class _BistreMorphIconState extends State<BistreMorphIcon>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _ctrl;
+  CurvedAnimation? _curve;
+  Animation<double>? _scale, _fade;
+
+  bool get _reduced => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if ((_ctrl?.isAnimating ?? false) && _reduced) {
+      _ctrl!
+        ..stop()
+        ..value = 1.0;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant BistreMorphIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.icon == widget.icon) return;
+    if (_reduced) {
+      _ctrl
+        ?..stop()
+        ..value = 1.0;
+      return;
+    }
+    final ctrl = _ctrl ??=
+        AnimationController(vsync: this, duration: BistreMotion.micro)
+          ..addStatusListener((s) {
+            if (mounted && s == AnimationStatus.completed) setState(() {});
+          });
+    _curve ??= CurvedAnimation(parent: ctrl, curve: BistreMotion.easeOut);
+    _scale ??= Tween<double>(begin: 0.78, end: 1.0).animate(_curve!);
+    _fade ??= Tween<double>(begin: 0.45, end: 1.0).animate(_curve!);
+    unawaited(ctrl.forward(from: 0.0));
+  }
+
+  @override
+  void dispose() {
+    _curve?.dispose();
+    _ctrl?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final glyph = BistreIcon(
+      widget.icon,
+      size: widget.size,
+      color: widget.color,
+      semanticsLabel: widget.semanticsLabel,
+    );
+    if (_reduced || !(_ctrl?.isAnimating ?? false) || _scale == null) {
+      return glyph;
+    }
+    return RepaintBoundary(
+      child: FadeTransition(
+        opacity: _fade!,
+        child: ScaleTransition(scale: _scale!, child: glyph),
+      ),
+    );
+  }
+}

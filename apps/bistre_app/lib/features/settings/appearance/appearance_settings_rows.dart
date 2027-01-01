@@ -6,7 +6,6 @@ import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/primitives/tap_target_expander.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -84,6 +83,7 @@ class AppearancePreviewCard extends StatelessWidget {
         key: const ValueKey<String>('appearance_preview_surface'),
         radius: BistreRadius.card,
         border: cardBorder,
+        boxShadow: folioCardShadows(theme),
         padding: compact
             ? BistreSpacing.xy(12, 10)
             : BistreSpacing.xy(BistreSpacing.s16, 16),
@@ -121,22 +121,26 @@ class AppearancePreviewCard extends StatelessWidget {
 Widget buildAppearanceFontPickerList(
   BuildContext context, {
   required List<LocalFontEntry> fonts,
+  bool isMono = false,
   required TextEditingController filterCtrl,
   required FocusNode filterFocus,
   required String filter,
   required String selectedFamily,
   required ValueChanged<String> onFilterChanged,
   required VoidCallback onReset,
+  ValueChanged<String>? onPickBundled,
   required VoidCallback onBrowse,
   required ValueChanged<LocalFontEntry> onPickFont,
 }) => _AppearanceFontPickerList(
   fonts: fonts,
+  isMono: isMono,
   filterCtrl: filterCtrl,
   filterFocus: filterFocus,
   filter: filter,
   selectedFamily: selectedFamily,
   onFilterChanged: onFilterChanged,
   onReset: onReset,
+  onPickBundled: onPickBundled,
   onBrowse: onBrowse,
   onPickFont: onPickFont,
 );
@@ -144,22 +148,26 @@ Widget buildAppearanceFontPickerList(
 class _AppearanceFontPickerList extends StatefulWidget {
   const _AppearanceFontPickerList({
     required this.fonts,
+    required this.isMono,
     required this.filterCtrl,
     required this.filterFocus,
     required this.filter,
     required this.selectedFamily,
     required this.onFilterChanged,
     required this.onReset,
+    this.onPickBundled,
     required this.onBrowse,
     required this.onPickFont,
   });
 
   final List<LocalFontEntry> fonts;
+  final bool isMono;
   final TextEditingController filterCtrl;
   final FocusNode filterFocus;
   final String filter, selectedFamily;
   final ValueChanged<String> onFilterChanged;
   final VoidCallback onReset, onBrowse;
+  final ValueChanged<String>? onPickBundled;
   final ValueChanged<LocalFontEntry> onPickFont;
 
   @override
@@ -207,7 +215,16 @@ class _AppearanceFontPickerListState extends State<_AppearanceFontPickerList> {
           ),
         );
     final visible = _filterFonts();
-    final count = 2 + (visible.isNotEmpty ? 1 + visible.length : 0);
+    final q = widget.filter.trim().toLowerCase();
+    final showBundledSerif =
+        !widget.isMono &&
+        widget.onPickBundled != null &&
+        (q.isEmpty ||
+            'source serif 4'.contains(q) ||
+            'serif'.contains(q) ||
+            'editorial'.contains(q));
+    final bundledCount = showBundledSerif ? 3 : 2;
+    final count = bundledCount + (visible.isNotEmpty ? 1 + visible.length : 0);
     return bistreColumn([
       SettingsInputActionBar(
         controller: widget.filterCtrl,
@@ -228,26 +245,44 @@ class _AppearanceFontPickerListState extends State<_AppearanceFontPickerList> {
           fadeColor: theme.bgElevated,
           child: ListView.builder(
             itemCount: count,
-            itemBuilder: (_, i) => switch (i) {
-              0 => sectionLabel(
-                l10n.t(L10nKey.settingsAppearanceFontsBundled),
-                theme.accentBrass,
-              ),
-              1 => tile(
-                l10n.t(L10nKey.settingsAppearanceFontDefault),
-                widget.selectedFamily.isEmpty,
-                widget.onReset,
-              ),
-              2 => sectionLabel(
-                l10n.t(L10nKey.settingsAppearanceFontsSystem),
-                theme.inkMuted,
-                top: 8,
-              ),
-              _ => tile(
-                visible[i - 3].familyName,
-                widget.selectedFamily == visible[i - 3].familyName,
-                () => widget.onPickFont(visible[i - 3]),
-              ),
+            itemBuilder: (_, i) {
+              if (i == 0) {
+                return sectionLabel(
+                  l10n.t(L10nKey.settingsAppearanceFontsBundled),
+                  theme.accentBrass,
+                );
+              }
+              if (i == 1) {
+                return tile(
+                  l10n.t(L10nKey.settingsAppearanceFontDefault),
+                  widget.selectedFamily.isEmpty ||
+                      widget.selectedFamily ==
+                          (widget.isMono
+                              ? BistreTypography.fontMono
+                              : BistreTypography.fontProse),
+                  widget.onReset,
+                );
+              }
+              if (showBundledSerif && i == 2) {
+                return tile(
+                  'Source Serif 4',
+                  widget.selectedFamily == BistreTypography.fontDisplay,
+                  () => widget.onPickBundled!(BistreTypography.fontDisplay),
+                );
+              }
+              if (i == bundledCount) {
+                return sectionLabel(
+                  l10n.t(L10nKey.settingsAppearanceFontsSystem),
+                  theme.inkMuted,
+                  top: 8,
+                );
+              }
+              final entry = visible[i - bundledCount - 1];
+              return tile(
+                entry.familyName,
+                widget.selectedFamily == entry.familyName,
+                () => widget.onPickFont(entry),
+              );
             },
           ),
         ),

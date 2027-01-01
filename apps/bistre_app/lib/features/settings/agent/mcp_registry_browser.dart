@@ -6,7 +6,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/motion/folio_loading_shimmer.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/primitives/tap_target_expander.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -115,7 +114,9 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
                 entry: _entries[i],
                 added: _isAdded(_entries[i].server),
                 onAdd: () => unawaited(
-                  widget.controller.addMcpServer(_entries[i].server),
+                  widget.controller.mcpController.addMcpServer(
+                    _entries[i].server,
+                  ),
                 ),
               ),
             ],

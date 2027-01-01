@@ -2,11 +2,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_dropdown.dart';
-import '../../design/controls/bistre_interactive.dart';
-import '../../design/controls/press_feedback.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
-import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -22,48 +19,62 @@ Widget buildQuickSetupBrandHeader(
 }) {
   final shieldColor = BistreAccentOption.readableInk(
     theme.accentBrass,
-    <Color>[theme.bgSurface],
+    <Color>[theme.bgElevated],
     theme.inkPrimary,
     minRatio: theme.reducedEffects ? 7.0 : 4.5,
   );
-  final shield = BistreUiIcon.shield.glyph(13, shieldColor);
-  final scaledIcon = 13.0 * iconScaleOf(context);
-  final firstLineH =
-      (theme.typography.baseFontSizePx - 2.0).clamp(11.0, 22.0) *
-      1.4 *
-      textScaleOf(context);
-  final iconTop = ((firstLineH - scaledIcon) / 2).clamp(0.0, double.infinity);
-
-  return bistreColumn([
-    bistreRow([
-      EngravedIcon(
-        assetPath: 'assets/icons/bistre_icon.vec',
-        semanticsLabel: l10n.t(L10nKey.appTitle),
-        size: compact ? 24 : 28,
+  final medallionBg = theme.reducedEffects
+      ? theme.bgSurface
+      : BistreHsv.blendOver(
+          theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.07),
+          theme.bgElevated,
+        );
+  final medallionBorder = theme.reducedEffects
+      ? theme.borderControl
+      : theme.accentWax.withValues(alpha: theme.isDark ? 0.28 : 0.18);
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: medallionBg,
+          borderRadius: BistreRadius.surface,
+          border: Border.all(color: medallionBorder),
+        ),
+        child: SizedBox.square(
+          dimension: compact ? 42 : 48,
+          child: EngravedIcon(
+            assetPath: 'assets/icons/bistre_icon.vec',
+            semanticsLabel: l10n.t(L10nKey.appTitle),
+            size: compact ? 24 : 28,
+          ).centered,
+        ),
       ),
-      InkText.label(l10n.t(L10nKey.appTitle), color: theme.inkSecondary),
-    ], spacing: 10),
-    SizedBox(height: compact ? 10 : 14),
-    InkText(
-      l10n.t(L10nKey.providerSetupTitle),
-      role: compact ? InkTextRole.titleLarge : InkTextRole.displayHero,
-      isHeader: true,
-    ),
-    const SizedBox(height: BistreSpacing.s8),
-    bistreRow(
-      [
-        compact ? BistreSpacing.only(t: iconTop).pad(shield) : shield,
-        InkText.caption(
-          l10n.t(L10nKey.providerSetupBody),
-          color: theme.inkSecondary,
-        ).flexible,
-      ],
-      spacing: 6,
-      crossAxisAlignment: compact
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.center,
-    ),
-  ], start: true);
+      SizedBox(height: compact ? 14 : 18),
+      InkText(
+        l10n.t(L10nKey.providerSetupTitle),
+        role: InkTextRole.titleLarge,
+        textAlign: TextAlign.center,
+        isHeader: true,
+      ),
+      const SizedBox(height: BistreSpacing.s8),
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        spacing: 6,
+        children: [
+          BistreUiIcon.shield.glyph(13, shieldColor),
+          Flexible(
+            child: InkText.caption(
+              l10n.t(L10nKey.providerSetupBody),
+              color: theme.inkSecondary,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
 }
 
 /// Searchable vertical provider dropdown + local/custom server option.
@@ -199,66 +210,7 @@ Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) {
   ).constrain(minHeight: 20);
 }
 
-/// Quiet borderless secondary action link used in [ProviderQuickSetupCard]'s footer.
-Widget buildQuickSetupFooterLink(
-  BistreThemeData theme,
-  Key linkKey,
-  String label,
-  VoidCallback? onTap, {
-  bool showChevron = false,
-  bool flushStart = false,
-  bool flushEnd = false,
-}) => AdaptiveTapTarget(
-  compact: true,
-  child: BistreInteractive(
-    key: linkKey,
-    enabled: onTap != null,
-    onTap: onTap,
-    semanticsLabel: label,
-    pressScale: 0.97,
-    builder: (_, hovered, focused) {
-      final active = onTap != null;
-      final fill = hovered && active
-          ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
-          : null;
-      final border = focused
-          ? theme.accentBrass
-          : theme.reducedEffects
-          ? theme.borderControl
-          : null;
-      final fg = active
-          ? (hovered ? theme.inkPrimary : theme.inkSecondary)
-          : theme.inkMuted;
-      final flush = !hovered && !focused && !theme.reducedEffects;
-      final pad = BistreSpacing.steb(
-        flush && flushStart ? 0 : BistreSpacing.s12,
-        7,
-        flush && flushEnd ? 0 : BistreSpacing.s12,
-        7,
-      );
-      return EaseDecoration(
-        decoration: bistreBox(
-          color: fill,
-          radius: BistreRadius.control,
-          borderColor: border,
-        ),
-        child: pad.pad(
-          bistreRow([
-            InkText.label(label, color: fg).flexible,
-            if (showChevron)
-              BistreIcon(
-                BistreUiIcon.chevronEnd,
-                size: 13,
-                color: active ? theme.inkMuted : fg,
-              ),
-          ], spacing: 6),
-        ),
-      ).constrain(minHeight: 36);
-    },
-  ),
-);
-
-/// Responsive action footer for [ProviderQuickSetupCard].
+/// Unified single-column action footer for [ProviderQuickSetupCard].
 Widget buildQuickSetupFooter(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
@@ -268,43 +220,43 @@ Widget buildQuickSetupFooter(
   required VoidCallback onSubmit,
   required VoidCallback onSaveAnyway,
   required VoidCallback onOpenProviders,
-}) => bistreWrap(
-  [
-    bistreWrap(
-      [
-        EngravedButton(
-          key: const Key('quick_setup_submit'),
-          label: saving
-              ? l10n.t(L10nKey.providerSetupVerifying)
-              : l10n.t(L10nKey.providerSetupCta),
-          primary: true,
-          onPressed: saving ? null : onSubmit,
-        ).constrain(minWidth: compact ? 0 : 148),
-        if (verificationFailed)
-          buildQuickSetupFooterLink(
-            theme,
-            const Key('quick_setup_save_anyway'),
-            l10n.t(L10nKey.providerSetupSaveWithoutVerifying),
-            saving ? null : onSaveAnyway,
-            flushStart: compact,
-          ),
-      ],
-      spacing: BistreSpacing.s12,
-      runSpacing: BistreSpacing.s8,
-      center: true,
+}) => Column(
+  mainAxisSize: MainAxisSize.min,
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  spacing: BistreSpacing.s12,
+  children: [
+    EngravedButton(
+      key: const Key('quick_setup_submit'),
+      label: saving
+          ? l10n.t(L10nKey.providerSetupVerifying)
+          : l10n.t(L10nKey.providerSetupCta),
+      primary: true,
+      expand: true,
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 24,
+        vertical: 12,
+      ),
+      onPressed: saving ? null : onSubmit,
     ),
-    buildQuickSetupFooterLink(
-      theme,
-      const Key('quick_setup_open_settings'),
-      l10n.t(L10nKey.providerSetupFullSettings),
-      onOpenProviders,
-      showChevron: true,
-      flushStart: compact,
-      flushEnd: !compact,
+    if (verificationFailed)
+      Center(
+        child: EngravedButton(
+          key: const Key('quick_setup_save_anyway'),
+          label: l10n.t(L10nKey.providerSetupSaveWithoutVerifying),
+          quiet: true,
+          compact: true,
+          onPressed: saving ? null : onSaveAnyway,
+        ),
+      ),
+    Center(
+      child: EngravedButton(
+        key: const Key('quick_setup_open_settings'),
+        label: l10n.t(L10nKey.providerSetupFullSettings),
+        quiet: true,
+        compact: true,
+        trailing: BistreUiIcon.chevronEnd.glyph(13, theme.inkMuted),
+        onPressed: onOpenProviders,
+      ),
     ),
   ],
-  spacing: BistreSpacing.s16,
-  runSpacing: BistreSpacing.s12,
-  alignment: WrapAlignment.spaceBetween,
-  center: true,
 );

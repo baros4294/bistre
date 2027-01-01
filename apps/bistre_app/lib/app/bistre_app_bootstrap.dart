@@ -191,7 +191,7 @@ void _installBootstrapCrashHandlers(
 ) {
   void recordCrash(Object error, StackTrace? stack) {
     CrashRecorder.recordSync(dataDirPath, error, stack);
-    if (folioController.bootState != BootState.ready) {
+    if (folioController.session.bootState != BootState.ready) {
       CrashRecorder.recordStartupCrashSync(dataDirPath);
     }
   }
@@ -299,8 +299,7 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
   bool _appResumed = true;
   bool _hostListenersAttached = false;
   bool _waitingBootReady = false;
-  VoidCallback? _detachPlatformListeners;
-  VoidCallback? _detachL10nIdleClear;
+  final List<VoidCallback> _detachListeners = <VoidCallback>[];
   String? _lastSyncedLocale;
   BistreLocaleCatalog? _lastSyncedCatalog;
 
@@ -317,6 +316,8 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     widget.onLanguageChanged?.call();
   }
 
+  VoidCallback? _detachL10nIdleClear;
+
   void _registerL10nIdleClear() {
     _detachL10nIdleClear?.call();
     _detachL10nIdleClear = IdleMemoryManager.instance.registerCacheClearHook(
@@ -330,17 +331,24 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     _registerL10nIdleClear();
     _followLanguage();
     widget.l10nController.addListener(_followLanguage);
-    BistreHostBridge.attachFilesDroppedListener(_onFilesDropped);
-    BistreHostBridge.attachMediaPlaybackProgressListener(
-      _onMediaPlaybackProgress,
-    );
-    BistreHostBridge.attachMediaPlaybackCompletedListener(
-      _onMediaPlaybackCompleted,
-    );
-    BistreHostBridge.attachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
-    _detachPlatformListeners = widget.onAttachPlatformListeners?.call(
-      widget.folioController,
-    );
+    final transfer = widget.folioController.threadTransferController;
+    _detachListeners.addAll(<VoidCallback>[
+      BistreHostBridge.attachFilesDroppedListener(
+        (paths) => paths.forEach(
+          widget.folioController.attachmentController.attachLocalFile,
+        ),
+      ),
+      BistreHostBridge.attachMediaPlaybackProgressListener(
+        transfer.onMediaPlaybackProgress,
+      ),
+      BistreHostBridge.attachMediaPlaybackCompletedListener(
+        transfer.onMediaPlaybackCompleted,
+      ),
+      BistreHostBridge.attachMediaPlaybackFailedListener(
+        transfer.onMediaPlaybackFailed,
+      ),
+      ?widget.onAttachPlatformListeners?.call(widget.folioController),
+    ]);
   }
 
   void _scheduleDeferredHostSetup() {
@@ -355,7 +363,7 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
   }
 
   void _onDesktopBootStateChanged() {
-    if (widget.folioController.bootState == BootState.loading) return;
+    if (widget.folioController.session.bootState == BootState.loading) return;
     if (_waitingBootReady) {
       _waitingBootReady = false;
       widget.folioController.session.removeListener(_onDesktopBootStateChanged);
@@ -369,7 +377,7 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     WidgetsBinding.instance.addObserver(this);
     widget.folioController.liveTurn.coalescePerVsync = true;
     if (widget.deferHostListenersUntilReady && kTargetIsDesktop) {
-      if (widget.folioController.bootState == BootState.loading) {
+      if (widget.folioController.session.bootState == BootState.loading) {
         _waitingBootReady = true;
         widget.folioController.session.addListener(_onDesktopBootStateChanged);
       } else {
@@ -415,18 +423,10 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     if (_hostListenersAttached) {
       _hostListenersAttached = false;
       widget.l10nController.removeListener(_followLanguage);
-      BistreHostBridge.detachFilesDroppedListener(_onFilesDropped);
-      BistreHostBridge.detachMediaPlaybackProgressListener(
-        _onMediaPlaybackProgress,
-      );
-      BistreHostBridge.detachMediaPlaybackCompletedListener(
-        _onMediaPlaybackCompleted,
-      );
-      BistreHostBridge.detachMediaPlaybackFailedListener(
-        _onMediaPlaybackFailed,
-      );
-      _detachPlatformListeners?.call();
-      _detachPlatformListeners = null;
+      for (final detach in _detachListeners) {
+        detach();
+      }
+      _detachListeners.clear();
       _detachL10nIdleClear?.call();
       _detachL10nIdleClear = null;
     }
@@ -443,32 +443,15 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     );
   }
 
-  void _onMediaPlaybackProgress(HostMediaPlaybackProgress progress) => widget
-      .folioController
-      .threadTransferController
-      .onMediaPlaybackProgress(progress);
-
-  void _onMediaPlaybackCompleted(int durationMs) => widget
-      .folioController
-      .threadTransferController
-      .onMediaPlaybackCompleted(durationMs);
-
-  void _onMediaPlaybackFailed(String? detail) => widget
-      .folioController
-      .threadTransferController
-      .onMediaPlaybackFailed(detail);
-
-  void _onFilesDropped(List<String> paths) => paths.forEach(
-    widget.folioController.attachmentController.attachLocalFile,
-  );
-
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final resumed = state == AppLifecycleState.resumed;
     if (_appResumed != resumed && mounted)
       setState(() => _appResumed = resumed);
     if (!resumed) {
-      unawaited(widget.folioController.persistCurrentWindowBounds());
+      unawaited(
+        widget.folioController.settingsController.persistCurrentWindowBounds(),
+      );
       unawaited(widget.folioController.flushPendingDraft());
     }
     if (state == AppLifecycleState.paused ||

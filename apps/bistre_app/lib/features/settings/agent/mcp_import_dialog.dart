@@ -9,7 +9,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart';
 
@@ -86,7 +86,7 @@ class _McpImportDialogState extends State<_McpImportDialog> {
   Future<void> _importFromFile() async {
     if (_busy) return;
     final l10n = BistreLocalizations.of(context);
-    final picked = await BistreDesktopHost.pickLocalFile(
+    final picked = await BistreHostBridge.pickLocalFile(
       title: l10n.t(L10nKey.settingsAgentImportMcpJson),
       filterLabel: l10n.t(L10nKey.fileFilterJson),
       filterSpec: '*.json',
@@ -111,29 +111,11 @@ class _McpImportDialogState extends State<_McpImportDialog> {
       maxHeight: MediaQuery.sizeOf(context).height * 0.82,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       debugLabel: 'import_mcp_json',
-      footer: bistreWrap(
-        [
-          AdaptiveTapTarget(
-            compact: true,
-            child: EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentMcpImportChooseFile),
-              compact: true,
-              onPressed: _busy ? null : () => unawaited(_importFromFile()),
-            ),
-          ),
-          AdaptiveTapTarget(
-            compact: true,
-            child: EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentMcpImportAction),
-              primary: true,
-              compact: true,
-              onPressed: _busy ? null : () => unawaited(_importPasted()),
-            ),
-          ),
-        ],
-        spacing: BistreSpacing.s8,
-        alignment: WrapAlignment.end,
-        center: true,
+      footer: buildSettingsDialogFooter(
+        secondaryLabel: l10n.t(L10nKey.settingsAgentMcpImportChooseFile),
+        onSecondary: _busy ? null : () => unawaited(_importFromFile()),
+        primaryLabel: l10n.t(L10nKey.settingsAgentMcpImportAction),
+        onPrimary: _busy ? null : () => unawaited(_importPasted()),
       ),
       child: SingleChildScrollView(
         child: bistreColumn([

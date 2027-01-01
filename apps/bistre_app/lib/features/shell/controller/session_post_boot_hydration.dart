@@ -5,7 +5,7 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
     final low = await detectLowMemoryHost();
     if (_ses.disposed) return;
     if (low) {
-      _folio.setLowMemoryMode(true);
+      _folio.diagnosticsController.setLowMemoryMode(true);
       IdleMemoryManager.instance.setLowMemoryHost(true);
       configureImageCacheCap(lowMemory: true);
     }
@@ -156,7 +156,7 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
         if (activeTid != null &&
             _ts.treeOutline.isEmpty &&
             _ts.visibleBranchNodes.isNotEmpty)
-          _folio.refreshTreeOutline(),
+          _folio.historyWindowController.refreshTreeOutline(),
         if (activeTid != null)
           _folio.nonFatalVoid(
             'post_boot_steering',

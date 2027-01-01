@@ -216,7 +216,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final tr = l10n.t, health = ctrl.health, stats = ctrl.storageStats;
+    final tr = l10n.t, health = ctrl.session.health, stats = ctrl.storageStats;
     return [
       BistreSettingsSection(
         title: tr(L10nKey.settingsStorageSectionTitle),

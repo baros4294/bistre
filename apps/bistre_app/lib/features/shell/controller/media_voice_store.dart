@@ -60,8 +60,6 @@ class MediaVoiceStore extends ChangeNotifier {
   String liveVoiceTranscript = '', dictationPreview = '';
   bool liveVoiceTranscriptIsUser = false;
 
-  int get liveVoiceGen => _liveVoiceGen;
-
   bool get liveVoiceActive => switch (liveVoiceLifecycle) {
     LiveVoiceActive() || LiveVoiceHandsFree() => true,
     LiveVoiceIdle() || LiveVoiceConnecting() || LiveVoiceError() => false,

@@ -157,6 +157,7 @@ Widget _buildLedgerRow(
   ContextBreakdownRow r,
   ContextBreakdownRowLayout lo,
   bool hasDrill,
+  bool compact,
   int? hoveredBarIndex,
   ValueChanged<int?> onHoverBarIndex,
 ) {
@@ -192,7 +193,7 @@ Widget _buildLedgerRow(
 
   final tokW = meta(r.tokensText, theme.inkMuted, lo.tokW);
   final pctW = meta(r.percentText, theme.inkSecondary, lo.pctW, ltr: true);
-  final content = BistreSpacing.symV(6).pad(
+  final content = BistreSpacing.symV(compact ? 4 : 6).pad(
     LabelControlLayout(
       gap: 6,
       stackGap: 2,
@@ -273,6 +274,7 @@ Widget buildContextBreakdownLedger(
   required List<ContextBreakdownRow> primary,
   required List<ContextBreakdownRow> deferred,
   required bool hasDrill,
+  bool compact = false,
   required int? hoveredBarIndex,
   required ValueChanged<int?> onHoverBarIndex,
 }) => LayoutBuilder(
@@ -293,6 +295,7 @@ Widget buildContextBreakdownLedger(
           list[i],
           lo,
           hasDrill,
+          compact,
           hoveredBarIndex,
           onHoverBarIndex,
         ),
@@ -302,7 +305,7 @@ Widget buildContextBreakdownLedger(
       ...rowsOf(primary),
       if (deferred.isNotEmpty) ...[
         const FolioDivider(),
-        BistreSpacing.only(t: 10, b: 4).pad(
+        BistreSpacing.only(t: compact ? 6 : 10, b: compact ? 2 : 4).pad(
           InkText(
             l10n.t(L10nKey.chatContextNotSent),
             role: InkTextRole.sectionEyebrow,

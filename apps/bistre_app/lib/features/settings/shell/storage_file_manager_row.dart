@@ -12,7 +12,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_ledger_widgets.dart';
 
@@ -206,7 +206,7 @@ class StorageExportImportSection extends StatelessWidget {
     String spec,
     Future<void> Function(String) onPicked,
   ) async {
-    final p = await BistreDesktopHost.pickLocalFile(
+    final p = await BistreHostBridge.pickLocalFile(
       title: l10n.t(labelKey),
       filterLabel: l10n.t(filterKey),
       filterSpec: spec,
@@ -239,7 +239,7 @@ class StorageExportImportSection extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final tr = l10n.t, c = controller;
-    final health = c.health, stats = c.storageStats;
+    final health = c.session.health, stats = c.storageStats;
     final chatMetrics = <Widget>[
       if (health != null)
         SettingsLtrMetricText(
@@ -334,7 +334,10 @@ class StorageExportImportSection extends StatelessWidget {
                 'bistre-settings.json',
                 L10nKey.fileFilterJson,
                 '*.json',
-                (p) => c.exportSettingsToFile(p, notifySuccess: false),
+                (p) => c.settingsController.exportSettingsToFile(
+                  p,
+                  notifySuccess: false,
+                ),
               ),
             ),
             SettingsQuietActionButton(
@@ -347,7 +350,7 @@ class StorageExportImportSection extends StatelessWidget {
                 L10nKey.settingsStorageImportSettings,
                 L10nKey.fileFilterJson,
                 '*.json',
-                c.importSettingsFromFile,
+                c.settingsController.importSettingsFromFile,
               ),
             ),
           ],

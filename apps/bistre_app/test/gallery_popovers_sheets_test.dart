@@ -84,7 +84,7 @@ Future<void> _shootPopovers(GalleryShooter g) async {
   );
   await g.shoot(
     'overlay-command-palette-desktop',
-    prepare: (s) async => s.ctrl.toggleCommandPalette(),
+    prepare: (s) async => s.ctrl.settingsController.toggleCommandPalette(),
   );
 }
 

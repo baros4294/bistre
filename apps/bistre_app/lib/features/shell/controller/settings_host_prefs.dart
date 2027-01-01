@@ -71,6 +71,9 @@ mixin SettingsHostPrefsMixin on SettingsControllerBase {
     required String filePath,
   }) => _applyFont(false, familyLabel, filePath);
 
+  Future<void> applyBundledProseFont(String family) =>
+      _commitFont(false, family, family, '', L10nKey.toastSettingsSaved);
+
   Future<bool> applyLocalMonoFont({
     required String familyLabel,
     required String filePath,

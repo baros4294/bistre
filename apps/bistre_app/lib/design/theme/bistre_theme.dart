@@ -27,17 +27,17 @@ class BistreAccentOption {
   static const List<BistreAccentOption> presets = <BistreAccentOption>[
     BistreAccentOption(
       id: 'brass',
-      dayPrimary: Color(0xFF764A0E),
-      dayBrass: Color(0xFF6F400F),
-      nightPrimary: Color(0xFFE5B581),
-      nightBrass: Color(0xFFE5BC80),
+      dayPrimary: Color(0xFF875220),
+      dayBrass: Color(0xFF8B561F),
+      nightPrimary: Color(0xFFE0A862),
+      nightBrass: Color(0xFFE6B575),
     ),
     BistreAccentOption(
       id: 'wax',
-      dayPrimary: Color(0xFF57351C),
-      dayBrass: Color(0xFF794B0B),
-      nightPrimary: Color(0xFFE5B583),
-      nightBrass: Color(0xFFE5BC80),
+      dayPrimary: Color(0xFF875220),
+      dayBrass: Color(0xFF8B561F),
+      nightPrimary: Color(0xFFE0A862),
+      nightBrass: Color(0xFFE6B575),
     ),
     BistreAccentOption(
       id: 'umber',
@@ -244,78 +244,71 @@ class BistreThemeData {
     highContrast: highContrast,
   );
 
-  static final BoundedByteLruCache<(bool, bool, Color, Color), List<BoxShadow>>
-  _shadowCache =
-      BoundedByteLruCache<(bool, bool, Color, Color), List<BoxShadow>>(
-        name: 'theme_shadows',
-        maxEntries: 16,
-        maxBytes: 4 * 1024,
-      );
+  static final BoundedByteLruCache<(bool, Color, Color), List<BoxShadow>>
+  _shadowCache = BoundedByteLruCache<(bool, Color, Color), List<BoxShadow>>(
+    name: 'theme_shadows',
+    maxEntries: 16,
+    maxBytes: 4 * 1024,
+  );
 
-  List<BoxShadow> _cachedShadow(
-    bool floating,
-    (double, double, double) dark,
-    (double, double, double) light,
-  ) {
+  List<BoxShadow> get floatingShadow {
     if (reducedEffects) return const <BoxShadow>[];
-    final key = (floating, isDark, scrim, inkPrimary);
+    final key = (isDark, scrim, inkPrimary);
     if (_shadowCache.get(key) case final cached?) return cached;
-    final s = isDark ? dark : light;
-    final color = (isDark ? scrim : inkPrimary).withValues(alpha: s.$1);
+    final color = (isDark ? scrim : inkPrimary).withValues(
+      alpha: isDark ? 0.36 : 0.09,
+    );
     final shadows = List<BoxShadow>.unmodifiable(<BoxShadow>[
-      BoxShadow(color: color, blurRadius: s.$2, offset: Offset(0, s.$3)),
+      BoxShadow(color: color, blurRadius: 16, offset: const Offset(0, 6)),
     ]);
     _shadowCache.put(key, shadows, bytes: 128);
     return shadows;
   }
 
-  List<BoxShadow> get floatingShadow =>
-      _cachedShadow(true, (0.36, 16, 6), (0.09, 16, 6));
-
   static const BistreThemeData warmSepia = BistreThemeData(
     isDark: false,
-    bgCanvas: Color(0xFFF6F4F0),
-    bgSurface: Color(0xFFEBE8E5),
-    bgElevated: Color(0xFFFDFBFA),
-    inkPrimary: Color(0xFF1C1814),
-    inkSecondary: Color(0xFF4A433E),
-    inkMuted: Color(0xFF605954),
-    accentWax: Color(0xFF57351C),
-    onAccentWax: Color(0xFFFCFAF7),
-    accentBrass: Color(0xFF794B0B),
-    statusOk: Color(0xFF285E41),
-    statusWarn: Color(0xFF7E4E11),
-    statusErr: Color(0xFF862A2B),
-    borderHairline: Color(0x281C1814),
-    borderControl: Color(0xFF6D6660),
-    selectionFill: Color(0x36C8923E),
-    hoverTint: Color(0x121C1814),
-    scrim: Color(0x4D1C1814),
-    windowBorder: Color(0xFFD5D0C8),
-    codeBg: Color(0xFFEAE7E2),
+    bgCanvas: Color(0xFFFAF6EE),
+    bgSurface: Color(0xFFEAE0CF),
+    bgElevated: Color(0xFFFFFEFC),
+    inkPrimary: Color(0xFF1E1812),
+    inkSecondary: Color(0xFF504338),
+    inkMuted: Color(0xFF625447),
+    accentWax: Color(0xFF875220),
+    onAccentWax: Color(0xFFFFFDF9),
+    accentBrass: Color(0xFF8B561F),
+    statusOk: Color(0xFF215A3C),
+    statusWarn: Color(0xFF804C13),
+    statusErr: Color(0xFF942325),
+    borderHairline: Color(0x2E1E1812),
+    borderControl: Color(0xFF65574A),
+    selectionFill: Color(0x36D49752),
+    hoverTint: Color(0x0F1E1812),
+    scrim: Color(0x4A1E1812),
+    windowBorder: Color(0xFFD4C6B1),
+    codeBg: Color(0xFFF3ECE0),
   );
 
   static const BistreThemeData warmDark = BistreThemeData(
     isDark: true,
-    bgCanvas: Color(0xFF1A1816),
-    bgSurface: Color(0xFF24211F),
-    bgElevated: Color(0xFF2E2B28),
-    inkPrimary: Color(0xFFE6E1DB),
-    inkSecondary: Color(0xFFC0BBB5),
-    inkMuted: Color(0xFFA39E98),
-    accentWax: Color(0xFFE5B583),
-    onAccentWax: Color(0xFF161411),
-    accentBrass: Color(0xFFE5BC80),
-    statusOk: Color(0xFF8DCBA4),
-    statusWarn: Color(0xFFDFB173),
-    statusErr: Color(0xFFFAA29A),
-    borderHairline: Color(0x52E6E1DB),
-    borderControl: Color(0xFF938E88),
-    selectionFill: Color(0x3DE5BC80),
-    hoverTint: Color(0x14E6E1DB),
-    scrim: Color(0xA60B0A09),
-    windowBorder: Color(0xFF3E3B37),
-    codeBg: Color(0xFF161514),
+    bgCanvas: Color(0xFF1F1A15),
+    bgSurface: Color(0xFF13100D),
+    bgElevated: Color(0xFF2A231D),
+    inkPrimary: Color(0xFFF4EFE7),
+    inkSecondary: Color(0xFFC8BEB0),
+    inkMuted: Color(0xFFA89D8F),
+    accentWax: Color(0xFFE0A862),
+    onAccentWax: Color(0xFF16110C),
+    accentBrass: Color(0xFFE6B575),
+    statusOk: Color(0xFF84CCA0),
+    statusWarn: Color(0xFFE3B26B),
+    statusErr: Color(0xFFFFA9A0),
+    borderHairline: Color(0x54F4EFE7),
+    borderControl: Color(0xFF91877B),
+    selectionFill: Color(0x36E0A862),
+    hoverTint: Color(0x14F4EFE7),
+    scrim: Color(0xAD080605),
+    windowBorder: Color(0xFF362E27),
+    codeBg: Color(0xFF191511),
   );
 
   Color contextSegmentColor(String kind) =>
@@ -461,48 +454,48 @@ class BistreThemePreset {
 
   static const BistreThemeData _sepiaTheme = BistreThemeData(
     isDark: false,
-    bgCanvas: Color(0xFFF3E8DA),
-    bgSurface: Color(0xFFECDFD1),
-    bgElevated: Color(0xFFF9EFE4),
-    inkPrimary: Color(0xFF201712),
-    inkSecondary: Color(0xFF493B31),
-    inkMuted: Color(0xFF5D5046),
-    accentWax: Color(0xFF532F16),
-    onAccentWax: Color(0xFFFCF7EF),
-    accentBrass: Color(0xFF704205),
-    statusOk: Color(0xFF235438),
+    bgCanvas: Color(0xFFF2E6D1),
+    bgSurface: Color(0xFFE3D2B6),
+    bgElevated: Color(0xFFFBF5EA),
+    inkPrimary: Color(0xFF201811),
+    inkSecondary: Color(0xFF4A3B2F),
+    inkMuted: Color(0xFF5B4C3F),
+    accentWax: Color(0xFF7A4A18),
+    onAccentWax: Color(0xFFFCF7EE),
+    accentBrass: Color(0xFF82501A),
+    statusOk: Color(0xFF1E4F33),
     statusWarn: Color(0xFF73450B),
-    statusErr: Color(0xFF7C2425),
-    borderHairline: Color(0x36523D2B),
-    borderControl: Color(0xFF67594E),
-    selectionFill: Color(0x3DA87028),
-    hoverTint: Color(0x14201712),
-    scrim: Color(0x52201712),
-    windowBorder: Color(0xFFCFC0B0),
-    codeBg: Color(0xFFE8DCCF),
+    statusErr: Color(0xFF7C1F20),
+    borderHairline: Color(0x38463524),
+    borderControl: Color(0xFF625447),
+    selectionFill: Color(0x36B8822B),
+    hoverTint: Color(0x11201811),
+    scrim: Color(0x50201811),
+    windowBorder: Color(0xFFC7B79C),
+    codeBg: Color(0xFFE9DAC0),
   );
 
   static const BistreThemeData _pureBlackTheme = BistreThemeData(
     isDark: true,
-    bgCanvas: Color(0xFF060606),
-    bgSurface: Color(0xFF141311),
-    bgElevated: Color(0xFF201E1C),
-    inkPrimary: Color(0xFFDEDAD4),
-    inkSecondary: Color(0xFFBAB6B0),
-    inkMuted: Color(0xFFA09B95),
-    accentWax: Color(0xFFE6B481),
-    onAccentWax: Color(0xFF0A0908),
-    accentBrass: Color(0xFFE5BC80),
-    statusOk: Color(0xFF85C39C),
-    statusWarn: Color(0xFFDFB070),
-    statusErr: Color(0xFFF69D96),
-    borderHairline: Color(0x5EDEDAD4),
-    borderControl: Color(0xFF8A857F),
-    selectionFill: Color(0x42E5BC80),
-    hoverTint: Color(0x1ADEDAD4),
-    scrim: Color(0xAD000000),
-    windowBorder: Color(0xFF2F2D2A),
-    codeBg: Color(0xFF121110),
+    bgCanvas: Color(0xFF000000),
+    bgSurface: Color(0xFF0A0807),
+    bgElevated: Color(0xFF171310),
+    inkPrimary: Color(0xFFEFEAE2),
+    inkSecondary: Color(0xFFC4BBAE),
+    inkMuted: Color(0xFFA39A8D),
+    accentWax: Color(0xFFE3AB64),
+    onAccentWax: Color(0xFF080605),
+    accentBrass: Color(0xFFE8B876),
+    statusOk: Color(0xFF80C79B),
+    statusWarn: Color(0xFFE0AF69),
+    statusErr: Color(0xFFFFA9A0),
+    borderHairline: Color(0x5CEFEAE2),
+    borderControl: Color(0xFF8B8379),
+    selectionFill: Color(0x3AE3AB64),
+    hoverTint: Color(0x16EFEAE2),
+    scrim: Color(0xB3000000),
+    windowBorder: Color(0xFF27231E),
+    codeBg: Color(0xFF100E0C),
   );
 
   static const List<BistreThemePreset> presets = <BistreThemePreset>[

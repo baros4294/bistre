@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../chat/timeline/tool_args_cache.dart';
+import '../../chat/timeline/activity_timeline_rows.dart'
+    show decodeToolArgsMapCached;
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller.dart';
 import 'stores/thread_workspace_helpers.dart';

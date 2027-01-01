@@ -316,7 +316,7 @@ List<Widget> _buildPillActions(
         l10n.t(L10nKey.sidebarSettings),
         () {
           unawaited(vc.stopLiveVoice());
-          controller.openSettings(SettingsTab.providers);
+          controller.settingsController.openSettings(SettingsTab.providers);
         },
       ),
       const SizedBox(width: 2),

@@ -36,7 +36,8 @@ class ComposerPopoverAnchorScope extends InheritedWidget {
       sheetKey != oldWidget.sheetKey;
 }
 
-/// Elevated composer dock surface used by [FolioComposer].
+/// Seamless sunlit architectural drafting sheet used by [FolioComposer]
+/// (one uninterrupted elevated surface, hairline casing, crisp focus border).
 Widget bistreComposerSheet(
   BistreThemeData theme, {
   Key? key,
@@ -50,7 +51,11 @@ Widget bistreComposerSheet(
   final decoration = BoxDecoration(
     color: theme.bgElevated,
     borderRadius: BistreRadius.modal,
-    border: Border.all(color: focused ? theme.accentBrass : idleBorder),
+    border: Border.all(
+      color: focused
+          ? (theme.reducedEffects ? theme.borderControl : theme.accentWax)
+          : idleBorder,
+    ),
     boxShadow: folioFloatingShadows(theme, focused: focused),
   );
   final Widget sheet = (theme.reducedEffects || reduceMotionOverride)

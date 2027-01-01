@@ -7,7 +7,8 @@ import '../../../design/motion/bistre_motion_widgets.dart'
     show CriticallyDampedMotionDriver;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
+import '../../../design/theme/bistre_decorations.dart'
+    show folioCardShadows, textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -94,44 +95,42 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
     );
   }
 
+  BranchCompareController get _bc => widget.controller.branchCompareController;
+
   void _handleSelectBase(int idx) {
-    if (widget.controller.compareBaseIndexFor(widget.parentKey) == idx) return;
+    if (_bc.compareBaseIndexFor(widget.parentKey) == idx) return;
     _triggerTransition(isSwap: false);
-    widget.controller.setCompareBaseBranchIndex(widget.parentKey, idx);
+    _bc.setCompareBaseBranchIndex(widget.parentKey, idx);
   }
 
   void _handleSelectCompare(int idx) {
-    if (widget.controller.compareSiblingIndexFor(widget.parentKey) == idx) {
-      return;
-    }
+    if (_bc.compareSiblingIndexFor(widget.parentKey) == idx) return;
     _triggerTransition(isSwap: false);
-    widget.controller.setCompareBranchIndex(widget.parentKey, idx);
+    _bc.setCompareBranchIndex(widget.parentKey, idx);
   }
 
   void _handleSwap() {
     _triggerTransition(isSwap: true);
-    widget.controller.swapCompareBranches(
-      widget.parentKey,
-      activeIndex: widget.activeIndex,
-    );
+    _bc.swapCompareBranches(widget.parentKey, activeIndex: widget.activeIndex);
   }
 
   void _handleModeChange(BranchCompareViewMode mode) {
-    if (widget.controller.compareViewModeFor(widget.parentKey) == mode) return;
+    if (_bc.compareViewModeFor(widget.parentKey) == mode) return;
     _triggerTransition(isSwap: false);
-    widget.controller.setCompareViewMode(widget.parentKey, mode);
+    _bc.setCompareViewMode(widget.parentKey, mode);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    if (widget.controller.compareHydrationErrorFor(widget.parentKey) != null) {
+    final bc = _bc;
+    if (bc.compareHydrationErrorFor(widget.parentKey) != null) {
       return _buildErrorFallback(theme, l10n);
     }
 
-    final siblings = widget.controller.siblingNodesFor(widget.parentKey);
-    final frame = widget.controller.branchCompareFrameFor(
+    final siblings = bc.siblingNodesFor(widget.parentKey);
+    final frame = bc.branchCompareFrameFor(
       widget.parentKey,
       activeIndex: widget.activeIndex,
     );
@@ -141,7 +140,7 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
 
     final safeBase = frame.activeIndex.clamp(0, siblings.length - 1);
     final safeCompare = frame.compareIndex.clamp(0, siblings.length - 1);
-    final viewMode = widget.controller.compareViewModeFor(widget.parentKey);
+    final viewMode = bc.compareViewModeFor(widget.parentKey);
     final promoteTarget = safeCompare != widget.activeIndex
         ? safeCompare
         : (safeBase != widget.activeIndex ? safeBase : null);
@@ -169,6 +168,7 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
                     color: theme.bgElevated,
                     borderRadius: BistreRadius.card,
                     border: Border.all(color: border),
+                    boxShadow: folioCardShadows(theme),
                   ),
                   child: ClipRRect(
                     borderRadius: const BorderRadius.all(
@@ -260,8 +260,7 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
               key: const ValueKey<String>('branch_compare_retry'),
               label: l10n.t(L10nKey.chatBranchCompareRetry),
               compact: true,
-              onPressed: () =>
-                  widget.controller.retryCompareHydration(widget.parentKey),
+              onPressed: () => _bc.retryCompareHydration(widget.parentKey),
             ),
             bistreCloseButton(
               l10n.t(L10nKey.chatBranchCompareClose),

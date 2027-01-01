@@ -7,7 +7,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/font_manager.dart';
 import '../../../platform/pasted_file_staging.dart';
-import '../../chat/audio/audio_playback_session.dart';
 import '../../chat/composer/media_options_control.dart';
 import 'agent_run_controller.dart';
 import 'assistant_catalog_controller.dart';
@@ -40,9 +39,9 @@ import 'thread_workspace_controller.dart';
 import 'tool_approval_controller.dart';
 import 'voice_controller.dart';
 
+export '../chrome/shortcut_combo.dart' show ShortcutActionSpec;
 export 'agent_run_controller.dart';
 export 'assistant_catalog_controller.dart';
-export 'assistant_tool_config.dart';
 export 'attachment_controller.dart';
 export 'branch_compare_controller.dart';
 export 'catalog_store.dart';
@@ -65,8 +64,6 @@ export 'session_lifecycle_controller.dart';
 export 'session_ops_controller.dart';
 export 'session_store.dart';
 export 'settings_controller.dart';
-export 'shell_search_coordinator.dart' show InlineFindMatch;
-export 'shortcut_action_spec.dart' show ShortcutActionSpec;
 export 'store_routing.dart' show ShellStoreBindings, StoreMask;
 export 'thread_activation_controller.dart';
 export 'thread_branch_controller.dart';
@@ -80,16 +77,8 @@ export 'ui_display_prefs.dart';
 export 'ui_prefs_store.dart';
 export 'voice_controller.dart';
 
-part 'folio_controller_delegates.dart';
-
 /// Pure `ChangeNotifier` state coordinator for Bistre's native desktop and mobile UI.
-class FolioController extends FolioControllerBase
-    with
-        BranchCompareFacade,
-        HistoryWindowFacade,
-        FolioDiagnosticsFacade,
-        SettingsControllerFacade,
-        _FolioControllerDelegates {
+class FolioController extends FolioControllerBase {
   FolioController({
     required super.gateway,
     required super.defaultThreadTitle,
@@ -116,16 +105,12 @@ class FolioController extends FolioControllerBase
       _lazy('composerDraftController', ComposerDraftController.new);
   MessageMutationController get messageMutationController =>
       _lazy('messageMutationController', MessageMutationController.new);
-  @override
   ThreadBranchController get threadBranchController =>
       _lazy('threadBranchController', ThreadBranchController.new);
-  @override
   BranchCompareController get branchCompareController =>
       _lazy('branchCompareController', BranchCompareController.new);
-  @override
   HistoryWindowController get historyWindowController =>
       _lazy('historyWindowController', HistoryWindowController.new);
-  @override
   FolioDiagnosticsController get diagnosticsController =>
       _lazy('diagnosticsController', FolioDiagnosticsController.new);
   ThreadWorkspaceController get threadWorkspaceController =>
@@ -134,8 +119,6 @@ class FolioController extends FolioControllerBase
       _lazy('threadSearchController', ThreadSearchController.new);
   ThreadTransferController get threadTransferController =>
       _lazy('threadTransferController', ThreadTransferController.new);
-  AudioPlaybackSession get audioPlaybackSession =>
-      threadTransferController.audioSession;
   ProviderCatalogController get providerCatalogController =>
       _lazy('providerCatalogController', ProviderCatalogController.new);
   ModelCatalogController get modelCatalogController =>
@@ -255,6 +238,32 @@ class FolioController extends FolioControllerBase
       quiet: true,
     ),
   );
+
+  @override
+  bool isThreadStreaming(String threadId) =>
+      session.isThreadActiveOrPending(threadId, now());
+  @override
+  String get workspaceRootPath => threadStore.workspaceRootPath;
+  @override
+  String? get lastDiagnosticDetail =>
+      session.diagnosticFor(threadStore.activeThread?.id)?.detail;
+  @override
+  Future<void> reloadActiveNodes(String threadId) =>
+      historyWindowController.reloadActiveNodes(threadId);
+  List<EngineSteeringMessage> get pendingSteering =>
+      session.pendingSteeringFor(activeThread?.id);
+  List<EngineBackgroundTask> get backgroundTasks =>
+      session.chatState.backgroundTasks;
+  String get sideQuestion => session.chatState.sideQuestion;
+  String? get sideAnswer => session.chatState.sideAnswer;
+  bool get hasAnyActiveRun => activeRunCount > 0;
+  int get activeRunCount =>
+      session.agentRuns.where((r) => r.isActive).length +
+      session.pendingStartThreadIds(now()).length;
+
+  @override
+  void onBranchProjectionSynced() =>
+      unawaited(threadBranchController.refreshTodos());
 
   @override
   void cleanupThreadState(String threadId) {

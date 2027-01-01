@@ -14,7 +14,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../../shell/controller/mcp_permission_helpers.dart';
 import '../shared/settings_helpers.dart' show SettingsEntityTile;
 import '../shared/settings_ledger_widgets.dart' show SettingsLedgerToolbar;
 import '../shared/settings_rows.dart' show SettingsSubpageHeader;

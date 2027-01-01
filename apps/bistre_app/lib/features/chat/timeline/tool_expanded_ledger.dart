@@ -94,7 +94,9 @@ class _ToolExpandedLedgerState extends State<ToolExpandedLedger> {
     return _withGuideRail(
       theme,
       bistreColumn([
-        FolioSurface.frameless(
+        FolioSurface(
+          bordered: false,
+          padding: EdgeInsetsDirectional.zero,
           borderRadius: BistreRadius.r6,
           child: bistreColumn([
             for (var i = 0; i < shown.length; i++) ...[

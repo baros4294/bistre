@@ -16,6 +16,7 @@ import '../../platform/power_guard_host.dart';
 import '../settings/shared/settings_helpers.dart'
     show SettingsControllerListenerMixin;
 import '../shell/controller/folio_controller.dart';
+import '../sidebar/folio_sidebar_branch_tree.dart';
 import 'chat_files_tab.dart';
 import 'studio_overview_sections.dart';
 import 'studio_prompt_inspector.dart';
@@ -83,7 +84,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       ),
     );
     _hydrateInspectedRun();
-    unawaited(widget.controller.refreshThreadSummary());
+    unawaited(widget.controller.historyWindowController.refreshThreadSummary());
   }
 
   @override
@@ -105,7 +106,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   void _hydrateInspectedRun() {
     final ctrl = widget.controller;
     final runs = [
-      for (final r in ctrl.agentRuns)
+      for (final r in ctrl.session.agentRuns)
         if (!r.isSubagent) r,
     ];
     final runId = _resolveInspectedRunId(ctrl, runs);
@@ -155,7 +156,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     final visible = ctrl.visibleBranchNodes
         .where((n) => n.role == 'assistant')
         .length;
-    final summary = ctrl.activeThreadSummary;
+    final summary = ctrl.threadStore.activeThreadSummary;
     final total = summary != null && summary.threadId == ctrl.activeThread?.id
         ? summary.assistantTurns
         : visible;
@@ -292,7 +293,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     FolioController ctrl,
   ) {
     final runs = [
-      for (final r in ctrl.agentRuns)
+      for (final r in ctrl.session.agentRuns)
         if (!r.isSubagent) r,
     ];
     final bgTasks = ctrl.backgroundTasks;
@@ -406,26 +407,49 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     );
   }
 
+  Widget _buildBranchesTab(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) {
+    if (!ctrl.threadStore.dagProjection.hasMultipleBranches) {
+      return FolioEmptyState.compact(
+        icon: BistreUiIcon.branchTree,
+        title: l10n.t(L10nKey.chatBranchesTitle),
+        padding: BistreSpacing.xy(16, 20),
+      );
+    }
+    return ScrollEdgeFade.singleChild(
+      fadeColor: theme.bgSurface,
+      padding: BistreSpacing.only(b: 16),
+      child: SidebarActiveBranchTree(
+        controller: ctrl,
+        onSelectBranchComplete: () {},
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final power = ctrl.powerStatus;
+    final ctrl = widget.controller, sc = ctrl.settingsController;
+    final power = ctrl.session.powerStatus;
     final isAwake = power.keepAwakeActive || power.androidFgsActive;
     final needsBatteryAction =
         BistrePowerGuardHost.isAndroid && !power.androidBatteryUnrestricted;
+    final tab = sc.workbenchTab;
     final showFooter =
-        ctrl.workbenchTab == WorkbenchTab.work &&
-        (isAwake || needsBatteryAction);
+        tab == WorkbenchTab.work && (isAwake || needsBatteryAction);
     final body = FolioSurfaceDeck.indexed(
-      index: ctrl.workbenchTab.index,
+      index: tab.index,
       itemCount: WorkbenchTab.values.length,
       slidePixels: 6.0,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       itemBuilder: (_, index) => switch (WorkbenchTab.values[index]) {
         WorkbenchTab.work => _buildWorkTab(theme, l10n, ctrl),
         WorkbenchTab.files => ChatFilesTab(controller: ctrl),
+        WorkbenchTab.branches => _buildBranchesTab(theme, l10n, ctrl),
       },
     );
 
@@ -443,20 +467,21 @@ class _RunsDockPanelState extends State<RunsDockPanel>
                 titleColor: theme.inkPrimary,
                 trailing: bistreCloseButton(
                   l10n.t(L10nKey.shellClose),
-                  ctrl.closeWorkbench,
+                  sc.closeWorkbench,
                   size: 14,
                   dimension: 30,
                 ),
               ),
             ),
           ),
-          BistreSpacing.steb(14, 2, 14, 10).pad(
+          BistreSpacing.steb(14, 0, 14, 8).pad(
             BistreSegmentedControl<WorkbenchTab>(
               key: const ValueKey<String>('workbench_tab_switcher'),
               expand: true,
+              ruled: true,
               reduceMotionOverride: ctrl.reduceMotionOverride,
-              selected: ctrl.workbenchTab,
-              onSelected: ctrl.setWorkbenchTab,
+              selected: tab,
+              onSelected: sc.setWorkbenchTab,
               options: <BistreSegmentedOption<WorkbenchTab>>[
                 BistreSegmentedOption<WorkbenchTab>(
                   value: WorkbenchTab.work,
@@ -465,6 +490,10 @@ class _RunsDockPanelState extends State<RunsDockPanel>
                 BistreSegmentedOption<WorkbenchTab>(
                   value: WorkbenchTab.files,
                   label: l10n.t(L10nKey.studioTabFiles),
+                ),
+                BistreSegmentedOption<WorkbenchTab>(
+                  value: WorkbenchTab.branches,
+                  label: l10n.t(L10nKey.chatBranchesTitle),
                 ),
               ],
             ),
@@ -489,11 +518,11 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     }
     final viewportWidth = MediaQuery.sizeOf(context).width;
     final hasComparableRuns =
-        ctrl.agentRuns.where((r) => !r.isSubagent).length >= 2;
+        ctrl.session.agentRuns.where((r) => !r.isSubagent).length >= 2;
     final expandedCompare =
         _selection.compareOpen &&
         hasComparableRuns &&
-        ctrl.workbenchTab == WorkbenchTab.work &&
+        tab == WorkbenchTab.work &&
         viewportWidth >= 720.0;
     final maxPanelWidth = expandedCompare
         ? (viewportWidth - 32.0).clamp(320.0, 560.0)

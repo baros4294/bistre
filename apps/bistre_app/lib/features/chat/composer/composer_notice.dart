@@ -42,7 +42,7 @@ class ComposerNotice extends StatefulWidget {
 
   /// Whether there is anything to show.
   static bool shows(FolioController ctrl) =>
-      ctrl.lastDiagnosticKey != null ||
+      ctrl.session.lastDiagnosticKey != null ||
       ctrl.agentRunController.interruptedRun != null;
 
   @override
@@ -95,7 +95,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     final recovered = await ctrl.threadBranchController.compactActiveThread();
     if (!mounted) return;
     if (recovered) {
-      ctrl.clearDiagnostic();
+      ctrl.diagnosticsController.clearDiagnostic();
     } else {
       ctrl.showToast(
         L10nKey.diagProviderContextOverflow,
@@ -105,7 +105,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
   }
 
   Future<void> _copyFailureDiagnostic(FolioController ctrl) async {
-    final key = ctrl.lastDiagnosticKey;
+    final key = ctrl.session.lastDiagnosticKey;
     if (key == null || key == 'diag.provider.request_healed') return;
     final model = ctrl.activeModelId.trim();
     await copyRedactedDiagnostic(
@@ -116,7 +116,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         'model=${model.isEmpty ? 'none' : model}',
       ],
       detail: ctrl.lastDiagnosticDetail,
-      reason: ctrl.lastDiagnosticReason,
+      reason: ctrl.session.lastDiagnosticReason,
     );
   }
 
@@ -160,10 +160,10 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final interrupted = ctrl.lastDiagnosticKey == null
+    final interrupted = ctrl.session.lastDiagnosticKey == null
         ? ctrl.agentRunController.interruptedRun
         : null;
-    final diag = ctrl.lastDiagnosticKey ?? interrupted?.errorKey;
+    final diag = ctrl.session.lastDiagnosticKey ?? interrupted?.errorKey;
     if (diag == null) return const SizedBox.shrink();
     final needsContinue = const {
       'diag.provider.reply_truncated',
@@ -180,11 +180,11 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         ? l10n.t(L10nKey.chatNoticeChatLimitExceeded)
         : l10n.resolveDiagnosticText(diag);
     final hasInterrupted = interrupted != null;
-    final reasonText = ctrl.lastDiagnosticReason == null
+    final reasonText = ctrl.session.lastDiagnosticReason == null
         ? null
         : isMentionWarning
-        ? l10n.isolate(ctrl.lastDiagnosticReason!)
-        : l10n.formatDiagnosticReason(ctrl.lastDiagnosticReason!);
+        ? l10n.isolate(ctrl.session.lastDiagnosticReason!)
+        : l10n.formatDiagnosticReason(ctrl.session.lastDiagnosticReason!);
     final isReconnect = const {
       'diag.daemon.disconnected',
       'diag.daemon.unavailable',
@@ -205,7 +205,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     final diagCode = canCopyDiag
         ? extractHttpStatusLabel(
             ctrl.lastDiagnosticDetail,
-            ctrl.lastDiagnosticReason,
+            ctrl.session.lastDiagnosticReason,
           )
         : null;
     return buildDiagnosticBannerSurface(
@@ -219,14 +219,14 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       message: displayText,
       diagnosticCode: diagCode,
       reason: reasonText,
-      occurredAt: isHealNotice ? null : ctrl.lastDiagnosticAt,
+      occurredAt: isHealNotice ? null : ctrl.session.lastDiagnosticAt,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       copyKey: const Key('composer_notice.copy_details'),
       useCopyIconButton: true,
       onDismiss: hasInterrupted
           ? ctrl.agentRunController.dismissInterruptedRun
-          : ctrl.clearDiagnostic,
-      onCopyDetails: ctrl.lastDiagnosticKey != null && canCopyDiag
+          : ctrl.diagnosticsController.clearDiagnostic,
+      onCopyDetails: ctrl.session.lastDiagnosticKey != null && canCopyDiag
           ? () => unawaited(_copyFailureDiagnostic(ctrl))
           : null,
       actions: <Widget>[
@@ -301,8 +301,8 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         label,
         widget.onOpenMainWindow ??
             () => anchor != null
-                ? ctrl.openSettingsAt(tab, anchorKey: anchor)
-                : ctrl.openSettings(tab),
+                ? ctrl.settingsController.openSettingsAt(tab, anchorKey: anchor)
+                : ctrl.settingsController.openSettings(tab),
       );
     }
     return switch (diag) {
@@ -323,19 +323,21 @@ class _ComposerNoticeState extends State<ComposerNotice> {
               BistreHostBridge.desktop != null =>
         button(
           L10nKey.chatFixReviewRun,
-          widget.onOpenMainWindow ?? ctrl.openStudioPane,
+          widget.onOpenMainWindow ?? ctrl.settingsController.openStudioPane,
         ),
       'diag.run.step_limit_reached' ||
       'diag.provider.reply_truncated' ||
       'diag.provider.stream_interrupted' => button(
         L10nKey.chatActionContinue,
         () {
-          ctrl.clearDiagnostic();
+          ctrl.diagnosticsController.clearDiagnostic();
           final last = ctrl.lastVisibleByRole('assistant');
           unawaited(
             last != null
                 ? ctrl.messageMutationController.continueTurn(last)
-                : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)),
+                : ctrl.composerDraftController.submitPassage(
+                    l10n.t(L10nKey.chatFixContinueMessage),
+                  ),
           );
         },
       ),
@@ -360,7 +362,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         diag == 'diag.storage.io_error';
     if (lastUser == null && !allowReconcile) return null;
     return button(L10nKey.chatActionRegenerate, () {
-      ctrl.clearDiagnostic();
+      ctrl.diagnosticsController.clearDiagnostic();
       unawaited(
         lastUser != null
             ? ctrl.messageMutationController.regenerateFromUserNode(lastUser)

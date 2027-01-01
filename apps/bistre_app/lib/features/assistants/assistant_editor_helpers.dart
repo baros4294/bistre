@@ -17,7 +17,6 @@ import '../../l10n/l10n_keys.g.dart';
 import '../settings/shared/settings_ledger_widgets.dart'
     show resolveAgentPermissionBaseColor;
 import '../shell/controller/folio_controller.dart';
-import '../shell/controller/mcp_permission_helpers.dart';
 
 /// Resolves the localized display name for [assistant], translating the
 /// built-in `'default_assistant'` when its stored name is empty or `'Default'`.

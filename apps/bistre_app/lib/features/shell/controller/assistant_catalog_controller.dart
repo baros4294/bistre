@@ -34,7 +34,7 @@ class AssistantCatalogController {
       if (_prefs.uiPrefs.newChatOnAssistantSwitch &&
           active.assistantId != assistantId &&
           _folio.visibleBranchNodes.isNotEmpty) {
-        return _folio.createNewFolio(assistantId: assistantId);
+        return _folio.threadController.createNewFolio(assistantId: assistantId);
       }
       try {
         final updated = await _gw.updateThread(

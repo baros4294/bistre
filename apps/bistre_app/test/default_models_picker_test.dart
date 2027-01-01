@@ -39,7 +39,7 @@ void main() {
       );
       addTearDown(h.dispose);
 
-      h.controller.openSettings(SettingsTab.defaultModels);
+      h.controller.settingsController.openSettings(SettingsTab.defaultModels);
       await tester.pumpAndSettle(const Duration(milliseconds: 250));
       expect(find.byType(DefaultModelsSettingsView), findsOneWidget);
 
@@ -90,7 +90,7 @@ void main() {
       );
       addTearDown(h.dispose);
 
-      h.controller.openSettings(SettingsTab.defaultModels);
+      h.controller.settingsController.openSettings(SettingsTab.defaultModels);
       await tester.pumpAndSettle(const Duration(milliseconds: 250));
 
       final modelField = find.byType(ModelPickerField).first;

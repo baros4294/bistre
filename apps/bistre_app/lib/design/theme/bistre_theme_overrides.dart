@@ -57,19 +57,7 @@ class BistreCustomThemeOverrides {
   final String? statusWarn, statusErr;
   final bool autoContrast;
 
-  bool get isEmpty =>
-      bgCanvas == null &&
-      bgSurface == null &&
-      bgElevated == null &&
-      inkPrimary == null &&
-      inkSecondary == null &&
-      inkMuted == null &&
-      accentWax == null &&
-      accentBrass == null &&
-      borderHairline == null &&
-      statusOk == null &&
-      statusWarn == null &&
-      statusErr == null;
+  bool get isEmpty => keys.every((k) => token(k) == null);
 
   String? token(String key) => switch (key) {
     'bgCanvas' => bgCanvas,
@@ -138,33 +126,9 @@ class BistreCustomThemeOverrides {
       identical(this, other) ||
       (other is BistreCustomThemeOverrides &&
           other.autoContrast == autoContrast &&
-          other.bgCanvas == bgCanvas &&
-          other.bgSurface == bgSurface &&
-          other.bgElevated == bgElevated &&
-          other.inkPrimary == inkPrimary &&
-          other.inkSecondary == inkSecondary &&
-          other.inkMuted == inkMuted &&
-          other.accentWax == accentWax &&
-          other.accentBrass == accentBrass &&
-          other.borderHairline == borderHairline &&
-          other.statusOk == statusOk &&
-          other.statusWarn == statusWarn &&
-          other.statusErr == statusErr);
+          keys.every((k) => other.token(k) == token(k)));
 
   @override
-  int get hashCode => Object.hash(
-    bgCanvas,
-    bgSurface,
-    bgElevated,
-    inkPrimary,
-    inkSecondary,
-    inkMuted,
-    accentWax,
-    accentBrass,
-    borderHairline,
-    statusOk,
-    statusWarn,
-    statusErr,
-    autoContrast,
-  );
+  int get hashCode =>
+      Object.hashAll(<Object?>[autoContrast, for (final k in keys) token(k)]);
 }

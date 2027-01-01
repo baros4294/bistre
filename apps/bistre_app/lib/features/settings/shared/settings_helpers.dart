@@ -140,7 +140,6 @@ mixin SettingsDraftLifecycleMixin<T extends StatefulWidget> on State<T> {
   bool _draftDeactivating = false;
 
   bool get isDraftDirty => _draftDirty;
-  bool get isDraftDeactivating => _draftDeactivating;
   bool get hasDraftFocus => draftFocusNodes.any((node) => node.hasFocus);
   bool get isDraftImeComposing =>
       draftControllers.any((ctrl) => isImeComposing(ctrl.value));
@@ -354,6 +353,46 @@ bool shareCodeIncludesApiKey(String raw) {
   }
 }
 
+/// End-aligned secondary + primary footer action pair shared by Settings modal dialogs.
+Widget buildSettingsDialogFooter({
+  required String secondaryLabel,
+  required VoidCallback? onSecondary,
+  required String primaryLabel,
+  required VoidCallback? onPrimary,
+  Key? secondaryKey,
+  Key? primaryKey,
+  bool wrapTapTarget = true,
+  bool compactTarget = true,
+}) {
+  Widget wrap(Widget child) => wrapTapTarget
+      ? AdaptiveTapTarget(compact: compactTarget, child: child)
+      : child;
+  return bistreWrap(
+    [
+      wrap(
+        EngravedButton(
+          key: secondaryKey,
+          label: secondaryLabel,
+          compact: true,
+          onPressed: onSecondary,
+        ),
+      ),
+      wrap(
+        EngravedButton(
+          key: primaryKey,
+          label: primaryLabel,
+          primary: true,
+          compact: true,
+          onPressed: onPrimary,
+        ),
+      ),
+    ],
+    spacing: BistreSpacing.s8,
+    alignment: WrapAlignment.end,
+    center: true,
+  );
+}
+
 /// Explicit inline unsaved-changes Save / Discard bar for Settings editors.
 class SettingsDirtyBar extends StatelessWidget {
   const SettingsDirtyBar({
@@ -453,13 +492,14 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
   void syncHubTarget({bool fromInit = false}) {
     final c = hubController, p = c.prefs;
     if (c.settingsTab != hubTab) return;
-    final sec = c.pendingSettingsSectionKey, anc = p.pendingSettingsAnchorKey;
+    final sec = c.settingsController.pendingSettingsSectionKey,
+        anc = p.pendingSettingsAnchorKey;
     if (p.settingsNavigationSeq == _hubNavSeq && sec == null && anc == null) {
       return;
     }
     _hubNavSeq = p.settingsNavigationSeq;
     final next = resolveHubPage(sec, anc);
-    if (sec != null) c.clearPendingSettingsSectionKey();
+    if (sec != null) c.settingsController.clearPendingSettingsSectionKey();
     if (next == null || next == activeSubpage) return;
     void apply() {
       _collapsedExplicitly = false;

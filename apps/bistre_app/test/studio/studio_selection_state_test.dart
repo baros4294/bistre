@@ -135,7 +135,7 @@ void main() {
       ]);
       final ctrl = await _bootController(gw);
       addTearDown(ctrl.dispose);
-      await ctrl.selectThread(tA.id);
+      await ctrl.threadController.selectThread(tA.id);
 
       await pumpFresh(
         tester,
@@ -192,7 +192,7 @@ void main() {
       ]);
       final ctrl = await _bootController(gw);
       addTearDown(ctrl.dispose);
-      await ctrl.selectThread(tA.id);
+      await ctrl.threadController.selectThread(tA.id);
 
       await pumpFresh(
         tester,
@@ -254,7 +254,7 @@ void main() {
       ]);
       final ctrl = await _bootController(gw);
       addTearDown(ctrl.dispose);
-      await ctrl.selectThread(tA.id);
+      await ctrl.threadController.selectThread(tA.id);
 
       await pumpFresh(
         tester,

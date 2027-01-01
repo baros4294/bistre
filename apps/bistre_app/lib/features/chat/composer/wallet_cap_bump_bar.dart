@@ -79,7 +79,7 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
       _invalid = false;
       _busy = true;
     });
-    ctrl.clearDiagnostic();
+    ctrl.diagnosticsController.clearDiagnostic();
     if (widget.isChatCap) {
       await ctrl.threadBranchController.setActiveChatSpendLimitMicros(
         newCapMicros,
@@ -92,7 +92,7 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
         ),
       );
     }
-    if (!ctrl.disposed && ctrl.lastDiagnosticKey == null) {
+    if (!ctrl.disposed && ctrl.session.lastDiagnosticKey == null) {
       final lastUser = ctrl.lastVisibleByRole('user');
       if (lastUser != null)
         await ctrl.messageMutationController.regenerateFromUserNode(lastUser);
@@ -148,7 +148,9 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
             label: l10n.t(L10nKey.chatFixSpendingLimit),
             quiet: true,
             compact: true,
-            onPressed: () => widget.controller.openSettings(SettingsTab.trust),
+            onPressed: () => widget.controller.settingsController.openSettings(
+              SettingsTab.trust,
+            ),
           ),
         ],
         spacing: 8,
