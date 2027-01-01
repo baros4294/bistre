@@ -49,6 +49,7 @@ COMMON_UNICODES = ",".join(
 
 FONT_SPECS: tuple[tuple[str, str], ...] = (
     ("inter-variable.ttf", "kern,ccmp,mark,mkmk,locl,calt,tnum"),
+    ("newsreader-variable.ttf", "kern,ccmp,mark,mkmk,locl,calt,liga,tnum"),
     ("jetbrains-mono-regular.ttf", "kern,ccmp,mark,mkmk,calt"),
     ("jetbrains-mono-medium.ttf", "kern,ccmp,mark,mkmk,calt"),
 )

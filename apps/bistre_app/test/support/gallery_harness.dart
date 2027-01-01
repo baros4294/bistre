@@ -57,6 +57,7 @@ Future<void> loadBundledFonts() async {
   );
 
   await loadFamily('Inter', const ['inter-variable.ttf']);
+  await loadFamily('Newsreader', const ['newsreader-variable.ttf']);
   await LazyFontGate.mono.ensureLoaded(
     sources: [
       for (final n in const [
