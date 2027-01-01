@@ -59,17 +59,6 @@ DesktopStartMicFn? debugDesktopStartMicCaptureOverride;
 @visibleForTesting
 Future<void> Function()? debugDesktopStopMicCaptureOverride;
 
-@visibleForTesting
-Future<core.DesktopAudioVolume> Function({
-  required double volume,
-  required bool muted,
-})?
-debugDesktopSetVolumeOverride;
-
-@visibleForTesting
-Future<List<core.DesktopAudioDevice>> Function()?
-debugDesktopListDevicesOverride;
-
 const MethodChannel _kPhoneUseChannel = MethodChannel('bistre/phone_use');
 
 Future<bool> playWavBytesImpl(
@@ -178,37 +167,6 @@ Future<void> stopDesktopMicCaptureImpl() async {
     await core.audioStopMicCapture();
   } on Object catch (e) {
     debugPrint('[bistre] audioStopMicCapture failed: $e');
-  }
-}
-
-Future<core.DesktopAudioVolume?> setDesktopAudioVolumeImpl({
-  required double volume,
-  bool muted = false,
-}) async {
-  if (!kTargetIsDesktop) return null;
-  try {
-    if (debugDesktopSetVolumeOverride case final hook?) {
-      return await hook(volume: volume, muted: muted);
-    }
-    return await core.audioSetVolume(volume: volume, muted: muted);
-  } on Object catch (e) {
-    recordHostAudioError('setAudioVolume', e);
-    debugPrint('[bistre] audioSetVolume failed: $e');
-    return null;
-  }
-}
-
-Future<List<core.DesktopAudioDevice>> listDesktopAudioDevicesImpl() async {
-  if (!kTargetIsDesktop) return const <core.DesktopAudioDevice>[];
-  try {
-    if (debugDesktopListDevicesOverride case final hook?) {
-      return await hook();
-    }
-    return await core.audioListDevices();
-  } on Object catch (e) {
-    recordHostAudioError('listAudioDevices', e);
-    debugPrint('[bistre] audioListDevices failed: $e');
-    return const <core.DesktopAudioDevice>[];
   }
 }
 

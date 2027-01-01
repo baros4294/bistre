@@ -771,16 +771,25 @@ fn projection_clamps_sliders_reflects_enter_hint_motion_platform()
         &find_row(SettingId::ReadingWidthPx)?.control,
         ControlSpec::Slider { value: 1120, .. }
     ));
-    for desktop_id in [
+    for notify_id in [
         SettingId::DesktopNotifyOnComplete,
         SettingId::DesktopNotifyOnApproval,
         SettingId::DesktopNotifyOnFailure,
         SettingId::DesktopNotifySound,
-        SettingId::RunOnStartup,
-        SettingId::SystemTrayEnabled,
     ] {
+        let row = find_row(notify_id)?;
+        assert_eq!(row.section_id, "general.notifications");
         assert_eq!(
-            find_row(desktop_id)?.platform,
+            row.platform,
+            crate::SettingPlatform::All,
+            "notification setting {notify_id:?} must project on both desktop and Android"
+        );
+    }
+    for desktop_id in [SettingId::RunOnStartup, SettingId::SystemTrayEnabled] {
+        let row = find_row(desktop_id)?;
+        assert_eq!(row.section_id, "general.desktop");
+        assert_eq!(
+            row.platform,
             crate::SettingPlatform::Desktop,
             "desktop-only setting {desktop_id:?} must not project on Android"
         );

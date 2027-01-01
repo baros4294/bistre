@@ -448,3 +448,82 @@ async fn process_is_alive(pid: u32) -> bool {
         .await
         .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains(&pid.to_string()))
 }
+
+fn extract_quoted_tokens(section: &str, quote: char) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    let mut rest = section;
+    while let Some((_, after)) = rest.split_once(quote) {
+        let Some((raw_tok, tail)) = after.split_once(quote) else {
+            break;
+        };
+        let tok = raw_tok.trim_start_matches('.');
+        if !tok.is_empty() {
+            out.insert(tok.to_ascii_lowercase());
+        }
+        rest = tail;
+    }
+    out
+}
+
+#[test]
+fn blocked_open_extensions_match_across_rust_windows_dart_and_android()
+-> Result<(), Box<dyn std::error::Error>> {
+    const MAX_SOURCE_BYTES: usize = 512 * 1024;
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("missing workspace root")?;
+    let rust_set: std::collections::BTreeSet<String> = BLOCKED_OPEN_EXTENSIONS
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+    assert_eq!(rust_set.len(), 49);
+
+    let win_src = bistre_protocol::read_bounded_to_string(
+        &repo_root.join("apps/bistre_app/windows/runner/utils.cpp"),
+        MAX_SOURCE_BYTES,
+    )?;
+    let win_block = win_src
+        .split("kBlocked[] = {")
+        .nth(1)
+        .and_then(|s| s.split("};").next())
+        .ok_or("missing kBlocked in utils.cpp")?;
+    assert_eq!(
+        extract_quoted_tokens(win_block, '"'),
+        rust_set,
+        "Windows C++ blocklist drift"
+    );
+
+    let dart_src = bistre_protocol::read_bounded_to_string(
+        &repo_root.join("apps/bistre_app/lib/platform/host_bridge.dart"),
+        MAX_SOURCE_BYTES,
+    )?;
+    let dart_block = dart_src
+        .split("blockedOpenExtensions = <String>{")
+        .nth(1)
+        .and_then(|s| s.split("};").next())
+        .ok_or("missing blockedOpenExtensions in host_bridge.dart")?;
+    assert_eq!(
+        extract_quoted_tokens(dart_block, '\''),
+        rust_set,
+        "Dart blocklist drift"
+    );
+
+    let android_src = bistre_protocol::read_bounded_to_string(
+        &repo_root.join(
+            "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/ViewerFiles.kt",
+        ),
+        MAX_SOURCE_BYTES,
+    )?;
+    let android_block = android_src
+        .split("BLOCKED_OPEN_EXTENSIONS: Set<String> = setOf(")
+        .nth(1)
+        .and_then(|s| s.split(')').next())
+        .ok_or("missing BLOCKED_OPEN_EXTENSIONS in ViewerFiles.kt")?;
+    assert_eq!(
+        extract_quoted_tokens(android_block, '"'),
+        rust_set,
+        "Android Kotlin blocklist drift"
+    );
+    Ok(())
+}

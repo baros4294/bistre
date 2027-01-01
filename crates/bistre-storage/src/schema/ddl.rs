@@ -355,9 +355,3 @@ CREATE TRIGGER IF NOT EXISTS memory_entries_ai AFTER INSERT ON memory_entries BE
 CREATE TRIGGER IF NOT EXISTS memory_entries_ad AFTER DELETE ON memory_entries BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); END;
 CREATE TRIGGER IF NOT EXISTS memory_entries_au AFTER UPDATE OF key, content ON memory_entries WHEN OLD.key IS NOT NEW.key OR OLD.content IS NOT NEW.content BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END;
 "#;
-
-pub(crate) const MIGRATION_V1_TO_V2_DROP_SQL: &str = r"
-DROP TABLE IF EXISTS subagent_transcript_nodes;
-DROP TABLE IF EXISTS subagent_mailbox;
-DROP INDEX IF EXISTS idx_agent_runs_sub_run_id;
-";

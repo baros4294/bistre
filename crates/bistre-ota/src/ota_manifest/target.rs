@@ -109,6 +109,7 @@ impl OtaTarget {
 
     /// The release file this target installs: the Windows installer, the `AppImage`, the
     /// `.deb`, the `.rpm`, and the APK.
+    #[cfg(any(feature = "release-cli", test))]
     pub(crate) fn asset_file_name(self, tag: &str) -> String {
         match self {
             Self::WindowsX64 => format!("bistre-{tag}-windows-x64-setup.exe"),

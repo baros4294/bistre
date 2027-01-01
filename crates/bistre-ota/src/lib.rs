@@ -7,18 +7,23 @@ pub mod ota_install;
 pub mod ota_manifest;
 pub mod ota_stage;
 pub mod ota_verify;
+#[cfg(feature = "release-cli")]
 pub mod release_cli;
+#[cfg(feature = "release-cli")]
 pub mod release_notes;
+#[cfg(feature = "release-cli")]
 pub mod release_verify;
 pub mod semver_util;
 pub mod transport;
 pub mod updater;
 
+#[cfg(feature = "release-cli")]
 pub use release_cli::run_ota_manifest_cli;
 pub use transport::{OtaByteStream, OtaHttpTransport, OtaProcessHost, StagedInstall};
 pub use updater::*;
 
 /// Workspace package version embedded in built OTA manifests.
+#[cfg(feature = "release-cli")]
 pub const OTA_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(test)]

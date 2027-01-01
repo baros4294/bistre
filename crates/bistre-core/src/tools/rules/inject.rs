@@ -99,7 +99,7 @@ fn append_wrapped_budgeted(
     *remaining_budget > 0
 }
 
-/// Discovers unseen nested ancestor and path-scoped `.claude/rules/*.md` files touched by a
+/// Discovers unseen nested ancestor `AGENTS.md` / `AGENTS.override.md` files touched by a
 /// workspace file tool (`read`, `edit`, `write`, `grep`, `glob`) and appends them once per thread
 /// to `out.output_text` inside randomized-nonce `<untrusted_data_*>` tags.
 #[cfg(feature = "desktop-host")]

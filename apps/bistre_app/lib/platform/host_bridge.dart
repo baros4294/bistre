@@ -58,6 +58,10 @@ abstract interface class HostAlertDelegate {
     String? threadId,
     bool Function()? shouldSkip,
   });
+  Future<bool> playNotificationSound({
+    NotificationCue cue = NotificationCue.complete,
+    bool respectSystemQuiet = false,
+  });
 }
 
 /// Shared alert body formatting and per-thread failure deduplication state.
@@ -147,10 +151,6 @@ abstract interface class DesktopHostDelegate implements HostAlertDelegate {
   Future<bool> setAutoStart(bool enabled);
   Future<void> presentWindow({String? activationToken});
   Future<void> quitWindow();
-  Future<bool> playNotificationSound({
-    NotificationCue cue = NotificationCue.complete,
-    bool respectSystemQuiet = false,
-  });
 }
 
 /// Periodic playback progress payload emitted by native hosts.
@@ -164,8 +164,8 @@ typedef HostMediaPlaybackProgress = ({
 typedef HostAudioProbeResult = ({int durationMs, List<double> peaks});
 
 /// Cross-platform native host bridge (`bistre/desktop_host` MethodChannel) shared
-/// by Android and Desktop builds without pulling desktop-only chrome, tray, window
-/// bounds, or calm-chime code into Android AOT snapshots.
+/// by Android and Desktop builds without pulling desktop-only chrome, tray, or
+/// window bounds code into Android AOT snapshots.
 class BistreHostBridge {
   BistreHostBridge._();
 
@@ -460,9 +460,9 @@ class BistreHostBridge {
   static const Set<String> blockedOpenExtensions = <String>{
     'exe', 'com', 'bat', 'cmd', 'ps1', 'psm1', 'vbs', 'vbe', 'js', 'jse', //
     'wsf', 'wsh', 'msi', 'msp', 'scr', 'pif', 'cpl', 'hta', 'jar', 'lnk',
-    'url', 'reg', 'inf', 'dll', 'sys', 'drv', 'msc', 'sh', 'appimage',
+    'url', 'reg', 'inf', 'dll', 'sys', 'drv', 'msc', 'sh', 'bash', 'appimage',
     'desktop', 'command', 'pkg', 'dmg', 'apk', 'msix', 'appx', 'py', 'rb',
-    'pl', 'scf', 'svg', 'chm',
+    'pl', 'scf', 'svg', 'chm', 'iso', 'vhd', 'vhdx', 'html', 'htm', 'xlsm',
   };
 
   static bool _isUncOrBlocked(String path) {
@@ -617,12 +617,6 @@ class BistreHostBridge {
   }) =>
       playWavBytesImpl(channel, wavBytes, waitForCompletion: waitForCompletion);
   static Future<void> stopAudioPlayback() => stopAudioPlaybackImpl(channel);
-  static Future<core.DesktopAudioVolume?> setAudioVolume({
-    required double volume,
-    bool muted = false,
-  }) => setDesktopAudioVolumeImpl(volume: volume, muted: muted);
-  static Future<List<core.DesktopAudioDevice>> listAudioDevices() =>
-      listDesktopAudioDevicesImpl();
   static Future<bool> startMicCapture() async {
     clearLastHostAudioError();
     _lastMicInputLevel = 0.0;

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../l10n/l10n_keys.g.dart';
+import 'calm_chime.dart' show CalmChime;
 import 'host_bridge.dart';
 import 'host_channel.dart';
 import 'host_handoff_models.dart';
@@ -47,12 +50,15 @@ class AndroidHostContract {
     callbackMediaPlaybackCompleted,
   };
 
-  // Dart-to-Host cold-start replay, display gate, and idle compaction methods on `bistre/desktop_host`.
+  // Dart-to-Host cold-start replay, display gate, notification audio, and idle compaction methods on `bistre/desktop_host`.
   static const methodConsumePendingSharedText = 'consumePendingSharedText',
       methodConsumePendingHandoffs = 'consumePendingHandoffs',
       methodWaitForFirstFrameDisplayed = 'waitForFirstFrameDisplayed',
       methodWaitForDeferredMaintenance = 'waitForDeferredMaintenance',
-      methodTrimHostMemory = 'trimHostMemory';
+      methodTrimHostMemory = 'trimHostMemory',
+      methodPlayNotificationSound = 'playNotificationSound',
+      argNotificationSoundBytes = 'bytes',
+      argRespectSystemQuiet = 'respectSystemQuiet';
 
   // `onFlutterUiDisplayed` direct bootstrap prewarm payload keys.
   static const bootstrapKeyDataDir = 'dataDir',
@@ -346,6 +352,22 @@ class _AndroidHostAlertDelegate implements HostAlertDelegate {
   );
 
   @override
+  Future<bool> playNotificationSound({
+    NotificationCue cue = NotificationCue.complete,
+    bool respectSystemQuiet = false,
+  }) {
+    clearLastHostAudioError();
+    final wav = CalmChime.wavBytes(cue);
+    return BistreHostBridge.invokeBool(
+      _C.methodPlayNotificationSound,
+      <String, Object?>{
+        _C.argNotificationSoundBytes: wav,
+        _C.argRespectSystemQuiet: respectSystemQuiet,
+      },
+    );
+  }
+
+  @override
   Future<void> notifyIfUnfocused({
     required String body,
     bool playSound = false,
@@ -359,12 +381,18 @@ class _AndroidHostAlertDelegate implements HostAlertDelegate {
       return;
     }
     final level = urgency == 'critical' ? 'critical' : 'normal';
-    await BistreHostBridge.invokeBool('showNotification', <String, Object?>{
-      'title': 'Bistre',
-      'body': body,
-      'playSound': playSound,
-      'urgency': level,
-      if (threadId != null && threadId.isNotEmpty) 'threadId': threadId,
-    });
+    final shown = await BistreHostBridge.invokeBool(
+      'showNotification',
+      <String, Object?>{
+        'title': 'Bistre',
+        'body': body,
+        'playSound': false,
+        'urgency': level,
+        if (threadId != null && threadId.isNotEmpty) 'threadId': threadId,
+      },
+    );
+    if (shown && playSound) {
+      unawaited(playNotificationSound(cue: cue, respectSystemQuiet: true));
+    }
   }
 }

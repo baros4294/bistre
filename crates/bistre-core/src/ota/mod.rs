@@ -6,6 +6,7 @@
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "desktop-host")]
 use std::time::Duration;
 
 use bistre_ota::{OtaByteStream, OtaHttpTransport, OtaProcessHost};
@@ -107,18 +108,40 @@ impl OtaHttpTransport for CoreOtaHttp {
 pub(crate) struct CoreOtaProcessHost;
 
 impl OtaProcessHost for CoreOtaProcessHost {
+    #[cfg(feature = "desktop-host")]
     fn spawn_detached(&self, exe: &Path, args: &[&OsStr]) -> std::io::Result<()> {
         bistre_platform::process_util::spawn_detached(exe, args)
     }
 
+    #[cfg(not(feature = "desktop-host"))]
+    fn spawn_detached(&self, _exe: &Path, _args: &[&OsStr]) -> std::io::Result<()> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "detached process spawn unavailable on non-desktop hosts",
+        ))
+    }
+
+    #[cfg(feature = "desktop-host")]
     fn resolve_trusted_system_exe(&self, name: &str) -> Option<PathBuf> {
         bistre_platform::process_util::resolve_trusted_system_exe(name)
     }
 
+    #[cfg(not(feature = "desktop-host"))]
+    fn resolve_trusted_system_exe(&self, _name: &str) -> Option<PathBuf> {
+        None
+    }
+
+    #[cfg(feature = "desktop-host")]
     fn find_on_path(&self, name: &str) -> Option<PathBuf> {
         bistre_platform::process_util::find_on_path(name)
     }
 
+    #[cfg(not(feature = "desktop-host"))]
+    fn find_on_path(&self, _name: &str) -> Option<PathBuf> {
+        None
+    }
+
+    #[cfg(feature = "desktop-host")]
     fn probe_dnf_version(&self) -> Option<String> {
         let mut cmd = bistre_platform::process_util::no_window_command("dnf");
         cmd.arg("--version");
@@ -136,6 +159,11 @@ impl OtaProcessHost for CoreOtaProcessHost {
             }
         };
         Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    #[cfg(not(feature = "desktop-host"))]
+    fn probe_dnf_version(&self) -> Option<String> {
+        None
     }
 }
 

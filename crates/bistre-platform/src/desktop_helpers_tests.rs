@@ -58,7 +58,7 @@ fn clipboard_commands_mime_preference_wayland_fallback() {
 }
 
 #[test]
-fn notification_picker_wav_commands_sanitize_arguments() {
+fn notification_commands_sanitize_arguments() {
     let args = notification_args("--help", "-u critical\u{7}", true, "critical");
     let pos = args.iter().position(|a| a == "--");
     assert_eq!(pos, Some(args.len() - 3), "{args:?}");
@@ -76,37 +76,6 @@ fn notification_picker_wav_commands_sanitize_arguments() {
     let clipped = notification_args("t", &"é".repeat(MAX_NOTIFICATION_CHARS + 50), false, "");
     let clipped_len = clipped.last().map(|b| b.chars().count());
     assert_eq!(clipped_len, Some(MAX_NOTIFICATION_CHARS));
-    let [(zenity, z_args), (kdialog, k_args)] = folder_picker_commands("Choose --directory");
-    assert_eq!((zenity, kdialog), ("zenity", "kdialog"));
-    let z_last = z_args.last().map(String::as_str);
-    assert_eq!(z_last, Some("--title=Choose --directory"));
-    assert_eq!(
-        k_args.get(1).map(String::as_str),
-        Some("Choose --directory")
-    );
-    let [pw_play, paplay, aplay] = wav_player_commands(Path::new("/tmp/bistre_chime.wav"));
-    assert_eq!(
-        [pw_play.0, paplay.0, aplay.0],
-        ["pw-play", "paplay", "aplay"]
-    );
-    assert_eq!(pw_play.1, ["/tmp/bistre_chime.wav"]);
-    assert_eq!(aplay.1, ["-q", "/tmp/bistre_chime.wav"]);
-    let [pa_first, pw_second, alsa_third] =
-        wav_player_commands_for(Path::new("/tmp/bistre_chime.wav"), false);
-    assert_eq!(
-        [pa_first.0, pw_second.0, alsa_third.0],
-        ["paplay", "pw-play", "aplay"]
-    );
-    let msg = format_wav_player_failure(
-        "paplay",
-        Some(1),
-        b"Connection refused\n\tcheck pulseaudio\n",
-    );
-    assert_eq!(msg, "paplay (exit 1): Connection refused check pulseaudio");
-    assert_eq!(
-        format_wav_player_failure("pw-play", None, b""),
-        "pw-play (terminated by signal)"
-    );
 }
 
 #[test]
@@ -137,10 +106,7 @@ fn speak_commands_end_options_before_text() {
 }
 
 #[tokio::test]
-async fn wav_validation_open_folder_reject_invalid_inputs() {
-    assert!(play_wav_bytes(b"not a wav").await.is_err());
-    let huge = vec![0u8; MAX_SOUND_CLIP_BYTES + 1];
-    assert!(play_wav_bytes(&huge).await.is_err());
+async fn open_folder_rejects_invalid_inputs() {
     for bad in ["relative/dir", "/definitely/not/a/bistre/dir"] {
         let key = open_folder(bad).await.err().map(|e| e.key);
         assert_eq!(key, Some(DiagnosticKey::InvalidInput), "{bad}");

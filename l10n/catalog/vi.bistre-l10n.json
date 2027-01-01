@@ -8834,6 +8834,13 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "settings.notifications.heading": {
+      "message": "Thông báo",
+      "context": "Cross-platform notifications and alert sound settings section heading",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.ota.active_runs_notice": {
       "message": "Sẽ cài đặt khi các cuộc trò chuyện trả lời xong.",
       "context": "Deferral notice when active_runs > 0",

@@ -26,20 +26,11 @@ const MAX_INDEXED_SKILLS: usize = 64;
 
 /// Workspace skill folders scanned in deterministic precedence order.
 #[cfg(feature = "desktop-host")]
-const WORKSPACE_SKILL_DIRS: &[&str] = &[
-    ".agents/skills",
-    "skills",
-    ".claude/skills",
-    concat!(".open", "code/skills"),
-];
+const WORKSPACE_SKILL_DIRS: &[&str] = &[".agents/skills", "skills"];
 
 /// Opt-in user-global skill folders under `$HOME`, scanned in deterministic order.
 #[cfg(feature = "desktop-host")]
-const USER_GLOBAL_SKILL_DIRS: &[&str] = &[
-    ".agents/skills",
-    ".claude/skills",
-    concat!(".open", "code/skills"),
-];
+const USER_GLOBAL_SKILL_DIRS: &[&str] = &[".agents/skills"];
 
 #[cfg(feature = "desktop-host")]
 fn discover_skills_under(root: &Path, subdirs: &[&str]) -> Vec<SkillIndexEntry> {
@@ -181,8 +172,7 @@ fn cmp_skill_by_name(a: &SkillIndexEntry, b: &SkillIndexEntry) -> Ordering {
     a.name.cmp(&b.name)
 }
 
-/// Discovers static workspace-level instruction files (`AGENTS.md`, `CLAUDE.md`,
-/// `AGENTS.override.md`, `CLAUDE.local.md`, and unconditional `.claude/rules/*.md`) in
+/// Discovers static workspace-level instruction files (`AGENTS.md`, `AGENTS.override.md`) in
 /// deterministic order, refusing symlinks/junctions/hardlinks and capping reads at 64 KiB.
 #[cfg(feature = "desktop-host")]
 pub fn discover_workspace_instructions(workspace_root: &Path) -> Vec<(PathBuf, String)> {

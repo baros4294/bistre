@@ -7,7 +7,6 @@
 #include "desktop_host_raii.h"
 #include "desktop_host_window.h"
 #include "host_media.h"
-#include "host_mic.h"
 
 struct PendingHandoff {
   gchar* id;
@@ -165,23 +164,6 @@ FlMethodResponse* handle_sync_host_method(DesktopHostChannel* host, GtkWindow* w
     host_media_stop();
     return make_bool_success(TRUE);
   }
-  if (g_strcmp0(method, "startMicCapture") == 0) {
-    const gchar* err_code = nullptr;
-    ScopedGFree<gchar> err_detail;
-    gchar* raw_detail = nullptr;
-    if (host_mic_start(&err_code, &raw_detail)) {
-      err_detail.reset(raw_detail);
-      return make_bool_success(TRUE);
-    }
-    err_detail.reset(raw_detail);
-    return make_host_error(
-        err_code != nullptr ? err_code : "linux_mic_failed",
-        err_detail ? err_detail.get() : "Microphone capture failed to start");
-  }
-  if (g_strcmp0(method, "stopMicCapture") == 0) {
-    host_mic_stop();
-    return make_bool_success(TRUE);
-  }
   if (has_map && g_strcmp0(method, "copyPicture") == 0) {
     return bistre_linux::desktop_host_copy_picture(args);
   }
@@ -297,14 +279,6 @@ void media_failed_cb(const gchar* message, gpointer user_data) {
                                   nullptr, nullptr);
 }
 
-// 16 kHz mono 16-bit signed LE PCM chunk from Linux mic capture, encoded as Base64.
-void mic_chunk_cb(const gchar* base64, gpointer user_data) {
-  if (base64 == nullptr || *base64 == '\0' || user_data == nullptr) return;
-  g_autoptr(FlValue) arg = fl_value_new_string(base64);
-  fl_method_channel_invoke_method(FL_METHOD_CHANNEL(user_data), "onMicPcmChunk",
-                                  arg, nullptr, nullptr, nullptr);
-}
-
 }  // namespace
 
 void desktop_host_channel_respond(FlMethodCall* call,
@@ -360,7 +334,6 @@ DesktopHostChannel* desktop_host_channel_attach(GtkWindow* window,
       host->channel.get(),
   };
   host_media_init(&media_cbs);
-  host_mic_set_callback(mic_chunk_cb, host->channel.get());
   return host;
 }
 
@@ -384,8 +357,6 @@ void desktop_host_channel_destroy(DesktopHostChannel* host) {
   host->drag_handler_id = 0;
   g_weak_ref_clear(&host->view_ref);
 
-  host_mic_stop();
-  host_mic_set_callback(nullptr, nullptr);
   host_media_stop();
   host_media_init(nullptr);
 

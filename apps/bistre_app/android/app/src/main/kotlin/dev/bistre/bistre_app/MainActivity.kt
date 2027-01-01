@@ -40,6 +40,7 @@ class MainActivity : FlutterActivity() {
     private var micCapture: AndroidMicCapture? = null
     private var ttsController: AndroidTtsController? = null
     private var audioPlayer: AndroidAudioPlayer? = null
+    private var notificationSoundPlayer: AndroidNotificationSoundPlayer? = null
 
     internal val mirrorSyncScheduleCountForTest = AtomicInteger(0)
     internal val hostMemoryTrimCountForTest: AtomicInteger get() = startupCoordinator.hostMemoryTrimCountForTest
@@ -101,6 +102,12 @@ class MainActivity : FlutterActivity() {
                 mediaPlaybackFailed(detail)
             },
         ).also { audioPlayer = it }
+
+    private fun obtainNotificationSoundPlayer(): AndroidNotificationSoundPlayer =
+        notificationSoundPlayer ?: AndroidNotificationSoundPlayer(
+            appContext = applicationContext,
+            mainHandler = lifecycleCoordinator.handler,
+        ).also { notificationSoundPlayer = it }
 
     private fun obtainTtsController(): AndroidTtsController =
         ttsController ?: AndroidTtsController(
@@ -262,6 +269,7 @@ class MainActivity : FlutterActivity() {
             startupCoordinator = startupCoordinator,
             obtainTtsController = ::obtainTtsController,
             obtainAudioPlayer = ::obtainAudioPlayer,
+            obtainNotificationSoundPlayer = ::obtainNotificationSoundPlayer,
             obtainMicCapture = ::obtainMicCapture,
             obtainSpeechDictation = ::obtainSpeechDictation,
             stopAudioAndTts = {
@@ -290,6 +298,8 @@ class MainActivity : FlutterActivity() {
         ttsController = null
         audioPlayer?.destroy()
         audioPlayer = null
+        notificationSoundPlayer?.destroy()
+        notificationSoundPlayer = null
         audioFocusController?.destroy()
         audioFocusController = null
         val ownPowerChannel = lifecycleCoordinator.channel(POWER_CHANNEL)

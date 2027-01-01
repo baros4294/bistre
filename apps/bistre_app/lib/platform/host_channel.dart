@@ -39,6 +39,7 @@ class HostAudioError {
 
 const Set<String> _kAudioHostMethods = <String>{
   'playWavBytes',
+  'playNotificationSound',
   'startMicCapture',
   'speakTextAloud',
   'playMediaFile',

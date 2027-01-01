@@ -310,7 +310,7 @@ pub fn default_title_prompt() -> String {
     bistre_protocol::DEFAULT_TITLE_PROMPT.to_owned()
 }
 
-/// Dispatches Linux desktop helper actions (`pick_folder`, `notify`, `open_*`, `speak_*`).
+/// Dispatches Linux desktop helper actions (`notify`, `open_*`, `speak_*`, `is_system_quiet`).
 pub async fn linux_host_call(action: String, args_json: String) -> Result<String, String> {
     let raw_args: &serde_json::value::RawValue = serde_json::from_str(&args_json)
         .map_err(|_| format!("{}:args", DiagnosticKey::InvalidInput.as_key()))?;

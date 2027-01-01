@@ -49,12 +49,6 @@ fn de_opt_cow_str<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Cow<'de, str
 struct LinuxHostCall<'a>(#[serde(borrow)] Cow<'a, str>, &'a RawValue);
 
 #[derive(Default, ThinDeserialize)]
-struct PickFolderArgs<'a> {
-    #[thin_serde(default, borrow, deserialize_with = "de_opt_cow_str")]
-    title: Cow<'a, str>,
-}
-
-#[derive(Default, ThinDeserialize)]
 struct NotifyArgs<'a> {
     #[thin_serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     title: Cow<'a, str>,
@@ -96,16 +90,12 @@ pub(crate) async fn try_dispatch_host_rpc(
     request_id: u64,
     method: &str,
     params: &RawValue,
-    binary_body: Option<Vec<u8>>,
+    _binary_body: Option<Vec<u8>>,
 ) -> Option<DaemonRpcResponse> {
     match method {
         "_host_linux_call" => Some(json_or_err(
             request_id,
             dispatch_linux_host_call(params).await,
-        )),
-        "_host_linux_play_wav" => Some(json_or_err(
-            request_id,
-            dispatch_linux_play_wav(binary_body).await,
         )),
         "_host_linux_clipboard" => Some(match dispatch_linux_clipboard().await {
             Ok(payload) => DaemonRpcResponse::ok_binary(request_id, payload),
@@ -122,12 +112,6 @@ fn json_or_err(request_id: u64, res: BistreResult<Box<RawValue>>) -> DaemonRpcRe
     }
 }
 
-async fn dispatch_linux_play_wav(binary_body: Option<Vec<u8>>) -> BistreResult<Box<RawValue>> {
-    let wav = binary_body.ok_or_else(|| err_invalid("rpc_params"))?;
-    let played = desktop_helpers::play_wav_bytes(&wav).await?;
-    to_payload(&played)
-}
-
 async fn dispatch_linux_clipboard() -> BistreResult<BinaryRpcPayload> {
     let got = desktop_helpers::clipboard_attachments().await?;
     let encoded = encode_linux_clipboard(&got.files, got.png.as_deref())?;
@@ -138,10 +122,6 @@ async fn dispatch_linux_host_call(params: &RawValue) -> BistreResult<Box<RawValu
     let LinuxHostCall(action, raw_args): LinuxHostCall<'_> =
         serde_json::from_str(params.get()).map_err(|_| err_invalid("rpc_params"))?;
     match action.as_ref() {
-        "pick_folder" => {
-            let args: PickFolderArgs<'_> = parse_host_args(raw_args)?;
-            to_payload(&desktop_helpers::pick_folder(&args.title).await?)
-        }
         "notify" => {
             let args: NotifyArgs<'_> = parse_host_args(raw_args)?;
             let sound = args.play_sound.unwrap_or(false);
@@ -200,13 +180,13 @@ mod tests {
         assert_eq!(notify.play_sound, Some(true));
         assert!(matches!(notify.urgency, Cow::Borrowed("normal")));
 
-        let pick_null = raw("null")?;
-        let pick: PickFolderArgs<'_> = parse_host_args(&pick_null)?;
-        assert!(pick.title.is_empty());
+        let notify_null = raw("null")?;
+        let notify_def: NotifyArgs<'_> = parse_host_args(&notify_null)?;
+        assert!(notify_def.title.is_empty());
 
-        let pick_null_field = raw(r#"{"title":null}"#)?;
-        let pick2: PickFolderArgs<'_> = parse_host_args(&pick_null_field)?;
-        assert!(matches!(pick2.title, Cow::Borrowed("")));
+        let notify_null_field = raw(r#"{"title":null}"#)?;
+        let notify2: NotifyArgs<'_> = parse_host_args(&notify_null_field)?;
+        assert!(matches!(notify2.title, Cow::Borrowed("")));
 
         let path_raw = raw(r#"{"path":"/tmp/a.txt"}"#)?;
         let path: PathArgs<'_> = parse_host_args(&path_raw)?;

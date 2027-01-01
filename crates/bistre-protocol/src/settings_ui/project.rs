@@ -5,7 +5,8 @@ use super::project_extra::{
     default_models_section,
 };
 use super::project_general::{
-    general_behavior_section, general_desktop_section, general_rendering_section,
+    general_behavior_section, general_desktop_section, general_notifications_section,
+    general_rendering_section,
 };
 use super::project_safety::{
     agent_device_section, agent_sleep_section, agent_workspace_section, data_storage_section,
@@ -103,6 +104,7 @@ pub fn project_settings(s: &AppSettings, u: &UiPrefsRecord) -> SettingsProjectio
         general_language_section(s),
         general_behavior_section(s, u),
         general_rendering_section(u),
+        general_notifications_section(u),
         general_desktop_section(u),
         appearance_theme_section(s),
         appearance_typography_section(s),

@@ -63,10 +63,8 @@ const FORBIDDEN_FFI_DEFAULT_DEPS: &[&str] = &[
 const FORBIDDEN_DAEMON_NORMAL_DEPS: &[&str] = &["regex-lite", "globset", "ignore", "aho-corasick"];
 
 const FORBIDDEN_ANDROID_FFI_DEPS: &[&str] = &[
-    "bistre-ota",
     "bistre-ipc-client",
     "bistre-daemon",
-    "minisign-verify",
     "mio",
     "socket2",
     "regex-lite",

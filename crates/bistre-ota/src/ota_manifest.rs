@@ -4,6 +4,7 @@
 //! public HTTPS without path traversal, and each platform names the file it can install.
 
 mod parse;
+#[cfg(any(feature = "release-cli", test))]
 mod release_build;
 mod target;
 
@@ -15,6 +16,7 @@ use serde::Serialize;
 
 #[cfg(test)]
 pub(crate) use parse::{validate_asset_url, validate_asset_url_with_hosts};
+#[cfg(any(feature = "release-cli", test))]
 pub(crate) use release_build::build_release_manifest;
 pub(crate) use target::LINUX_PACKAGE_DIR;
 pub use target::OtaTarget;
@@ -22,6 +24,7 @@ pub use target::OtaTarget;
 /// The only manifest format this build reads and writes.
 pub(crate) const MANIFEST_FORMAT: u32 = 2;
 /// Default signed manifest validity window (`90` days) emitted by release builds.
+#[cfg(any(feature = "release-cli", test))]
 pub(crate) const DEFAULT_MANIFEST_TTL_MS: i64 = 90 * 86_400_000;
 
 /// A SHA-256 digest: exactly 64 lowercase hex characters.

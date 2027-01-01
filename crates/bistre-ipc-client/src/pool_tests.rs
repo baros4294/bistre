@@ -625,11 +625,6 @@ mod unix_roundtrip_tests {
                     .unwrap_or_else(|_| Box::default());
                 DaemonRpcResponse::ok_json(id, raw)
             }
-            "_host_linux_play_wav" => {
-                let ok = req.binary_body.as_deref() == Some(b"RIFF\x00\xFF".as_slice());
-                let raw = serde_json::value::to_raw_value(&ok).unwrap_or_else(|_| Box::default());
-                DaemonRpcResponse::ok_json(id, raw)
-            }
             "_host_linux_clipboard" => {
                 let with_png = clip_toggle.fetch_add(1, Ordering::SeqCst) == 0;
                 let files = vec!["/tmp/doc.txt".to_owned()];
@@ -710,7 +705,6 @@ mod unix_roundtrip_tests {
             client.transcribe_dictation_audio(b"RIFF\x00\xFF").await?,
             "wav:6"
         );
-        assert!(client.linux_play_wav_bytes(b"RIFF\x00\xFF").await?);
         assert_eq!(
             client.linux_clipboard_attachments().await?,
             (vec!["/tmp/doc.txt".to_owned()], Some(b"\x89PNG".to_vec()))

@@ -9,9 +9,14 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+default = ["release-cli"]
+release-cli = ["tokio/process"]
+
 [[bin]]
 name = "ota_manifest"
 path = "src/bin/ota_manifest.rs"
+required-features = ["release-cli"]
 
 [dependencies]
 bistre-crypto = { workspace = true, features = ["minisign"] }
@@ -19,7 +24,7 @@ bistre-protocol.workspace = true
 bistre-runtime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["process", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing.workspace = true
 
 [dev-dependencies]

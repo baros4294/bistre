@@ -2,15 +2,11 @@
 //! trusted system binary resolution (`D1-06`).
 
 use std::collections::BTreeMap;
-#[cfg(feature = "desktop-host")]
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "desktop-host")]
+use bistre_crypto::fs_confinement::is_path_reparse_or_symlink;
 use bistre_crypto::fs_confinement::normalize_windows_verbatim;
-#[cfg(feature = "desktop-host")]
-use bistre_crypto::fs_confinement::{ConfinedOpen, is_path_reparse_or_symlink, open_confined};
-#[cfg(feature = "desktop-host")]
-use bistre_crypto::pipe_identity::restrict_path_owner_only;
 #[cfg(feature = "desktop-host")]
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 #[cfg(feature = "desktop-host")]
@@ -416,26 +412,6 @@ pub(crate) fn checked_open_file_path(path: &str) -> BistreResult<PathBuf> {
         return Err(refused());
     }
     Ok(canon)
-}
-
-/// Writes a private `0600`/owner-only `O_EXCL` chime WAV file inside a private user dir (`D1-06`).
-#[cfg(feature = "desktop-host")]
-pub(crate) fn write_private_chime_wav(dir: &Path, name: &str, wav: &[u8]) -> BistreResult<()> {
-    std::fs::create_dir_all(dir).map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_dir:{err}"))
-    })?;
-    restrict_path_owner_only(dir)?;
-    let (mut f, _) = open_confined(
-        dir,
-        Path::new(name),
-        ConfinedOpen::CreateNew { private: true },
-    )
-    .map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_create:{err}"))
-    })?;
-    f.write_all(wav).and_then(|()| f.sync_all()).map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_write:{err}"))
-    })
 }
 
 #[cfg(test)]

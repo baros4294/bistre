@@ -331,7 +331,6 @@ impl PublicOnlyDnsResolver {
     }
 
     /// OTA-specific public-only DNS resolver (`ota_localhost` / `ota_no_public_address` diagnostics).
-    #[cfg(feature = "desktop-host")]
     pub const fn ota() -> Self {
         Self {
             localhost_detail: "ota_localhost",

@@ -74,7 +74,6 @@ pub use client::{HttpClient, HttpError, HttpRequestBuilder};
 #[cfg(target_os = "linux")]
 pub use curl_tls::{PlatformTlsStream, connect_tls_stream};
 pub use dns::{BoxError, DnsAddrs, DnsResolver, DnsResolving};
-#[cfg(feature = "desktop-host")]
 pub use ota::{ota_client, validate_ota_initial_url};
 #[cfg(test)]
 pub(crate) use pool::http_pool_generation;

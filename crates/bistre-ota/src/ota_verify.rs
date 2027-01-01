@@ -98,10 +98,10 @@ pub fn pending_staged_update(
 
 pub(super) struct VerifiedStagedArtifact {
     pub(super) receipt: StagedUpdateReceipt,
-    #[cfg(any(windows, target_os = "android"))]
+    #[cfg(any(windows, target_os = "android", test))]
     pub(super) canon_payload: PathBuf,
     pub(super) file: File,
-    #[cfg(not(windows))]
+    #[cfg(any(not(windows), test))]
     pub(super) expected_sha: String,
     #[cfg(not(any(windows, target_os = "android")))]
     pub(super) expected_size: u64,
@@ -158,14 +158,14 @@ pub(super) fn verify_staged_artifact(
     if actual_sha != expected || actual_size != asset.size_bytes.get() {
         return Err(integrity("ota_payload_changed"));
     }
-    #[cfg(not(any(windows, target_os = "android")))]
+    #[cfg(not(any(windows, target_os = "android", test)))]
     drop(canon_payload);
     Ok(VerifiedStagedArtifact {
         receipt,
-        #[cfg(any(windows, target_os = "android"))]
+        #[cfg(any(windows, target_os = "android", test))]
         canon_payload,
         file,
-        #[cfg(not(windows))]
+        #[cfg(any(not(windows), test))]
         expected_sha: expected,
         #[cfg(not(any(windows, target_os = "android")))]
         expected_size: asset.size_bytes.get(),

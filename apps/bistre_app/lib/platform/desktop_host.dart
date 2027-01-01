@@ -343,15 +343,15 @@ class DesktopHostNotifications {
     String? threadId,
   }) async {
     final level = urgency == 'critical' ? 'critical' : 'normal';
-    if (kTargetIsWindows || kTargetIsAndroid) {
+    if (kTargetIsWindows) {
       await BistreHostBridge.invokeBool('showNotification', <String, Object?>{
         'title': title,
         'body': body,
-        'playSound': kTargetIsAndroid && playSound,
+        'playSound': false,
         'urgency': level,
         if (threadId != null && threadId.isNotEmpty) 'threadId': threadId,
       });
-      if (kTargetIsWindows && playSound) {
+      if (playSound) {
         unawaited(playNotificationSound(cue: cue, respectSystemQuiet: true));
       }
       return;
@@ -377,7 +377,7 @@ class DesktopHostNotifications {
   }) async {
     if (respectSystemQuiet && await isSystemQuiet()) return false;
     final wav = CalmChime.wavBytes(cue);
-    return (kTargetIsDesktop || kTargetIsAndroid) &&
+    return kTargetIsDesktop &&
         await BistreHostBridge.playWavBytes(
           wav,
           waitForCompletion: kTargetIsLinux,

@@ -43,13 +43,13 @@ ANDROID_RUST_PREFIXES = (
     "crates/bistre-platform/",
     "crates/bistre-storage/",
     "crates/bistre-catalog/",
+    "crates/bistre-ota/",
     "crates/bistre-core/",
     "crates/bistre-ffi/",
 )
 DESKTOP_ONLY_RUST_PREFIXES = (
     "crates/bistre-daemon/",
     "crates/bistre-ipc-client/",
-    "crates/bistre-ota/",
 )
 CALLGRIND_PREFIXES = (
     "crates/bistre-core/",
