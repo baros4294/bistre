@@ -343,6 +343,47 @@ class WorkflowContractTests(unittest.TestCase):
         }
         self.assertEqual(set(gh_api.REQUIRED_CI_JOBS), expected_required)
 
+    def test_ffi_bin_cache_keys_cover_bistre_ffi_workspace_closure(self) -> None:
+        import tomllib
+
+        crates_dir = GITHUB_DIR.parent / "crates"
+        manifests: dict[str, dict] = {}
+        for cargo_toml in sorted(crates_dir.glob("*/Cargo.toml")):
+            data = tomllib.loads(cargo_toml.read_text(encoding="utf-8"))
+            name = data.get("package", {}).get("name")
+            if name:
+                manifests[name] = data
+
+        closure: set[str] = set()
+        stack = ["bistre-ffi"]
+        while stack:
+            name = stack.pop()
+            if name in closure or name not in manifests:
+                continue
+            closure.add(name)
+            data = manifests[name]
+            dep_tables = [data.get("dependencies", {})]
+            for target_cfg in data.get("target", {}).values():
+                if isinstance(target_cfg, dict):
+                    dep_tables.append(target_cfg.get("dependencies", {}))
+            for deps in dep_tables:
+                for dep_name, spec in deps.items():
+                    optional = isinstance(spec, dict) and bool(spec.get("optional", False))
+                    if not optional and dep_name in manifests:
+                        stack.append(dep_name)
+
+        expected_globs = {f"crates/{name}/**" for name in closure}
+        key_re = re.compile(r"bistre-ffi-bin-[^\n]*hashFiles\(([^)]+)\)")
+        for path in (ACTIONS_DIR / "restore-linux-ffi" / "action.yml", WORKFLOWS_DIR / "ci.yml"):
+            matches = key_re.findall(path.read_text(encoding="utf-8"))
+            self.assertTrue(matches, f"{path.name} missing bistre-ffi-bin hashFiles key")
+            for args in matches:
+                globs = {m.strip().strip("'\"") for m in args.split(",")}
+                self.assertTrue(
+                    expected_globs.issubset(globs),
+                    f"{path.name} bistre-ffi-bin hashFiles missing crates: {sorted(expected_globs - globs)}",
+                )
+
 
 class ScriptBehaviorTests(unittest.TestCase):
     def test_automerge_eligibility_opt_outs_and_conflict_isolation(self) -> None:

@@ -4,7 +4,7 @@
 use bistre_protocol::{ToolRiskTier, TrustPreset};
 use bistre_storage::StorageHandle;
 use proptest::prelude::*;
-use proptest::test_runner::{Config, RngSeed};
+use proptest::test_runner::{Config, RngSeed, TestRunner};
 use serde_json::json;
 use tempfile::tempdir;
 
@@ -16,121 +16,146 @@ use super::{
 };
 use crate::ToolPermission;
 
-proptest! {
-    #![proptest_config(Config {
+fn allowlist_proptest_config() -> Config {
+    Config {
         rng_seed: RngSeed::Fixed(0x5E11_A10E),
         failure_persistence: None,
         ..Config::default()
-    })]
+    }
+}
 
-    #[test]
-    fn corrupt_or_arbitrary_kv_json_always_fails_closed_and_bounds_entries(
-        raw_json in ".{0,256}",
-        query in "[a-z0-9 _-]{1,24}",
-    ) {
-        let dir = tempdir().map_err(|e| TestCaseError::fail(e.to_string()))?;
-        let storage = StorageHandle::open_test_ephemeral(dir.path().join("allow.sqlite"))
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        storage
-            .set_kv_meta(SHELL_PREFIX_ALLOWLIST_META_KEY.to_owned(), raw_json)
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        let loaded = load_shell_prefix_allowlist(&storage);
-        prop_assert!(loaded.len() <= MAX_ALLOWLIST_WORKSPACES);
-        for prefixes in loaded.values() {
-            prop_assert!(prefixes.len() <= MAX_PREFIXES_PER_WORKSPACE);
-            for p in prefixes {
-                prop_assert!(!p.is_empty());
-                prop_assert!(p.len() <= MAX_PREFIX_CHARS);
-                prop_assert!(!p.chars().any(char::is_control));
+#[test]
+fn corrupt_or_arbitrary_kv_json_always_fails_closed_and_bounds_entries()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("allow.sqlite"))?;
+    let ws = dir.path().join("unregistered_ws");
+    let mut runner = TestRunner::new(allowlist_proptest_config());
+    runner
+        .run(&(".{0,256}", "[a-z0-9 _-]{1,24}"), |(raw_json, query)| {
+            storage
+                .set_kv_meta(SHELL_PREFIX_ALLOWLIST_META_KEY.to_owned(), raw_json)
+                .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+            let loaded = load_shell_prefix_allowlist(&storage);
+            prop_assert!(loaded.len() <= MAX_ALLOWLIST_WORKSPACES);
+            for prefixes in loaded.values() {
+                prop_assert!(prefixes.len() <= MAX_PREFIXES_PER_WORKSPACE);
+                for p in prefixes {
+                    prop_assert!(!p.is_empty());
+                    prop_assert!(p.len() <= MAX_PREFIX_CHARS);
+                    prop_assert!(!p.chars().any(char::is_control));
+                }
             }
-        }
-        let ws = dir.path().join("unregistered_ws");
-        prop_assert!(!is_shell_prefix_allowlisted(&storage, &ws, &query));
-    }
+            prop_assert!(!is_shell_prefix_allowlisted(&storage, &ws, &query));
+            Ok(())
+        })
+        .map_err(|e| format!("{e}"))?;
+    Ok(())
+}
 
-    #[test]
-    fn control_chars_empty_and_oversized_prefixes_are_rejected(
-        head in "[a-z0-9]{1,16}",
-        ctrl in prop_oneof![Just('\0'), Just('\n'), Just('\r'), Just('\x1b')],
-        tail in "[a-z0-9]{1,16}",
-        extra_len in 1_usize..64,
-    ) {
-        let dir = tempdir().map_err(|e| TestCaseError::fail(e.to_string()))?;
-        let storage = StorageHandle::open_test_ephemeral(dir.path().join("allow2.sqlite"))
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        let ws = dir.path().join("ws");
-        std::fs::create_dir_all(&ws).map_err(|e| TestCaseError::fail(e.to_string()))?;
+#[test]
+fn control_chars_empty_and_oversized_prefixes_are_rejected()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("allow2.sqlite"))?;
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws)?;
+    let mut runner = TestRunner::new(allowlist_proptest_config());
+    let strategy = (
+        "[a-z0-9]{1,16}",
+        prop_oneof![Just('\0'), Just('\n'), Just('\r'), Just('\x1b')],
+        "[a-z0-9]{1,16}",
+        1_usize..64,
+    );
+    runner
+        .run(&strategy, |(head, ctrl, tail, extra_len)| {
+            let saved_empty = save_shell_prefix_allowlist_entry(&storage, &ws, "   ")
+                .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+            prop_assert!(!saved_empty);
 
-        let saved_empty = save_shell_prefix_allowlist_entry(&storage, &ws, "   ")
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        prop_assert!(!saved_empty);
+            let with_ctrl = format!("{head}{ctrl}{tail}");
+            let saved_ctrl = save_shell_prefix_allowlist_entry(&storage, &ws, &with_ctrl)
+                .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+            prop_assert!(!saved_ctrl);
+            prop_assert!(!is_shell_prefix_allowlisted(&storage, &ws, &with_ctrl));
 
-        let with_ctrl = format!("{head}{ctrl}{tail}");
-        let saved_ctrl = save_shell_prefix_allowlist_entry(&storage, &ws, &with_ctrl)
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        prop_assert!(!saved_ctrl);
-        prop_assert!(!is_shell_prefix_allowlisted(&storage, &ws, &with_ctrl));
+            let too_long = "a".repeat(MAX_PREFIX_CHARS + extra_len);
+            let saved_long = save_shell_prefix_allowlist_entry(&storage, &ws, &too_long)
+                .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+            prop_assert!(!saved_long);
+            prop_assert!(!is_shell_prefix_allowlisted(&storage, &ws, &too_long));
+            Ok(())
+        })
+        .map_err(|e| format!("{e}"))?;
+    Ok(())
+}
 
-        let too_long = "a".repeat(MAX_PREFIX_CHARS + extra_len);
-        let saved_long = save_shell_prefix_allowlist_entry(&storage, &ws, &too_long)
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        prop_assert!(!saved_long);
-        prop_assert!(!is_shell_prefix_allowlisted(&storage, &ws, &too_long));
-    }
+#[test]
+fn workspace_isolation_and_strict_or_interpreter_commands_fail_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("allow3.sqlite"))?;
+    let ws_a = dir.path().join("ws_a");
+    let ws_b = dir.path().join("ws_b");
+    std::fs::create_dir_all(&ws_a)?;
+    std::fs::create_dir_all(&ws_b)?;
+    let mut runner = TestRunner::new(allowlist_proptest_config());
+    let strategy = (
+        "[a-z]{2,8} [a-z]{2,8}",
+        prop_oneof![Just("&& id"), Just("; id"), Just("| cat"), Just("$(id)")],
+    );
+    runner
+        .run(&strategy, |(prefix, meta_op)| {
+            storage
+                .set_kv_meta(SHELL_PREFIX_ALLOWLIST_META_KEY.to_owned(), "{}".to_owned())
+                .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+            let saved = save_shell_prefix_allowlist_entry(&storage, &ws_a, &prefix)
+                .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+            prop_assert!(saved);
+            prop_assert!(is_shell_prefix_allowlisted(&storage, &ws_a, &prefix));
+            prop_assert!(!is_shell_prefix_allowlisted(&storage, &ws_b, &prefix));
+            prop_assert_eq!(
+                normalize_workspace_key(&ws_a),
+                normalize_workspace_key(&ws_a.join("."))
+            );
 
-    #[test]
-    fn workspace_isolation_and_strict_or_interpreter_commands_fail_closed(
-        prefix in "[a-z]{2,8} [a-z]{2,8}",
-        meta_op in prop_oneof![Just("&& id"), Just("; id"), Just("| cat"), Just("$(id)")],
-    ) {
-        let dir = tempdir().map_err(|e| TestCaseError::fail(e.to_string()))?;
-        let storage = StorageHandle::open_test_ephemeral(dir.path().join("allow3.sqlite"))
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        let ws_a = dir.path().join("ws_a");
-        let ws_b = dir.path().join("ws_b");
-        std::fs::create_dir_all(&ws_a).map_err(|e| TestCaseError::fail(e.to_string()))?;
-        std::fs::create_dir_all(&ws_b).map_err(|e| TestCaseError::fail(e.to_string()))?;
+            let compound_args = json!({ "command": format!("{prefix} {meta_op}") }).to_string();
+            let compound_ctx = resolve_shell_approval_context(
+                &storage,
+                "shell",
+                ToolRiskTier::Tier2ExternalSideEffect,
+                &compound_args,
+                Some(&ws_a),
+                TrustPreset::GuidedCraft,
+                None,
+                false,
+                false,
+            );
+            prop_assert!(!compound_ctx.auto_approve);
+            prop_assert!(compound_ctx.eligible_allowlist_prefix.is_none());
 
-        let saved = save_shell_prefix_allowlist_entry(&storage, &ws_a, &prefix)
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        prop_assert!(saved);
-        prop_assert!(is_shell_prefix_allowlisted(&storage, &ws_a, &prefix));
-        prop_assert!(!is_shell_prefix_allowlisted(&storage, &ws_b, &prefix));
-        prop_assert_eq!(
-            normalize_workspace_key(&ws_a),
-            normalize_workspace_key(&ws_a.join("."))
-        );
+            let strict_args = json!({ "command": format!("{prefix} --help") }).to_string();
+            let strict_ctx = resolve_shell_approval_context(
+                &storage,
+                "shell",
+                ToolRiskTier::Tier2ExternalSideEffect,
+                &strict_args,
+                Some(&ws_a),
+                TrustPreset::Strict,
+                Some(ToolPermission::Allow),
+                false,
+                true,
+            );
+            prop_assert!(!strict_ctx.auto_approve);
+            prop_assert!(strict_ctx.eligible_allowlist_prefix.is_none());
+            Ok(())
+        })
+        .map_err(|e| format!("{e}"))?;
+    Ok(())
+}
 
-        let compound_args = json!({ "command": format!("{prefix} {meta_op}") }).to_string();
-        let compound_ctx = resolve_shell_approval_context(
-            &storage,
-            "shell",
-            ToolRiskTier::Tier2ExternalSideEffect,
-            &compound_args,
-            Some(&ws_a),
-            TrustPreset::GuidedCraft,
-            None,
-            false,
-            false,
-        );
-        prop_assert!(!compound_ctx.auto_approve);
-        prop_assert!(compound_ctx.eligible_allowlist_prefix.is_none());
-
-        let strict_args = json!({ "command": format!("{prefix} --help") }).to_string();
-        let strict_ctx = resolve_shell_approval_context(
-            &storage,
-            "shell",
-            ToolRiskTier::Tier2ExternalSideEffect,
-            &strict_args,
-            Some(&ws_a),
-            TrustPreset::Strict,
-            Some(ToolPermission::Allow),
-            false,
-            true,
-        );
-        prop_assert!(!strict_ctx.auto_approve);
-        prop_assert!(strict_ctx.eligible_allowlist_prefix.is_none());
-    }
+proptest! {
+    #![proptest_config(allowlist_proptest_config())]
 
     #[test]
     fn rejection_feedback_is_omitted_when_disallowed_and_bounded_when_allowed(

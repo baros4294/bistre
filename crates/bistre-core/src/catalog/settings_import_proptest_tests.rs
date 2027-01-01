@@ -9,7 +9,7 @@ use bistre_protocol::{
 };
 use bistre_storage::StorageHandle;
 use proptest::prelude::*;
-use proptest::test_runner::{Config, RngSeed};
+use proptest::test_runner::{Config, RngSeed, TestRunner};
 use serde_json::{Map, Value, json};
 use tempfile::tempdir;
 
@@ -64,12 +64,76 @@ fn settings_with(
     }
 }
 
-proptest! {
-    #![proptest_config(Config {
+fn import_proptest_config() -> Config {
+    Config {
         rng_seed: RngSeed::Fixed(0x5E77_1A6D),
         failure_persistence: None,
         ..Config::default()
-    })]
+    }
+}
+
+#[test]
+fn high_risk_ui_prefs_keys_and_computer_use_always_require_confirmation()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("guard.sqlite"))?;
+    let current = storage.load_settings()?;
+    let benign_raw = parse_raw_json(
+        &json!({
+            "fontScale": 1.0,
+            "computerUseEnabled": false,
+            "externalUserDirsEnabled": false,
+        })
+        .to_string(),
+    )?;
+    let benign_bundle = SettingsBundleV2 {
+        version: 2,
+        settings: current.clone(),
+        ui_prefs: Some(benign_raw),
+        ..SettingsBundleV2::default()
+    };
+
+    let mut runner = TestRunner::new(import_proptest_config());
+    runner
+        .run(&(0_u8..=10, "[a-z0-9_]{1,12}"), |(key_kind, suffix)| {
+            let risk_key = match key_kind {
+                0 => format!("provider.overrides:{suffix}"),
+                1 => format!("provider.adv:{suffix}"),
+                2 => format!("mcp.{suffix}"),
+                3 => "ota_feed_url".to_owned(),
+                4 => "agent.tool_permissions".to_owned(),
+                5 => "shell_allowlist".to_owned(),
+                6 => "trust_preset".to_owned(),
+                7 => "unattended_policy".to_owned(),
+                8 => "termux_bridge_enabled".to_owned(),
+                9 => "computerUseEnabled".to_owned(),
+                _ => "externalUserDirsEnabled".to_owned(),
+            };
+            let mut prefs = Map::new();
+            prefs.insert(risk_key, Value::Bool(true));
+            let prefs_raw = parse_raw_json(&Value::Object(prefs).to_string())
+                .map_err(|e| TestCaseError::fail(e.to_string()))?;
+
+            let bundle = SettingsBundleV2 {
+                version: 2,
+                settings: current.clone(),
+                ui_prefs: Some(prefs_raw),
+                ..SettingsBundleV2::default()
+            };
+            prop_assert!(bundle_requires_confirmation(&storage, &current, &bundle));
+            prop_assert!(!bundle_requires_confirmation(
+                &storage,
+                &current,
+                &benign_bundle
+            ));
+            Ok(())
+        })
+        .map_err(|e| format!("{e}"))?;
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(import_proptest_config())]
 
     #[test]
     fn loosens_app_safety_is_reflexive_and_strictly_monotonic_across_all_axes(
@@ -134,62 +198,6 @@ proptest! {
             || expected_unattended
             || expected_termux;
         prop_assert_eq!(loosens_app_safety(&cur, &inc), expected);
-    }
-
-    #[test]
-    fn high_risk_ui_prefs_keys_and_computer_use_always_require_confirmation(
-        key_kind in 0_u8..=10,
-        suffix in "[a-z0-9_]{1,12}",
-    ) {
-        let dir = tempdir().map_err(|e| TestCaseError::fail(e.to_string()))?;
-        let storage = StorageHandle::open_test_ephemeral(dir.path().join("guard.sqlite"))
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        let current = storage
-            .load_settings()
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-
-        let risk_key = match key_kind {
-            0 => format!("provider.overrides:{suffix}"),
-            1 => format!("provider.adv:{suffix}"),
-            2 => format!("mcp.{suffix}"),
-            3 => "ota_feed_url".to_owned(),
-            4 => "agent.tool_permissions".to_owned(),
-            5 => "shell_allowlist".to_owned(),
-            6 => "trust_preset".to_owned(),
-            7 => "unattended_policy".to_owned(),
-            8 => "termux_bridge_enabled".to_owned(),
-            9 => "computerUseEnabled".to_owned(),
-            _ => "externalUserDirsEnabled".to_owned(),
-        };
-        let mut prefs = Map::new();
-        prefs.insert(risk_key, Value::Bool(true));
-        let prefs_raw = parse_raw_json(&Value::Object(prefs).to_string())
-            .map_err(|e| TestCaseError::fail(e.to_string()))?;
-
-        let bundle = SettingsBundleV2 {
-            version: 2,
-            settings: current.clone(),
-            ui_prefs: Some(prefs_raw),
-            ..SettingsBundleV2::default()
-        };
-        prop_assert!(bundle_requires_confirmation(&storage, &current, &bundle));
-
-        let benign_raw = parse_raw_json(
-            &json!({
-                "fontScale": 1.0,
-                "computerUseEnabled": false,
-                "externalUserDirsEnabled": false,
-            })
-            .to_string(),
-        )
-        .map_err(|e| TestCaseError::fail(e.to_string()))?;
-        let benign_bundle = SettingsBundleV2 {
-            version: 2,
-            settings: current.clone(),
-            ui_prefs: Some(benign_raw),
-            ..SettingsBundleV2::default()
-        };
-        prop_assert!(!bundle_requires_confirmation(&storage, &current, &benign_bundle));
     }
 
     #[test]

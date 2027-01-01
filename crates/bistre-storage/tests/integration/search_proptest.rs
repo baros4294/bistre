@@ -2,6 +2,7 @@
 
 use bistre_protocol::{NodeRole, ThreadMode};
 use proptest::prelude::*;
+use proptest::test_runner::{Config, TestRunner};
 use tempfile::tempdir;
 
 use bistre_storage::StorageHandle;
@@ -35,43 +36,43 @@ proptest! {
             prop_assert!((1..=200).contains(&capped));
         }
     }
+}
 
-    /// Live SQLite FTS5 `search_nodes` never panics and never fails with an FTS5 syntax error
-    /// on adversarial operator, quote, wildcard, NUL, or mixed CJK queries.
-    #[test]
-    fn live_fts5_search_never_errors_on_adversarial_queries(
-        queries in prop::collection::vec(
-            prop_oneof![
-                ".{0,96}",
-                "[A-Za-z0-9\"'*^():\\-\0 ANDORNOTNEAR設計検索]{0,64}",
-            ],
-            1..8,
-        ),
-    ) {
-        let dir = tempdir().map_err(|e| TestCaseError::fail(e.to_string()))?;
-        let storage = StorageHandle::open(dir.path().join("fts_prop.sqlite"))
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        let thread = storage
-            .create_thread(None, "Search Fuzz", ThreadMode::Act, None, None)
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        let _node = storage
-            .append_node(
-                thread.id.clone(),
-                None,
-                NodeRole::User,
-                "API設計 hello world \"quoted\" 100%_literal".to_owned(),
-                None,
-            )
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+/// Live SQLite FTS5 `search_nodes` never panics and never fails with an FTS5 syntax error
+/// on adversarial operator, quote, wildcard, NUL, or mixed CJK queries.
+#[test]
+fn live_fts5_search_never_errors_on_adversarial_queries() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fts_prop.sqlite"))?;
+    let thread = storage.create_thread(None, "Search Fuzz", ThreadMode::Act, None, None)?;
+    let _node = storage.append_node(
+        thread.id,
+        None,
+        NodeRole::User,
+        "API設計 hello world \"quoted\" 100%_literal".to_owned(),
+        None,
+    )?;
 
-        for q in &queries {
-            let hits = storage
-                .search_nodes(q, None, 10)
-                .map_err(|e| TestCaseError::fail(format!("query={q:?} err={e:?}")))?;
-            prop_assert!(hits.len() <= 10);
-        }
-        let _stats = storage
-            .shutdown()
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-    }
+    let strategy = prop::collection::vec(
+        prop_oneof![
+            ".{0,96}",
+            "[A-Za-z0-9\"'*^():\\-\0 ANDORNOTNEAR設計検索]{0,64}",
+        ],
+        1..8,
+    );
+    let mut runner = TestRunner::new(Config::default());
+    runner
+        .run(&strategy, |queries| {
+            for q in &queries {
+                let hits = storage
+                    .search_nodes(q, None, 10)
+                    .map_err(|e| TestCaseError::fail(format!("query={q:?} err={e:?}")))?;
+                prop_assert!(hits.len() <= 10);
+            }
+            Ok(())
+        })
+        .map_err(|e| format!("{e}"))?;
+    let _stats = storage.shutdown()?;
+    Ok(())
 }

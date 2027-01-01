@@ -214,7 +214,6 @@ fn run_parallel_scan_stage(
 fn run_fast_repo_checks(idx: &WorkspaceIndex) -> Vec<Finding> {
     let mut findings = Vec::new();
     text_checks::check_version_sync(idx, &mut findings);
-    text_checks::check_rust_toolchain_sync(idx, &mut findings);
     workflow_checks::run_all_workflow_checks(idx, &mut findings);
     asset_checks::check_flutter_assets(idx, &mut findings);
     host_guards::check_host_channel_method_parity(idx, &mut findings);

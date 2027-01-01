@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Single-source desktop release build and Linux ELF guard shared by ci.yml and release.yml.
 # Usage:
-#   build-desktop-release.sh rust --platform <linux|windows> [--ci-fast] [--glibc231] [--check-symbols]
+#   build-desktop-release.sh rust --platform <linux|windows> [--ci-fast [--daemon-only]] [--glibc231] [--check-symbols]
 #   build-desktop-release.sh flutter --platform <linux|windows>
 #   build-desktop-release.sh verify-elf
 set -euo pipefail
@@ -77,27 +77,41 @@ resolve_cpu_count() {
 }
 
 resolve_cargo_build_jobs() {
-  local concurrent_rust_builds="${1:?}"
+  local role="${1:?}"
   if [ -n "${CARGO_BUILD_JOBS:-}" ]; then
     printf '%s' "$CARGO_BUILD_JOBS"
     return 0
   fi
   local cpus jobs
   cpus="$(resolve_cpu_count)"
-  # Reserve half the runner's vCPUs for concurrent Flutter compilation and split the rest across Rust builds.
-  jobs=$(( cpus / (2 * concurrent_rust_builds) ))
-  if [ "$jobs" -lt 1 ]; then
-    jobs=1
-  fi
+  case "$role" in
+    fast)
+      # Saturate available cores during --ci-fast (Flutter finishes long before Rust).
+      jobs="$cpus"
+      ;;
+    daemon)
+      # Weight shipping fat-LTO towards bistre-daemon (6-7x heavier than bistre-ffi).
+      jobs=$(( cpus > 2 ? cpus - 1 : 1 ))
+      ;;
+    ffi)
+      jobs=$(( cpus / 4 ))
+      [ "$jobs" -lt 1 ] && jobs=1
+      ;;
+    *)
+      echo "ERROR: unknown job role '${role}'" >&2
+      exit 2
+      ;;
+  esac
   printf '%s' "$jobs"
 }
 
 build_rust() {
-  local platform="" ci_fast=false glibc231=false check_symbols=false
+  local platform="" ci_fast=false daemon_only=false glibc231=false check_symbols=false
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --platform) platform="${2:?}"; shift 2 ;;
       --ci-fast) ci_fast=true; shift ;;
+      --daemon-only) daemon_only=true; shift ;;
       --glibc231) glibc231=true; shift ;;
       --check-symbols) check_symbols=true; shift ;;
       *) echo "ERROR: unknown option '$1'" >&2; exit 2 ;;
@@ -107,16 +121,18 @@ build_rust() {
   mkdir -p target/release
   if [ "$ci_fast" = true ]; then
     local fast_jobs
-    fast_jobs="$(resolve_cargo_build_jobs 1)"
+    fast_jobs="$(resolve_cargo_build_jobs fast)"
+    local pkgs=(-p bistre-daemon)
+    [ "$daemon_only" = true ] || pkgs+=(-p bistre-ffi)
     # Fast CI release build: prebuilt sysroot std, opt-level=2, lto=off, cgu=16, single Cargo pass.
     if [ "$platform" = "linux" ]; then
-      CARGO_BUILD_JOBS="$fast_jobs" cargo build --locked --profile release-ci -p bistre-daemon -p bistre-ffi
+      CARGO_BUILD_JOBS="$fast_jobs" cargo build --locked --profile release-ci "${pkgs[@]}"
       cp -f target/release-ci/bistre-daemon target/release/bistre-daemon
-      cp -f target/release-ci/libbistre_ffi.so target/release/libbistre_ffi.so
+      [ "$daemon_only" = true ] || cp -f target/release-ci/libbistre_ffi.so target/release/libbistre_ffi.so
     elif [ "$platform" = "windows" ]; then
-      CARGO_BUILD_JOBS="$fast_jobs" cargo build --locked --profile release-ci -p bistre-daemon -p bistre-ffi
+      CARGO_BUILD_JOBS="$fast_jobs" cargo build --locked --profile release-ci "${pkgs[@]}"
       cp -f target/release-ci/bistre-daemon.exe target/release/bistre-daemon.exe
-      cp -f target/release-ci/bistre_ffi.dll target/release/bistre_ffi.dll
+      [ "$daemon_only" = true ] || cp -f target/release-ci/bistre_ffi.dll target/release/bistre_ffi.dll
     else
       echo "ERROR: --platform must be linux or windows (got '${platform}')" >&2
       exit 2
@@ -127,8 +143,9 @@ build_rust() {
   local base_flags="${RUSTFLAGS:-}"
   local sqlite_flags
   sqlite_flags="$(resolve_sqlite_flags)"
-  local parallel_jobs
-  parallel_jobs="$(resolve_cargo_build_jobs 2)"
+  local daemon_jobs ffi_jobs
+  daemon_jobs="$(resolve_cargo_build_jobs daemon)"
+  ffi_jobs="$(resolve_cargo_build_jobs ffi)"
   local base_target_dir="${CARGO_TARGET_DIR:-target}"
   local ffi_target_dir="${base_target_dir}-ffi"
   local par_dir
@@ -147,7 +164,6 @@ build_rust() {
     fi
     local common_env=(
       RUSTC_BOOTSTRAP=1
-      "CARGO_BUILD_JOBS=${parallel_jobs}"
       CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort
       ${strip_env[@]+"${strip_env[@]}"}
       "LIBSQLITE3_FLAGS=${sqlite_flags}"
@@ -155,13 +171,13 @@ build_rust() {
       "RUSTFLAGS=${rf}"
     )
     seed_ffi_target_dir "$base_target_dir" "$ffi_target_dir" "$triple"
-    env "${common_env[@]}" \
+    env "${common_env[@]}" "CARGO_BUILD_JOBS=${daemon_jobs}" \
       cargo build --locked --profile release-daemon --target "$triple" \
         -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
         -p bistre-daemon >"${par_dir}/daemon.log" 2>&1 &
     local pid_daemon=$!
     # Emit cdylib only in an isolated seeded target dir so both fat-LTO links run in parallel without Cargo lock contention.
-    env "${common_env[@]}" "CARGO_TARGET_DIR=${ffi_target_dir}" \
+    env "${common_env[@]}" "CARGO_BUILD_JOBS=${ffi_jobs}" "CARGO_TARGET_DIR=${ffi_target_dir}" \
       cargo rustc --locked --profile release-daemon --target "$triple" \
         -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
         -p bistre-ffi --lib --crate-type cdylib >"${par_dir}/ffi.log" 2>&1 &
@@ -193,19 +209,18 @@ build_rust() {
     local rf="${base_flags:+${base_flags} }${WIN_RUSTFLAGS_COMMON}"
     local common_env=(
       RUSTC_BOOTSTRAP=1
-      "CARGO_BUILD_JOBS=${parallel_jobs}"
       CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort
       "LIBSQLITE3_FLAGS=${sqlite_flags}"
       "CFLAGS_x86_64_pc_windows_msvc=${WIN_CFLAGS}"
       "RUSTFLAGS=${rf}"
     )
     seed_ffi_target_dir "$base_target_dir" "$ffi_target_dir" "$triple"
-    env "${common_env[@]}" \
+    env "${common_env[@]}" "CARGO_BUILD_JOBS=${daemon_jobs}" \
       cargo build --locked --profile release-daemon --target "$triple" \
         -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
         -p bistre-daemon >"${par_dir}/daemon.log" 2>&1 &
     local pid_daemon=$!
-    env "${common_env[@]}" "CARGO_TARGET_DIR=${ffi_target_dir}" \
+    env "${common_env[@]}" "CARGO_BUILD_JOBS=${ffi_jobs}" "CARGO_TARGET_DIR=${ffi_target_dir}" \
       cargo rustc --locked --profile release-daemon --target "$triple" \
         -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
         -p bistre-ffi --lib --crate-type cdylib >"${par_dir}/ffi.log" 2>&1 &

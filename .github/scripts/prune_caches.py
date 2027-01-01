@@ -17,7 +17,7 @@ HASH_SUFFIX_RE = re.compile(
     r"(?:-\d+\.\d+\.\d+)?(?:(?:-[0-9a-f]{8}){2,}|-[0-9a-f]{16,})$",
     re.IGNORECASE,
 )
-SDK_PREFIXES = ("flutter-v2-", "flutter-pub-", "gradle-v4-", "android-sdk-")
+SDK_PREFIXES = ("flutter-v3-", "flutter-pub-", "gradle-v4-", "android-sdk-")
 TOOL_PREFIXES = (
     "mold-valgrind-debs-v1-",
     "mold-debs-v1-",
@@ -26,12 +26,16 @@ TOOL_PREFIXES = (
     "demo-ffmpeg-debs-v1-",
     "bistre-tool-bin-v1-",
     "bistre-tool-win-bin-v1-",
+    "bistre-ffi-bin-",
+    "bistre-daemon-bin-",
+    "bistre-desktop-rust-bin-",
     "bistre-lints-bin-v1-",
     "mingw-debs-v1-",
     "ci-security-tools-v1-",
 )
 PROTECTED_PREFIXES = SDK_PREFIXES + TOOL_PREFIXES
 DEFAULT_WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / "workflows"
+DEFAULT_ACTIONS_DIR = Path(__file__).resolve().parent.parent / "actions"
 _KEY_LINE_RE = re.compile(r"^\s*(?:cache-)?key:\s*(.+?)\s*$")
 _RUST_KEY_LINE_RE = re.compile(r"^\s*(?:cache-)?shared-key:\s*(.+?)\s*$")
 _FLUTTER_ACTION_RE = re.compile(r"(?:subosito/flutter-action|\./\.github/actions/setup-flutter)\b")
@@ -43,17 +47,42 @@ def _static_key_prefix(raw_value: str) -> str:
     return cleaned
 
 
-def load_active_prefixes(workflows_dir: Path = DEFAULT_WORKFLOWS_DIR) -> tuple[str, ...]:
-    if not workflows_dir.is_dir():
+def _iter_yaml_sources(workflows_dir: Path, actions_dir: Path | None) -> list[Path]:
+    files: list[Path] = []
+    if workflows_dir.is_dir():
+        files.extend(
+            sorted(
+                p for p in workflows_dir.iterdir()
+                if p.is_file() and p.suffix in (".yml", ".yaml")
+            )
+        )
+    resolved_actions = actions_dir
+    if resolved_actions is None:
+        candidate = workflows_dir.parent / "actions"
+        if candidate.is_dir():
+            resolved_actions = candidate
+    if resolved_actions is not None and resolved_actions.is_dir():
+        for action_dir in sorted(p for p in resolved_actions.iterdir() if p.is_dir()):
+            for name in ("action.yml", "action.yaml"):
+                action_file = action_dir / name
+                if action_file.is_file():
+                    files.append(action_file)
+                    break
+    return files
+
+
+def load_active_prefixes(
+    workflows_dir: Path = DEFAULT_WORKFLOWS_DIR,
+    actions_dir: Path | None = None,
+) -> tuple[str, ...]:
+    yaml_files = _iter_yaml_sources(workflows_dir, actions_dir)
+    if not yaml_files:
         return ()
     prefixes: set[str] = set()
-    workflow_files = sorted(
-        p for p in workflows_dir.iterdir() if p.is_file() and p.suffix in (".yml", ".yaml")
-    )
-    for wf in workflow_files:
+    for wf in yaml_files:
         text = wf.read_text(encoding="utf-8")
         if _FLUTTER_ACTION_RE.search(text):
-            prefixes.add("flutter-v2-")
+            prefixes.add("flutter-v3-")
             prefixes.add("flutter-pub-")
         for line in text.splitlines():
             if line.lstrip().startswith("#"):

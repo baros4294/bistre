@@ -38,8 +38,8 @@ inputs:
 
 outputs:
   sdk-cache-hit:
-    description: Whether the Android SDK/NDK cache was an exact hit ("true" or "false")
-    value: ${{ steps.ndk-cache.outputs.cache-hit }}
+    description: Whether the pinned Android SDK/NDK was already preinstalled or restored from cache ("true" or "false")
+    value: ${{ steps.sdk-precheck.outputs.preinstalled == 'true' && 'true' || steps.ndk-cache.outputs.cache-hit }}
   gradle-cache-hit:
     description: Whether the Gradle cache was an exact hit ("true" or "false")
     value: ${{ steps.gradle-cache.outputs.cache-hit }}
@@ -47,13 +47,33 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Prepare writable Android SDK cache directories
+    - name: Check if pinned Android SDK and NDK are already preinstalled
+      id: sdk-precheck
       if: inputs.mode == 'setup'
       shell: bash
+      env:
+        ANDROID_COMPILE_SDK: ${{ inputs.compile-sdk }}
+        ANDROID_BUILD_TOOLS: ${{ inputs.build-tools }}
+        ANDROID_NDK_VERSION: ${{ inputs.ndk-version }}
+      run: |
+        set -euo pipefail
+        if bash .github/scripts/provision-android-sdk.sh --check; then
+          echo "preinstalled=true" >> "$GITHUB_OUTPUT"
+          echo "Pinned Android SDK/build-tools/NDK already preinstalled on runner; skipping cache restore/save."
+        else
+          echo "preinstalled=false" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Prepare writable Android SDK cache directories
+      if: inputs.mode == 'setup' && steps.sdk-precheck.outputs.preinstalled != 'true'
+      shell: bash
+      env:
+        ANDROID_COMPILE_SDK: ${{ inputs.compile-sdk }}
+        ANDROID_BUILD_TOOLS: ${{ inputs.build-tools }}
+        ANDROID_NDK_VERSION: ${{ inputs.ndk-version }}
       run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
     - name: Restore pinned Android SDK and NDK cache
       id: ndk-cache
-      if: inputs.mode == 'setup'
+      if: inputs.mode == 'setup' && steps.sdk-precheck.outputs.preinstalled != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped SDK/NDK cache
         path: |
@@ -64,6 +84,10 @@ runs:
     - name: Provision Android SDK and pinned NDK
       if: inputs.mode == 'setup'
       shell: bash
+      env:
+        ANDROID_COMPILE_SDK: ${{ inputs.compile-sdk }}
+        ANDROID_BUILD_TOOLS: ${{ inputs.build-tools }}
+        ANDROID_NDK_VERSION: ${{ inputs.ndk-version }}
       run: bash .github/scripts/provision-android-sdk.sh
     - name: Setup Temurin JDK
       if: inputs.mode == 'setup' && inputs.setup-gradle == 'true'

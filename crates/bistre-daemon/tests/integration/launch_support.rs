@@ -97,3 +97,24 @@ pub(crate) fn open_in_process(
         lock,
     ))
 }
+
+/// Gracefully stops the test daemon for `data_dir` via `--stop` and confirms its IPC endpoint
+/// has closed, avoiding 10-second `IDLE_EXIT_GRACE` waits in tests not asserting idle exit.
+pub(crate) async fn stop_daemon_cleanly(
+    exe: &Path,
+    data_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut cmd = bistre_platform::process_util::desktop_host_command(exe);
+    cmd.arg("--stop").arg("--data-dir").arg(data_dir);
+    let (mut child, _guard) = bistre_platform::process_util::spawn_contained(&mut cmd)?;
+    let status = child.wait().await?;
+    assert!(status.success(), "--stop must exit 0");
+    let endpoint = daemon_ipc_endpoint(data_dir);
+    for _ in 0..40 {
+        if !bistre_ipc_client::client::probe_daemon_alive(&endpoint).await {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    Err(format!("daemon at {endpoint} still alive after --stop").into())
+}

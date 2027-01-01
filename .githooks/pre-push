@@ -5,7 +5,10 @@ repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
 tool_bin="./target/release/bistre-tool"
-CARGO_PROFILE_RELEASE_LTO=off cargo build --quiet --release -p bistre-tool
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) tool_bin="${tool_bin}.exe" ;; esac
+if [ ! -x "$tool_bin" ] || [ -n "$(find tools/bistre-tool/src tools/bistre-tool/Cargo.toml Cargo.lock -newer "$tool_bin" -print -quit 2>/dev/null)" ]; then
+  CARGO_PROFILE_RELEASE_LTO=off cargo build --quiet --release -p bistre-tool
+fi
 
 base_ref="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo 'origin/main')"
 changed="$(git diff --name-only "${base_ref}...HEAD" 2>/dev/null || git diff --name-only HEAD~1..HEAD 2>/dev/null || true)"

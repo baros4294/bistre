@@ -1,82 +1,63 @@
-//! Toolchain sync and release trigger safety tests.
+//! Toolchain parity and release trigger safety tests.
 
 #[test]
-fn rust_toolchain_sync_passes_when_files_match() -> Result<(), String> {
-    let dir = crate::io_util::create_scratch_dir("bistre_toolchain_sync_ok")?;
-    let root_toml = "[toolchain]\nchannel = \"1.100.0\"\ncomponents = [\"rustfmt\", \"clippy\", \"rust-src\"]\n";
-    let ffi_toml_crlf = root_toml.replace('\n', "\r\n");
-    crate::io_util::write_string(&dir.join("rust-toolchain.toml"), root_toml)?;
+fn workflow_toolchain_parity_passes_current_repo_flags_drift() -> Result<(), String> {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let repo_idx = crate::WorkspaceIndex::load_or_walk(&repo_root)?;
+    let mut repo_findings = Vec::new();
+    crate::workflow_checks::check_workflow_toolchain_parity(&repo_idx, &mut repo_findings);
+    assert!(
+        repo_findings.is_empty(),
+        "expected current repo toolchain pins to match: {repo_findings:?}"
+    );
+
+    let root = crate::io_util::create_scratch_dir("bistre_wf_toolchain_parity")?;
     crate::io_util::write_string(
-        &dir.join("crates/bistre-ffi/rust-toolchain.toml"),
-        &ffi_toml_crlf,
+        &root.join("apps/bistre_app/android/app/build.gradle.kts"),
+        "android {\n    compileSdk = 36\n    ndkVersion = \"30.0.16248370\"\n}\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/ci.yml"),
+        concat!(
+            "env:\n",
+            "  FLUTTER_VERSION: \"3.50.1\"\n",
+            "  ANDROID_NDK_VERSION: \"30.0.16248370\"\n",
+            "  ANDROID_COMPILE_SDK: \"36\"\n",
+            "  ANDROID_BUILD_TOOLS: \"36.0.0\"\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/release.yml"),
+        concat!(
+            "env:\n",
+            "  FLUTTER_VERSION: \"3.49.0\"\n",
+            "  ANDROID_NDK_VERSION: \"29.0.0\"\n",
+            "  ANDROID_COMPILE_SDK: \"35\"\n",
+            "  ANDROID_BUILD_TOOLS: \"35.0.0\"\n",
+        ),
     )?;
 
     let mut findings = Vec::new();
-    crate::text_checks::check_rust_toolchain_sync(
-        &crate::WorkspaceIndex::from_dir(&dir),
+    crate::workflow_checks::check_workflow_toolchain_parity(
+        &crate::WorkspaceIndex::from_dir(&root),
         &mut findings,
     );
-    let _cleanup = std::fs::remove_dir_all(&dir);
+    let _cleanup = std::fs::remove_dir_all(&root);
 
-    assert!(findings.is_empty(), "unexpected findings: {findings:?}");
-    Ok(())
-}
-
-#[test]
-fn rust_toolchain_sync_catches_drift_missing_files() -> Result<(), String> {
-    let dir = crate::io_util::create_scratch_dir("bistre_toolchain_sync_drift")?;
-    let root_toml = "[toolchain]\nchannel = \"1.100.0\"\ncomponents = [\"rustfmt\", \"clippy\", \"rust-src\"]\n";
-    let drifted_toml =
-        "[toolchain]\nchannel = \"1.100.0\"\ncomponents = [\"rustfmt\", \"clippy\"]\n";
-    crate::io_util::write_string(&dir.join("rust-toolchain.toml"), root_toml)?;
-    crate::io_util::write_string(
-        &dir.join("crates/bistre-ffi/rust-toolchain.toml"),
-        drifted_toml,
-    )?;
-
-    let mut drift_findings = Vec::new();
-    crate::text_checks::check_rust_toolchain_sync(
-        &crate::WorkspaceIndex::from_dir(&dir),
-        &mut drift_findings,
-    );
-    assert_eq!(drift_findings.len(), 1, "got: {drift_findings:?}");
-    let first = drift_findings.first().ok_or("missing drift finding")?;
-    assert_eq!(first.rule, "rust-toolchain-sync");
-    assert_eq!(first.file, "crates/bistre-ffi/rust-toolchain.toml");
-    assert!(first.message.contains("drifted"));
-
-    let _rm = std::fs::remove_file(dir.join("crates/bistre-ffi/rust-toolchain.toml"));
-    let mut missing_ffi_findings = Vec::new();
-    crate::text_checks::check_rust_toolchain_sync(
-        &crate::WorkspaceIndex::from_dir(&dir),
-        &mut missing_ffi_findings,
-    );
-    assert_eq!(
-        missing_ffi_findings.len(),
-        1,
-        "got: {missing_ffi_findings:?}"
-    );
-    let missing_ffi = missing_ffi_findings.first().ok_or("missing ffi finding")?;
-    assert_eq!(missing_ffi.rule, "rust-toolchain-sync");
-    assert_eq!(missing_ffi.file, "crates/bistre-ffi/rust-toolchain.toml");
-
-    let _rm_root = std::fs::remove_file(dir.join("rust-toolchain.toml"));
-    let mut missing_root_findings = Vec::new();
-    crate::text_checks::check_rust_toolchain_sync(
-        &crate::WorkspaceIndex::from_dir(&dir),
-        &mut missing_root_findings,
-    );
-    let _cleanup = std::fs::remove_dir_all(&dir);
-    assert_eq!(
-        missing_root_findings.len(),
-        1,
-        "got: {missing_root_findings:?}"
-    );
-    let missing_root = missing_root_findings
-        .first()
-        .ok_or("missing root finding")?;
-    assert_eq!(missing_root.rule, "rust-toolchain-sync");
-    assert_eq!(missing_root.file, "rust-toolchain.toml");
+    assert_eq!(findings.len(), 4, "expected 4 drift findings: {findings:?}");
+    for key in [
+        "FLUTTER_VERSION",
+        "ANDROID_NDK_VERSION",
+        "ANDROID_COMPILE_SDK",
+        "ANDROID_BUILD_TOOLS",
+    ] {
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.rule == "workflow-toolchain-parity" && f.message.contains(key)),
+            "expected workflow-toolchain-parity finding for {key}: {findings:?}"
+        );
+    }
     Ok(())
 }
 

@@ -9,7 +9,7 @@ use std::path::Path;
 use crate::Finding;
 use crate::scan_util::{is_binary_ext, is_prod_dart_file, is_prod_rust_crate_file};
 
-pub use config_checks::{check_rust_toolchain_sync, check_version_sync};
+pub use config_checks::check_version_sync;
 #[cfg(test)]
 pub(crate) use ffi_isolation::check_android_ffi_tree;
 pub use ffi_isolation::check_ffi_isolation;

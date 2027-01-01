@@ -4,8 +4,25 @@
 # ANDROID_NDK_HOME to later steps. Shared by ci.yml and release.yml so the two cannot drift.
 set -euo pipefail
 
+# `--check`: exit 0 if pinned platform, build-tools, and NDK are already preinstalled on disk.
 # `--prepare-cache`: create writable SDK subdirectories before actions/cache/restore.
 # `--build-tools-only`: install only build-tools (zipalign/apksigner) for release signing.
+if [ "${1:-}" = "--check" ]; then
+  : "${ANDROID_COMPILE_SDK:?}" "${ANDROID_BUILD_TOOLS:?}" "${ANDROID_NDK_VERSION:?}"
+  sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+  platform_dir="${sdk_root}/platforms/android-${ANDROID_COMPILE_SDK}"
+  build_tools_dir="${sdk_root}/build-tools/${ANDROID_BUILD_TOOLS}"
+  ndk_dir="${sdk_root}/ndk/${ANDROID_NDK_VERSION}"
+  if [ -f "${platform_dir}/android.jar" ] \
+    && [ -x "${build_tools_dir}/aapt2" ] \
+    && [ -x "${build_tools_dir}/zipalign" ] \
+    && [ -f "${ndk_dir}/package.xml" ] \
+    && [ -f "${ndk_dir}/source.properties" ]; then
+    exit 0
+  fi
+  exit 1
+fi
+
 if [ "${1:-}" = "--prepare-cache" ]; then
   : "${ANDROID_COMPILE_SDK:?}" "${ANDROID_BUILD_TOOLS:?}" "${ANDROID_NDK_VERSION:?}"
   sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"

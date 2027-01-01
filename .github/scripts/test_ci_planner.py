@@ -23,13 +23,23 @@ class CiPlannerTests(unittest.TestCase):
         self.assertTrue(core["rust"])
         self.assertFalse(core["windows_clippy"])
         self.assertFalse(core["bistre_tool"])
-        self.assertTrue(core["flutter"])
+        self.assertFalse(core["flutter"])
+        self.assertTrue(core["linux_desktop"])
         self.assertTrue(core["android_clippy"])
         self.assertFalse(core["android_apk"])
         self.assertTrue(core["callgrind"])
         self.assertFalse(core["windows_rust"])
         self.assertFalse(core["windows_desktop"])
         self.assertFalse(core["nightly_audit"])
+
+        for path in (
+            "crates/bistre-ffi/src/lib.rs",
+            "crates/bistre-protocol/src/lib.rs",
+            "crates/bistre-protocol-macros/src/lib.rs",
+        ):
+            routed = ci_planner.plan_changes([path], is_main=False)
+            self.assertTrue(routed["flutter"], f"expected flutter=True for {path}")
+            self.assertTrue(routed["linux_desktop"], f"expected linux_desktop=True for {path}")
 
         win_pr = ci_planner.plan_changes(
             ["crates/bistre-platform/src/audio/wasapi.rs", "apps/bistre_app/windows/CMakeLists.txt"],
@@ -38,6 +48,7 @@ class CiPlannerTests(unittest.TestCase):
         self.assertTrue(win_pr["rust"])
         self.assertTrue(win_pr["windows_clippy"])
         self.assertTrue(win_pr["flutter"])
+        self.assertTrue(win_pr["linux_desktop"])
         self.assertFalse(win_pr["windows_rust"])
         self.assertFalse(win_pr["windows_desktop"])
         self.assertFalse(win_pr["packaging"])
@@ -75,7 +86,8 @@ class CiPlannerTests(unittest.TestCase):
             routed = ci_planner.plan_changes([path], is_main=False)
             self.assertTrue(routed["rust"], f"expected rust=True for {path}")
             self.assertTrue(routed["windows_clippy"], f"expected windows_clippy=True for {path}")
-            self.assertTrue(routed["flutter"], f"expected flutter=True for {path}")
+            self.assertFalse(routed["flutter"], f"expected flutter=False for {path}")
+            self.assertTrue(routed["linux_desktop"], f"expected linux_desktop=True for {path}")
             self.assertFalse(routed["android_clippy"], f"expected android_clippy=False for {path}")
             self.assertFalse(routed["android_apk"], f"expected android_apk=False for {path}")
             self.assertFalse(routed["callgrind"], f"expected callgrind=False for {path}")
@@ -106,17 +118,24 @@ class CiPlannerTests(unittest.TestCase):
         ui_pr = ci_planner.plan_changes(["apps/bistre_app/lib/app.dart"], is_main=False)
         self.assertFalse(ui_pr["rust"])
         self.assertTrue(ui_pr["flutter"])
+        self.assertTrue(ui_pr["linux_desktop"])
         self.assertFalse(ui_pr["android_clippy"])
         self.assertFalse(ui_pr["callgrind"])
+
+        lints_pr = ci_planner.plan_changes(["tools/bistre_lints/lib/src/runner.dart"], is_main=False)
+        self.assertTrue(lints_pr["flutter"])
+        self.assertFalse(lints_pr["linux_desktop"])
 
         android_pr = ci_planner.plan_changes(["apps/bistre_app/android/app/build.gradle.kts"], is_main=False)
         self.assertTrue(android_pr["android_clippy"])
         self.assertTrue(android_pr["android_apk"])
         self.assertFalse(android_pr["flutter"])
+        self.assertFalse(android_pr["linux_desktop"])
 
         kotlin_pr = ci_planner.plan_changes(["apps/bistre_app/android/app/src/main/kotlin/MainActivity.kt"], is_main=False)
         self.assertTrue(kotlin_pr["android_apk"])
         self.assertTrue(kotlin_pr["flutter"])
+        self.assertFalse(kotlin_pr["linux_desktop"])
 
         doc_skip = ci_planner.plan_changes(["CHANGELOG.md"], is_main=False)
         self.assertTrue(all(not v for v in doc_skip.values()))
@@ -127,7 +146,8 @@ class CiPlannerTests(unittest.TestCase):
 
         pkg_pr = ci_planner.plan_changes(["packaging/linux/build-packages.sh"], is_main=False)
         self.assertTrue(pkg_pr["packaging"])
-        self.assertTrue(pkg_pr["flutter"])
+        self.assertFalse(pkg_pr["flutter"])
+        self.assertTrue(pkg_pr["linux_desktop"])
         self.assertFalse(pkg_pr["windows_rust"])
         self.assertFalse(pkg_pr["windows_desktop"])
 
@@ -136,6 +156,7 @@ class CiPlannerTests(unittest.TestCase):
             ".github/workflows/ci.yml",
             ".github/actions/setup-flutter/action.yml",
             ".github/scripts/build-desktop-release.sh",
+            ".github/scripts/prune-flutter-sdk.sh",
             ".github/scripts/prefer-windows-bsdtar.sh",
         ):
             routed = ci_planner.plan_changes([path], is_main=False)
@@ -148,8 +169,16 @@ class CiPlannerTests(unittest.TestCase):
         self.assertFalse(planner_only["windows_desktop"])
 
     def test_main_push_routing(self) -> None:
+        main_core = ci_planner.plan_changes(["crates/bistre-core/src/lib.rs"], is_main=True)
+        self.assertTrue(main_core["rust"])
+        self.assertFalse(main_core["flutter"])
+        self.assertTrue(main_core["linux_desktop"])
+        self.assertTrue(main_core["windows_rust"])
+        self.assertTrue(main_core["windows_desktop"])
+
         main_ui = ci_planner.plan_changes(["apps/bistre_app/lib/app.dart"], is_main=True)
         self.assertTrue(main_ui["flutter"])
+        self.assertTrue(main_ui["linux_desktop"])
         self.assertFalse(main_ui["bistre_tool"])
         self.assertTrue(main_ui["windows_desktop"])
         self.assertFalse(main_ui["windows_rust"])
