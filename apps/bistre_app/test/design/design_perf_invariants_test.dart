@@ -13,10 +13,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('theme, palette, typography caches reuse identical instances', () {
-    final t1 = BistreThemeData.resolve(isDark: false, themeId: 'sepia');
+    final t1 = BistreThemeData.resolve(isDark: false, themeId: 'day');
     final t2 = BistreThemeData.resolve(isDark: false, themeId: 'sepia');
     final t3 = BistreThemeData.resolve(isDark: true, themeId: 'pure_black');
+    final t4 = BistreThemeData.resolve(isDark: true, themeId: 'night');
     expect(identical(t1, t2), isTrue);
+    expect(identical(t3, t4), isTrue);
     expect(t1 == t3, isFalse);
 
     final s1 = BistreTypography.bodyProse(t1.inkPrimary, config: t1.typography);
@@ -101,13 +103,15 @@ void main() {
     );
     expect(BistreAccentOption.byId('plum').nightBrass, const Color(0xFFD7AFDD));
     expect(
-      BistreThemePreset.tryById('sepia')!.theme.bgCanvas,
-      const Color(0xFFF2E6D1),
+      BistreThemePreset.tryById('day')!.theme.bgCanvas,
+      const Color(0xFFFAF6EE),
     );
     expect(
-      BistreThemePreset.tryById('pure_black')!.theme.codeBg,
-      const Color(0xFF100E0C),
+      BistreThemePreset.tryById('night')!.theme.codeBg,
+      const Color(0xFF1B1713),
     );
+    expect(BistreThemePreset.migratePresetId('sepia'), 'day');
+    expect(BistreThemePreset.migratePresetId('pure_black'), 'night');
     expect(BistreSyntaxPalette.slateDark.keyword, const Color(0xFFE0B078));
     const a = BistreCustomThemeOverrides(bgCanvas: '#112233');
     const b = BistreCustomThemeOverrides(bgCanvas: '#112233');

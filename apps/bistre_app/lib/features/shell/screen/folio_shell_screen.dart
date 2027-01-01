@@ -352,7 +352,16 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           buildFolioShellBanners(theme, l10n, ctrl),
         ]),
       ),
-      body: workspace,
+      body: Column(
+        children: [
+          ListenableBuilder(
+            listenable: ctrl.stores.header,
+            builder: (context, _) =>
+                buildFloatingUpdatePillOverlay(theme, l10n, ctrl),
+          ),
+          Expanded(child: workspace),
+        ],
+      ),
       footer: const SizedBox.shrink(),
     );
     final baseLayout = _buildBaseLayout(theme, l10n, ctrl, mainArea);

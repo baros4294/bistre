@@ -201,11 +201,9 @@ class _BistreKeycapState extends State<BistreKeycap>
         fill,
       ], theme.inkPrimary);
     } else {
-      fill = theme.recessedSurfaceOn(
-        theme.bgElevated,
-        lightDepth: 0.04,
-        darkDepth: 0.24,
-      );
+      fill = theme.isDark
+          ? theme.recessedSurfaceOn(theme.bgElevated, darkDepth: 0.24)
+          : theme.bgElevated;
       border = theme.borderHairline;
       ink = BistreAccentOption.readableInk(theme.inkSecondary, <Color>[
         fill,
@@ -226,9 +224,7 @@ class _BistreKeycapState extends State<BistreKeycap>
           color: fill,
           borderRadius: BistreRadius.tiny,
           border: Border.all(color: border, width: reduced ? 1.5 : 1.0),
-          boxShadow: hi
-              ? keycapBevelShadows(theme, highlighted: true)
-              : const <BoxShadow>[],
+          boxShadow: keycapBevelShadows(theme, highlighted: hi),
         ),
         child: Padding(
           padding: pad,

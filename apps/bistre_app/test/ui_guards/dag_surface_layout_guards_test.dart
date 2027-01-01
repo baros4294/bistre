@@ -72,7 +72,7 @@ List<String> _findLeftAccentBars(WidgetTester tester, Finder root) {
           hits.add('ColoredBox(${sz.width}x${sz.height})');
         } else if (w is DecoratedBox && w.decoration is BoxDecoration) {
           final dec = w.decoration as BoxDecoration;
-          if (dec.color != null && dec.color!.a > 0) {
+          if ((dec.color != null && dec.color!.a > 0) || dec.gradient != null) {
             hits.add('DecoratedBox(${sz.width}x${sz.height})');
           }
         }
@@ -192,7 +192,7 @@ void main() {
   );
 
   testWidgets(
-    'Guard 16: active thread card uses one inset bookmark and picker/palette rows omit vertical bars',
+    'Guard 16: active cards use one inset bronze bookmark and zero raw left-border bars',
     (tester) async {
       final harness = await ShellHarness.pump(
         tester,
@@ -202,30 +202,28 @@ void main() {
       configureTestView(tester, _kDesktop1440);
       await tester.pumpAndSettle();
 
-      final threadBars = _findLeftAccentBars(
-        tester,
-        find.byType(ThreadListTile),
-      );
-      expect(threadBars, hasLength(1));
-      expect(threadBars.single, startsWith('DecoratedBox('));
+      void expectSingleInsetBookmark(Finder root) {
+        final bars = _findLeftAccentBars(tester, root);
+        expect(bars, hasLength(1));
+        expect(bars.single, startsWith('DecoratedBox('));
+      }
+
+      expectSingleInsetBookmark(find.byType(ThreadListTile));
 
       await tester.tap(find.text(harness.t(L10nKey.sidebarTabAssistant)));
       await tester.pumpAndSettle();
-      expect(_findLeftAccentBars(tester, find.byType(FolioSidebar)), isEmpty);
+      expectSingleInsetBookmark(find.byType(FolioSidebar));
 
       harness.controller.settingsController.toggleCommandPalette();
       await tester.pumpAndSettle();
       expect(find.byType(CommandPalette), findsOneWidget);
-      expect(_findLeftAccentBars(tester, find.byType(CommandPalette)), isEmpty);
+      expectSingleInsetBookmark(find.byType(CommandPalette));
       harness.controller.settingsController.closeCommandPalette();
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('composer_model_switcher')));
       await tester.pumpAndSettle();
-      expect(
-        _findLeftAccentBars(tester, find.byType(ModelPickerPopover)),
-        isEmpty,
-      );
+      expectSingleInsetBookmark(find.byType(ModelPickerPopover));
       expect(tester.takeException(), isNull);
     },
   );
@@ -259,11 +257,21 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final banner = find.byType(FolioTopBanner);
-      expect(banner, findsAtLeastNWidgets(1));
-      final bannerRect = tester.getRect(banner.first);
+      final pill = find.byKey(const Key('shell.floating_update_pill'));
+      expect(pill, findsOneWidget);
+      final pillRect = tester.getRect(pill);
+      final headerRect = tester.getRect(
+        find.byKey(const ValueKey<String>('shell.titlebar_band')),
+      );
       final feedRect = tester.getRect(find.byType(FolioMessageFeed));
-      expect(bannerRect.bottom, lessThanOrEqualTo(feedRect.top + 1.0));
+      expect(pillRect.top, greaterThanOrEqualTo(headerRect.bottom));
+      expect(
+        (pillRect.center.dx - feedRect.center.dx).abs(),
+        lessThanOrEqualTo(4.0),
+      );
+      expect(pillRect.left, greaterThan(feedRect.left + 8.0));
+      expect(pillRect.right, lessThan(feedRect.right - 8.0));
+      expect(find.byType(FolioTopBanner), findsNothing);
 
       final ctrl = harness.controller;
       const approvalTool = ToolActivityEntry(
@@ -327,7 +335,7 @@ void main() {
   );
 
   testWidgets(
-    'Guard 18: settings rail caps at 720 dp with open hairline artifacts',
+    'Guard 18: settings rail caps at 720 dp with rounded framed table and math plates',
     (tester) async {
       final harness = await ShellHarness.pump(
         tester,
@@ -376,37 +384,31 @@ void main() {
         settle: true,
       );
 
-      final tblBorder =
-          (tester
-                          .widget<DecoratedBox>(
-                            find.byKey(
-                              const ValueKey<String>(
-                                'markdown_table_hairline_frame',
-                              ),
-                            ),
-                          )
-                          .decoration
-                      as BoxDecoration)
-                  .border!
-              as Border;
+      final tblDec =
+          tester
+                  .widget<DecoratedBox>(
+                    find.byKey(
+                      const ValueKey<String>('markdown_table_hairline_frame'),
+                    ),
+                  )
+                  .decoration
+              as BoxDecoration;
+      final tblBorder = tblDec.border! as Border;
+      expect(tblBorder.isUniform, isTrue);
       expect(tblBorder.top.width, greaterThan(0));
-      expect(tblBorder.bottom.width, greaterThan(0));
-      expect(tblBorder.left, equals(BorderSide.none));
-      expect(tblBorder.right, equals(BorderSide.none));
+      expect(tblDec.borderRadius, isNotNull);
 
-      final mathBorder =
-          (tester
-                          .widget<DecoratedBox>(
-                            find.byKey(const Key('math_display_plate')),
-                          )
-                          .decoration
-                      as BoxDecoration)
-                  .border!
-              as Border;
+      final mathDec =
+          tester
+                  .widget<DecoratedBox>(
+                    find.byKey(const Key('math_display_plate')),
+                  )
+                  .decoration
+              as BoxDecoration;
+      final mathBorder = mathDec.border! as Border;
+      expect(mathBorder.isUniform, isTrue);
       expect(mathBorder.top.width, greaterThan(0));
-      expect(mathBorder.bottom.width, greaterThan(0));
-      expect(mathBorder.left, equals(BorderSide.none));
-      expect(mathBorder.right, equals(BorderSide.none));
+      expect(mathDec.borderRadius, isNotNull);
       expect(find.textContaining('\u00B7'), findsNothing);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();

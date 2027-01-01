@@ -3,8 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_focus_ring.dart'
+    show calibratedFocusRingColor, calibratedFocusRingShadows;
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
@@ -61,6 +64,8 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
   final FocusNode _caretFocus = FocusNode(debugLabel: 'approve_scope_caret');
   final FocusNode _menuFocus = FocusNode(debugLabel: 'approve_scope_menu');
   bool _open = false;
+  bool _hovered = false;
+  bool _pressed = false;
   int _highlightedIndex = 0;
 
   @override
@@ -140,6 +145,7 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
       );
     }
 
+    final enabled = !widget.busy;
     final baseFill = widget.busy
         ? BistreHsv.blendOver(
             theme.accentWax.withValues(alpha: 0.45),
@@ -147,7 +153,15 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
           )
         : theme.accentWax;
     final fg = theme.onAccentWax;
-    final primarySeg = _buildPrimarySegment(theme, baseFill, fg);
+    final isSculpted = enabled && !theme.reducedEffects;
+    final primaryRim = isSculpted
+        ? Color.lerp(
+            baseFill,
+            theme.isDark ? const Color(0xFFFFF4E0) : const Color(0xFF3A1C06),
+            0.34,
+          )!
+        : theme.borderControl;
+    final primarySeg = _buildPrimarySegment(theme, baseFill, fg, isSculpted);
     final wrappedPrimary = widget.hint == null
         ? primarySeg
         : HoverHint(
@@ -156,30 +170,97 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
             child: primarySeg,
           );
 
-    final buttonHeight = math.max(32.0, 14.0 + 18.0 * textScaleOf(context));
+    final buttonHeight = math.max(34.0, 14.0 + 18.0 * textScaleOf(context));
+    final divider = isSculpted
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 1.0,
+                height: buttonHeight,
+                child: ColoredBox(
+                  color: const Color(0xFF281104).withValues(alpha: 0.34),
+                ),
+              ),
+              SizedBox(
+                width: 0.85,
+                height: buttonHeight,
+                child: ColoredBox(
+                  color: const Color(0xFFFFF4DE).withValues(alpha: 0.24),
+                ),
+              ),
+            ],
+          )
+        : SizedBox(
+            width: 1,
+            height: buttonHeight,
+            child: ColoredBox(color: fg.withValues(alpha: 0.28)),
+          );
+    final splitRow = SizedBox(
+      height: buttonHeight,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(child: wrappedPrimary),
+          divider,
+          _buildCaretSegment(theme, baseFill, fg, isSculpted),
+        ],
+      ),
+    );
+    final shell = MouseRegion(
+      opaque: false,
+      onEnter: (_) =>
+          _hovered || !enabled ? null : setState(() => _hovered = true),
+      onExit: (_) => !_hovered ? null : setState(() => _hovered = false),
+      child: Listener(
+        onPointerDown: (_) =>
+            _pressed || !enabled ? null : setState(() => _pressed = true),
+        onPointerUp: (_) => !_pressed ? null : setState(() => _pressed = false),
+        onPointerCancel: (_) =>
+            !_pressed ? null : setState(() => _pressed = false),
+        child: PressFeedback(
+          enabled: enabled,
+          hovered: _hovered || _open,
+          pressed: _pressed,
+          pressScale: 0.978,
+          hoverScale: 1.008,
+          child: EaseDecoration(
+            snap: _pressed,
+            decoration: BoxDecoration(
+              color: isSculpted ? null : baseFill,
+              gradient: isSculpted
+                  ? satinBronzeGradient(
+                      theme,
+                      baseColor: baseFill,
+                      hovered: _hovered || _open,
+                      pressed: _pressed,
+                    )
+                  : null,
+              borderRadius: BistreRadius.control,
+              border: Border.all(color: primaryRim),
+              boxShadow: isSculpted
+                  ? (_pressed
+                        ? satinBronzePressedShadows(theme, baseColor: baseFill)
+                        : satinBronzeShadows(theme, baseColor: baseFill))
+                  : null,
+            ),
+            child: ClipRRect(
+              borderRadius: BistreRadius.control,
+              child: isSculpted
+                  ? FolioMetallicBevelOverlay(child: splitRow)
+                  : splitRow,
+            ),
+          ),
+        ),
+      ),
+    );
+
     return FolioOverlay(
       controller: _popover,
       scaleChild: false,
       overlayBuilder: _buildMenu,
-      child: CompositedTransformTarget(
-        link: _link,
-        child: SizedBox(
-          height: buttonHeight,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Flexible(child: wrappedPrimary),
-              SizedBox(
-                width: 1,
-                height: buttonHeight,
-                child: ColoredBox(color: fg.withValues(alpha: 0.28)),
-              ),
-              _buildCaretSegment(theme, baseFill, fg),
-            ],
-          ),
-        ),
-      ),
+      child: CompositedTransformTarget(link: _link, child: shell),
     );
   }
 
@@ -187,15 +268,21 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
     BistreThemeData theme,
     Color baseFill,
     Color fg,
+    bool isSculpted,
   ) => BistreInteractive(
     key: const Key('tool_approval_primary_btn'),
     onTap: widget.busy ? null : widget.onPrimary,
     semanticsLabel: widget.label,
     showDefaultFocusRing: false,
+    pressScale: 1.0,
     builder: (_, hovered, focused) {
-      final fill = hovered && !widget.busy
-          ? opaqueStateFill(theme.accentWax, onFill: fg, amount: 0.08)
-          : baseFill;
+      final fill = isSculpted
+          ? (hovered && !widget.busy
+                ? const Color(0xFFFFF4DC).withValues(alpha: 0.11)
+                : const Color(0x00000000))
+          : (hovered && !widget.busy
+                ? opaqueStateFill(theme.accentWax, onFill: fg, amount: 0.08)
+                : baseFill);
       return DecoratedBox(
         decoration: BoxDecoration(
           color: fill,
@@ -203,8 +290,9 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
             start: Radius.circular(BistreRadius.r8),
           ),
           border: focused
-              ? Border.all(color: theme.inkPrimary, width: 1.5)
+              ? Border.all(color: calibratedFocusRingColor(theme), width: 1.5)
               : null,
+          boxShadow: focused ? calibratedFocusRingShadows(theme) : null,
         ),
         child: Center(
           widthFactor: 1.0,
@@ -219,50 +307,60 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
     },
   );
 
-  Widget _buildCaretSegment(BistreThemeData theme, Color baseFill, Color fg) =>
-      BistreInteractive(
-        key: const Key('tool_approval_scope_trigger'),
-        focusNode: _caretFocus,
-        onTap: widget.busy
-            ? null
-            : () => _open ? _closeMenu(restoreFocus: true) : _openMenu(),
-        semanticsLabel: widget.scopeMenuLabel,
-        expanded: _open,
-        showDefaultFocusRing: false,
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
-        },
-        builder: (_, hovered, focused) {
-          final fill = (hovered || _open) && !widget.busy
-              ? opaqueStateFill(theme.accentWax, onFill: fg, amount: 0.12)
-              : baseFill;
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: const BorderRadiusDirectional.horizontal(
-                end: Radius.circular(BistreRadius.r8),
-              ),
-              border: focused
-                  ? Border.all(color: theme.inkPrimary, width: 1.5)
-                  : null,
+  Widget _buildCaretSegment(
+    BistreThemeData theme,
+    Color baseFill,
+    Color fg,
+    bool isSculpted,
+  ) => BistreInteractive(
+    key: const Key('tool_approval_scope_trigger'),
+    focusNode: _caretFocus,
+    onTap: widget.busy
+        ? null
+        : () => _open ? _closeMenu(restoreFocus: true) : _openMenu(),
+    semanticsLabel: widget.scopeMenuLabel,
+    expanded: _open,
+    showDefaultFocusRing: false,
+    pressScale: 1.0,
+    shortcuts: const <ShortcutActivator, Intent>{
+      SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+      SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
+    },
+    builder: (_, hovered, focused) {
+      final fill = isSculpted
+          ? ((hovered || _open) && !widget.busy
+                ? const Color(0xFFFFF4DC).withValues(alpha: 0.14)
+                : const Color(0x00000000))
+          : ((hovered || _open) && !widget.busy
+                ? opaqueStateFill(theme.accentWax, onFill: fg, amount: 0.12)
+                : baseFill);
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: const BorderRadiusDirectional.horizontal(
+            end: Radius.circular(BistreRadius.r8),
+          ),
+          border: focused
+              ? Border.all(color: calibratedFocusRingColor(theme), width: 1.5)
+              : null,
+          boxShadow: focused ? calibratedFocusRingShadows(theme) : null,
+        ),
+        child: Center(
+          widthFactor: 1.0,
+          child: BistreSpacing.xy(9, 0).pad(
+            VSyncDisclosureChevron(
+              open: _open,
+              vertical: true,
+              size: 13,
+              color: fg,
+              reduceMotionOverride: widget.reduceMotionOverride,
             ),
-            child: Center(
-              widthFactor: 1.0,
-              child: BistreSpacing.xy(8, 0).pad(
-                VSyncDisclosureChevron(
-                  open: _open,
-                  vertical: true,
-                  size: 13,
-                  color: fg,
-                  reduceMotionOverride: widget.reduceMotionOverride,
-                ),
-              ),
-            ),
-          );
-        },
+          ),
+        ),
       );
+    },
+  );
 
   Widget _buildMenu(BuildContext context) {
     final items = widget.scopeItems;

@@ -109,21 +109,15 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
           },
         ),
         if (widget.shortcutsBuilder != null)
-          BistreSettingsSection(
-            showTopDivider: false,
-            children: [
-              SettingsExpandableSection(
-                headerKey: const ValueKey<String>('general_shortcuts_row'),
-                anchorKey: shortcutsOpen ? null : 'appearance.shortcuts',
-                icon: BistreUiIcon.keyboard,
-                label: l10n.t(L10nKey.settingsTabShortcuts),
-                expanded: shortcutsOpen,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onToggle: () =>
-                    shortcutsOpen ? closeSubpage() : openSubpage(true),
-                childBuilder: (_) => widget.shortcutsBuilder!(ctrl),
-              ),
-            ],
+          SettingsExpandableSection(
+            headerKey: const ValueKey<String>('general_shortcuts_row'),
+            anchorKey: shortcutsOpen ? null : 'appearance.shortcuts',
+            icon: BistreUiIcon.keyboard,
+            label: l10n.t(L10nKey.settingsTabShortcuts),
+            expanded: shortcutsOpen,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            onToggle: () => shortcutsOpen ? closeSubpage() : openSubpage(true),
+            childBuilder: (_) => widget.shortcutsBuilder!(ctrl),
           ),
         SchemaSettingsSheet(
           controller: ctrl,

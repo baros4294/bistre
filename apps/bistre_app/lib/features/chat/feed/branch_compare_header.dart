@@ -201,18 +201,18 @@ class BranchCompareHeader extends StatelessWidget {
         ),
       ],
     );
-    final headerBg = theme.reducedEffects
-        ? theme.bgSurface
-        : theme.recessedSurfaceOn(
-            theme.bgElevated,
-            lightDepth: 0.035,
-            darkDepth: 0.28,
-          );
+    final closeBtn = bistreCloseButton(
+      l10n.t(L10nKey.chatBranchCompareClose),
+      onClose,
+      size: 13,
+      dimension: 30,
+    );
+    final headerBg = folioRecessedFill(theme, host: theme.bgElevated);
     final minDiffRatio = theme.reducedEffects ? 7.0 : 4.5;
     final addedInk = frame.addedLines > 0
         ? BistreAccentOption.readableInk(
             theme.statusOk,
-            <Color>[headerBg, theme.bgElevated],
+            <Color>[theme.bgElevated, headerBg],
             theme.inkPrimary,
             minRatio: minDiffRatio,
           )
@@ -220,7 +220,7 @@ class BranchCompareHeader extends StatelessWidget {
     final removedInk = frame.removedLines > 0
         ? BistreAccentOption.readableInk(
             theme.statusErr,
-            <Color>[headerBg, theme.bgElevated],
+            <Color>[theme.bgElevated, headerBg],
             theme.inkPrimary,
             minRatio: minDiffRatio,
           )
@@ -236,8 +236,12 @@ class BranchCompareHeader extends StatelessWidget {
         key: const ValueKey<String>('branch_compare_diff_badge'),
         child: Directionality(
           textDirection: TextDirection.ltr,
-          child: BistreSpacing.sym(4).pad(
-            bistreRow([
+          child: bistrePanel(
+            theme.bgElevated,
+            radius: BistreRadius.full,
+            border: folioBorderColor(theme),
+            padding: BistreSpacing.xy(9, 3),
+            child: bistreRow([
               InkText.caption(
                 '+${frame.addedLines}',
                 color: addedInk,
@@ -270,54 +274,152 @@ class BranchCompareHeader extends StatelessWidget {
           )
         : null;
 
-    final controlsRow = compact
-        ? bistreColumn([
-            switcher,
-            SizedBox(
-              width: double.infinity,
-              child: bistreWrap(
-                [diffBadge, ?switchBtn],
-                spacing: BistreSpacing.s8,
-                runSpacing: BistreSpacing.s4,
-                alignment: WrapAlignment.spaceBetween,
-                center: true,
-              ),
-            ),
-          ], spacing: BistreSpacing.s8)
-        : SizedBox(
-            width: double.infinity,
-            child: bistreWrap(
-              [
-                switcher,
-                bistreWrap(
-                  [diffBadge, ?switchBtn],
-                  spacing: BistreSpacing.s8,
-                  runSpacing: BistreSpacing.s4,
-                  center: true,
-                ),
-              ],
-              spacing: BistreSpacing.s8,
-              runSpacing: BistreSpacing.s8,
-              alignment: WrapAlignment.spaceBetween,
-              center: true,
-            ),
-          );
-
     return DecoratedBox(
       decoration: BoxDecoration(
         color: headerBg,
-        border: Border(
-          bottom: BorderSide(
-            color: theme.reducedEffects
-                ? theme.borderControl
-                : theme.borderHairline,
-          ),
-        ),
+        border: Border(bottom: BorderSide(color: folioBorderColor(theme))),
       ),
-      child: BistreSpacing.xy(
-        BistreSpacing.s12,
-        BistreSpacing.s12,
-      ).pad(bistreColumn([pickerRow, controlsRow], spacing: BistreSpacing.s8)),
+      child: LayoutBuilder(
+        builder: (ctx, constraints) {
+          final singleRow =
+              !compact &&
+              constraints.maxWidth >= 680 &&
+              textScaleOf(ctx) < 1.25;
+          if (singleRow) {
+            final compactOpts = <BistreDropdownOption<int>>[
+              for (final s in frame.siblings)
+                BistreDropdownOption<int>(
+                  value: s.index,
+                  label: l10n.t(L10nKey.chatBranchCompareSibling, {
+                    'index': s.index + 1,
+                  }),
+                  leading: s.index == activeIndex
+                      ? bistreDot(theme.accentBrass, 6)
+                      : null,
+                  searchTerms: <String>[
+                    l10n.t(L10nKey.chatBranchCompareSibling, {
+                      'index': s.index + 1,
+                    }),
+                    s.modelId,
+                    s.preview,
+                  ],
+                ),
+            ];
+            final searchHint = l10n.t(
+              L10nKey.chatBranchCompareSearchPlaceholder,
+            );
+            final pickerA = SizedBox(
+              width: 112,
+              child: BistreDropdown<int>(
+                key: const ValueKey<String>('branch_compare_picker_a'),
+                options: compactOpts,
+                selected: safeBase,
+                onSelected: onSelectBase,
+                semanticsLabel: l10n.t(L10nKey.chatBranchComparePickerA),
+                searchable: true,
+                searchPlaceholder: searchHint,
+                searchFieldKey: const ValueKey<String>(
+                  'branch_compare_search_a',
+                ),
+                minMenuWidth: 220,
+                alignStart: true,
+                expand: true,
+                active: safeBase == activeIndex,
+                reduceMotionOverride: reduceMotionOverride,
+              ),
+            );
+            final swapBtn = BistreIconButton(
+              key: const ValueKey<String>('branch_compare_swap'),
+              semanticsLabel: l10n.t(L10nKey.chatBranchCompareSwap),
+              tooltip: l10n.t(L10nKey.chatBranchCompareSwap),
+              size: 13,
+              dimension: 28,
+              onPressed: onSwap,
+              iconBuilder: (color) => AnimatedBuilder(
+                animation: swapAnimation,
+                builder: (_, child) {
+                  final angle = isSwapTransition
+                      ? ((swapTurns - 1) + swapAnimation.value) * math.pi
+                      : swapTurns * math.pi;
+                  return Transform.rotate(angle: angle, child: child);
+                },
+                child: CustomPaint(
+                  size: Size.square(13 * iconScaleOf(ctx)),
+                  painter: _SwapArrowsPainter(color),
+                ),
+              ),
+            );
+            final pickerB = SizedBox(
+              width: 112,
+              child: BistreDropdown<int>(
+                key: const ValueKey<String>('branch_compare_picker_b'),
+                options: compactOpts,
+                selected: safeCompare,
+                onSelected: onSelectCompare,
+                semanticsLabel: l10n.t(L10nKey.chatBranchComparePickerB),
+                searchable: true,
+                searchPlaceholder: searchHint,
+                searchFieldKey: const ValueKey<String>(
+                  'branch_compare_search_b',
+                ),
+                minMenuWidth: 220,
+                alignStart: true,
+                expand: true,
+                active: safeCompare == activeIndex,
+                reduceMotionOverride: reduceMotionOverride,
+              ),
+            );
+            return BistreSpacing.xy(12, 9).pad(
+              bistreWrap(
+                [
+                  bistreRow([pickerA, swapBtn, pickerB], spacing: 4),
+                  switcher,
+                  bistreRow([diffBadge, ?switchBtn, closeBtn], spacing: 6),
+                ],
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
+              ),
+            );
+          }
+          final controlsRow = compact
+              ? bistreColumn([
+                  switcher,
+                  SizedBox(
+                    width: double.infinity,
+                    child: bistreWrap(
+                      [diffBadge, ?switchBtn],
+                      spacing: BistreSpacing.s8,
+                      runSpacing: BistreSpacing.s4,
+                      alignment: WrapAlignment.spaceBetween,
+                      center: true,
+                    ),
+                  ),
+                ], spacing: BistreSpacing.s8)
+              : SizedBox(
+                  width: double.infinity,
+                  child: bistreWrap(
+                    [
+                      switcher,
+                      bistreWrap(
+                        [diffBadge, ?switchBtn],
+                        spacing: BistreSpacing.s8,
+                        runSpacing: BistreSpacing.s4,
+                        center: true,
+                      ),
+                    ],
+                    spacing: BistreSpacing.s8,
+                    runSpacing: BistreSpacing.s8,
+                    alignment: WrapAlignment.spaceBetween,
+                    center: true,
+                  ),
+                );
+          return BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s12).pad(
+            bistreColumn([pickerRow, controlsRow], spacing: BistreSpacing.s8),
+          );
+        },
+      ),
     );
   }
 }

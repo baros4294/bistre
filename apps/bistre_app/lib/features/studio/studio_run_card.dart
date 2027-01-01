@@ -13,6 +13,7 @@ import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -180,128 +181,145 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
     ]);
     final isSelected = widget.isSelected;
     final showStaticSelection = isSelected && !widget.railGliding;
-    final activeFill = studioActiveSelectionFill(theme);
 
     Widget buildBody(
       BuildContext ctx, {
       bool hov = false,
       bool foc = false,
-    }) => bistrePanel(
-      showStaticSelection ? activeFill : (hov ? theme.hoverTint : null),
-      radius: BistreRadius.control,
-      border: showStaticSelection && theme.reducedEffects
-          ? theme.borderControl
-          : (foc ? theme.accentBrass : null),
-      padding: BistreSpacing.steb(8, 8, 6, 8),
-      child: Padding(
-        key: ValueKey<String>('studio_run_rubric_${run.id}'),
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 1, 2, 1),
-        child: bistreColumn(
-          [
-            bistreRow(
+    }) => DecoratedBox(
+      decoration: showStaticSelection
+          ? folioActiveCardDecoration(theme)
+          : BoxDecoration(
+              color: hov
+                  ? Color.lerp(theme.bgElevated, theme.hoverTint, 0.45)
+                  : theme.bgElevated,
+              borderRadius: BistreRadius.card,
+              border: Border.all(
+                color: foc ? theme.accentBrass : folioBorderColor(theme),
+              ),
+              boxShadow: folioCardShadows(theme),
+            ),
+      child: folioBookmarkedChild(
+        theme,
+        active: showStaticSelection,
+        start: 4,
+        vInset: 8,
+        child: BistreSpacing.steb(8, 8, 6, 8).pad(
+          Padding(
+            key: ValueKey<String>('studio_run_rubric_${run.id}'),
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 1, 2, 1),
+            child: bistreColumn(
               [
-                BistreStatusMark(
-                  shape: statusShape,
-                  color: statusColor,
-                  size: 9,
+                bistreRow(
+                  [
+                    BistreStatusMark(
+                      shape: statusShape,
+                      color: statusColor,
+                      size: 9,
+                    ),
+                    OwnDirection(
+                      text: runTitle,
+                      child: InkText(
+                        runTitle,
+                        role: InkTextRole.labelStrong,
+                        fontWeight: isSelected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: theme.inkPrimary,
+                        singleLine: true,
+                      ),
+                    ).exp,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 96),
+                      child: InkText.caption(
+                        statusText,
+                        color: statusColor,
+                        fontWeight: FontWeight.w500,
+                        singleLine: true,
+                      ),
+                    ),
+                    AdaptiveTapTarget(
+                      compact: true,
+                      child: BistreInteractive(
+                        key: ValueKey<String>('studio_run_expand_${run.id}'),
+                        expanded: _expanded,
+                        semanticsLabel: '$runTitle, $statusText',
+                        onTap: () {
+                          final opening = !_expanded;
+                          setState(() => _expanded = opening);
+                          if (opening) {
+                            unawaited(
+                              ctrl.toolApprovalController.hydrateRunSteps(
+                                run.id,
+                              ),
+                            );
+                          }
+                        },
+                        builder: (_, h, _) => SizedBox.square(
+                          dimension: 24,
+                          child: VSyncDisclosureChevron(
+                            open: _expanded,
+                            vertical: true,
+                            size: 16,
+                            color: h ? theme.inkPrimary : theme.inkMuted,
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                          ).centered,
+                        ),
+                      ),
+                    ),
+                  ],
+                  spacing: 6,
+                  max: true,
                 ),
-                OwnDirection(
-                  text: runTitle,
-                  child: InkText(
-                    runTitle,
-                    role: InkTextRole.labelStrong,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                    color: theme.inkPrimary,
-                    singleLine: true,
-                  ),
-                ).exp,
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 96),
-                  child: InkText.caption(
-                    statusText,
-                    color: statusColor,
-                    fontWeight: FontWeight.w500,
-                    singleLine: true,
+                BistreSpacing.only(s: 17).pad(
+                  bistreWrap(
+                    [
+                      InkText.caption(
+                        stepLabel,
+                        color: theme.inkMuted,
+                        tabularFigures: true,
+                        singleLine: true,
+                      ),
+                      if (elapsed.isNotEmpty)
+                        StudioLtrMetricText(
+                          elapsed,
+                          color: theme.inkSecondary,
+                          textAlign: TextAlign.end,
+                        ),
+                      StudioLtrMetricText(
+                        costText,
+                        color: theme.inkMuted,
+                        textAlign: TextAlign.end,
+                      ),
+                      if (clockText.isNotEmpty)
+                        StudioLtrMetricText(
+                          clockText,
+                          key: ValueKey<String>('studio_run_clock_${run.id}'),
+                          color: theme.inkMuted,
+                          textAlign: TextAlign.end,
+                        ),
+                    ],
+                    spacing: 8,
+                    runSpacing: 2,
+                    center: true,
                   ),
                 ),
-                AdaptiveTapTarget(
-                  compact: true,
-                  child: BistreInteractive(
-                    key: ValueKey<String>('studio_run_expand_${run.id}'),
-                    expanded: _expanded,
-                    semanticsLabel: '$runTitle, $statusText',
-                    onTap: () {
-                      final opening = !_expanded;
-                      setState(() => _expanded = opening);
-                      if (opening) {
-                        unawaited(
-                          ctrl.toolApprovalController.hydrateRunSteps(run.id),
-                        );
-                      }
-                    },
-                    builder: (_, h, _) => SizedBox.square(
-                      dimension: 24,
-                      child: VSyncDisclosureChevron(
-                        open: _expanded,
-                        vertical: true,
-                        size: 16,
-                        color: h ? theme.inkPrimary : theme.inkMuted,
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                      ).centered,
+                if (run.status == EngineRunStatus.running)
+                  BistreSpacing.only(s: 17, t: 3).pad(
+                    FolioProgressBar(
+                      progress: -1,
+                      color: theme.accentBrass,
+                      height: 2.0,
+                      borderless: true,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
                     ),
                   ),
-                ),
+                _buildDetails(ctx, theme, l10n, elapsed, costText, stepSummary),
               ],
-              spacing: 6,
-              max: true,
+              spacing: 3,
+              start: true,
             ),
-            BistreSpacing.only(s: 17).pad(
-              bistreWrap(
-                [
-                  InkText.caption(
-                    stepLabel,
-                    color: theme.inkMuted,
-                    tabularFigures: true,
-                    singleLine: true,
-                  ),
-                  if (elapsed.isNotEmpty)
-                    StudioLtrMetricText(
-                      elapsed,
-                      color: theme.inkSecondary,
-                      textAlign: TextAlign.end,
-                    ),
-                  StudioLtrMetricText(
-                    costText,
-                    color: theme.inkMuted,
-                    textAlign: TextAlign.end,
-                  ),
-                  if (clockText.isNotEmpty)
-                    StudioLtrMetricText(
-                      clockText,
-                      key: ValueKey<String>('studio_run_clock_${run.id}'),
-                      color: theme.inkMuted,
-                      textAlign: TextAlign.end,
-                    ),
-                ],
-                spacing: 8,
-                runSpacing: 2,
-                center: true,
-              ),
-            ),
-            if (run.status == EngineRunStatus.running)
-              BistreSpacing.only(s: 17, t: 3).pad(
-                FolioProgressBar(
-                  progress: -1,
-                  color: theme.accentBrass,
-                  height: 2.0,
-                  borderless: true,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                ),
-              ),
-            _buildDetails(ctx, theme, l10n, elapsed, costText, stepSummary),
-          ],
-          spacing: 3,
-          start: true,
+          ),
         ),
       ),
     );

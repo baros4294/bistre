@@ -297,22 +297,12 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
                 icon: 'sun',
               ),
               EngineSettingChoice(
-                value: 'sepia',
-                labelKey: 'settings.appearance.preset_sepia',
-                icon: 'moon',
-              ),
-              EngineSettingChoice(
                 value: 'night',
                 labelKey: 'shell.theme.night',
                 icon: 'moon',
               ),
-              EngineSettingChoice(
-                value: 'pure_black',
-                labelKey: 'settings.appearance.preset_pure_black',
-                icon: 'moon',
-              ),
             ],
-            presentation: EngineChoicePresentation.searchableDropdown,
+            presentation: EngineChoicePresentation.segmented,
             slashVerb: '/theme',
           ),
           _choiceRow(
@@ -820,7 +810,7 @@ EngineSettingMutationResult applyStubSettingMutation(
     case 'send_on_enter':
       s = s.copyWith(sendOnEnter: raw! as bool);
     case 'theme':
-      s = s.copyWith(theme: raw! as String);
+      s = s.copyWith(theme: _normalizeThemeId(raw! as String));
     case 'accent_preset':
       final preset = (raw! as String).trim();
       const valid = {
@@ -1153,9 +1143,7 @@ EngineSettingRowSpec _sliderRow(
 
 String _normalizeThemeId(String raw) => switch (raw.trim()) {
   'system' => 'system',
-  'sepia' => 'sepia',
-  'night' => 'night',
-  'pure_black' => 'pure_black',
+  'night' || 'pure_black' => 'night',
   _ => 'day',
 };
 

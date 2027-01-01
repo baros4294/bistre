@@ -169,10 +169,9 @@ Widget buildSidebarBrandHeader(
   constraints: const BoxConstraints(minHeight: 56),
   child: BistreSpacing.steb(14, 12, 12, 8).pad(
     bistreRow([
-      EngravedIcon(
-        assetPath: 'assets/icons/bistre_icon.vec',
+      BistreBrandMark(
         semanticsLabel: l10n.t(L10nKey.appTitle),
-        size: 22 * iconScaleOf(context),
+        size: 28 * iconScaleOf(context),
       ),
       const SizedBox(width: 9),
       InkText(
@@ -183,7 +182,7 @@ Widget buildSidebarBrandHeader(
       DecoratedBox(
         decoration: BoxDecoration(
           color: theme.reducedEffects ? theme.accentWax : null,
-          gradient: satinBronzeGradient(theme),
+          gradient: satinBronzeOrbGradient(theme),
           shape: BoxShape.circle,
           border: Border.all(
             color: theme.reducedEffects
@@ -193,25 +192,28 @@ Widget buildSidebarBrandHeader(
                     theme.isDark
                         ? const Color(0xFFFFF4E0)
                         : const Color(0xFF4A270B),
-                    0.25,
+                    0.32,
                   )!,
           ),
           boxShadow: satinBronzeShadows(theme),
         ),
-        child: BistreIconButton(
-          icon: BistreUiIcon.newChat,
-          size: 15,
-          dimension: 32,
-          color: theme.onAccentWax,
-          semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
-          tooltip: onCloseSidebar == null
-              ? formatHeaderTooltip(
-                  l10n,
-                  l10n.t(L10nKey.sidebarNewFolio),
-                  newChatShortcut,
-                )
-              : l10n.t(L10nKey.sidebarNewFolio),
-          onPressed: onNewChat,
+        child: FolioMetallicBevelOverlay(
+          circular: true,
+          child: BistreIconButton(
+            icon: BistreUiIcon.newChat,
+            size: 15,
+            dimension: 32,
+            color: theme.onAccentWax,
+            semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
+            tooltip: onCloseSidebar == null
+                ? formatHeaderTooltip(
+                    l10n,
+                    l10n.t(L10nKey.sidebarNewFolio),
+                    newChatShortcut,
+                  )
+                : l10n.t(L10nKey.sidebarNewFolio),
+            onPressed: onNewChat,
+          ),
         ),
       ),
       if (onCloseSidebar != null) ...[

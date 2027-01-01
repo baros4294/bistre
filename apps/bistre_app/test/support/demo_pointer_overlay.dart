@@ -12,6 +12,23 @@ import 'package:flutter/widgets.dart';
 /// Callback invoked once per deterministic VSYNC frame during pointer choreography.
 typedef DemoFrameCallback = Future<void> Function();
 
+/// Minimum-jerk quintic trajectory (`10t^3 - 15t^4 + 6t^5`, Flash & Hogan 1985)
+/// modeling natural human reaching acceleration and deceleration without harsh
+/// mechanical velocity changes.
+class MinimumJerkCurve extends Curve {
+  const MinimumJerkCurve();
+
+  @override
+  double transformInternal(double t) {
+    final t2 = t * t;
+    final t3 = t2 * t;
+    return t3 * (10.0 + t * (-15.0 + 6.0 * t));
+  }
+}
+
+/// Shared instance of [MinimumJerkCurve] for human-paced pointer choreography.
+const Curve kMinimumJerkCurve = MinimumJerkCurve();
+
 /// Desktop cursor visual variant for [DemoPointerOverlay].
 enum DemoPointerVariant { arrow, hand, ibeam }
 
@@ -63,18 +80,19 @@ class DemoPointerController extends ChangeNotifier {
     Offset initialPosition = Offset.zero,
     bool initiallyVisible = false,
     DemoPointerVariant initialVariant = DemoPointerVariant.arrow,
-    this.frameStep = const Duration(milliseconds: 16),
+    this.frameStep = const Duration(microseconds: 16667),
   }) : _position = initialPosition,
        _visible = initiallyVisible,
        _variant = initialVariant;
 
-  /// Default VSYNC step duration (`16 ms` for 60 fps capture).
+  /// Default VSYNC step duration (`16667 us` = exact 60.000 fps capture).
   final Duration frameStep;
 
-  static const double _kClickRingDurationSec = 0.22;
-  static const double _kTouchReleaseDurationSec = 0.18;
-  static const double _kTrailMaxAgeSec = 0.095;
-  static const int _kMaxTrailSamples = 9;
+  static const double _kClickRingDurationSec = 0.28;
+  static const double _kOuterClickRingDurationSec = 0.42;
+  static const double _kTouchReleaseDurationSec = 0.24;
+  static const double _kTrailMaxAgeSec = 0.12;
+  static const int _kMaxTrailSamples = 11;
 
   // Critically damped spring constants (omega = 28 rad/s, zeta = 1.0).
   static const double _kSpringOmega = 28.0;
@@ -115,6 +133,18 @@ class DemoPointerController extends ChangeNotifier {
   Offset get touchReleaseOrigin => _touchReleaseOrigin;
   List<DemoPointerRing> get rings => List<DemoPointerRing>.unmodifiable(_rings);
   List<DemoTrailSample> get trail => List<DemoTrailSample>.unmodifiable(_trail);
+
+  /// True while any press spring, click ring, touch pulse, or swipe trail is animating.
+  bool get hasActiveEffects {
+    final targetScale = _pressed ? 0.90 : 1.0;
+    return _rings.isNotEmpty ||
+        _trail.isNotEmpty ||
+        _touchDown ||
+        _touchReleaseProgress < 1.0 ||
+        (_pressScale - targetScale).abs() > 0.001 ||
+        _pressScaleVelocity.abs() > 0.002 ||
+        _velocity != Offset.zero;
+  }
 
   /// Places the pointer/touch immediately at [pos] and marks it visible.
   void showAt(Offset pos, {DemoPointerVariant? variant}) {
@@ -176,14 +206,23 @@ class DemoPointerController extends ChangeNotifier {
     _trail.clear();
     _appendTrailSample(_position);
     if (emitClickRing) {
-      _rings.add(
-        DemoPointerRing(
-          center: _position,
-          progress: 0.0,
-          durationSeconds: _kClickRingDurationSec,
-          colorOverride: ringColor,
-        ),
-      );
+      _rings
+        ..add(
+          DemoPointerRing(
+            center: _position,
+            progress: 0.0,
+            durationSeconds: _kClickRingDurationSec,
+            colorOverride: ringColor,
+          ),
+        )
+        ..add(
+          DemoPointerRing(
+            center: _position,
+            progress: 0.0,
+            durationSeconds: _kOuterClickRingDurationSec,
+            colorOverride: ringColor,
+          ),
+        );
     }
     notifyListeners();
   }
@@ -197,14 +236,23 @@ class DemoPointerController extends ChangeNotifier {
       _touchReleaseOrigin = _position;
     }
     if (emitClickRing) {
-      _rings.add(
-        DemoPointerRing(
-          center: _position,
-          progress: 0.0,
-          durationSeconds: _kClickRingDurationSec,
-          colorOverride: ringColor,
-        ),
-      );
+      _rings
+        ..add(
+          DemoPointerRing(
+            center: _position,
+            progress: 0.0,
+            durationSeconds: _kClickRingDurationSec,
+            colorOverride: ringColor,
+          ),
+        )
+        ..add(
+          DemoPointerRing(
+            center: _position,
+            progress: 0.0,
+            durationSeconds: _kOuterClickRingDurationSec,
+            colorOverride: ringColor,
+          ),
+        );
     }
     notifyListeners();
   }
@@ -288,14 +336,16 @@ class DemoPointerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Moves the pointer smoothly along a cubic-Bezier eased trajectory with an
-  /// optional subtle quadratic arc to [target].
+  /// Moves the pointer smoothly along a minimum-jerk eased trajectory with an
+  /// optional subtle quadratic arc to [target]. Set [stepExternally] to `true`
+  /// when [onFrame] already advances pointer physics via [advanceFrame].
   Future<void> moveTo(
     Offset target, {
     int frames = 24,
-    Curve curve = Curves.easeInOutCubic,
+    Curve curve = kMinimumJerkCurve,
     double? arcHeight,
     DemoPointerVariant? variant,
+    bool stepExternally = false,
     DemoFrameCallback? onFrame,
   }) async {
     final start = _visible ? _position : target;
@@ -314,7 +364,7 @@ class DemoPointerController extends ChangeNotifier {
       final t = curve.transform(i / count);
       final pos = _quadBezier(start, control, target, t);
       setPosition(pos);
-      step(frameStep);
+      if (!stepExternally) step(frameStep);
       if (onFrame != null) await onFrame();
     }
     _velocity = Offset.zero;
@@ -565,17 +615,21 @@ class DemoDesktopPointerPainter extends CustomPainter {
     final borderStroke = _snapStroke(kCursorBorderStrokeWidth, dpr);
     final ringHairline = _snapStroke(1.25, dpr);
 
-    // 1. Crisp 1.25 px expanding hairline click rings (zero blurred halo).
+    // 1. Crisp dual concentric expanding brass click rings (zero blurred halo).
     for (final ring in controller.rings) {
       if (!ring.center.isFinite) continue;
       final eased = Curves.easeOutCubic.transform(ring.progress);
-      final alpha = (1.0 - eased) * 0.78;
+      final isOuter =
+          ring.durationSeconds > DemoPointerController._kClickRingDurationSec;
+      final alpha = (1.0 - eased) * (isOuter ? 0.56 : 0.86);
       if (alpha <= 0.01) continue;
-      final radius = ui.lerpDouble(4.5, 22.0, eased) ?? 22.0;
+      final radius =
+          ui.lerpDouble(isOuter ? 6.0 : 4.5, isOuter ? 30.0 : 20.0, eased) ??
+          24.0;
       final baseColor = ring.colorOverride ?? accentRingColor;
       final ringPaint = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = ringHairline
+        ..strokeWidth = isOuter ? ringHairline * 0.85 : ringHairline * 1.25
         ..color = baseColor.withValues(alpha: alpha)
         ..isAntiAlias = true;
       canvas.drawCircle(ring.center, radius, ringPaint);
@@ -900,6 +954,15 @@ class DemoMobileTouchPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = borderStroke
           ..color = kTouchBorder.withValues(alpha: ringOpacity)
+          ..isAntiAlias = true,
+      );
+      canvas.drawCircle(
+        Offset.zero,
+        (radius - borderStroke * 1.15).clamp(2.0, radius),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = borderStroke * 0.75
+          ..color = accentColor.withValues(alpha: 0.72 * alpha)
           ..isAntiAlias = true,
       );
     }

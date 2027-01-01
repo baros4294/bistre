@@ -203,7 +203,7 @@ Widget _buildLedgerRow(
           DecoratedBox(
             decoration: BoxDecoration(
               color: r.swatch,
-              borderRadius: BorderRadius.circular(2),
+              shape: BoxShape.circle,
               border: r.borderedSwatch
                   ? Border.all(color: theme.borderControl)
                   : null,

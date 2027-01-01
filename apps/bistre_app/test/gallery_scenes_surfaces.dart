@@ -45,8 +45,8 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'surface-branch-navigator-sepia',
-    theme: 'sepia',
+    'surface-branch-navigator-day',
+    theme: 'day',
     prepare: (s) async {
       final trigger = find.byKey(
         const ValueKey<String>('passage_branch_counter'),

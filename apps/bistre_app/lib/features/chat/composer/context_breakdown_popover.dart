@@ -260,15 +260,38 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           .replaceAll(RegExp(r'\s+(?=\d)'), '\u00A0'),
       '$hitPct',
     );
+    final cacheBg = theme.reducedEffects
+        ? theme.bgSurface
+        : theme.surfaceWash(
+            theme.statusOk,
+            darkAlpha: 0.16,
+            lightAlpha: 0.10,
+            blendOver: theme.bgElevated,
+          );
+    final cacheInk = BistreAccentOption.readableInk(
+      theme.statusOk,
+      <Color>[cacheBg, theme.bgElevated],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+    );
     return LabelControlLayout(
       gap: 12,
-      stackGap: 2,
+      stackGap: 4,
       minLabelWidth: 140,
       label: usage,
-      control: InkText.caption(
-        cacheText,
-        color: theme.statusOk,
-        tabularFigures: true,
+      control: folioTonePill(
+        theme,
+        tone: theme.statusOk,
+        padding: BistreSpacing.xy(8, 2),
+        child: bistreRow([
+          bistreDot(cacheInk, 5),
+          InkText.caption(
+            cacheText,
+            color: cacheInk,
+            fontWeight: FontWeight.w500,
+            tabularFigures: true,
+          ),
+        ], spacing: 5),
       ),
     );
   }
@@ -323,21 +346,28 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         ),
     ];
     if (costWidget == null && actions.isEmpty) return const [];
-    if (!showShorten && costWidget != null && actions.length == 1) {
-      return [
-        LabelControlLayout(
-          gap: BistreSpacing.s12,
-          label: costWidget,
-          control: actions.first,
-        ),
-      ];
-    }
+    final footerContent =
+        !showShorten && costWidget != null && actions.length == 1
+        ? LabelControlLayout(
+            gap: BistreSpacing.s12,
+            label: costWidget,
+            control: actions.first,
+          )
+        : bistreColumn([
+            ?costWidget,
+            if (costWidget != null && actions.isNotEmpty)
+              const SizedBox(height: BistreSpacing.s8),
+            if (actions.isNotEmpty)
+              bistreWrap(actions, spacing: 8, runSpacing: 6, center: true),
+          ]);
     return [
-      ?costWidget,
-      if (costWidget != null && actions.isNotEmpty)
-        const SizedBox(height: BistreSpacing.s8),
-      if (actions.isNotEmpty)
-        bistreWrap(actions, spacing: 8, runSpacing: 6, center: true),
+      bistrePanel(
+        folioRecessedFill(theme, host: theme.bgElevated),
+        radius: BistreRadius.control,
+        border: folioBorderColor(theme),
+        padding: BistreSpacing.xy(10, 8),
+        child: footerContent,
+      ),
     ];
   }
 }

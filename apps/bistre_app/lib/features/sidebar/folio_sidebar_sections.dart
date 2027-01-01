@@ -270,7 +270,7 @@ Widget sidebarQuietFooter(
           ).exp,
           if (showStudioButton)
             BistreIconButton(
-              icon: BistreUiIcon.server,
+              icon: BistreUiIcon.studio,
               size: 15,
               dimension: 30,
               active: ctrl.settingsController.workbenchOpen,

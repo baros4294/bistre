@@ -7464,20 +7464,6 @@
         }
       }
     },
-    "settings.appearance.preset_pure_black": {
-      "message": "Đen tuyền",
-      "context": "Theme preset card label for true AMOLED black dark palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.appearance.preset_sepia": {
-      "message": "Nâu sepia",
-      "context": "Theme preset card label for warm parchment sepia palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "settings.appearance.preview_body": {
       "message": "Kiểu chữ rõ ràng giúp việc đọc và lập trình lâu dài trở nên nhẹ nhàng.",
       "context": "Sample paragraph rendered inside live typography preview",
@@ -10955,15 +10941,15 @@
       "placeholders": {}
     },
     "shell.theme.day": {
-      "message": "Bistre sáng",
-      "context": "Light Bistre theme option",
+      "message": "Sáng",
+      "context": "Light theme option",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "shell.theme.night": {
-      "message": "Bistre tối",
-      "context": "Dark Bistre theme option",
+      "message": "Tối",
+      "context": "Dark theme option",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}

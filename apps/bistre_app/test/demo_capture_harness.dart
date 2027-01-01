@@ -19,6 +19,7 @@ import 'package:bistre_app/main.dart';
 import 'package:bistre_app/platform/desktop_host_helpers.dart';
 import 'package:bistre_app/platform/host_bridge.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'gallery_sheets.dart' show seedMultiKeyProvider;
 import 'support/demo_caption_overlay.dart';
 import 'support/demo_pointer_overlay.dart';
+import 'support/demo_stage_cue_overlay.dart';
 import 'support/fake_context.dart' show kTestChatModel, kTestProModel;
 import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
@@ -39,20 +41,25 @@ const double kDesktopDevicePixelRatio = 1.5;
 const Size kMobilePhysicalSize = Size(1080, 2340);
 const double kMobileDevicePixelRatio = 3.0;
 
-const Duration kDemoFrameStep = Duration(milliseconds: 16);
+// Exact 60.000 fps frame interval (16.667 ms) so animation physics match video playback 1:1.
+const Duration kDemoFrameStep = Duration(microseconds: 16667);
 
-// Human-paced timing baselines at 60 fps (1 frame = 16.67 ms, 60 frames = 1.0 s).
-const int kReactionFrames = 30;
-const int kPreClickHoverFrames = 15;
-const int kPressHoldFrames = 8;
-const int kPostClickAnimateFrames = 14;
-const int kPostClickSettleHoldFrames = 12;
+// HCI-calibrated human-paced timing baselines at 60 fps (60 frames = 1.0 s):
+// - Choice visual reaction time: ~400 ms (24 frames)
+// - Pre-click hover confirmation: ~300 ms (18 frames)
+// - Physical keycap click down-up: ~117 ms (7 frames)
+// - Post-action spring settle + comprehension: ~733 ms (24 + 20 frames)
+const int kReactionFrames = 24;
+const int kPreClickHoverFrames = 18;
+const int kPressHoldFrames = 7;
+const int kPostClickAnimateFrames = 24;
+const int kPostClickSettleHoldFrames = 20;
 const int kCleanLaunchHoldFrames = 48;
-const int kWelcomeOrientationHoldFrames = 114;
-const int kSimpleDwellFrames = 90;
-const int kScreenDwellFrames = 165;
-const int kStreamedReplyDwellFrames = 195;
-const int kFinalHeroHoldFrames = 165;
+const int kWelcomeOrientationHoldFrames = 108;
+const int kSimpleDwellFrames = 96;
+const int kScreenDwellFrames = 138;
+const int kStreamedReplyDwellFrames = 138;
+const int kFinalHeroHoldFrames = 66;
 
 const String kDemoPrompt = 'Compare SQLite WAL checkpoint modes';
 
@@ -126,85 +133,81 @@ class RecordedCaptionSpan {
 
 const List<DemoCaptionCue> kDesktopDemoCaptions = <DemoCaptionCue>[
   DemoCaptionCue(
-    'welcome',
-    'Start local-first chats with saved thread history',
+    'workspace',
+    'Local-first Bistre Atelier with tactile paper depth',
   ),
   DemoCaptionCue(
-    'assistants',
-    'Switch between chats and specialized assistants',
-  ),
-  DemoCaptionCue('model_picker', 'Pick a model from the searchable menu'),
-  DemoCaptionCue('compose_send', 'Write a prompt and send it to start a reply'),
-  DemoCaptionCue(
-    'live_stream',
-    'Track thinking, tool calls, and streamed output',
+    'branch_compare',
+    'Compare sibling branches inline on one calm row',
   ),
   DemoCaptionCue(
     'rich_artifacts',
-    'Read equations, tables, and diagrams inline',
-  ),
-  DemoCaptionCue('search', 'Find in the active chat or search all chats'),
-  DemoCaptionCue(
-    'branch_compare',
-    'Compare sibling branches inline with diff highlights',
+    'Read math plaques, tables, and diagrams inline',
   ),
   DemoCaptionCue(
-    'dictation',
-    'Speak offline to dictate directly into the composer',
+    'model_picker',
+    'Switch models and inspect context budget live',
   ),
-  DemoCaptionCue('live_voice', 'Talk hands-free with live voice transcripts'),
-  DemoCaptionCue('studio', 'Inspect tasks, runs, prompts, and files in Studio'),
-  DemoCaptionCue('command_menu', 'Jump to actions from the command menu'),
   DemoCaptionCue(
-    'settings_general',
-    'Configure switches, sound previews, and shortcuts',
+    'live_stream',
+    'Review split-diff tool approvals and live replies',
+  ),
+  DemoCaptionCue(
+    'live_voice',
+    'Talk hands-free with live acoustic voice captions',
+  ),
+  DemoCaptionCue(
+    'studio',
+    'Track runs, prompts, and files in Studio Workbench',
+  ),
+  DemoCaptionCue(
+    'command_menu',
+    'Jump anywhere with the filigree command palette',
+  ),
+  DemoCaptionCue(
+    'settings_providers',
+    'Configure providers and tactile brass switches',
   ),
   DemoCaptionCue(
     'settings_appearance',
-    'Switch between {dayTheme} and {nightTheme} themes',
+    'Switch cleanly between {dayTheme} and {nightTheme}',
   ),
   DemoCaptionCue(
     'dark_chat',
-    'Read code and conversations in {nightTheme} theme',
+    'Read code and threads in candlelit {nightTheme}',
   ),
 ];
 
 const List<DemoCaptionCue> kMobileDemoCaptions = <DemoCaptionCue>[
-  DemoCaptionCue('welcome', 'Start local-first chats in a clean workspace'),
-  DemoCaptionCue('model_picker', 'Pick a model from the searchable menu'),
-  DemoCaptionCue('compose_send', 'Write a prompt and send it to start a reply'),
+  DemoCaptionCue('workspace', 'First-class portrait reading and drafting deck'),
   DemoCaptionCue(
-    'live_stream',
-    'Track thinking, tool calls, and streamed output',
+    'mobile_tools',
+    'Toggle Act or Plan mode and tools from one sheet',
   ),
-  DemoCaptionCue(
-    'drawer_assistants',
-    'Switch between chats and specialized assistants',
-  ),
+  DemoCaptionCue('mobile_hub', 'Browse chats and assistants in Pocket Hub'),
   DemoCaptionCue(
     'rich_artifacts',
-    'Read equations, tables, and diagrams inline',
+    'Scroll math plaques, tables, and flowcharts inline',
   ),
-  DemoCaptionCue('inline_find', 'Find matching text inside the current chat'),
-  DemoCaptionCue('global_search', 'Search across every saved local chat'),
   DemoCaptionCue(
     'branch_compare',
-    'Compare sibling branches inline with diff highlights',
+    'Inspect and compare sibling branches inline',
   ),
   DemoCaptionCue(
-    'dictation',
-    'Speak offline to dictate directly into the composer',
+    'live_stream',
+    'Approve file edits and follow streamed replies',
   ),
-  DemoCaptionCue('live_voice', 'Talk hands-free with live voice transcripts'),
-  DemoCaptionCue('studio', 'Inspect tasks, runs, prompts, and files in Studio'),
-  DemoCaptionCue('settings_general', 'Adjust general preferences and switches'),
+  DemoCaptionCue(
+    'live_voice',
+    'Talk hands-free with live acoustic voice captions',
+  ),
   DemoCaptionCue(
     'settings_appearance',
-    'Switch between {dayTheme} and {nightTheme} themes',
+    'Switch cleanly between {dayTheme} and {nightTheme}',
   ),
   DemoCaptionCue(
     'dark_chat',
-    'Read code and conversations in {nightTheme} theme',
+    'Read code and threads in candlelit {nightTheme}',
   ),
 ];
 
@@ -417,7 +420,8 @@ Future<void> showCaptionCue(
   List<DemoCaptionCue> cues,
   String sceneId,
 ) async {
-  final cue = cues.firstWhere((c) => c.sceneId == sceneId);
+  final idx = cues.indexWhere((c) => c.sceneId == sceneId);
+  final cue = cues[idx];
   final resolvedText = resolveDemoCaptionText(cue, rec.l10n);
   if (cap.isVisible && cap.text == resolvedText && cap.targetVisible) {
     return;
@@ -428,7 +432,7 @@ Future<void> showCaptionCue(
     rec.finishCaptionSpan();
   }
   rec.startCaptionSpan(cue.sceneId, resolvedText);
-  cap.show(resolvedText);
+  cap.show(resolvedText, chapterIndex: idx + 1, totalChapters: cues.length);
   await rec.animate(cap.fadeInFrames);
 }
 
@@ -437,6 +441,62 @@ Future<void> hideCaption(DemoRecorder rec, DemoCaptionController cap) async {
   cap.hide();
   await rec.animate(cap.fadeOutFrames + 2);
   rec.finishCaptionSpan();
+}
+
+/// Highlights [finder]'s live bounds with machined brass corner brackets and a
+/// compact Atelier callout micro-tag so viewers immediately see what is featured.
+Future<void> spotlightWidget(
+  WidgetTester tester,
+  DemoRecorder rec,
+  DemoStageCueController cue,
+  Finder finder, {
+  required String label,
+  int dwellFrames = 38,
+}) async {
+  if (finder.evaluate().isEmpty) return;
+  final rect = tester.getRect(finder.first);
+  if (rect.isEmpty || !rect.isFinite) return;
+  cue.showSpotlight(rect, label: label);
+  await rec.animate(cue.spotlightFadeInFrames);
+  if (dwellFrames > 0) {
+    await rec.hold(dwellFrames);
+  }
+}
+
+/// Smoothly dismisses any active brass spotlight frame.
+Future<void> clearSpotlight(
+  DemoRecorder rec,
+  DemoStageCueController cue,
+) async {
+  if (!cue.spotlightTargetVisible && cue.spotlightOpacity <= 0.001) return;
+  cue.hideSpotlight();
+  await rec.animate(cue.spotlightFadeOutFrames + 2);
+}
+
+/// Displays sculpted physical 3D letterpress keycaps (`['Ctrl', 'B']`) while
+/// dispatching a keyboard shortcut so viewers see and feel the keypress live.
+Future<void> triggerDemoShortcut(
+  WidgetTester tester,
+  DemoRecorder rec,
+  DemoStageCueController cue, {
+  required List<String> keyLabels,
+  required String actionLabel,
+  required Future<void> Function() dispatch,
+  int postFrames = 32,
+  bool keepVisible = false,
+}) async {
+  cue.showShortcut(keyLabels, action: actionLabel);
+  await rec.animate(cue.shortcutFadeInFrames + 4);
+  cue.setShortcutPressed(true);
+  await rec.animate(kPressHoldFrames);
+  await dispatch();
+  await rec.animate(6);
+  cue.setShortcutPressed(false);
+  await rec.animate(postFrames);
+  if (!keepVisible) {
+    cue.hideShortcut();
+    await rec.animate(cue.shortcutFadeOutFrames + 2);
+  }
 }
 
 void verifyCaptionTimeline(
@@ -488,16 +548,23 @@ void verifyCaptionTimeline(
   expect(cap.text, isEmpty);
 }
 
-Future<void> restoreCleanWelcomeState(
+/// Restores the exact flagship initial workspace (`t-1` Refactor SQLite WAL actor,
+/// Light theme, bottom-anchored scroll, original assistant & clean thread catalog)
+/// for pixel-identical seamless loops.
+Future<void> restoreFlagshipWorkspaceState(
   WidgetTester tester,
   FolioController ctrl,
   GalleryGateway gw, {
-  required String welcomeThreadId,
   required List<EngineThread> initialThreads,
+  required List<EngineNode> initialNodes,
+  required String initialAssistantId,
+  required bool sidebarOpen,
 }) async {
   FocusManager.instance.primaryFocus?.unfocus();
-  if (ctrl.settingsController.workbenchOpen)
+  if (ctrl.settingsOpen) ctrl.settingsController.closeSettings();
+  if (ctrl.settingsController.workbenchOpen) {
     ctrl.settingsController.closeWorkbench();
+  }
   if (ctrl.searchPanelOpen) ctrl.settingsController.toggleSearchPanel();
   ctrl.settingsController.closeGlobalSearch();
   ctrl.settingsController.closeCommandPalette();
@@ -505,18 +572,22 @@ Future<void> restoreCleanWelcomeState(
   await ctrl.voiceController.cancelDictation(force: true);
   await ctrl.voiceController.stopLiveVoice();
   await switchThemeCleanly(tester, ctrl, 'day');
-  gw.nodes.removeWhere((n) => n.threadId == welcomeThreadId);
-  gw.threads
+  ctrl.settingsController.setSidebarTab(SidebarTab.chat);
+  if (ctrl.sidebarOpenNotifier.value != sidebarOpen) {
+    ctrl.sidebarOpenNotifier.value = sidebarOpen;
+  }
+  gw.nodes
     ..clear()
-    ..addAll(initialThreads);
-  await ctrl.assistantCatalogController.selectAssistant('default_assistant');
-  await ctrl.threadController.selectThread(welcomeThreadId);
-  await ctrl.threadController.renameThread(welcomeThreadId, 'New chat');
+    ..addAll(initialNodes);
   gw.threads
     ..clear()
     ..addAll(initialThreads);
   ctrl.threadStore.threads = List<EngineThread>.of(initialThreads);
   ctrl.threadStore.notify();
+  await ctrl.assistantCatalogController.selectAssistant(initialAssistantId);
+  await ctrl.assistantCatalogController.setEffectiveWebSearchEndpoint('');
+  await ctrl.threadController.selectThread('t-1');
+  await ctrl.threadController.setActiveThreadMode('act');
   await ctrl.providerCatalogController.setActiveProviderAndModel(
     'openai',
     kTestChatModel,
@@ -524,12 +595,25 @@ Future<void> restoreCleanWelcomeState(
   );
   await tester.pump(const Duration(seconds: 5));
   await tester.pumpAndSettle();
+  final feed = find.bySubtype<CustomScrollView>();
+  if (feed.evaluate().isNotEmpty) {
+    final scrollable = find.descendant(
+      of: feed.first,
+      matching: find.byType(Scrollable),
+    );
+    if (scrollable.evaluate().isNotEmpty) {
+      final pos = tester.state<ScrollableState>(scrollable.first).position;
+      pos.jumpTo(pos.maxScrollExtent);
+    }
+  }
+  await tester.pump(const Duration(seconds: 2));
+  await tester.pumpAndSettle();
 }
 
 int fittsTravelFrames(double distance) {
   if (distance < 4.0) return 0;
-  final indexOfDifficulty = math.log(1.0 + distance / 48.0) / math.ln2;
-  return (18.0 + 5.2 * indexOfDifficulty).round().clamp(24, 42);
+  final indexOfDifficulty = math.log(1.0 + distance / 44.0) / math.ln2;
+  return (24.0 + 6.4 * indexOfDifficulty).round().clamp(30, 52);
 }
 
 Future<void> glideAndTap(
@@ -591,11 +675,12 @@ Future<void> glidePointer(
     ptr.showAt(ptr.position);
   }
   final dist = (target - ptr.position).distance;
-  final arcMag = math.min(dist * 0.06, 18.0);
+  final arcMag = math.min(dist * 0.06, 20.0);
   await ptr.moveTo(
     target,
     frames: steps,
     arcHeight: arcMag,
+    stepExternally: true,
     onFrame: rec.captureFrame,
   );
 }
@@ -639,14 +724,19 @@ Future<void> fadeOutPointer(
 Future<void> switchThemeCleanly(
   WidgetTester tester,
   FolioController ctrl,
-  String themeId,
-) async {
+  String themeId, {
+  DemoRecorder? rec,
+}) async {
   await ctrl.applySettingMutation(
     EngineSettingMutation.textValue('theme', themeId),
     quiet: true,
   );
-  await tester.pump(const Duration(milliseconds: 240));
-  await tester.pump(kDemoFrameStep);
+  if (rec != null) {
+    await rec.animate(18);
+  } else {
+    await tester.pump(const Duration(milliseconds: 280));
+    await tester.pump(kDemoFrameStep);
+  }
 }
 
 Future<void> recordLiveStreamingBeat(
@@ -656,10 +746,12 @@ Future<void> recordLiveStreamingBeat(
   required String threadId,
   String? parentUserId,
   DemoPointerController? mobileTouch,
+  DemoPointerController? desktopPointer,
+  DemoStageCueController? stageCue,
 }) async {
   const liveNodeId = 'live-demo';
   gw.emit(RunStartedEvent(threadId: threadId, nodeId: liveNodeId));
-  await rec.animate(12);
+  await rec.animate(14);
 
   const thinkingText =
       'Checking WAL frame count and concurrent reader latency.';
@@ -670,7 +762,7 @@ Future<void> recordLiveStreamingBeat(
       delta: thinkingText,
     ),
   );
-  await rec.animate(72);
+  await rec.animate(42);
 
   gw.emit(
     ToolExecutionUpdatedEvent(
@@ -684,35 +776,67 @@ Future<void> recordLiveStreamingBeat(
       outputText: '212 lines',
     ),
   );
-  await rec.animate(60);
+  await rec.animate(30);
 
+  // Showcase the double-line filigree Tool Approval card with inline diff!
   gw.emit(
-    ToolExecutionUpdatedEvent(
+    ToolApprovalRequestedEvent(
       threadId: threadId,
       runId: 'run-demo',
-      callId: 'c-bench',
-      toolName: 'shell',
-      riskTier: 'tier2_side_effect',
-      status: 'running',
-      summary: 'cargo bench -p bistre-storage wal_checkpoint',
-      outputText: '',
+      callId: 'c-edit',
+      toolName: 'edit',
+      argumentsJson: '{"path":"crates/bistre-storage/src/wal.rs","old":"synchronous = FULL","new":"synchronous = NORMAL"}',
+      riskTier: 'tier1_reversible_edit',
     ),
   );
-  await rec.animate(48);
+  await rec.animate(32);
+  await scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 20);
+  final approveBtn = find.text(rec.l10n.t(L10nKey.toolApproveOnce));
+  if (stageCue != null && approveBtn.evaluate().isNotEmpty) {
+    await spotlightWidget(
+      tester,
+      rec,
+      stageCue,
+      approveBtn.first,
+      label: 'Tactile Split-Diff Approval',
+      dwellFrames: 64,
+    );
+  } else {
+    await rec.hold(72);
+  }
 
+  if (approveBtn.evaluate().isNotEmpty) {
+    final ptr = mobileTouch ?? desktopPointer;
+    if (ptr != null) {
+      await demoTap(
+        tester,
+        rec,
+        ptr,
+        approveBtn.first,
+        isMobile: mobileTouch != null,
+        fadeIn: true,
+        reactionFrames: 14,
+      );
+    } else {
+      await tester.tap(approveBtn.first);
+    }
+  }
+  if (stageCue != null) {
+    await clearSpotlight(rec, stageCue);
+  }
   gw.emit(
     ToolExecutionUpdatedEvent(
       threadId: threadId,
       runId: 'run-demo',
-      callId: 'c-bench',
-      toolName: 'shell',
-      riskTier: 'tier2_side_effect',
+      callId: 'c-edit',
+      toolName: 'edit',
+      riskTier: 'tier1_reversible_edit',
       status: 'completed',
-      summary: 'cargo bench -p bistre-storage wal_checkpoint',
-      outputText: 'p95 1.4 ms across 8 readers',
+      summary: 'edit crates/bistre-storage/src/wal.rs',
+      outputText: 'Applied 1 hunk',
     ),
   );
-  await rec.animate(60);
+  await rec.animate(26);
 
   const chunks = <String>[
     '**PASSIVE** ',
@@ -735,14 +859,14 @@ Future<void> recordLiveStreamingBeat(
     gw.emit(
       DeltaBatchEvent(threadId: threadId, nodeId: liveNodeId, textDelta: chunk),
     );
-    await rec.animate(6);
+    await rec.animate(4);
   }
-  await rec.animate(30);
+  await rec.animate(18);
   await scrollFeedSmoothly(
     tester,
     rec,
     targetFraction: 1.0,
-    steps: mobileTouch != null ? 16 : 20,
+    steps: mobileTouch != null ? 14 : 16,
   );
   await rec.hold(kStreamedReplyDwellFrames);
 
@@ -769,7 +893,7 @@ Future<void> recordLiveStreamingBeat(
   gw.emit(
     RunFinishedEvent(threadId: threadId, nodeId: liveNodeId, cancelled: false),
   );
-  await rec.animate(12);
+  await rec.animate(10);
 }
 
 /// Shared test runner for Desktop and Mobile deterministic 60 fps showcases.
@@ -790,6 +914,7 @@ Future<void> runDemoShowcaseTest(
     DemoRecorder rec,
     DemoPointerController ptr,
     DemoCaptionController cap,
+    DemoStageCueController cue,
   )
   record,
 }) async {
@@ -808,6 +933,7 @@ Future<void> runDemoShowcaseTest(
     initialPosition: initialPointerPosition,
   );
   final caption = DemoCaptionController();
+  final stageCue = DemoStageCueController();
   final recorder = DemoRecorder(
     tester: tester,
     boundaryKey: GlobalKey(),
@@ -815,6 +941,7 @@ Future<void> runDemoShowcaseTest(
     l10n: l10n,
     pointer: pointer,
     caption: caption,
+    stageCue: stageCue,
     resolveThemeId: () => ctrl.settings.theme,
     presetName: presetName,
     mp4OutputName: mp4OutputName,
@@ -829,9 +956,15 @@ Future<void> runDemoShowcaseTest(
       themeListenable: ctrl,
       resolveTheme: () => resolveDemoTheme(ctrl),
       compact: isMobile,
-      child: RepaintBoundary(
-        key: recorder.uiBoundaryKey,
-        child: BistreApp(l10nController: l10n, folioController: ctrl),
+      child: DemoStageCueOverlay(
+        controller: stageCue,
+        themeListenable: ctrl,
+        resolveTheme: () => resolveDemoTheme(ctrl),
+        compact: isMobile,
+        child: RepaintBoundary(
+          key: recorder.uiBoundaryKey,
+          child: BistreApp(l10nController: l10n, folioController: ctrl),
+        ),
       ),
     );
     await tester.pumpWidget(
@@ -852,14 +985,16 @@ Future<void> runDemoShowcaseTest(
     );
     await tester.pumpAndSettle();
 
-    await record(tester, ctrl, gw, l10n, recorder, pointer, caption);
+    await record(tester, ctrl, gw, l10n, recorder, pointer, caption, stageCue);
 
     expect(tester.takeException(), isNull);
     expect(recorder.frameCount, greaterThan(400));
+    expect(stageCue.isVisible, isFalse);
     verifyCaptionTimeline(recorder, caption, expectedCaptions);
     await recorder.finish();
   } finally {
     await recorder.abortIfRunning();
+    stageCue.dispose();
     caption.dispose();
     pointer.dispose();
     ctrl.dispose();
@@ -904,12 +1039,23 @@ Future<void> recordBranchCompareBeat(
   DemoRecorder rec,
   DemoPointerController ptr, {
   required bool isMobile,
+  DemoStageCueController? stageCue,
 }) async {
   if (!isMobile) {
     final headerSwitcher = find.byKey(
       const ValueKey<String>('shell.header_branch_switcher'),
     );
     if (headerSwitcher.evaluate().isNotEmpty) {
+      if (stageCue != null) {
+        await spotlightWidget(
+          tester,
+          rec,
+          stageCue,
+          headerSwitcher,
+          label: 'Branch History Switcher',
+          dwellFrames: 26,
+        );
+      }
       await demoTap(
         tester,
         rec,
@@ -919,22 +1065,34 @@ Future<void> recordBranchCompareBeat(
         fadeIn: true,
         reactionFrames: kReactionFrames,
       );
-      await rec.animate(10);
-      await rec.hold(36);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await rec.animate(10);
+      if (stageCue != null) await clearSpotlight(rec, stageCue);
+      await rec.hold(54);
+      if (stageCue != null) {
+        await triggerDemoShortcut(
+          tester,
+          rec,
+          stageCue,
+          keyLabels: const <String>['Esc'],
+          actionLabel: 'Dismiss popover',
+          dispatch: () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+          postFrames: 18,
+        );
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await rec.animate(14);
+      }
     }
   }
 
   final counter = find.byKey(const ValueKey<String>('passage_branch_counter'));
   if (counter.evaluate().isEmpty) {
-    await scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 6);
+    await scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 10);
   }
   expect(counter, findsAtLeastNWidgets(1));
   await tester.ensureVisible(counter.first);
   await tester.pumpAndSettle();
   if (isMobile && tester.getCenter(counter.first).dy > 520) {
-    await scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 8);
+    await scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 12);
   }
 
   await demoTap(
@@ -946,10 +1104,10 @@ Future<void> recordBranchCompareBeat(
     fadeIn: true,
     reactionFrames: kReactionFrames,
   );
-  await rec.animate(10);
+  await rec.animate(16);
   final popover = find.byKey(const ValueKey<String>('branch_navigator_ledger'));
   expect(popover, findsOneWidget);
-  await rec.hold(54);
+  await rec.hold(72);
 
   final popoverCompare = find.byKey(
     const ValueKey<String>('branch_nav_compare_0'),
@@ -964,7 +1122,7 @@ Future<void> recordBranchCompareBeat(
   } else {
     await demoTap(tester, rec, ptr, popoverCompare, isMobile: true);
   }
-  await rec.animate(12);
+  await rec.animate(20);
   final compareFrame = find.byKey(
     const ValueKey<String>('branch_compare_canvas_frame'),
   );
@@ -976,7 +1134,19 @@ Future<void> recordBranchCompareBeat(
   expect(closeCompare, findsAtLeastNWidgets(1));
   await tester.ensureVisible(closeCompare.first);
   await tester.pumpAndSettle();
-  await rec.hold(60);
+  if (stageCue != null) {
+    await spotlightWidget(
+      tester,
+      rec,
+      stageCue,
+      compareFrame,
+      label: 'Inline Branch Diff',
+      dwellFrames: 68,
+    );
+    await clearSpotlight(rec, stageCue);
+  } else {
+    await rec.hold(84);
+  }
 
   if (!isMobile) {
     final splitBtn = find.descendant(
@@ -987,8 +1157,7 @@ Future<void> recordBranchCompareBeat(
     await tester.ensureVisible(splitBtn.first);
     await tester.pumpAndSettle();
     await demoTap(tester, rec, ptr, splitBtn.first, isMobile: false);
-    await rec.animate(10);
-    await rec.hold(60);
+    await rec.hold(84);
   } else {
     final stackedBtn = find.descendant(
       of: compareFrame,
@@ -998,15 +1167,14 @@ Future<void> recordBranchCompareBeat(
       await tester.ensureVisible(stackedBtn.first);
       await tester.pumpAndSettle();
       await demoTap(tester, rec, ptr, stackedBtn.first, isMobile: true);
-      await rec.animate(10);
-      await rec.hold(48);
+      await rec.hold(72);
     }
   }
 
   await tester.ensureVisible(closeCompare.first);
   await tester.pumpAndSettle();
   await demoTap(tester, rec, ptr, closeCompare.first, isMobile: isMobile);
-  await rec.animate(10);
+  await rec.animate(16);
 }
 
 Future<void> recordLocalDictationBeat(
@@ -1112,6 +1280,7 @@ Future<void> recordLiveVoiceBeat(
   DemoRecorder rec,
   DemoPointerController ptr, {
   required bool isMobile,
+  DemoStageCueController? stageCue,
 }) async {
   final voiceBtn = find.bySemanticsLabel(l10n.t(L10nKey.composerLiveVoicePill));
   if (voiceBtn.evaluate().isEmpty) return;
@@ -1125,20 +1294,27 @@ Future<void> recordLiveVoiceBeat(
     fadeIn: true,
     reactionFrames: kReactionFrames,
   );
-  await rec.animate(10);
+  await rec.animate(16);
 
   final sid = ctrl.voiceController.liveVoiceSessionId ?? 'live_stub_1';
   gw.emit(LiveVoiceStateEvent(sessionId: sid, state: 'listening'));
-  await rec.animate(12);
+  await rec.animate(14);
+  final voiceStrip = find.byKey(const Key('floating_voice_strip'));
+  if (stageCue != null && voiceStrip.evaluate().isNotEmpty) {
+    final r = tester.getRect(voiceStrip.first);
+    if (!r.isEmpty && r.isFinite) {
+      stageCue.showSpotlight(r, label: 'Hands-Free Acoustic Pill');
+    }
+  }
 
   const transcriptParts = <String>[
     'Summarize ',
     'the SQLite WAL ',
     'checkpoint benchmarks',
   ];
-  for (var i = 0; i < 84; i++) {
-    if (i == 10 || i == 32 || i == 56) {
-      final part = transcriptParts[i == 10 ? 0 : (i == 32 ? 1 : 2)];
+  for (var i = 0; i < 108; i++) {
+    if (i == 12 || i == 42 || i == 72) {
+      final part = transcriptParts[i == 12 ? 0 : (i == 42 ? 1 : 2)];
       gw.emit(
         LiveVoiceTranscriptEvent(
           sessionId: sid,
@@ -1148,14 +1324,15 @@ Future<void> recordLiveVoiceBeat(
         ),
       );
     }
-    final t = i / 84.0;
+    final t = i / 108.0;
     final env = math.sin(t * math.pi);
-    final wave = 0.25 + 0.65 * env * (0.55 + 0.45 * math.sin(i * 0.42).abs());
+    final wave = 0.25 + 0.65 * env * (0.55 + 0.45 * math.sin(i * 0.36).abs());
     ctrl.voiceController.voiceAmplitudeNotifier.value = wave.clamp(0.0, 1.0);
     await rec.captureFrame();
   }
   ctrl.voiceController.voiceAmplitudeNotifier.value = 0.08;
-  await rec.hold(42);
+  await rec.hold(48);
+  if (stageCue != null) await clearSpotlight(rec, stageCue);
 
   final endLiveBtn = find.bySemanticsLabel(l10n.t(L10nKey.voicePillEndLive));
   if (endLiveBtn.evaluate().isNotEmpty) {
@@ -1169,27 +1346,27 @@ Future<void> recordLiveVoiceBeat(
     );
   } else {
     await ctrl.voiceController.stopLiveVoice();
-    await rec.animate(10);
+    await rec.animate(16);
   }
 }
 
 int _humanCharFrames(String text, int index) {
   final ch = text[index];
   if (ch == ' ' || ch == '.' || ch == ',' || ch == '@' || ch == '-') {
-    return 14;
+    return 7;
   }
   final code = ch.codeUnitAt(0);
   if (code >= 65 && code <= 90) {
-    return 13;
+    return 7;
   }
   if (index > 0) {
     final pair = text.substring(index - 1, index + 1).toLowerCase();
     if (_kFastDigraphs.contains(pair)) {
-      return 10;
+      return 5;
     }
-    return 11 + ((text.codeUnitAt(index - 1) + code) % 3);
+    return 5 + ((text.codeUnitAt(index - 1) + code) % 2);
   }
-  return 12;
+  return 6;
 }
 
 Future<void> typeGradually(
@@ -1261,10 +1438,12 @@ Future<void> scrollFeedWithTouch(
   await rec.animate(kPostClickAnimateFrames);
 }
 
-/// Streams raw RGBA frames directly into `ffmpeg` (`-preset veryfast -crf 1`,
+/// Streams raw RGBA frames directly into `ffmpeg` (`-preset fast -crf 14`,
 /// High@L4.2, `yuv420p`, `bt709/pc`, 60/1 CFR, `+faststart`), enforces in-memory
-/// blank-frame and loop-wrap audits, and saves only the 3 audit PNGs
-/// (`frame_first.png`, `frame_mid.png`, `frame_last.png`) plus `captions.json`.
+/// blank-frame and loop-wrap audits, captures live frames whenever ANY Flutter
+/// ticker or overlay effect is active (zero mid-flight animation freezes), and
+/// saves only the 3 audit PNGs (`frame_first.png`, `frame_mid.png`,
+/// `frame_last.png`) plus `captions.json`.
 class DemoRecorder {
   DemoRecorder({
     required this.tester,
@@ -1279,6 +1458,7 @@ class DemoRecorder {
     this.resolveThemeId,
     this.pointer,
     this.caption,
+    this.stageCue,
   }) : outDir = Directory('build/demo_mp4/$presetName');
 
   final WidgetTester tester;
@@ -1293,6 +1473,7 @@ class DemoRecorder {
   final String Function()? resolveThemeId;
   final DemoPointerController? pointer;
   final DemoCaptionController? caption;
+  final DemoStageCueController? stageCue;
   final Directory outDir;
 
   int frameCount = 0;
@@ -1394,13 +1575,17 @@ class DemoRecorder {
         '-r',
         '60',
         '-preset',
-        'veryfast',
+        'fast',
         '-crf',
-        '1',
+        '14',
+        '-g',
+        '120',
+        '-bf',
+        '2',
         '-maxrate',
-        '25M',
+        '10M',
         '-bufsize',
-        '50M',
+        '20M',
         '-movflags',
         '+faststart',
         mp4Path,
@@ -1417,38 +1602,47 @@ class DemoRecorder {
     });
   }
 
+  bool _hasActiveVisuals() =>
+      SchedulerBinding.instance.hasScheduledFrame ||
+      SchedulerBinding.instance.transientCallbackCount > 0 ||
+      (pointer?.hasActiveEffects ?? false) ||
+      (caption?.isAnimating ?? false) ||
+      (stageCue?.isAnimating ?? false);
+
   Future<void> animate(int frames) async {
     for (var i = 0; i < frames; i++) {
       await captureFrame();
     }
   }
 
+  /// Holds for [frames] exact 60 fps ticks. Automatically captures fresh live
+  /// frames whenever ANY Flutter ticker, spring, hover, ripple, caption, or
+  /// stage cue is animating so mid-flight motion never freezes or teleports,
+  /// and reuses the settled RGBA frame only while the viewport is truly idle.
   Future<void> hold(int frames) async {
     if (frames <= 0) return;
-    var remaining = frames;
-    while (remaining > 0 && (caption?.isAnimating ?? false)) {
-      await captureFrame();
-      remaining--;
-    }
-    if (remaining <= 0) return;
-
-    final rgba = await _captureUniqueFrame();
-    if (!writeDisk || rgba == null) {
-      for (var i = 1; i < remaining; i++) {
-        pointer?.advanceFrame();
-        caption?.advanceFrame();
-        await tester.pump(kDemoFrameStep);
-        frameCount++;
-      }
-      return;
-    }
-
-    for (var i = 1; i < remaining; i++) {
+    Uint8List? cachedRgba;
+    var idleRun = 0;
+    for (var i = 0; i < frames; i++) {
+      final activeBefore = _hasActiveVisuals();
       pointer?.advanceFrame();
       caption?.advanceFrame();
+      stageCue?.advanceFrame();
+      final activePrePump = activeBefore || _hasActiveVisuals();
       await tester.pump(kDemoFrameStep);
-      frameCount++;
-      await tester.runAsync(() => _pipeRgbaFrame(rgba));
+      final activeAfter = _hasActiveVisuals();
+      final needsRefresh =
+          activePrePump || activeAfter || cachedRgba == null || idleRun >= 15;
+      if (needsRefresh) {
+        idleRun = 0;
+        cachedRgba = await _captureCurrentFrameAfterPump();
+      } else {
+        idleRun++;
+        frameCount++;
+        if (writeDisk) {
+          await tester.runAsync(() => _pipeRgbaFrame(cachedRgba!));
+        }
+      }
     }
   }
 
@@ -1459,7 +1653,12 @@ class DemoRecorder {
   Future<Uint8List?> _captureUniqueFrame() async {
     pointer?.advanceFrame();
     caption?.advanceFrame();
+    stageCue?.advanceFrame();
     await tester.pump(kDemoFrameStep);
+    return _captureCurrentFrameAfterPump();
+  }
+
+  Future<Uint8List?> _captureCurrentFrameAfterPump() async {
     final idx = frameCount++;
     if (!writeDisk) return null;
 

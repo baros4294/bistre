@@ -1,4 +1,5 @@
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 /// Cache extent (in logical pixels) pre-laid out beyond the feed viewport so
@@ -192,6 +193,7 @@ class RenderAnchoredFeedViewport extends RenderViewport {
 
   double _singlePassMaxDelta;
   int _layoutPassCount = 0;
+  bool _hitTestReconcileScheduled = false;
 
   @visibleForTesting
   int debugLastLayoutPassCount = 0;
@@ -245,11 +247,24 @@ class RenderAnchoredFeedViewport extends RenderViewport {
       final delta = anchoredPos?.consumeSinglePassDelta() ?? 0.0;
       if (delta != 0.0) {
         _shiftSliverPaintOffsets(delta);
+        // Single-pass paint shifts leave sliver hitTestExtent at the pre-shift
+        // scrollOffset; reconcile on the next frame so newly revealed controls
+        // (such as Tool Approval buttons) are immediately hit-testable.
+        _scheduleHitTestReconcile();
       }
     } finally {
       anchoredPos?.endSinglePassLayout();
       debugLastLayoutPassCount = _layoutPassCount;
     }
+  }
+
+  void _scheduleHitTestReconcile() {
+    if (_hitTestReconcileScheduled) return;
+    _hitTestReconcileScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _hitTestReconcileScheduled = false;
+      if (attached) markNeedsLayout();
+    });
   }
 
   void _shiftSliverPaintOffsets(double delta) {

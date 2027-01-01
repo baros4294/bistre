@@ -10,6 +10,8 @@ import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart'
+    show folioBorderColor, folioIconPlaque, folioRecessedWellDecoration;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -218,12 +220,49 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
           maxHeight: media.height * 0.78,
           reduceMotionOverride: widget.controller.reduceMotionOverride,
           child: pinned.isEmpty
-              ? FolioEmptyState.compact(
+              ? DecoratedBox(
                   key: const Key('pinned_replies_empty_state'),
-                  icon: BistreUiIcon.pin,
-                  title: l10n.t(L10nKey.chatPinnedEmpty),
-                  cue: l10n.t(L10nKey.chatPinnedEmptyHint),
-                  padding: BistreSpacing.xy(BistreSpacing.s16, 20),
+                  decoration: folioRecessedWellDecoration(
+                    t,
+                    radius: BistreRadius.card,
+                    fill: t.reducedEffects
+                        ? t.bgSurface
+                        : t.recessedSurfaceOn(
+                            t.bgElevated,
+                            lightDepth: 0.035,
+                            darkDepth: 0.24,
+                          ),
+                    borderColor: folioBorderColor(t),
+                  ),
+                  child: SingleChildScrollView(
+                    padding: BistreSpacing.xy(20, 22),
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 10,
+                        children: [
+                          folioIconPlaque(
+                            t,
+                            size: 52,
+                            accented: true,
+                            radius: BistreRadius.card,
+                            child: BistreUiIcon.pin.glyph(26, t.accentBrass),
+                          ),
+                          InkText(
+                            l10n.t(L10nKey.chatPinnedEmpty),
+                            role: InkTextRole.labelStrong,
+                            color: t.inkPrimary,
+                            textAlign: TextAlign.center,
+                          ),
+                          InkText.caption(
+                            l10n.t(L10nKey.chatPinnedEmptyHint),
+                            color: t.inkMuted,
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 )
               : bistreColumn([
                   _buildSearchBar(

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -101,8 +102,8 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
               .constrain(minHeight: minHeight),
         );
         _cached = widget.needsSetup
-            ? ColoredBox(
-                color: BistreTheme.of(context).bgSurface,
+            ? BistrePaperAtmosphere(
+                baseColor: BistreTheme.of(context).bgSurface,
                 child: scroll,
               )
             : scroll;
@@ -175,12 +176,14 @@ class _FolioWelcomeCanvas extends StatelessWidget {
                 color: hairline,
                 child: const SizedBox(width: 36, height: 1),
               ),
-              buildAssistantIconGlyph(
-                context,
-                assistant?.iconSlug,
-                size: 22,
-                color: colophonAccent,
-              ),
+              isDefaultAssistant
+                  ? BistreUiIcon.bistreMark.glyph(30, colophonAccent)
+                  : buildAssistantIconGlyph(
+                      context,
+                      assistant.iconSlug,
+                      size: 24,
+                      color: colophonAccent,
+                    ),
               ColoredBox(
                 color: hairline,
                 child: const SizedBox(width: 36, height: 1),

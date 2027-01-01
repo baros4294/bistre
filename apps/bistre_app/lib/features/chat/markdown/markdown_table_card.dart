@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/display_frame.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/folio_surfaces.dart' show FolioDivider;
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -95,10 +97,9 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
         _hoveredCard ||
         _focusWithin ||
         _copied;
-    final sheetBg = theme.bgCanvas;
-    final outerRule = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderControl.withValues(alpha: theme.isDark ? 0.55 : 0.48);
+    final sheetBg = theme.bgElevated;
+    final outerRule = folioBorderColor(theme);
+    final stripBg = folioRecessedFill(theme, host: sheetBg);
 
     return buildHoverFocusRegion(
       includeFocusSemantics: true,
@@ -120,59 +121,77 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
           final availW = constraints.maxWidth.isFinite
               ? constraints.maxWidth
               : 0.0;
-          final columnWidths = _computeColumnWidths(
+          final (columnWidths, overflowsWidth) = _computeColumnWidths(
             ctx,
             headerStyle: headerStyle,
             cellStyle: cellStyle,
             textScale: textScale,
             maxCellWidth: maxCellWidth,
             availableWidth: availW,
+            phone: phone,
           );
-          return bistreColumn([
-            _buildUtilityStrip(
+          final separateUtilityBar = phone || overflowsWidth;
+          final tableScroller = FocusableHorizontalScroller(
+            fadeColor: sheetBg,
+            child: _buildTable(
+              ctx,
               theme,
               l10n,
               sheetBg: sheetBg,
-              phone: phone,
-              prominent: actionsProminent,
+              columnWidths: columnWidths,
+              numericCols: numericCols,
+              headerStyle: headerStyle,
+              cellStyle: cellStyle,
+              textScale: textScale,
+              maxCellWidth: maxCellWidth,
+              reserveHeaderUtilitySpace: !separateUtilityBar,
             ),
-            DecoratedBox(
-              key: const ValueKey<String>('markdown_table_hairline_frame'),
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: outerRule, width: 1.5),
-                  bottom: BorderSide(color: outerRule, width: 1.5),
-                ),
-              ),
-              child: FocusableHorizontalScroller(
-                fadeColor: sheetBg,
-                child: _buildTable(
-                  ctx,
-                  theme,
-                  l10n,
-                  sheetBg: sheetBg,
-                  columnWidths: columnWidths,
-                  numericCols: numericCols,
-                  headerStyle: headerStyle,
-                  cellStyle: cellStyle,
-                  textScale: textScale,
-                  maxCellWidth: maxCellWidth,
-                ),
-              ),
-            ),
-          ]);
+          );
+          final utility = _buildUtilityStrip(
+            theme,
+            l10n,
+            sheetBg: stripBg,
+            phone: phone,
+            prominent: actionsProminent,
+          );
+          return folioLiftedFrame(
+            theme,
+            key: const ValueKey<String>('markdown_table_hairline_frame'),
+            fill: sheetBg,
+            borderColor: outerRule,
+            child: separateUtilityBar
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ColoredBox(
+                        color: stripBg,
+                        child: BistreSpacing.steb(12, 3, 8, 3).pad(utility),
+                      ),
+                      const FolioDivider(),
+                      tableScroller,
+                    ],
+                  )
+                : Stack(
+                    children: [
+                      tableScroller,
+                      PositionedDirectional(top: 3, end: 6, child: utility),
+                    ],
+                  ),
+          );
         },
       ),
     );
   }
 
-  Map<int, TableColumnWidth> _computeColumnWidths(
+  (Map<int, TableColumnWidth>, bool) _computeColumnWidths(
     BuildContext context, {
     required TextStyle headerStyle,
     required TextStyle cellStyle,
     required double textScale,
     required double maxCellWidth,
     required double availableWidth,
+    required bool phone,
   }) {
     final colCount = widget.block.header.length;
     final colWidths = MarkdownTableColumnCache.resolve(
@@ -183,16 +202,27 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
       maxCellWidth: maxCellWidth,
       textDirection: Directionality.of(context),
     );
-    final totalWidth = colWidths.fold<double>(0.0, (a, b) => a + b);
+    final rawTotal = colWidths.fold<double>(0.0, (a, b) => a + b);
+    final overflows =
+        availableWidth > 0 && rawTotal + (phone ? 0.0 : 72.0) > availableWidth;
+    final trailExtra = (phone || overflows) ? 0.0 : 72.0;
+    final adjusted = <double>[
+      for (var col = 0; col < colCount; col++)
+        colWidths[col] + (col == colCount - 1 ? trailExtra : 0.0),
+    ];
+    final totalWidth = adjusted.fold<double>(0.0, (a, b) => a + b);
     final equalShare = (availableWidth > 0 && totalWidth < availableWidth)
         ? availableWidth / colCount
         : 0.0;
-    return <int, TableColumnWidth>{
-      for (var col = 0; col < colCount; col++)
-        col: FixedColumnWidth(
-          colWidths[col] < equalShare ? equalShare : colWidths[col],
-        ),
-    };
+    return (
+      <int, TableColumnWidth>{
+        for (var col = 0; col < colCount; col++)
+          col: FixedColumnWidth(
+            adjusted[col] < equalShare ? equalShare : adjusted[col],
+          ),
+      },
+      overflows,
+    );
   }
 
   Widget _buildUtilityStrip(
@@ -213,33 +243,30 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     }
 
     return SelectionContainer.disabled(
-      child: BistreSpacing.only(b: 4).pad(
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          spacing: phone ? 10 : 2,
-          children: [
-            buildArtifactCopyButton(
-              icon: BistreUiIcon.exportIcon,
-              theme: theme,
-              ink: actionInk,
-              phone: phone,
-              semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
-              copiedSemanticsLabel: copiedLabel,
-              onCopiedChanged: onCopied,
-              onCopy: () => widget.onCopyCode(widget.block.csv),
-            ),
-            buildArtifactCopyButton(
-              theme: theme,
-              ink: actionInk,
-              phone: phone,
-              semanticsLabel:
-                  l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
-              copiedSemanticsLabel: copiedLabel,
-              onCopiedChanged: onCopied,
-              onCopy: () => widget.onCopyCode(widget.block.markdown),
-            ),
-          ],
-        ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        spacing: phone ? 10 : 2,
+        children: [
+          buildArtifactCopyButton(
+            icon: BistreUiIcon.exportIcon,
+            theme: theme,
+            ink: actionInk,
+            phone: phone,
+            semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
+            copiedSemanticsLabel: copiedLabel,
+            onCopiedChanged: onCopied,
+            onCopy: () => widget.onCopyCode(widget.block.csv),
+          ),
+          buildArtifactCopyButton(
+            theme: theme,
+            ink: actionInk,
+            phone: phone,
+            semanticsLabel: l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
+            copiedSemanticsLabel: copiedLabel,
+            onCopiedChanged: onCopied,
+            onCopy: () => widget.onCopyCode(widget.block.markdown),
+          ),
+        ],
       ),
     );
   }
@@ -255,6 +282,7 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     required TextStyle cellStyle,
     required double textScale,
     required double maxCellWidth,
+    required bool reserveHeaderUtilitySpace,
   }) {
     final colCount = widget.block.header.length;
     final rowRule = theme.reducedEffects
@@ -301,6 +329,7 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
                   isNumericCol: numericCols[col],
                   maxCellWidth: maxCellWidth,
                   isHeader: true,
+                  reserveHeaderUtilitySpace: reserveHeaderUtilitySpace,
                 ),
               ),
           ],
@@ -357,6 +386,7 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     required bool isNumericCol,
     required double maxCellWidth,
     bool isHeader = false,
+    bool reserveHeaderUtilitySpace = false,
   }) {
     final declaredAlign = col < widget.block.alignments.length
         ? widget.block.alignments[col]
@@ -369,7 +399,14 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
         (isNumericCol ||
             (align != TextAlign.start && align != TextAlign.center)) &&
         _kNumericMetric.hasMatch(cell.plain.trim());
-    return BistreSpacing.xy(14, isHeader ? 9 : 10).pad(
+    final isLastHeader =
+        isHeader &&
+        reserveHeaderUtilitySpace &&
+        col == widget.block.header.length - 1;
+    final cellPad = isLastHeader
+        ? const EdgeInsetsDirectional.fromSTEB(14, 10, 86, 10)
+        : BistreSpacing.xy(14, 10);
+    return cellPad.pad(
       buildMarkdownRunRichText(
         context,
         theme,

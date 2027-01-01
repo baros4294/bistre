@@ -4,6 +4,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_dropdown.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -17,37 +18,38 @@ Widget buildQuickSetupBrandHeader(
   BistreLocalizationController l10n, {
   required bool compact,
 }) {
-  final shieldColor = BistreAccentOption.readableInk(
-    theme.accentBrass,
-    <Color>[theme.bgElevated],
-    theme.inkPrimary,
-    minRatio: theme.reducedEffects ? 7.0 : 4.5,
-  );
-  final medallionBg = theme.reducedEffects
-      ? theme.bgSurface
-      : BistreHsv.blendOver(
-          theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.07),
-          theme.bgElevated,
+  final outerDim = compact ? 70.0 : 84.0;
+  final markSize = compact ? 42.0 : 52.0;
+  final plaqueInk = theme.reducedEffects
+      ? theme.inkPrimary
+      : (theme.isDark ? const Color(0xFFF6E7CE) : const Color(0xFF2B180B));
+  final plaqueGradient = theme.reducedEffects
+      ? null
+      : LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: theme.isDark
+              ? const <Color>[
+                  Color(0xFF47311E),
+                  Color(0xFF332113),
+                  Color(0xFF26170C),
+                ]
+              : const <Color>[
+                  Color(0xFFE0C5A0),
+                  Color(0xFFC8A375),
+                  Color(0xFFB38B5B),
+                ],
         );
-  final medallionBorder = theme.reducedEffects
-      ? theme.borderControl
-      : theme.accentWax.withValues(alpha: theme.isDark ? 0.28 : 0.18);
   return Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: medallionBg,
-          borderRadius: BistreRadius.surface,
-          border: Border.all(color: medallionBorder),
-        ),
-        child: SizedBox.square(
-          dimension: compact ? 42 : 48,
-          child: EngravedIcon(
-            assetPath: 'assets/icons/bistre_icon.vec',
-            semanticsLabel: l10n.t(L10nKey.appTitle),
-            size: compact ? 24 : 28,
-          ).centered,
+      folioPorcelainMedallion(
+        theme,
+        size: outerDim,
+        child: BistreBrandMark(
+          semanticsLabel: l10n.t(L10nKey.appTitle),
+          size: markSize,
+          framed: false,
         ),
       ),
       SizedBox(height: compact ? 14 : 18),
@@ -58,20 +60,53 @@ Widget buildQuickSetupBrandHeader(
         isHeader: true,
       ),
       const SizedBox(height: BistreSpacing.s8),
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        spacing: 6,
-        children: [
-          BistreUiIcon.shield.glyph(13, shieldColor),
-          Flexible(
-            child: InkText.caption(
-              l10n.t(L10nKey.providerSetupBody),
-              color: theme.inkSecondary,
-              textAlign: TextAlign.center,
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.reducedEffects ? theme.bgSurface : null,
+          gradient: plaqueGradient,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: theme.reducedEffects
+                ? theme.borderControl
+                : (theme.isDark
+                      ? const Color(0xFF7D5834)
+                      : const Color(0xFF8C6438)),
+          ),
+          boxShadow: theme.reducedEffects
+              ? null
+              : <BoxShadow>[
+                  BoxShadow(
+                    color: (theme.isDark ? theme.scrim : theme.inkPrimary)
+                        .withValues(alpha: theme.isDark ? 0.42 : 0.16),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: FolioMetallicBevelOverlay(
+            radius: BorderRadius.circular(14),
+            child: BistreSpacing.xy(12, 5).pad(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 6,
+                children: [
+                  BistreUiIcon.shield.glyph(13, plaqueInk),
+                  Flexible(
+                    child: InkText.caption(
+                      l10n.t(L10nKey.providerSetupBody),
+                      color: plaqueInk,
+                      fontWeight: FontWeight.w600,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ],
+        ),
       ),
     ],
   );
@@ -151,6 +186,9 @@ Widget buildQuickSetupField(
       textDirection: TextDirection.ltr,
       onChanged: onChanged,
       onSubmitted: onSubmitted,
+      leading: revealed == null
+          ? null
+          : BistreUiIcon.key.glyph(14, theme.inkMuted),
       trailing: onToggle == null
           ? null
           : BistreIconButton(

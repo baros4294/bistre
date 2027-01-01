@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../controls/bistre_focus_ring.dart';
 import '../controls/bistre_interactive.dart';
 import '../controls/press_feedback.dart';
+import '../motion/bistre_motion_widgets.dart' show CriticallyDampedSpringCurve;
 import '../overlays/hover_hint.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
@@ -204,7 +205,8 @@ class _BistreMorphIconState extends State<BistreMorphIcon>
     with SingleTickerProviderStateMixin {
   AnimationController? _ctrl;
   CurvedAnimation? _curve;
-  Animation<double>? _scale, _fade;
+  BistreUiIcon? _outgoingIcon;
+  Color? _outgoingColor;
 
   bool get _reduced => BistreMotion.shouldReduceMotion(
     context,
@@ -215,6 +217,7 @@ class _BistreMorphIconState extends State<BistreMorphIcon>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if ((_ctrl?.isAnimating ?? false) && _reduced) {
+      _outgoingIcon = null;
       _ctrl!
         ..stop()
         ..value = 1.0;
@@ -226,19 +229,25 @@ class _BistreMorphIconState extends State<BistreMorphIcon>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.icon == widget.icon) return;
     if (_reduced) {
+      _outgoingIcon = null;
       _ctrl
         ?..stop()
         ..value = 1.0;
       return;
     }
+    _outgoingIcon = oldWidget.icon;
+    _outgoingColor = oldWidget.color;
     final ctrl = _ctrl ??=
-        AnimationController(vsync: this, duration: BistreMotion.micro)
+        AnimationController(vsync: this, duration: BistreMotion.arriving)
           ..addStatusListener((s) {
-            if (mounted && s == AnimationStatus.completed) setState(() {});
+            if (mounted && s == AnimationStatus.completed) {
+              setState(() => _outgoingIcon = null);
+            }
           });
-    _curve ??= CurvedAnimation(parent: ctrl, curve: BistreMotion.easeOut);
-    _scale ??= Tween<double>(begin: 0.78, end: 1.0).animate(_curve!);
-    _fade ??= Tween<double>(begin: 0.45, end: 1.0).animate(_curve!);
+    _curve ??= CurvedAnimation(
+      parent: ctrl,
+      curve: CriticallyDampedSpringCurve.open,
+    );
     unawaited(ctrl.forward(from: 0.0));
   }
 
@@ -251,19 +260,59 @@ class _BistreMorphIconState extends State<BistreMorphIcon>
 
   @override
   Widget build(BuildContext context) {
-    final glyph = BistreIcon(
+    final theme = BistreTheme.of(context);
+    final baseColor = widget.color ?? theme.inkSecondary;
+    final incoming = BistreIcon(
       widget.icon,
       size: widget.size,
       color: widget.color,
       semanticsLabel: widget.semanticsLabel,
     );
-    if (_reduced || !(_ctrl?.isAnimating ?? false) || _scale == null) {
-      return glyph;
+    final curve = _curve;
+    if (_reduced || !(_ctrl?.isAnimating ?? false) || curve == null) {
+      return incoming;
     }
+    final out = _outgoingIcon;
+    final outBase = _outgoingColor ?? baseColor;
+    Widget layer(
+      BistreUiIcon icon,
+      Color c,
+      double t,
+      double angle, [
+      String label = '',
+    ]) => Transform.rotate(
+      angle: angle,
+      child: Transform.scale(
+        scale: 0.65 + 0.35 * t,
+        child: BistreIcon(
+          icon,
+          size: widget.size,
+          color: c.withValues(alpha: c.a * t),
+          semanticsLabel: label,
+        ),
+      ),
+    );
     return RepaintBoundary(
-      child: FadeTransition(
-        opacity: _fade!,
-        child: ScaleTransition(scale: _scale!, child: glyph),
+      child: AnimatedBuilder(
+        animation: curve,
+        builder: (_, _) {
+          final t = curve.value.clamp(0.0, 1.0);
+          final inLayer = layer(
+            widget.icon,
+            baseColor,
+            t,
+            (1.0 - t) * 0.62,
+            widget.semanticsLabel,
+          );
+          if (out == null) return inLayer;
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              layer(out, outBase, (1.0 - t).clamp(0.0, 1.0), -t * 0.62),
+              inLayer,
+            ],
+          );
+        },
       ),
     );
   }

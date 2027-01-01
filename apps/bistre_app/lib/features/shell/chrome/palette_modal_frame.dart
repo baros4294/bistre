@@ -5,6 +5,7 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import 'palette_chrome_parts.dart';
 
@@ -50,6 +51,7 @@ class PaletteModalFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final showKeyHints =
         !isPhoneWidth(context) &&
         !isCompactHeight(context) &&
@@ -67,6 +69,9 @@ class PaletteModalFrame extends StatelessWidget {
       flush: flushHeader,
       borderRadius: BistreRadius.card,
     );
+    final headerBg = theme.reducedEffects
+        ? theme.bgSurface
+        : folioRecessedFill(theme, host: theme.bgElevated);
     return PaletteModalShell(
       onDismiss: onDismiss,
       visible: visible,
@@ -84,7 +89,12 @@ class PaletteModalFrame extends StatelessWidget {
       maxWidth: maxWidth,
       maxHeight: maxHeight,
       child: bistreColumn([
-        flushHeader ? search : BistreSpacing.steb(12, 12, 12, 10).pad(search),
+        ColoredBox(
+          color: headerBg,
+          child: flushHeader
+              ? search
+              : BistreSpacing.steb(12, 12, 12, 10).pad(search),
+        ),
         const FolioDivider(),
         ...children,
         if (showKeyHints) ...[
@@ -113,16 +123,16 @@ BoxDecoration _paletteHighlightDecoration(
       border: theme.reducedEffects ? Border(top: hcRule, bottom: hcRule) : null,
     );
   }
-  return bistreBox(
-    color: fill,
+  return folioActiveCardDecoration(
+    theme,
     radius: BistreRadius.control,
-    borderColor: theme.reducedEffects ? theme.borderControl : null,
+    fill: fill,
   );
 }
 
 /// Shared selectable row/card tile used by `CommandPalette`,
-/// `ShortcutsOverlay`, and `GlobalSearchHitCard` with flat rounded-rectangle
-/// tonal highlights and zero vertical left bars.
+/// `ShortcutsOverlay`, and `GlobalSearchHitCard` with lifted tonal highlight
+/// and inset vertical brushed-bronze bookmark bar.
 Widget buildPaletteTile({
   Key? tileKey,
   required BistreThemeData theme,
@@ -155,7 +165,15 @@ Widget buildPaletteTile({
             radius: BistreRadius.control,
             borderColor: restingBorder,
           );
-    return EaseDecoration(decoration: decoration, child: padding.pad(child));
+    return EaseDecoration(
+      decoration: decoration,
+      child: folioBookmarkedChild(
+        theme,
+        active: isSelected,
+        start: flush ? 4 : 3,
+        child: padding.pad(child),
+      ),
+    );
   },
 );
 

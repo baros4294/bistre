@@ -101,7 +101,7 @@ Future<void> _runThemes(
 }) async {
   final violations = <String>[];
   BistreFontManager.debugSystemFontsOverride ??= const <LocalFontEntry>[];
-  for (final themeId in const <String>['day', 'sepia']) {
+  for (final themeId in const <String>['day', 'night']) {
     configureTestView(
       tester,
       desktop ? const Size(1024, 700) : const Size(390, 844),
@@ -181,7 +181,7 @@ Future<void> _sendCtrlB(WidgetTester tester) async {
 
 void main() {
   testWidgets(
-    'Zero-flash desktop transitions in Light Bistre and Sepia preserve sidebar scroll',
+    'Zero-flash desktop transitions in Light and Dark preserve sidebar scroll',
     (tester) => _runThemes(
       tester,
       desktop: true,
@@ -237,7 +237,7 @@ void main() {
   );
 
   testWidgets(
-    'Zero-flash mobile BistreAndroidApp transitions in Light Bistre and Sepia',
+    'Zero-flash mobile BistreAndroidApp transitions in Light and Dark',
     (tester) => _runThemes(
       tester,
       desktop: false,

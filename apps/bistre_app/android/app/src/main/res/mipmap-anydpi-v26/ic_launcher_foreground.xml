@@ -8,290 +8,152 @@
     <group
         android:translateX="256"
         android:translateY="256"
-        android:scaleX="1.18"
-        android:scaleY="1.18">
+        android:scaleX="0.72"
+        android:scaleY="0.72">
         <group
             android:translateX="-256"
-            android:translateY="-288">
-
-            <!-- Vermilion ribbon bookmark -->
-            <path android:pathData="M242,344 H270 V394 L256,380 L242,394 Z">
+            android:translateY="-258">
+            <!-- Carved walnut book cover -->
+            <path android:pathData="M106,218 C106,210 111,205 119,205 L132,208 L132,338 L256,410 L380,338 L380,208 L393,205 C401,205 406,210 406,218 V354 C406,362 401,367 392,369 C343,376 297,393 263,420 C259,423 253,423 249,420 C215,393 169,376 120,369 C111,367 106,362 106,354 Z">
                 <aapt:attr name="android:fillColor">
                     <gradient
                         android:type="linear"
                         android:startX="256"
-                        android:startY="344"
+                        android:startY="205"
                         android:endX="256"
-                        android:endY="394">
-                        <item android:offset="0" android:color="#FFC24532" />
-                        <item android:offset="1" android:color="#FF85291D" />
+                        android:endY="423">
+                        <item android:offset="0" android:color="#FF704B34" />
+                        <item android:offset="0.52" android:color="#FF563623" />
+                        <item android:offset="1" android:color="#FF3B2113" />
                     </gradient>
                 </aapt:attr>
             </path>
-
-            <!-- Leather cover -->
+            <!-- Thick bottom page-thickness walls -->
             <path
-                android:pathData="M136,212 A8,8 0 0,1 144,204 C194,204 228,210 256,224 C284,210 318,204 368,204 A8,8 0 0,1 376,212 V330 A10,10 0 0,1 366,340 C316,340 282,346 256,360 C230,346 196,340 146,340 A10,10 0 0,1 136,330 Z"
-                android:strokeColor="#57C98D49"
-                android:strokeWidth="2">
+                android:fillColor="#FFA07955"
+                android:pathData="M128,335 C128,339 131,342 136,344 C178,358 221,383 253,415 Q256,418 256,415 L256,406 C221,372 178,347 137,333 Z" />
+            <path
+                android:fillColor="#FF8E6644"
+                android:pathData="M384,335 C384,339 381,342 376,344 C334,358 291,383 259,415 Q256,418 256,415 L256,406 C291,372 334,347 375,333 Z" />
+            <!-- Left & right outer vertical page slabs -->
+            <path
+                android:fillColor="#FFF2E4CC"
+                android:pathData="M128,190 C128,186 132,183 137,184 V333 C132,333 128,335 128,337 Z" />
+            <path
+                android:fillColor="#FFC4A27B"
+                android:pathData="M384,190 C384,186 380,183 375,184 V333 C380,333 384,335 384,337 Z" />
+            <!-- Left & right arched cream pages -->
+            <path android:pathData="M137,184 C178,194 222,213 256,240 V407 C221,372 178,347 137,333 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="137"
+                        android:startY="250"
+                        android:endX="256"
+                        android:endY="285">
+                        <item android:offset="0" android:color="#FFE2CCA9" />
+                        <item android:offset="0.65" android:color="#FFC69F74" />
+                        <item android:offset="1" android:color="#FF926A45" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:pathData="M256,240 C290,213 334,194 375,184 V333 C334,347 291,372 256,407 Z">
                 <aapt:attr name="android:fillColor">
                     <gradient
                         android:type="linear"
                         android:startX="256"
-                        android:startY="204"
-                        android:endX="256"
-                        android:endY="360">
-                        <item android:offset="0" android:color="#FF543422" />
-                        <item android:offset="1" android:color="#FF2E1B11" />
+                        android:startY="285"
+                        android:endX="375"
+                        android:endY="250">
+                        <item android:offset="0" android:color="#FFCCA87F" />
+                        <item android:offset="0.34" android:color="#FFE7CDA7" />
+                        <item android:offset="1" android:color="#FFF7E8CA" />
                     </gradient>
                 </aapt:attr>
             </path>
-
-            <!-- Page block edge -->
             <path
-                android:fillColor="#FFD2BEA3"
-                android:pathData="M142,200 A8,8 0 0,1 150,192 C198,192 230,198 256,214 C282,198 314,192 362,192 A8,8 0 0,1 370,200 V322 A8,8 0 0,1 362,330 C314,330 282,336 256,350 C230,336 198,330 150,330 A8,8 0 0,1 142,322 Z" />
+                android:pathData="M256,242 V414"
+                android:strokeColor="#54744E30"
+                android:strokeWidth="1.8" />
+            <!-- Detached lathe-turned walnut cylindrical cap -->
             <path
-                android:pathData="M148,326 C196,326 228,332 256,346 C284,332 316,326 364,326"
-                android:strokeColor="#6B7C624C"
-                android:strokeWidth="1.5" />
-
-            <!-- Left and right ivory pages -->
-            <path
-                android:pathData="M154,182 C200,182 232,188 256,204 V342 C232,328 200,322 154,322 A8,8 0 0,1 146,314 V190 A8,8 0 0,1 154,182 Z"
-                android:strokeColor="#47593C28"
-                android:strokeWidth="1.5">
+                android:fillColor="#FF3B2012"
+                android:pathData="M294,128 L315,100 C319,95 326,94 331,98 Q358,117 382,141 C387,145 388,152 383,158 L360,182 C356,186 349,187 344,182 Q318,163 295,141 C290,137 290,132 294,128 Z" />
+            <path android:pathData="M296,125 L316,99 C320,95 326,94.5 331,98.5 Q357,117 380,140 C385,144 385.5,150.5 381,155.5 L361,176.5 C357,180.5 351,180.5 346,176.5 Q320,158 298,136.5 C293.5,132.5 293,128.5 296,125 Z">
                 <aapt:attr name="android:fillColor">
                     <gradient
                         android:type="linear"
-                        android:startX="146"
-                        android:startY="262"
-                        android:endX="256"
-                        android:endY="262">
-                        <item android:offset="0" android:color="#FFFFFDF8" />
-                        <item android:offset="0.8" android:color="#FFF5EBDA" />
-                        <item android:offset="1" android:color="#FFDFCDB5" />
+                        android:startX="300"
+                        android:startY="105"
+                        android:endX="378"
+                        android:endY="172">
+                        <item android:offset="0" android:color="#FF9B6F50" />
+                        <item android:offset="0.24" android:color="#FFD4AE92" />
+                        <item android:offset="0.55" android:color="#FF84553A" />
+                        <item android:offset="1" android:color="#FF3D2113" />
                     </gradient>
                 </aapt:attr>
             </path>
+            <!-- 3-tier sculpted 45-degree fountain-pen nib -->
             <path
-                android:pathData="M256,204 C280,188 312,182 358,182 A8,8 0 0,1 366,190 V314 A8,8 0 0,1 358,322 C312,322 280,328 256,342 Z"
-                android:strokeColor="#47593C28"
-                android:strokeWidth="1.5">
+                android:fillColor="#FF3B2011"
+                android:pathData="M184,319 C196,280 207,240 214,201 C215,197 217,195 221,193 C246,184 270,168 288,150 C290,147 294,147 297,149 L345,190 C348,192 348,196 346,199 C331,221 320,247 314,273 C313,277 310,280 306,281 C269,293 232,310 197,330 C192,333 187,330 184,326 Z" />
+            <path
+                android:fillColor="#FFAE7E55"
+                android:pathData="M180,315 C192,276 203,236 210,197 C211,193 213,191 217,189 C242,180 266,164 284,146 C286,143 290,143 293,145 L315,164 L185,322 C181,322 179,318 180,315 Z" />
+            <path
+                android:fillColor="#FF532F1B"
+                android:pathData="M185,322 L315,164 L341,186 C344,188 344,192 342,195 C327,217 316,243 310,269 C309,273 306,276 302,277 C265,289 228,306 193,326 C189,328 186,326 185,322 Z" />
+            <!-- Champagne-gold upper-left inner plateau -->
+            <path android:pathData="M185,315.5 C197.5,276.5 208.5,238 216.2,200.5 C217,197.8 218.8,196.2 221.8,194.8 C248.5,184.5 271.5,169.5 288.2,151.8 C289.6,150.2 291.5,150.2 293.2,151.5 L314.5,169.5 L255.5,234.5 L185,315.5 Z">
                 <aapt:attr name="android:fillColor">
                     <gradient
                         android:type="linear"
-                        android:startX="256"
-                        android:startY="262"
-                        android:endX="366"
-                        android:endY="262">
-                        <item android:offset="0" android:color="#FFD7C3A7" />
-                        <item android:offset="0.22" android:color="#FFF2E6D3" />
-                        <item android:offset="1" android:color="#FFFAF3E6" />
+                        android:startX="280"
+                        android:startY="155"
+                        android:endX="200"
+                        android:endY="315">
+                        <item android:offset="0" android:color="#FFFBE7C7" />
+                        <item android:offset="0.45" android:color="#FFE4B888" />
+                        <item android:offset="1" android:color="#FFA87045" />
                     </gradient>
                 </aapt:attr>
             </path>
-            <path
-                android:pathData="M256,204 V342"
-                android:strokeColor="#57422B1D"
-                android:strokeWidth="2" />
-
-            <!-- Illuminated drop cap -->
-            <path
-                android:fillColor="#FFB84231"
-                android:pathData="M165,200 H177 A3,3 0 0,1 180,203 V217 A3,3 0 0,1 177,220 H165 A3,3 0 0,1 162,217 V203 A3,3 0 0,1 165,200 Z" />
-            <path
-                android:pathData="M166,202.5 H176 A1.5,1.5 0 0,1 177.5,204 V216 A1.5,1.5 0 0,1 176,217.5 H166 A1.5,1.5 0 0,1 164.5,216 V204 A1.5,1.5 0 0,1 166,202.5 Z"
-                android:strokeColor="#85FFF9EF"
-                android:strokeWidth="1.2" />
-
-            <!-- Left page ruled lines -->
-            <path
-                android:pathData="M188,206 C208,207 226,211 242,218 M188,218 C206,219 222,223 238,229 M163,236 C192,236 220,241 242,250 M163,252 C192,252 220,257 242,266 M163,268 C192,268 218,273 238,281 M163,284 C186,284 206,287 222,293"
-                android:strokeColor="#5C5A402E"
-                android:strokeWidth="4"
-                android:strokeLineCap="round" />
-
-            <!-- Right page ruled lines -->
-            <path
-                android:pathData="M270,218 C288,210 312,205 348,205 M270,234 C288,226 312,221 348,221 M270,250 C288,242 310,237 338,237 M270,302 C290,295 314,291 344,291"
-                android:strokeColor="#3D5A402E"
-                android:strokeWidth="4"
-                android:strokeLineCap="round" />
-            <path
-                android:pathData="M270,268 C288,260 306,255 326,254"
-                android:strokeColor="#75473021"
-                android:strokeWidth="4"
-                android:strokeLineCap="round" />
-            <path
-                android:pathData="M268,291 C272,288 275,286 279,285"
-                android:strokeColor="#FF26170E"
-                android:strokeWidth="3.6"
-                android:strokeLineCap="round" />
-
-            <!-- Wax seal -->
-            <path
-                android:pathData="M256,341.5 A14.5,14.5 0 1,1 255.99,341.5 Z"
-                android:strokeColor="#FFF4E8D5"
-                android:strokeWidth="2.5">
+            <!-- Carved walnut lower-right inner plateau -->
+            <path android:pathData="M189.2,318.8 L255.5,234.5 L314.5,169.5 L335.2,187.4 C336.8,188.8 336.8,191 335.4,193.2 C320.5,215.5 310.2,240.5 304,265.2 C303.2,268 301.2,269.8 298.5,270.8 C262.8,282.5 226.8,299.2 191.8,320 C190.2,320.8 188.8,320 189.2,318.8 Z">
                 <aapt:attr name="android:fillColor">
                     <gradient
                         android:type="linear"
-                        android:startX="256"
-                        android:startY="341.5"
-                        android:endX="256"
-                        android:endY="370.5">
-                        <item android:offset="0" android:color="#FFC24532" />
-                        <item android:offset="1" android:color="#FF85291D" />
+                        android:startX="295"
+                        android:startY="175"
+                        android:endX="245"
+                        android:endY="300">
+                        <item android:offset="0" android:color="#FF8B5C3D" />
+                        <item android:offset="0.55" android:color="#FF72462C" />
+                        <item android:offset="1" android:color="#FF58331E" />
                     </gradient>
                 </aapt:attr>
             </path>
+            <!-- Carved ink slit + golden sunlit right bevel lip -->
             <path
-                android:pathData="M256,347 A9,9 0 1,1 255.99,347 Z"
-                android:strokeColor="#94F6C982"
-                android:strokeWidth="1.6" />
+                android:pathData="M245.5,246.5 L182,323.5"
+                android:strokeColor="#FF281106"
+                android:strokeWidth="3.8"
+                android:strokeLineCap="round" />
             <path
-                android:fillColor="#A6F6C982"
-                android:pathData="M256,353.2 A2.8,2.8 0 1,1 255.99,353.2 Z" />
-
-            <!-- Clipped pen shadow and halo -->
-            <group>
-                <clip-path android:pathData="M154,182 C200,182 232,188 256,204 C280,188 312,182 358,182 A8,8 0 0,1 366,190 V314 A8,8 0 0,1 358,322 C312,322 280,328 256,342 C232,328 200,322 154,322 A8,8 0 0,1 146,314 V190 A8,8 0 0,1 154,182 Z" />
-                <group
-                    android:translateX="284"
-                    android:translateY="294"
-                    android:rotation="36"
-                    android:scaleX="0.86"
-                    android:scaleY="0.86">
-                    <path
-                        android:fillColor="#2E2D1B10"
-                        android:pathData="M0,0 C-12,-22 -24,-44 -26,-64 C-26,-78 -18,-90 -14,-98 H14 C18,-90 26,-78 26,-64 C24,-44 12,-22 0,0 Z M-16,-98 H16 V-105 H14 L12,-128 C11,-136 6,-140 0,-140 C-6,-140 -11,-136 -12,-128 L-14,-105 H-16 Z" />
-                </group>
-                <group
-                    android:translateX="279"
-                    android:translateY="285"
-                    android:rotation="36"
-                    android:scaleX="0.86"
-                    android:scaleY="0.86">
-                    <path
-                        android:pathData="M0,0 C-12,-22 -24,-44 -26,-64 C-26,-78 -18,-90 -14,-98 H14 C18,-90 26,-78 26,-64 C24,-44 12,-22 0,0 Z"
-                        android:strokeColor="#E6F5EBDA"
-                        android:strokeWidth="9"
-                        android:strokeLineJoin="round" />
-                    <path
-                        android:pathData="M-16,-98 H16 V-105 H14 L12,-128 C11,-136 6,-140 0,-140 C-6,-140 -11,-136 -12,-128 L-14,-105 H-16 Z"
-                        android:strokeColor="#E6F5EBDA"
-                        android:strokeWidth="9"
-                        android:strokeLineJoin="round" />
-                </group>
-            </group>
-
-            <!-- Fountain pen nib -->
-            <group
-                android:translateX="279"
-                android:translateY="285"
-                android:rotation="36"
-                android:scaleX="0.86"
-                android:scaleY="0.86">
-                <path
-                    android:fillColor="#FF24160E"
-                    android:strokeColor="#FF24160E"
-                    android:strokeWidth="4.2"
-                    android:strokeLineJoin="round"
-                    android:pathData="M0,0 C-12,-22 -24,-44 -26,-64 C-26,-78 -18,-90 -14,-98 H14 C18,-90 26,-78 26,-64 C24,-44 12,-22 0,0 Z" />
-                <path
-                    android:fillColor="#FF24160E"
-                    android:strokeColor="#FF24160E"
-                    android:strokeWidth="4.2"
-                    android:strokeLineJoin="round"
-                    android:pathData="M-16,-98 H16 V-105 H14 L12,-128 C11,-136 6,-140 0,-140 C-6,-140 -11,-136 -12,-128 L-14,-105 H-16 Z" />
-
-                <!-- Ebonite barrel -->
-                <path android:pathData="M-14,-105 H14 L12,-128 C11,-136 6,-140 0,-140 C-6,-140 -11,-136 -12,-128 Z">
-                    <aapt:attr name="android:fillColor">
-                        <gradient
-                            android:type="linear"
-                            android:startX="-14"
-                            android:startY="-122"
-                            android:endX="14"
-                            android:endY="-122">
-                            <item android:offset="0" android:color="#FF513626" />
-                            <item android:offset="0.45" android:color="#FF311F16" />
-                            <item android:offset="1" android:color="#FF1C120C" />
-                        </gradient>
-                    </aapt:attr>
-                </path>
-                <path
-                    android:fillColor="#DBE8A95C"
-                    android:pathData="M-12.3,-114 H12.3 A1.2,1.2 0 0,1 13.5,-112.8 A1.2,1.2 0 0,1 12.3,-111.6 H-12.3 A1.2,1.2 0 0,1 -13.5,-112.8 A1.2,1.2 0 0,1 -12.3,-114 Z" />
-                <path
-                    android:fillColor="#94E8A95C"
-                    android:pathData="M-11.1,-122 H11.1 A0.9,0.9 0 0,1 12,-121.1 A0.9,0.9 0 0,1 11.1,-120.2 H-11.1 A0.9,0.9 0 0,1 -12,-121.1 A0.9,0.9 0 0,1 -11.1,-122 Z" />
-
-                <!-- Brass collar -->
-                <path android:pathData="M-13.6,-104.8 H13.6 A2.4,2.4 0 0,1 16,-102.4 V-100.4 A2.4,2.4 0 0,1 13.6,-98 H-13.6 A2.4,2.4 0 0,1 -16,-100.4 V-102.4 A2.4,2.4 0 0,1 -13.6,-104.8 Z">
-                    <aapt:attr name="android:fillColor">
-                        <gradient
-                            android:type="linear"
-                            android:startX="-16"
-                            android:startY="-101.4"
-                            android:endX="16"
-                            android:endY="-101.4">
-                            <item android:offset="0" android:color="#FFF0B96A" />
-                            <item android:offset="0.5" android:color="#FFCE8337" />
-                            <item android:offset="1" android:color="#FF8F4E19" />
-                        </gradient>
-                    </aapt:attr>
-                </path>
-
-                <!-- Nib left & right brass halves -->
-                <path android:pathData="M0,0 C-12,-22 -24,-44 -26,-64 C-26,-78 -18,-90 -14,-98 H0 Z">
-                    <aapt:attr name="android:fillColor">
-                        <gradient
-                            android:type="linear"
-                            android:startX="-13"
-                            android:startY="-98"
-                            android:endX="-13"
-                            android:endY="0">
-                            <item android:offset="0" android:color="#FFDA8F3D" />
-                            <item android:offset="0.55" android:color="#FFF5C478" />
-                            <item android:offset="1" android:color="#FFE8A955" />
-                        </gradient>
-                    </aapt:attr>
-                </path>
-                <path android:pathData="M0,0 C12,-22 24,-44 26,-64 C26,-78 18,-90 14,-98 H0 Z">
-                    <aapt:attr name="android:fillColor">
-                        <gradient
-                            android:type="linear"
-                            android:startX="13"
-                            android:startY="-98"
-                            android:endX="13"
-                            android:endY="0">
-                            <item android:offset="0" android:color="#FF9A551B" />
-                            <item android:offset="0.6" android:color="#FFC97D33" />
-                            <item android:offset="1" android:color="#FFB06522" />
-                        </gradient>
-                    </aapt:attr>
-                </path>
-
-                <!-- Nib engravings, slit, and tip glint -->
-                <path
-                    android:pathData="M-5,-20 C-12,-37 -18,-51 -18,-63 C-18,-74 -13,-84 -10,-91"
-                    android:strokeColor="#8F6B3A12"
-                    android:strokeWidth="2"
-                    android:strokeLineCap="round" />
-                <path
-                    android:pathData="M5,-20 C12,-37 18,-51 18,-63 C18,-74 13,-84 10,-91"
-                    android:strokeColor="#85542B0B"
-                    android:strokeWidth="2"
-                    android:strokeLineCap="round" />
-                <path
-                    android:fillColor="#FF24160E"
-                    android:pathData="M0,-3.5 L1.8,-14 V-44 A6.5,6.5 0 1,0 -1.8,-44 V-14 Z" />
-                <path
-                    android:fillColor="#D6FFF7E6"
-                    android:pathData="M0,-5 A2,2.6 0 1,1 -0.01,-5 Z" />
-            </group>
+                android:pathData="M248.2,248.6 L185,325"
+                android:strokeColor="#FFE8BF90"
+                android:strokeWidth="2.0"
+                android:strokeLineCap="round" />
+            <!-- Sculpted cylindrical breather hole + golden lower-right crescent -->
+            <path
+                android:fillColor="#FF261208"
+                android:pathData="M255.5,219.1 A15.4,15.4 0 1,0 255.5,249.9 A15.4,15.4 0 1,0 255.5,219.1 Z" />
+            <path
+                android:pathData="M267.5,224.2 A15.8,15.8 0 0,1 246.0,246.8"
+                android:strokeColor="#FFE7BC8E"
+                android:strokeWidth="2.6"
+                android:strokeLineCap="round" />
         </group>
     </group>
 </vector>

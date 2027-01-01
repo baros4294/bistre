@@ -118,9 +118,13 @@ BistreThemeData resolveBistreThemeData({
   required BistreCustomThemeOverrides customTheme,
   required bool highContrast,
 }) {
+  final canonicalThemeId = BistreThemePreset.activePresetId(
+    themeId,
+    isDark: isDark,
+  );
   final cacheKey = (
     isDark,
-    themeId,
+    canonicalThemeId,
     accentPreset,
     customAccentHex,
     typography,
@@ -130,7 +134,7 @@ BistreThemeData resolveBistreThemeData({
     highContrast,
   );
   if (_resolvedThemeCache.get(cacheKey) case final cached?) return cached;
-  final base = BistreThemePreset.resolvePreset(themeId, isDark: isDark).theme;
+  final base = BistreThemePreset.tryById(canonicalThemeId)!.theme;
   final ct = customTheme;
   final customCanvas = _optHex(ct.bgCanvas);
   final bgCanvas = customCanvas ?? base.bgCanvas;

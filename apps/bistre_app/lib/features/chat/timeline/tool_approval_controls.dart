@@ -122,10 +122,10 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     bool? expanded,
     BistreUiIcon? icon,
   }) {
-    final (primary, destructive, borderless) = switch (tone) {
-      _ApprovalButtonTone.primary => (true, false, false),
-      _ApprovalButtonTone.destructive => (false, true, true),
-      _ApprovalButtonTone.secondary => (false, false, true),
+    final (primary, destructive) = switch (tone) {
+      _ApprovalButtonTone.primary => (true, false),
+      _ApprovalButtonTone.destructive => (false, true),
+      _ApprovalButtonTone.secondary => (false, false),
     };
     final btn = AdaptiveTapTarget(
       compact: true,
@@ -134,7 +134,6 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
         icon: icon,
         primary: primary,
         destructive: destructive,
-        borderless: borderless,
         compact: true,
         expanded: expanded,
         onPressed: _busy ? null : onTap,
@@ -161,7 +160,11 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     };
   }
 
-  Widget _buildActionBar(BistreLocalizationController l, bool hasNote) {
+  Widget _buildActionBar(
+    BistreThemeData t,
+    BistreLocalizationController l,
+    bool hasNote,
+  ) {
     final px = widget.entry.allowlistPrefix?.trim() ?? '';
     void go(String d, [bool save = false]) =>
         unawaited(_send(d, _fbCtrl.text, save));
@@ -200,6 +203,22 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
           onSelect: () => go('approve_once', true),
         ),
     ];
+    final secondaryActions = <Widget>[
+      _actionBtn(
+        l.t(L10nKey.toolComment),
+        _toggleComment,
+        expanded: _commentOpen,
+        icon: BistreUiIcon.edit,
+      ),
+      if (_can('deny')) decisionBtn('deny', denyKey, icon: BistreUiIcon.close),
+      if (_can('stop'))
+        decisionBtn(
+          'stop',
+          stopKey,
+          tone: _ApprovalButtonTone.destructive,
+          icon: BistreUiIcon.stop,
+        ),
+    ];
     return bistreWrap(
       [
         if (_can('approve_once'))
@@ -223,21 +242,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
             tone: _ApprovalButtonTone.primary,
             icon: BistreUiIcon.check,
           ),
-        _actionBtn(
-          l.t(L10nKey.toolComment),
-          _toggleComment,
-          expanded: _commentOpen,
-          icon: BistreUiIcon.edit,
-        ),
-        if (_can('deny'))
-          decisionBtn('deny', denyKey, icon: BistreUiIcon.close),
-        if (_can('stop'))
-          decisionBtn(
-            'stop',
-            stopKey,
-            tone: _ApprovalButtonTone.destructive,
-            icon: BistreUiIcon.stop,
-          ),
+        ...secondaryActions,
       ],
       spacing: 8,
       runSpacing: 8,
@@ -255,7 +260,8 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
         BistreSpacing.only(t: 8).pad(
           ValueListenableBuilder(
             valueListenable: _fbCtrl,
-            builder: (_, v, _) => _buildActionBar(l, v.text.trim().isNotEmpty),
+            builder: (_, v, _) =>
+                _buildActionBar(t, l, v.text.trim().isNotEmpty),
           ),
         ),
         DisclosureReveal(

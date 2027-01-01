@@ -133,7 +133,9 @@ Widget _wrapRowColumn(
   if (rowCtx.appendedRowKey != row.key) return wrapped;
   return FolioFadeSlide(
     key: ValueKey<String>('enter_${row.key}'),
-    beginOffset: const Offset(0, 0.025),
+    beginOffset: const Offset(0, 0.048),
+    beginScale: 0.972,
+    beginPerspectiveTilt: 0.042,
     fade: true,
     reduceMotionOverride: rowCtx.controller.reduceMotionOverride,
     child: wrapped,
@@ -311,7 +313,6 @@ Widget _buildPassageRow(
                 index: branchInfo.index,
                 itemCount: branchInfo.total,
                 keepAlive: false,
-                slidePixels: 8.0,
                 reduceMotionOverride: ctrl.reduceMotionOverride,
                 itemBuilder: (_, _) =>
                     _buildPassageItem(rowCtx, row, node, true, index),

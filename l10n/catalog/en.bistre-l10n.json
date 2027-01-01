@@ -7464,20 +7464,6 @@
         }
       }
     },
-    "settings.appearance.preset_pure_black": {
-      "message": "Pure Black",
-      "context": "Theme preset card label for true AMOLED black dark palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.appearance.preset_sepia": {
-      "message": "Sepia",
-      "context": "Theme preset card label for warm parchment sepia palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "settings.appearance.preview_body": {
       "message": "Clear type keeps long reading and coding sessions easy on the eyes.",
       "context": "Sample paragraph rendered inside live typography preview",
@@ -10955,15 +10941,15 @@
       "placeholders": {}
     },
     "shell.theme.day": {
-      "message": "Light Bistre",
-      "context": "Light Bistre theme option",
+      "message": "Light",
+      "context": "Light theme option",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "shell.theme.night": {
-      "message": "Dark Bistre",
-      "context": "Dark Bistre theme option",
+      "message": "Dark",
+      "context": "Dark theme option",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}

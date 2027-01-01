@@ -5,70 +5,8 @@ import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
-
-/// Vertical drill-down row inside a [BistreSettingsSection]: optional leading icon,
-/// label, optional muted description, and trailing `chevronEnd` (zero nested card borders).
-class SettingsDrilldownRow extends StatelessWidget {
-  const SettingsDrilldownRow({
-    super.key,
-    required this.label,
-    required this.onTap,
-    this.description,
-    this.icon,
-    this.anchorKey,
-  });
-
-  final String label;
-  final String? description, anchorKey;
-  final BistreUiIcon? icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final tile = buildSettingsHoverTile(
-      label: label,
-      borderRadius: BorderRadius.zero,
-      onTap: onTap,
-      builder: (_, hovered) => bistrePanel(
-        hovered ? theme.hoverTint : null,
-        padding: BistreSpacing.xy(
-          icon == null ? BistreSpacing.s4 : BistreSpacing.s16,
-          13,
-        ),
-        child: bistreRow(
-          [
-            if (icon case final lead?)
-              SizedBox.square(
-                dimension: 20,
-                child: lead.glyph(16, theme.inkSecondary).centered,
-              ),
-            bistreColumn(
-              [
-                InkText.compact(
-                  label,
-                  color: theme.inkPrimary,
-                  fontWeight: FontWeight.w500,
-                ),
-                if (description != null && description!.isNotEmpty)
-                  InkText.caption(description!, color: theme.inkMuted),
-              ],
-              spacing: 2,
-              start: true,
-            ).exp,
-            BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
-          ],
-          spacing: BistreSpacing.s12,
-          max: true,
-        ),
-      ).constrain(minHeight: minTapTargetFor(context)),
-    );
-    return anchorKey == null
-        ? tile
-        : BistreSettingAnchor(anchorKey: anchorKey!, child: tile);
-  }
-}
 
 /// Shared hover + press-feedback + keyboard-accessible row wrapper for Settings items.
 Widget buildSettingsHoverTile({
@@ -288,56 +226,67 @@ class SettingsExpandableSection extends StatelessWidget {
     final railColor = theme.reducedEffects
         ? theme.borderControl
         : theme.accentBrass;
+    final borderColor = theme.reducedEffects
+        ? theme.borderControl
+        : (expanded
+              ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.34 : 0.28)
+              : folioBorderColor(theme));
     final header = buildSettingsHoverTile(
       key: headerKey,
       label: label,
       selected: expanded,
       excludeSemantics: false,
+      borderRadius: BistreRadius.circular(BistreRadius.r12),
       onTap: onToggle,
-      builder: (_, hovered) => bistrePanel(
-        hovered
-            ? theme.hoverTint
-            : (expanded ? theme.activeSelectionFill(theme.bgCanvas) : null),
-        radius: BistreRadius.control,
-        border: expanded && theme.reducedEffects ? theme.borderControl : null,
-        padding: BistreSpacing.xy(
-          icon == null ? BistreSpacing.s4 : BistreSpacing.s12,
-          13,
-        ),
-        child: bistreRow(
-          [
-            if (icon case final lead?)
-              SizedBox.square(
-                dimension: 20,
-                child: lead
-                    .glyph(16, expanded ? railColor : theme.inkSecondary)
-                    .centered,
-              ),
-            bistreColumn(
+      builder: (_, hovered) {
+        final fill = hovered
+            ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
+            : theme.bgElevated;
+        return folioLiftedFrame(
+          theme,
+          radius: BistreRadius.r12,
+          fill: fill,
+          borderColor: borderColor,
+          child: BistreSpacing.xy(14, 13).pad(
+            bistreRow(
               [
-                InkText.compact(
-                  label,
-                  color: theme.inkPrimary,
-                  fontWeight: FontWeight.w600,
-                  isHeader: true,
+                if (icon case final lead?)
+                  folioIconPlaque(
+                    theme,
+                    size: 32,
+                    accented: expanded,
+                    child: lead.glyph(
+                      16,
+                      expanded ? railColor : theme.inkSecondary,
+                    ),
+                  ),
+                bistreColumn(
+                  [
+                    InkText.compact(
+                      label,
+                      color: theme.inkPrimary,
+                      fontWeight: FontWeight.w600,
+                      isHeader: true,
+                    ),
+                    if (description != null && description!.isNotEmpty)
+                      InkText.caption(description!, color: theme.inkMuted),
+                  ],
+                  spacing: 2,
+                  start: true,
+                ).exp,
+                VSyncDisclosureChevron(
+                  open: expanded,
+                  vertical: true,
+                  color: expanded ? railColor : theme.inkMuted,
+                  reduceMotionOverride: reduceMotionOverride,
                 ),
-                if (description != null && description!.isNotEmpty)
-                  InkText.caption(description!, color: theme.inkMuted),
               ],
-              spacing: 2,
-              start: true,
-            ).exp,
-            VSyncDisclosureChevron(
-              open: expanded,
-              vertical: true,
-              color: expanded ? railColor : theme.inkMuted,
-              reduceMotionOverride: reduceMotionOverride,
+              spacing: BistreSpacing.s12,
+              max: true,
             ),
-          ],
-          spacing: BistreSpacing.s12,
-          max: true,
-        ),
-      ).constrain(minHeight: minTapTargetFor(context)),
+          ),
+        ).constrain(minHeight: minTapTargetFor(context));
+      },
     );
     final section = bistreColumn([
       header,

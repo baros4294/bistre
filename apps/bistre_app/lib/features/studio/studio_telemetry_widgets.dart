@@ -92,10 +92,6 @@ int studioRunDurationMs(EngineAgentRun run) =>
     ? run.updatedAtMs - run.createdAtMs
     : 0;
 
-/// Tonal selection fill shared by Studio run rows and the sliding rubric rail.
-Color studioActiveSelectionFill(BistreThemeData theme) =>
-    theme.activeSelectionFill(theme.bgSurface);
-
 /// Formats a non-negative duration in milliseconds into localized compact telemetry.
 String formatStudioDurationMs(BistreLocalizationController l10n, int ms) =>
     ms <= 0 ? '' : l10n.formatDuration(ms, showMilliseconds: true);

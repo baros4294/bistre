@@ -8,6 +8,7 @@ import '../../../design/motion/bistre_motion_widgets.dart'
     show CriticallyDampedMotionDriver;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import 'folio_message_cards.dart' show middleEllipsis;
 
@@ -199,12 +200,14 @@ class _SentPictureThumbState extends State<SentPictureThumb>
           child: Stack(fit: StackFit.expand, children: [scaledBody, ?overlay]),
         );
         return bistrePanel(
-          plateFill,
+          theme.bgElevated,
           radius: BistreRadius.card,
           border: border,
+          padding: const EdgeInsets.all(3),
+          boxShadow: folioCardShadows(theme),
           child: ClipRRect(
             borderRadius: const BorderRadius.all(
-              Radius.circular(BistreRadius.r10 - 1),
+              Radius.circular(BistreRadius.r10 - 3),
             ),
             child: widget.expand
                 ? content

@@ -1,27 +1,38 @@
 part of 'bistre_motion_widgets.dart';
 
-/// GPU-composited scale + fractional-slide layer driven by a unit `0..1` [progress].
+/// GPU-composited scale, fractional-slide, and optional subtle 3D perspective
+/// folio settle driven by a unit `0..1` [progress].
 Widget bistreScaleSlideTransition({
   required Animation<double> progress,
   required Widget child,
   required Alignment scaleAlignment,
   required double beginScale,
   required double dyBegin,
+  double perspectiveTilt = 0.0,
 }) => AnimatedBuilder(
   animation: progress,
   child: child,
   builder: (_, c) {
-    final t = progress.value;
+    final t = progress.value.clamp(0.0, 1.0);
     final s = beginScale + (1.0 - beginScale) * t;
+    final tilt = perspectiveTilt * (1.0 - t);
+    final Matrix4 m;
+    if ((s - 1.0).abs() < 1e-4 && tilt.abs() < 1e-4) {
+      m = Matrix4.identity();
+    } else {
+      m = Matrix4.identity();
+      if (tilt.abs() >= 1e-4) {
+        m
+          ..setEntry(3, 2, 0.0012)
+          ..rotateX(tilt);
+      }
+      if ((s - 1.0).abs() >= 1e-4) {
+        m.scaleByDouble(s, s, 1, 1);
+      }
+    }
     return FractionalTranslation(
       translation: Offset(0, dyBegin * (1.0 - t)),
-      child: Transform(
-        alignment: scaleAlignment,
-        transform: s == 1.0
-            ? Matrix4.identity()
-            : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
-        child: c,
-      ),
+      child: Transform(alignment: scaleAlignment, transform: m, child: c),
     );
   },
 );
@@ -187,8 +198,9 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
               progress: progress,
               child: widget.child,
               scaleAlignment: scaleAlign,
-              beginScale: 0.96,
-              dyBegin: scaleAlign.y < 0 ? -0.018 : 0.018,
+              beginScale: 0.935,
+              dyBegin: scaleAlign.y < 0 ? -0.028 : 0.030,
+              perspectiveTilt: scaleAlign.y < 0 ? -0.050 : 0.052,
             ),
     );
   }

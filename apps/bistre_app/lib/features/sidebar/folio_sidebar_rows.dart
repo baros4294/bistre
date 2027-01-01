@@ -10,6 +10,7 @@ import '../../design/controls/press_feedback.dart';
 import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -124,38 +125,40 @@ Widget _sidebarRowFrame(
             forceShowActions ||
             (isTouchPlatform && isSelected));
     final showSelectedChrome = isSelected && !suppressActiveChrome;
-    final selectedFill = theme.activeSelectionFill(theme.bgSurface);
+    final decoration = showSelectedChrome
+        ? folioActiveCardDecoration(theme)
+        : bistreBox(
+            color: !isSelected && hovered ? theme.hoverTint : null,
+            radius: BistreRadius.card,
+          );
     return BistreFocusWithinRing(
       hasFocusWithin: hasFocusWithin,
-      borderRadius: BistreRadius.control,
+      borderRadius: BistreRadius.card,
       child: EaseDecoration(
-        decoration: bistreBox(
-          color: showSelectedChrome
-              ? selectedFill
-              : (!isSelected && hovered ? theme.hoverTint : null),
-          radius: BistreRadius.control,
-          borderColor: showSelectedChrome && theme.reducedEffects
-              ? theme.borderControl
-              : null,
-        ),
-        child: padding.pad(
-          ConstrainedBox(
-            constraints: BoxConstraints(minHeight: minContentHeight),
-            child: bistreRow([
-              BistreInteractive(
-                selected: isSelected,
-                showDefaultFocusRing: false,
-                semanticsLabel: semanticsLabel,
-                shortcuts: _kEnterOnlyShortcut,
-                onTap: onTap,
-                builder: (_, _, _) => leading,
-              ).exp,
-              if (!hideActions)
-                RestAccessibleActions(
-                  visible: showActions,
-                  child: bistreRow(actions),
-                ),
-            ], max: true),
+        decoration: decoration,
+        child: folioBookmarkedChild(
+          theme,
+          active: showSelectedChrome,
+          vInset: 8,
+          child: padding.pad(
+            ConstrainedBox(
+              constraints: BoxConstraints(minHeight: minContentHeight),
+              child: bistreRow([
+                BistreInteractive(
+                  selected: isSelected,
+                  showDefaultFocusRing: false,
+                  semanticsLabel: semanticsLabel,
+                  shortcuts: _kEnterOnlyShortcut,
+                  onTap: onTap,
+                  builder: (_, _, _) => leading,
+                ).exp,
+                if (!hideActions)
+                  RestAccessibleActions(
+                    visible: showActions,
+                    child: bistreRow(actions),
+                  ),
+              ], max: true),
+            ),
           ),
         ),
       ),
@@ -199,11 +202,17 @@ class _AssistantListTileState extends State<AssistantListTile> {
     super.dispose();
   }
 
-  Widget _buildGlyph(BistreThemeData theme) => buildAssistantIconGlyph(
-    context,
-    widget.assistant.iconSlug,
-    size: 15,
-    color: widget.isSelected ? theme.accentBrass : theme.inkSecondary,
+  Widget _buildGlyph(BistreThemeData theme) => folioIconPlaque(
+    theme,
+    size: 28,
+    accented: widget.isSelected,
+    host: widget.isSelected ? theme.bgElevated : theme.bgSurface,
+    child: buildAssistantIconGlyph(
+      context,
+      widget.assistant.iconSlug,
+      size: 15,
+      color: widget.isSelected ? theme.accentBrass : theme.inkSecondary,
+    ),
   );
 
   Widget _buildLeading(BistreThemeData theme, String displayName) {
@@ -287,7 +296,7 @@ class _AssistantListTileState extends State<AssistantListTile> {
               suppressActiveChrome: widget.suppressActiveChrome,
               forceShowActions: (isTouchPlatform && hasActions) || menuOpen,
               hideActions: !hasActions,
-              padding: BistreSpacing.steb(10, 7, 6, 7),
+              padding: BistreSpacing.steb(13, 8, 6, 8),
               minContentHeight: touch ? 30.0 : 18.0,
               semanticsLabel: displayName,
               onTap: widget.onTap,

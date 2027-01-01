@@ -7,7 +7,8 @@ import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/layout/content_direction.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart' show iconScaleOf;
+import '../../../design/theme/bistre_decorations.dart'
+    show folioBorderColor, iconScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -42,22 +43,63 @@ class BranchDiffHighlightView extends StatelessWidget {
       );
     }
     final children = <Widget>[];
-    var inFence = false;
-    for (var i = 0; i < rows.length; i++) {
+    var i = 0;
+    while (i < rows.length) {
       final row = rows[i];
-      final isFence = row.text.trimLeft().startsWith('```');
-      final isCode = inFence || isFence;
-      if (isFence) inFence = !inFence;
+      if (row.text.trimLeft().startsWith('```')) {
+        // Group fenced code block lines into a clean framed ivory/espresso code plate.
+        final codeLines = <Widget>[];
+        final openIdx = i;
+        i++;
+        while (i < rows.length && !rows[i].text.trimLeft().startsWith('```')) {
+          codeLines.add(
+            _buildDiffLineRow(
+              context,
+              theme,
+              i,
+              rows[i],
+              isCode: true,
+              isFence: false,
+            ),
+          );
+          i++;
+        }
+        if (i < rows.length && rows[i].text.trimLeft().startsWith('```')) {
+          i++;
+        }
+        if (codeLines.isNotEmpty) {
+          children.add(
+            Padding(
+              key: ValueKey<String>('branch_diff_row_$openIdx'),
+              padding: BistreSpacing.xy(10, 6),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: theme.codeCardSurface,
+                  borderRadius: BistreRadius.control,
+                  border: Border.all(color: folioBorderColor(theme)),
+                ),
+                child: ClipRRect(
+                  borderRadius: BistreRadius.control,
+                  child: BistreSpacing.symV(6)
+                      .pad(bistreColumn(codeLines, start: true)),
+                ),
+              ),
+            ),
+          );
+        }
+        continue;
+      }
       children.add(
         _buildDiffLineRow(
           context,
           theme,
           i,
           row,
-          isCode: isCode,
-          isFence: isFence,
+          isCode: false,
+          isFence: false,
         ),
       );
+      i++;
     }
     return bistreColumn(children, start: true);
   }
@@ -182,7 +224,7 @@ Widget _buildDiffLineRow(
         isRtl: isRtl,
       );
       final bullet = _kDiffBulletRe.firstMatch(trimmedLeft);
-      displayText = bullet != null ? '\u25C6 ${bullet.group(1)!}' : row.text;
+      displayText = bullet != null ? '\u2022 ${bullet.group(1)!}' : row.text;
     }
     lineContent = Text.rich(
       TextSpan(

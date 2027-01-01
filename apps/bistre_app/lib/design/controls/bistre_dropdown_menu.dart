@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 
 import '../layout/bistre_searchable_ledger.dart';
-import '../layout/fuzzy_search.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
@@ -35,18 +34,6 @@ List<String> dropdownOptionSearchFields<T>(BistreDropdownOption<T> option) =>
       ...option.searchTerms,
       option.value.toString(),
     ];
-
-/// Filters [options] by [query] using diacritic-tolerant fuzzy subsequence matching.
-List<BistreDropdownOption<T>> filterDropdownOptions<T>(
-  List<BistreDropdownOption<T>> options,
-  String query,
-) {
-  if (query.trim().isEmpty) return options;
-  return FuzzySearchIndex<BistreDropdownOption<T>>(
-    options,
-    fieldsOf: dropdownOptionSearchFields,
-  ).search(query);
-}
 
 /// Shared vertical option list switching lazily to `ListView.builder` for large lists.
 class BistreDropdownOptionList extends StatelessWidget {

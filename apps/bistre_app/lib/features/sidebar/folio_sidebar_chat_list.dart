@@ -6,7 +6,6 @@ Widget buildSidebarTabSwitch(
   BistreLocalizationController l10n,
 ) => BistreSegmentedControl<SidebarTab>(
   expand: true,
-  ruled: true,
   reduceMotionOverride: ctrl.reduceMotionOverride,
   semanticsLabel: l10n.t(L10nKey.sidebarTabsLabel),
   selected: ctrl.sidebarTab,

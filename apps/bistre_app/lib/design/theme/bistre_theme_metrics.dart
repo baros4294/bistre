@@ -340,11 +340,12 @@ class BistreMotion {
       (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
       (MediaQuery.maybeAccessibleNavigationOf(context) ?? false);
 
-  static const Duration hover = Duration(milliseconds: 80),
-      open = Duration(milliseconds: 140),
-      close = Duration(milliseconds: 100),
-      accordion = Duration(milliseconds: 160),
-      sidebar = Duration(milliseconds: 200),
+  static const Duration hover = Duration(milliseconds: 90),
+      open = Duration(milliseconds: 180),
+      close = Duration(milliseconds: 130),
+      accordion = Duration(milliseconds: 210),
+      sidebar = Duration(milliseconds: 230),
+      themeCrossfade = Duration(milliseconds: 260),
       loadingRevealDelay = Duration(milliseconds: 1000),
       micro = hover,
       arriving = open,
@@ -353,7 +354,7 @@ class BistreMotion {
       pulsePeriod = Duration(milliseconds: 750),
       cursorPeriod = Duration(milliseconds: 700),
       progressIndeterminate = Duration(milliseconds: 1200),
-      progressStep = Duration(milliseconds: 140),
+      progressStep = Duration(milliseconds: 160),
       copiedFeedback = Duration(milliseconds: 1400);
   static const Curve panelSlideCurve = Cubic(0.22, 0.61, 0.36, 1.0);
   static const Curve linear = Curves.linear;
@@ -363,16 +364,16 @@ class BistreMotion {
   static SpringDescription _spring(double s, [double r = 1]) =>
       SpringDescription.withDampingRatio(mass: 1, stiffness: s, ratio: r);
 
-  static final SpringDescription pressScaleSpring = _spring(680),
+  static final SpringDescription pressScaleSpring = _spring(720),
       hoverLiftSpring = _spring(560),
-      sliderThumbSpring = _spring(520),
-      segmentedPillSpring = _spring(520),
-      disclosureSpring = _spring(420),
-      toastPopSpring = _spring(580);
+      sliderThumbSpring = _spring(480),
+      segmentedPillSpring = _spring(420),
+      disclosureSpring = _spring(340),
+      toastPopSpring = _spring(500);
   static const SpringDescription drawerSettleSpring = SpringDescription(
     mass: 1.0,
-    stiffness: 380.0,
-    damping: 39.0,
+    stiffness: 320.0,
+    damping: 36.0,
   );
   static const Tolerance springTolerance = Tolerance(
     distance: 0.002,

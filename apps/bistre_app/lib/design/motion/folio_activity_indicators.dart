@@ -108,18 +108,28 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
             final center = size.center(Offset.zero);
             final maxR = size.shortestSide * 0.5;
             if (!reduced) {
+              // Dual staggered concentric wax-seal ripples around the bronze core.
+              final t2 = (t + 0.45) % 1.0;
               _pulseStrokePaint.color = c.withValues(
-                alpha: c.a * (0.34 * (1.0 - t)),
+                alpha: c.a * (0.38 * (1.0 - t)),
               );
               canvas.drawCircle(
                 center,
-                maxR * (0.92 + 0.34 * t),
+                maxR * (0.94 + 0.52 * t),
+                _pulseStrokePaint,
+              );
+              _pulseStrokePaint.color = c.withValues(
+                alpha: c.a * (0.24 * (1.0 - t2)),
+              );
+              canvas.drawCircle(
+                center,
+                maxR * (0.94 + 0.52 * t2),
                 _pulseStrokePaint,
               );
             }
-            final radius = maxR * (reduced ? 0.92 : 0.80 + 0.20 * t);
+            final radius = maxR * (reduced ? 0.92 : 0.78 + 0.22 * t);
             _pulseFillPaint.color = c.withValues(
-              alpha: c.a * (reduced ? 1.0 : 0.48 + 0.52 * t),
+              alpha: c.a * (reduced ? 1.0 : 0.56 + 0.44 * t),
             );
             canvas.drawCircle(center, radius, _pulseFillPaint);
           },
@@ -194,23 +204,37 @@ class _FolioStreamingCursorState extends State<FolioStreamingCursor>
     );
     return RepaintBoundary(
       child: CustomPaint(
-        size: const Size(2.0, 14),
+        size: const Size(3.0, 15),
         painter: _AnimatedColorPainter(
           animation: _curved,
           color: theme.accentWax,
           repaintKey: reduced,
           paintFrame: (canvas, size, t, c) {
             final breath = reduced ? 1.0 : t.clamp(0.0, 1.0);
-            final h = size.height * (reduced ? 1.0 : 0.90 + 0.10 * breath);
+            final h = size.height * (reduced ? 1.0 : 0.88 + 0.12 * breath);
             final top = (size.height - h) * 0.5;
-            final nibRect = Rect.fromLTWH(0, top, size.width, h);
+            final cx = size.width * 0.5;
+            // Sculpted tapered calligraphy ink-nib with warm breathing aura.
+            final nibPath = Path()
+              ..moveTo(cx, top)
+              ..lineTo(size.width * 0.92, top + h * 0.28)
+              ..lineTo(size.width * 0.84, top + h * 0.86)
+              ..lineTo(cx, top + h)
+              ..lineTo(size.width * 0.16, top + h * 0.86)
+              ..lineTo(size.width * 0.08, top + h * 0.28)
+              ..close();
+            if (!reduced) {
+              canvas.drawPath(
+                nibPath,
+                Paint()
+                  ..color = c.withValues(alpha: c.a * (0.28 * breath))
+                  ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
+              );
+            }
             _cursorPaint.color = c.withValues(
-              alpha: c.a * (reduced ? 1.0 : 0.38 + 0.62 * breath),
+              alpha: c.a * (reduced ? 1.0 : 0.44 + 0.56 * breath),
             );
-            canvas.drawRRect(
-              RRect.fromRectAndRadius(nibRect, const Radius.circular(1.0)),
-              _cursorPaint,
-            );
+            canvas.drawPath(nibPath, _cursorPaint);
           },
         ),
       ),

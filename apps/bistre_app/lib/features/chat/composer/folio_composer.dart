@@ -254,12 +254,23 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
       if (ctrl.attachments.isNotEmpty)
         _bannerSlide(ComposerAttachmentsTray(controller: ctrl)),
-      BistreSpacing.steb(
-        hPad,
-        shortCompact ? 6 : (compact ? 12 : 14),
-        hPad,
-        shortCompact ? 2 : (compact ? 6 : 8),
-      ).pad(composerField),
+      if (compact && !shortCompact && scale < 1.5 && !theme.reducedEffects)
+        BistreSpacing.steb(10, 10, 10, 4).pad(
+          FolioCarvedWell(
+            radius: BistreRadius.control,
+            fill: folioRecessedFill(theme, host: theme.bgElevated),
+            borderColor: folioBorderColor(theme),
+            depth: 0.9,
+            child: BistreSpacing.xy(12, 8).pad(composerField),
+          ),
+        )
+      else
+        BistreSpacing.steb(
+          hPad,
+          shortCompact ? 6 : (compact ? 12 : 14),
+          hPad,
+          shortCompact ? 2 : (compact ? 6 : 8),
+        ).pad(composerField),
       _buildActionBar(
         l10n,
         info,

@@ -9,6 +9,7 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/overlays/popover_placement.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -328,24 +329,21 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             ),
           ),
         ),
-        SettingsExpandableSection(
-          headerKey: const ValueKey<String>(
-            'appearance_customize_surfaces_toggle',
-          ),
-          anchorKey: 'appearance.custom_surfaces',
-          label: tr(L10nKey.settingsAppearanceCustomizeSurfaces),
-          expanded: activeSubpage == true,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onToggle: () =>
-              activeSubpage == true ? closeSubpage() : openSubpage(true),
-          childBuilder: (_) => bistreColumn([
-            AppearanceThemeCustomizer(controller: ctrl),
-            BistreSettingsSection(
-              children: [buildSyntaxThemeRow(context, ctrl)],
-            ),
-          ], spacing: 14),
-        ),
       ],
+    );
+    final customSurfacesSection = SettingsExpandableSection(
+      headerKey: const ValueKey<String>('appearance_customize_surfaces_toggle'),
+      anchorKey: 'appearance.custom_surfaces',
+      icon: BistreUiIcon.palette,
+      label: tr(L10nKey.settingsAppearanceCustomizeSurfaces),
+      expanded: activeSubpage == true,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      onToggle: () =>
+          activeSubpage == true ? closeSubpage() : openSubpage(true),
+      childBuilder: (_) => bistreColumn([
+        AppearanceThemeCustomizer(controller: ctrl),
+        BistreSettingsSection(children: [buildSyntaxThemeRow(context, ctrl)]),
+      ], spacing: 14),
     );
     final typographySection = BistreSettingsSection(
       title: tr(L10nKey.settingsAppearanceTypographySection),
@@ -370,6 +368,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
         reduceMotionOverride: ctrl.reduceMotionOverride,
       ),
       themeSection,
+      customSurfacesSection,
       layoutSection,
       typographySection,
     ];

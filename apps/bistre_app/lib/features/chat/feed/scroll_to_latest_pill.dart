@@ -90,57 +90,73 @@ class ScrollToLatestPill extends StatelessWidget {
                       ? theme.accentBrass
                       : theme.borderControl)
                 : restingBorder;
+            final isSculpted = !theme.reducedEffects;
+            final inner = ConstrainedBox(
+              constraints: BoxConstraints(minWidth: height, minHeight: height),
+              child: Padding(
+                padding: isStreaming
+                    ? EdgeInsetsDirectional.fromSTEB(
+                        10 * scale,
+                        0,
+                        9 * scale,
+                        0,
+                      )
+                    : EdgeInsetsDirectional.zero,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  spacing: 7,
+                  children: [
+                    if (isStreaming) ...[
+                      StreamingPulseDot(
+                        key: const Key('scroll_to_latest_streaming_dot'),
+                        color: theme.accentWax,
+                        size: (6.5 * scale).clamp(6.5, 9.0),
+                        reduceMotionOverride: reduceMotionOverride,
+                      ),
+                      SizedBox(
+                        width: 1,
+                        height: (14 * scale).clamp(14.0, 18.0),
+                        child: ColoredBox(color: restingBorder),
+                      ),
+                    ],
+                    BistreIcon(
+                      BistreUiIcon.chevronDown,
+                      size: 16,
+                      color: hovered || focused
+                          ? theme.inkPrimary
+                          : theme.inkSecondary,
+                    ),
+                  ],
+                ),
+              ),
+            );
             return EaseDecoration(
               snap: pressed,
               decoration: BoxDecoration(
-                color: bg,
+                color: isSculpted ? null : bg,
+                gradient: isSculpted
+                    ? folioCardSurfaceGradient(theme, base: bg)
+                    : null,
                 borderRadius: BistreRadius.chip,
                 border: Border.all(color: borderColor),
-                boxShadow: focused ? calibratedFocusRingShadows(theme) : null,
+                boxShadow: focused
+                    ? calibratedFocusRingShadows(theme)
+                    : isSculpted
+                    ? (pressed
+                          ? folioCardPressedShadows(theme)
+                          : folioKeycapShadows(theme))
+                    : null,
               ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minWidth: height,
-                  minHeight: height,
-                ),
-                child: Padding(
-                  padding: isStreaming
-                      ? EdgeInsetsDirectional.fromSTEB(
-                          10 * scale,
-                          0,
-                          9 * scale,
-                          0,
-                        )
-                      : EdgeInsetsDirectional.zero,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    spacing: 7,
-                    children: [
-                      if (isStreaming) ...[
-                        StreamingPulseDot(
-                          key: const Key('scroll_to_latest_streaming_dot'),
-                          color: theme.accentWax,
-                          size: (6.5 * scale).clamp(6.5, 9.0),
-                          reduceMotionOverride: reduceMotionOverride,
-                        ),
-                        SizedBox(
-                          width: 1,
-                          height: (14 * scale).clamp(14.0, 18.0),
-                          child: ColoredBox(color: restingBorder),
-                        ),
-                      ],
-                      BistreIcon(
-                        BistreUiIcon.chevronDown,
-                        size: 16,
-                        color: hovered || focused
-                            ? theme.inkPrimary
-                            : theme.inkSecondary,
+              child: isSculpted
+                  ? ClipRRect(
+                      borderRadius: BistreRadius.chip,
+                      child: Folio3DBevelOverlay(
+                        radius: BistreRadius.chip,
+                        child: inner,
                       ),
-                    ],
-                  ),
-                ),
-              ),
+                    )
+                  : inner,
             );
           },
         ),

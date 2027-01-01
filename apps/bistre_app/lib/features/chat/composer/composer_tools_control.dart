@@ -15,6 +15,7 @@ import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -50,34 +51,56 @@ class ComposerToolsPanel extends StatelessWidget {
 
   static final _div = BistreSpacing.symV(6).pad(const FolioDivider());
 
-  Widget _buildHeader(BistreLocalizationController l10n) => bistreRow(
-    [
-      if (onBack != null)
-        BistreIconButton(
-          key: const Key('composer_tools_back'),
-          icon: BistreUiIcon.arrowBack,
-          size: 13,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.chatContextBack),
-          onPressed: onBack,
-        ),
-      BistrePanelHeader(
-        title: l10n.t(L10nKey.chatToolsTitle),
-        trailing: BistreIconButton(
-          key: const Key('composer_tools_settings'),
-          icon: BistreUiIcon.settings,
-          size: 13,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.settingsTitle),
-          onPressed: () {
-            onDismiss();
-            controller.settingsController.openSettings(SettingsTab.agent);
-          },
-        ),
-      ).exp,
-    ],
-    spacing: 4,
-    max: true,
+  Widget _buildHeader(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) => DecoratedBox(
+    decoration: folioRecessedWellDecoration(
+      theme,
+      radius: BistreRadius.card,
+      fill: folioRecessedFill(theme, host: theme.bgElevated),
+      borderColor: folioBorderColor(theme),
+    ),
+    child: BistreSpacing.xy(10, 6).pad(
+      bistreRow(
+        [
+          if (onBack != null)
+            BistreIconButton(
+              key: const Key('composer_tools_back'),
+              icon: BistreUiIcon.arrowBack,
+              size: 13,
+              dimension: 28,
+              semanticsLabel: l10n.t(L10nKey.chatContextBack),
+              onPressed: onBack,
+            ),
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.chatToolsTitle),
+            trailing: folioBrassMedallion(
+              theme,
+              size: 30,
+              child: BistreIconButton(
+                key: const Key('composer_tools_settings'),
+                icon: BistreUiIcon.settings,
+                size: 13,
+                dimension: 26,
+                color: theme.reducedEffects
+                    ? theme.inkPrimary
+                    : (theme.isDark
+                          ? const Color(0xFFFFF5E2)
+                          : const Color(0xFF3A1E0A)),
+                semanticsLabel: l10n.t(L10nKey.settingsTitle),
+                onPressed: () {
+                  onDismiss();
+                  controller.settingsController.openSettings(SettingsTab.agent);
+                },
+              ),
+            ),
+          ).exp,
+        ],
+        spacing: 4,
+        max: true,
+      ),
+    ),
   );
 
   Widget _buildWebSearchRow(
@@ -155,7 +178,7 @@ class ComposerToolsPanel extends StatelessWidget {
         InkText.caption(tr(k), color: theme.inkSecondary, isHeader: true);
 
     return bistreColumn([
-      _buildHeader(l10n),
+      _buildHeader(theme, l10n),
       _div,
       if (ctrl.activeThread != null) ...[
         cap(L10nKey.chatModeHeading),
@@ -163,6 +186,7 @@ class ComposerToolsPanel extends StatelessWidget {
         BistreSegmentedControl<String>(
           key: const ValueKey('composer_mode_segmented'),
           expand: true,
+          walnutTrack: true,
           semanticsLabel: tr(L10nKey.chatModeHeading),
           selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
           onSelected: (m) =>
@@ -181,6 +205,7 @@ class ComposerToolsPanel extends StatelessWidget {
         control: BistreDropdown(
           key: const ValueKey('composer_tool_access_dropdown'),
           semanticsLabel: tr(L10nKey.settingsTrustPresetHeading),
+          pill: true,
           selected: normalizeTrustPreset(effectivePreset),
           onSelected: (v) => unawaited(asstCtrl.setEffectiveTrustPreset(v)),
           options: trustPresetOptions(l10n),

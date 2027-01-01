@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart'
+    show folioFiligreeFrame, folioFloatingShadows;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -418,13 +420,13 @@ Widget frameDrawerSurface(
       ),
       ToolApprovalRiskLevel.standard => theme.bgElevated,
     };
-    final stroke = theme.reducedEffects
-        ? accent
-        : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.44 : 0.34),
-            theme.borderHairline,
-          );
-    return card(fill, stroke, BistreSpacing.xy(14, 12).pad(bodyCol));
+    return folioFiligreeFrame(
+      theme,
+      radius: BistreRadius.r12,
+      fill: fill,
+      shadows: folioFloatingShadows(theme),
+      child: BistreSpacing.xy(16, 14).pad(bodyCol),
+    );
   }
   if (isLiveToolCard) {
     return card(

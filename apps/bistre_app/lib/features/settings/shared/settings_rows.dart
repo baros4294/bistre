@@ -13,8 +13,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import 'settings_helpers.dart' show SettingsDraftLifecycleMixin;
 
 export 'settings_layout_surface.dart' show SettingsNoticeBox;
-export 'settings_master_detail.dart'
-    show SettingsDrilldownRow, buildSettingsOptionTile;
+export 'settings_master_detail.dart' show buildSettingsOptionTile;
 
 /// Back button + title header shared by Settings sub-pages.
 class SettingsSubpageHeader extends StatelessWidget {

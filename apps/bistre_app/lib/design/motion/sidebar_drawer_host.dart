@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../overlays/popover_placement.dart';
+import '../theme/bistre_decorations.dart' show folioSheetShadows;
 import '../theme/bistre_theme.dart';
 import 'drawer_motion_core.dart';
 
@@ -20,17 +21,21 @@ class SidebarDock extends StatefulWidget {
   const SidebarDock({
     super.key,
     required this.open,
-    required this.child,
+    this.child,
+    this.childBuilder,
     this.sidebar,
     this.sidebarBuilder,
     this.trailing = false,
     this.minDockedContentWidth = 420.0,
     this.onDismissOverlay,
     this.reduceMotionOverride = false,
-  }) : assert(sidebar != null || sidebarBuilder != null);
+  }) : assert(sidebar != null || sidebarBuilder != null),
+       assert(child != null || childBuilder != null);
 
   final bool open, trailing, reduceMotionOverride;
-  final Widget child;
+  final Widget? child;
+  final Widget Function(BuildContext context, Animation<double> progress)?
+  childBuilder;
   final Widget? sidebar;
   final WidgetBuilder? sidebarBuilder;
   final double minDockedContentWidth;
@@ -195,7 +200,17 @@ class _SidebarDockState extends State<SidebarDock>
       final slidePos = panelOnRight ? _slideRight : _slideLeft;
       final animated = _reduce
           ? framed
-          : SlideTransition(position: slidePos, child: framed);
+          : AnimatedBuilder(
+              animation: _spring.unit,
+              child: SlideTransition(position: slidePos, child: framed),
+              builder: (_, child) {
+                final t = _spring.unit.value.clamp(0.0, 1.0);
+                return Transform.scale(
+                  scale: t >= 0.999 ? 1.0 : 0.986 + 0.014 * t,
+                  child: child,
+                );
+              },
+            );
       panelSlot = SidebarDockSlotWidget(
         key: const ValueKey<SidebarDockSlot>(SidebarDockSlot.panel),
         slot: SidebarDockSlot.panel,
@@ -223,7 +238,12 @@ class _SidebarDockState extends State<SidebarDock>
       child: FocusTraversalGroup(
         child: excludeInertSubtree(
           excluding: overlayInteractive,
-          child: RepaintBoundary(key: _childKey, child: widget.child),
+          child: RepaintBoundary(
+            key: _childKey,
+            child:
+                widget.childBuilder?.call(context, _spring.unit) ??
+                widget.child!,
+          ),
         ),
       ),
     );

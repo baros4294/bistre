@@ -262,7 +262,7 @@ class ChatHeaderActions extends StatelessWidget {
           if (ledger) const FolioDivider(),
           _menuRow(
             ctx,
-            BistreUiIcon.server,
+            BistreUiIcon.studio,
             L10nKey.studioTitle,
             sc.toggleWorkbench,
             active: sc.workbenchOpen,
@@ -434,7 +434,7 @@ class ChatHeaderActions extends StatelessWidget {
     final sc = controller.settingsController;
     return BistreIconButton(
       key: const ValueKey('chat_header_studio_btn'),
-      icon: BistreUiIcon.server,
+      icon: BistreUiIcon.studio,
       dimension: 34,
       active: sc.workbenchOpen,
       toggled: sc.workbenchOpen,

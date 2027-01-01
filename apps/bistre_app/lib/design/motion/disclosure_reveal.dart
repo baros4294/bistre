@@ -223,7 +223,7 @@ mixin _DisclosureSpringStateMixin<T extends _DisclosureWidget>
 
 class _DisclosureRevealState extends State<DisclosureReveal>
     with SingleTickerProviderStateMixin, _DisclosureSpringStateMixin {
-  static const double _glideOffsetPx = 8.0;
+  static const double _glideOffsetPx = 14.0;
   final GlobalKey _childKey = GlobalKey(debugLabel: 'disclosure_reveal_child');
   Widget? _lazyChild;
 
@@ -249,13 +249,19 @@ class _DisclosureRevealState extends State<DisclosureReveal>
         );
         if (t >= 1.0) return keyedChild;
         final dy = reduced ? 0.0 : -_glideOffsetPx * (1.0 - t);
+        final sx = reduced ? 1.0 : 0.986 + 0.014 * t;
+        final sy = reduced ? 1.0 : 0.96 + 0.04 * t;
+        final m = Matrix4.identity()
+          ..translateByDouble(0.0, dy, 0.0, 1.0)
+          ..scaleByDouble(sx, sy, 1.0, 1.0);
         return ClipRect(
           child: _PixelSnappedDisclosureBox(
             factor: t,
             dpr: dpr,
             child: RepaintBoundary(
-              child: Transform.translate(
-                offset: Offset(0, dy),
+              child: Transform(
+                alignment: Alignment.topCenter,
+                transform: m,
                 child: keyedChild,
               ),
             ),

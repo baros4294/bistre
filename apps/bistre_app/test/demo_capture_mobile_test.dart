@@ -1,14 +1,17 @@
-/// Deterministic 60 fps end-to-end Mobile showcase capture (`1080x2340`, `3.0` DPR).
+/// Deterministic 60 fps flagship Mobile showcase capture (`1080x2340`, `3.0` DPR).
 ///
-/// Regenerate cleanly from the repository root with `just demo-mp4`, or run:
-///   cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none test/demo_capture_mobile_test.dart
-///   python3 tools/assemble_demo_mp4.py --mobile --audit-only
+/// Opens directly on the rich active Bistre mobile conversation (never a blank
+/// screen), showcases the sculpted Mobile Tools bottom sheet (walnut `Act | Plan`
+/// track + circular brass gear medallion + antique-brass mechanical switch),
+/// stacked-folio Pocket Hub, thumb-scrolled Math/Table/Mermaid artifacts, inline
+/// Branch Compare, live streaming + filigree Tool Approval, acoustic Live Voice
+/// pill, and Light <-> Dark live theme switching before looping seamlessly to Frame 0.
 library;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
-import 'package:bistre_app/features/shell/chrome/global_search_modal.dart';
-import 'package:bistre_app/features/shell/chrome/inline_find_bar.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -18,7 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'demo_capture_harness.dart';
 import 'support/demo_caption_overlay.dart';
 import 'support/demo_pointer_overlay.dart';
-import 'support/fake_context.dart' show kTestChatModel, kTestProModel;
+import 'support/demo_stage_cue_overlay.dart';
+import 'support/fake_context.dart' show kTestChatModel;
 import 'support/gallery_harness.dart';
 
 void main() {
@@ -51,78 +55,93 @@ Future<void> _recordMobileShowcase(
   DemoRecorder rec,
   DemoPointerController ptr,
   DemoCaptionController cap,
+  DemoStageCueController cue,
 ) async {
-  // Beat 1: Clean launch / Portrait Welcome in Light mode.
-  await ctrl.threadController.createNewFolio();
+  // Snapshot exact flagship starting state (`t-1` Refactor SQLite WAL actor).
+  await ctrl.threadController.selectThread('t-1');
+  await tester.pump(const Duration(seconds: 2));
   await tester.pumpAndSettle();
-  final welcomeThreadId = ctrl.threadStore.activeThread!.id;
   final initialThreads = List<EngineThread>.of(gw.threads);
-  await rec.hold(kCleanLaunchHoldFrames);
+  final initialNodes = List<EngineNode>.of(gw.nodes);
+  final initialAssistantId = ctrl.activeAssistant?.id ?? 'default_assistant';
 
-  await showCaptionCue(rec, cap, kMobileDemoCaptions, 'welcome');
+  // Beat 1: Flagship portrait Atelier conversation (hero PNG + clean opening).
+  await rec.hold(kCleanLaunchHoldFrames);
+  await showCaptionCue(rec, cap, kMobileDemoCaptions, 'workspace');
   await rec.hold(kWelcomeOrientationHoldFrames);
 
-  // Beat 2: Choose a model from the vertical searchable model picker.
-  await showCaptionCue(rec, cap, kMobileDemoCaptions, 'model_picker');
-  final modelSwitcher = find.byKey(const Key('composer_model_switcher'));
-  if (modelSwitcher.evaluate().isNotEmpty) {
-    await touchTap(tester, rec, ptr, modelSwitcher, fadeIn: true);
-    await rec.hold(kSimpleDwellFrames);
-
-    final proModelRow = find.text(kTestProModel);
-    if (proModelRow.evaluate().isNotEmpty) {
-      await touchTap(tester, rec, ptr, proModelRow);
-      await rec.hold(42);
+  // Beat 2: Mobile Tools bottom sheet (walnut Act|Plan track + brass gear + brass switch).
+  await showCaptionCue(rec, cap, kMobileDemoCaptions, 'mobile_tools');
+  final trayToggle = find.byKey(const Key('composer_phone_tray_toggle'));
+  if (trayToggle.evaluate().isNotEmpty) {
+    await touchTap(tester, rec, ptr, trayToggle.first, fadeIn: true);
+  }
+  final addCtrl = find.byType(ComposerAddControl);
+  if (addCtrl.evaluate().isNotEmpty) {
+    await touchTap(tester, rec, ptr, addCtrl.first, fadeIn: true);
+    await rec.animate(14);
+    final toolsEntry = find.byKey(const Key('composer_add_tools'));
+    if (toolsEntry.evaluate().isNotEmpty) {
+      await touchTap(tester, rec, ptr, toolsEntry.first);
+      await rec.hold(62);
+      final planSeg = find.text(l10n.t(L10nKey.modePlan));
+      if (planSeg.evaluate().isNotEmpty) {
+        await spotlightWidget(
+          tester,
+          rec,
+          cue,
+          planSeg.first,
+          label: 'Walnut Act / Plan Track',
+          dwellFrames: 30,
+        );
+        await touchTap(tester, rec, ptr, planSeg.first);
+        await clearSpotlight(rec, cue);
+        await rec.hold(46);
+      }
+      final webSwitch = find.byType(BistreSwitch);
+      if (webSwitch.evaluate().isNotEmpty) {
+        await spotlightWidget(
+          tester,
+          rec,
+          cue,
+          webSwitch.first,
+          label: 'Antique Brass Switch',
+          dwellFrames: 28,
+        );
+        await touchTap(tester, rec, ptr, webSwitch.first);
+        await clearSpotlight(rec, cue);
+        await rec.hold(52);
+      }
+      // Dismiss bottom sheet cleanly by tapping scrim at top.
+      await tester.tapAt(const Offset(180, 120));
+      await rec.animate(20);
     }
   }
-
-  // Beat 3: Compose and send a real prompt at ~55-65 WPM human typing speed.
-  await showCaptionCue(rec, cap, kMobileDemoCaptions, 'compose_send');
-  final composerField = find.descendant(
-    of: find.byType(FolioComposer),
-    matching: find.byType(EditableText),
-  );
-  await touchTap(tester, rec, ptr, composerField, fadeIn: true);
-  await typeGradually(tester, rec, composerField, kDemoPrompt);
-  await rec.hold(30);
-
-  final sendBtn = find.bySemanticsLabel(l10n.t(L10nKey.shellComposerSend));
-  if (sendBtn.evaluate().isNotEmpty) {
-    await touchTap(tester, rec, ptr, sendBtn);
+  if (trayToggle.evaluate().isNotEmpty) {
+    await tester.tap(trayToggle.first);
+    await rec.animate(14);
   }
-  await rec.animate(10);
 
-  // Beat 4: Fade touch indicator and watch live thinking, tools, and streamed reply.
-  await fadeOutPointer(rec, ptr, steps: 6);
-  await showCaptionCue(rec, cap, kMobileDemoCaptions, 'live_stream');
-  final liveThreadId = ctrl.threadStore.activeThread?.id ?? welcomeThreadId;
-  final liveUserNodeId = gw.nodesOf(liveThreadId).lastOrNull?.id;
-  await recordLiveStreamingBeat(
-    tester,
-    gw,
-    rec,
-    threadId: liveThreadId,
-    parentUserId: liveUserNodeId,
-    mobileTouch: ptr,
-  );
-
-  // Beat 5: Mobile navigation drawer, Assistants directory, and rich technical notes.
+  // Beat 3: Pocket Hub + Assistant Directory.
   final sidebarToggle = find.bySemanticsLabel(l10n.t(L10nKey.sidebarToggle));
   await touchTap(tester, rec, ptr, sidebarToggle, fadeIn: true);
-  await showCaptionCue(rec, cap, kMobileDemoCaptions, 'drawer_assistants');
-  await rec.hold(48);
+  await showCaptionCue(rec, cap, kMobileDemoCaptions, 'mobile_hub');
+  await rec.hold(72);
 
-  final assistantsTab = find.text(l10n.t(L10nKey.sidebarTabAssistant));
-  if (assistantsTab.evaluate().isNotEmpty) {
-    await touchTap(tester, rec, ptr, assistantsTab);
-    await rec.hold(66);
-    final chatsTab = find.text(l10n.t(L10nKey.sidebarTabChat));
-    if (chatsTab.evaluate().isNotEmpty) {
-      await touchTap(tester, rec, ptr, chatsTab);
-      await rec.hold(42);
+  final assistantsNav = find.byKey(
+    const ValueKey<String>('mobile_nav_assistants'),
+  );
+  if (assistantsNav.evaluate().isNotEmpty) {
+    await touchTap(tester, rec, ptr, assistantsNav);
+    await rec.hold(68);
+    final chatsNav = find.byKey(const ValueKey<String>('mobile_nav_chats'));
+    if (chatsNav.evaluate().isNotEmpty) {
+      await touchTap(tester, rec, ptr, chatsNav);
+      await rec.hold(48);
     }
   }
 
+  // Beat 4: Touch-scrolled Math plaque, Booktabs Table, and Mermaid flowchart.
   await touchTap(
     tester,
     rec,
@@ -130,91 +149,67 @@ Future<void> _recordMobileShowcase(
     find.text('Architecture & Benchmark Report'),
   );
   await tester.pumpAndSettle();
-  await scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
+  await scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 4);
   await showCaptionCue(rec, cap, kMobileDemoCaptions, 'rich_artifacts');
-  await rec.hold(kSimpleDwellFrames);
+  await rec.hold(68);
   await scrollFeedWithTouch(
     tester,
     rec,
     ptr,
     targetFraction: 1.0,
-    steps: 54,
+    steps: 68,
     startPoint: const Offset(205, 540),
-    endPoint: const Offset(190, 230),
+    endPoint: const Offset(190, 220),
   );
   rec.captureMidKeyframeNext();
   await rec.hold(kScreenDwellFrames);
 
-  // Beat 6: Mobile Inline Find bar -> Global Cross-Chat Search.
-  final overflowBtn = find.byKey(
-    const ValueKey<String>('chat_header_overflow'),
+  // Beat 5: Mobile Inline Branch Compare.
+  await touchTap(tester, rec, ptr, sidebarToggle, fadeIn: true);
+  await touchTap(
+    tester,
+    rec,
+    ptr,
+    find.text('Refactor SQLite WAL actor').first,
   );
-  if (overflowBtn.evaluate().isNotEmpty) {
-    await touchTap(tester, rec, ptr, overflowBtn, fadeIn: true);
-    await tester.pumpAndSettle();
-    final searchRow = find.text(l10n.t(L10nKey.shellHeaderSearchMessages));
-    if (searchRow.evaluate().isNotEmpty) {
-      await touchTap(tester, rec, ptr, searchRow);
-      await tester.pumpAndSettle();
-      await showCaptionCue(rec, cap, kMobileDemoCaptions, 'inline_find');
-      final inlineFindField = find.descendant(
-        of: find.byType(InlineFindBar),
-        matching: find.byType(EditableText),
-      );
-      if (inlineFindField.evaluate().isNotEmpty) {
-        await typeGradually(tester, rec, inlineFindField, 'WAL');
-        await rec.hold(48);
-      }
-      final allChatsBtn = find.byKey(
-        const ValueKey<String>('inline_find_all_chats'),
-      );
-      if (allChatsBtn.evaluate().isNotEmpty) {
-        await touchTap(tester, rec, ptr, allChatsBtn);
-        await tester.pumpAndSettle();
-        final globalSearchField = find.descendant(
-          of: find.byType(GlobalSearchModal),
-          matching: find.byType(EditableText),
-        );
-        if (globalSearchField.evaluate().isNotEmpty) {
-          final editable = tester.widget<EditableText>(globalSearchField.first);
-          if (editable.controller.text.trim().isEmpty) {
-            await tester.tap(globalSearchField.first);
-            await tester.pump(kDemoFrameStep);
-            await typeGradually(tester, rec, globalSearchField.first, 'WAL');
-          }
-        }
-        await tester.pump(const Duration(milliseconds: 200));
-        await tester.pumpAndSettle();
-        await rec.animate(10);
-        await showCaptionCue(rec, cap, kMobileDemoCaptions, 'global_search');
-        await rec.hold(kSimpleDwellFrames);
-        final searchHit = find.descendant(
-          of: find.byType(GlobalSearchModal),
-          matching: find.text('Refactor SQLite WAL actor'),
-        );
-        if (searchHit.evaluate().isNotEmpty) {
-          await touchTap(tester, rec, ptr, searchHit.first);
-          await tester.pumpAndSettle();
-        } else {
-          ctrl.settingsController.closeGlobalSearch();
-        }
-      }
-    }
-  }
-  if (ctrl.searchPanelOpen) {
-    ctrl.settingsController.toggleSearchPanel();
-    await rec.animate(8);
-  }
-
-  // Beat 7: Spatial DAG Branch Navigator & Inline Branch Comparison.
+  await tester.pumpAndSettle();
   await showCaptionCue(rec, cap, kMobileDemoCaptions, 'branch_compare');
-  await recordBranchCompareBeat(tester, ctrl, l10n, rec, ptr, isMobile: true);
+  await recordBranchCompareBeat(
+    tester,
+    ctrl,
+    l10n,
+    rec,
+    ptr,
+    isMobile: true,
+    stageCue: cue,
+  );
 
-  // Beat 8: Local Offline Dictation with live waveform & inline partial span.
-  await showCaptionCue(rec, cap, kMobileDemoCaptions, 'dictation');
-  await recordLocalDictationBeat(tester, ctrl, l10n, rec, ptr, isMobile: true);
+  // Beat 6: Mobile live streaming + filigree Tool Approval card.
+  await showCaptionCue(rec, cap, kMobileDemoCaptions, 'live_stream');
+  final composerField = find.descendant(
+    of: find.byType(FolioComposer),
+    matching: find.byType(EditableText),
+  );
+  await touchTap(tester, rec, ptr, composerField, fadeIn: true);
+  await typeGradually(tester, rec, composerField, kDemoPrompt);
+  await rec.hold(26);
+  final sendBtn = find.bySemanticsLabel(l10n.t(L10nKey.shellComposerSend));
+  if (sendBtn.evaluate().isNotEmpty) {
+    await touchTap(tester, rec, ptr, sendBtn);
+  }
+  await rec.animate(12);
+  final liveUserNodeId = gw.nodesOf('t-1').lastOrNull?.id;
+  await recordLiveStreamingBeat(
+    tester,
+    gw,
+    rec,
+    threadId: 't-1',
+    parentUserId: liveUserNodeId,
+    mobileTouch: ptr,
+    stageCue: cue,
+  );
 
-  // Beat 9: Live Voice acoustic waveform & transcript overlay.
+  // Beat 7: Mobile acoustic Live Voice pill.
   await ctrl.providerCatalogController.setActiveProviderAndModel(
     'openai',
     kTestChatModel,
@@ -223,60 +218,23 @@ Future<void> _recordMobileShowcase(
   await tester.pump(const Duration(seconds: 5));
   await tester.pumpAndSettle();
   await showCaptionCue(rec, cap, kMobileDemoCaptions, 'live_voice');
-  await recordLiveVoiceBeat(tester, ctrl, gw, l10n, rec, ptr, isMobile: true);
+  await recordLiveVoiceBeat(
+    tester,
+    ctrl,
+    gw,
+    l10n,
+    rec,
+    ptr,
+    isMobile: true,
+    stageCue: cue,
+  );
 
-  // Beat 10: Mobile Studio Workbench (Work & Files).
-  await ctrl.threadBranchController.refreshTodos();
-  await ctrl.libraryController.ensureLibraryLoaded();
-  if (overflowBtn.evaluate().isNotEmpty) {
-    await touchTap(tester, rec, ptr, overflowBtn, fadeIn: true);
-    await tester.pumpAndSettle();
-    final studioRow = find.text(l10n.t(L10nKey.studioTitle));
-    if (studioRow.evaluate().isNotEmpty) {
-      await touchTap(tester, rec, ptr, studioRow);
-      await rec.animate(10);
-    } else {
-      ctrl.settingsController.openStudioPane();
-      await rec.animate(10);
-    }
-  } else {
-    ctrl.settingsController.openStudioPane();
-    await rec.animate(10);
-  }
-  await showCaptionCue(rec, cap, kMobileDemoCaptions, 'studio');
-  await rec.hold(kSimpleDwellFrames);
-
-  final filesTab = find.text(l10n.t(L10nKey.studioTabFiles));
-  if (filesTab.evaluate().isNotEmpty) {
-    await touchTap(tester, rec, ptr, filesTab);
-    await rec.hold(kSimpleDwellFrames);
-  }
-  final closeStudioBtn = find.bySemanticsLabel(l10n.t(L10nKey.shellClose));
-  if (closeStudioBtn.evaluate().isNotEmpty) {
-    await touchTap(tester, rec, ptr, closeStudioBtn);
-  } else {
-    ctrl.settingsController.closeWorkbench();
-    await rec.animate(10);
-  }
-
-  // Beat 11: Mobile Settings (General & Appearance -> Dark mode).
-  await touchTap(tester, rec, ptr, sidebarToggle);
-
-  final settingsBtn = find.text(l10n.t(L10nKey.settingsTitle));
-  if (settingsBtn.evaluate().isNotEmpty) {
-    await touchTap(tester, rec, ptr, settingsBtn);
-
-    final generalCard = find.text(l10n.t(L10nKey.settingsTabGeneral));
-    if (generalCard.evaluate().isNotEmpty) {
-      await touchTap(tester, rec, ptr, generalCard);
-      await showCaptionCue(rec, cap, kMobileDemoCaptions, 'settings_general');
-      await rec.hold(kSimpleDwellFrames);
-      final backToSettingsFromGen = find.text(l10n.t(L10nKey.settingsTitle));
-      if (backToSettingsFromGen.evaluate().isNotEmpty) {
-        await touchTap(tester, rec, ptr, backToSettingsFromGen);
-      }
-    }
-
+  // Beat 8: Mobile Settings -> Appearance -> live Light -> Dark switch.
+  await touchTap(tester, rec, ptr, sidebarToggle, fadeIn: true);
+  final settingsNav = find.byKey(const ValueKey<String>('mobile_nav_settings'));
+  if (settingsNav.evaluate().isNotEmpty) {
+    await touchTap(tester, rec, ptr, settingsNav);
+    await rec.hold(52);
     final appearanceCard = find.text(l10n.t(L10nKey.settingsTabAppearance));
     if (appearanceCard.evaluate().isNotEmpty) {
       await showCaptionCue(
@@ -285,82 +243,67 @@ Future<void> _recordMobileShowcase(
         kMobileDemoCaptions,
         'settings_appearance',
       );
-      await rec.hold(42);
       await touchTap(tester, rec, ptr, appearanceCard);
-      await rec.hold(48);
+      await rec.hold(56);
     }
   } else {
     await showCaptionCue(rec, cap, kMobileDemoCaptions, 'settings_appearance');
     ctrl.settingsController.openSettings(SettingsTab.appearance);
-    await rec.animate(14);
-    await rec.hold(60);
+    await rec.animate(16);
+    await rec.hold(56);
   }
 
-  final themeTrigger = find.byKey(const ValueKey('appearance_theme_dropdown'));
-  if (themeTrigger.evaluate().isNotEmpty) {
-    expect(
-      find.descendant(
-        of: themeTrigger,
-        matching: find.text(l10n.t(L10nKey.shellThemeDay)),
-      ),
-      findsOneWidget,
+  final darkSegment = find.text(l10n.t(L10nKey.shellThemeNight));
+  if (darkSegment.evaluate().isNotEmpty) {
+    await spotlightWidget(
+      tester,
+      rec,
+      cue,
+      darkSegment.first,
+      label: 'Live Twilight Theme',
+      dwellFrames: 28,
     );
     await touchTap(
       tester,
       rec,
       ptr,
-      themeTrigger,
-      action: () => switchThemeCleanly(tester, ctrl, 'night'),
+      darkSegment.first,
+      action: () => switchThemeCleanly(tester, ctrl, 'night', rec: rec),
     );
-    expect(
-      find.descendant(
-        of: themeTrigger,
-        matching: find.text(l10n.t(L10nKey.shellThemeNight)),
-      ),
-      findsOneWidget,
-    );
+    await clearSpotlight(rec, cue);
   } else {
-    await switchThemeCleanly(tester, ctrl, 'night');
+    await switchThemeCleanly(tester, ctrl, 'night', rec: rec);
   }
-  await rec.hold(60);
-
-  final colorStudioRow = find.byKey(
-    const ValueKey<String>('appearance_customize_surfaces_toggle'),
-  );
-  if (colorStudioRow.evaluate().isNotEmpty) {
-    await touchTap(tester, rec, ptr, colorStudioRow);
-    await rec.hold(kSimpleDwellFrames);
-    final backFromColorStudio = find.text(l10n.t(L10nKey.settingsBack));
-    if (backFromColorStudio.evaluate().isNotEmpty) {
-      await touchTap(tester, rec, ptr, backFromColorStudio);
-      await rec.hold(24);
-    }
-  }
+  await rec.hold(68);
 
   final backToSettings = find.text(l10n.t(L10nKey.settingsTitle));
   if (backToSettings.evaluate().isNotEmpty) {
     await touchTap(tester, rec, ptr, backToSettings);
-    await rec.hold(36);
+    await rec.hold(32);
   }
   final backToChat = find.text(l10n.t(L10nKey.settingsBackToChat));
   if (backToChat.evaluate().isNotEmpty) {
     await touchTap(tester, rec, ptr, backToChat);
   } else {
     ctrl.settingsController.closeSettings();
-    await rec.animate(14);
+    await rec.animate(16);
   }
-  await fadeOutPointer(rec, ptr, steps: 6);
+
+  // Beat 9: Dark Bistre portrait chat -> seamless loop back to Frame 0.
+  await fadeOutPointer(rec, ptr, steps: 8);
   await showCaptionCue(rec, cap, kMobileDemoCaptions, 'dark_chat');
   await rec.hold(kScreenDwellFrames);
 
-  // Beat 12: Pixel-identical loop back to Light theme Welcome.
+  await clearSpotlight(rec, cue);
   await hideCaption(rec, cap);
-  await restoreCleanWelcomeState(
+  await restoreFlagshipWorkspaceState(
     tester,
     ctrl,
     gw,
-    welcomeThreadId: welcomeThreadId,
     initialThreads: initialThreads,
+    initialNodes: initialNodes,
+    initialAssistantId: initialAssistantId,
+    sidebarOpen: false,
   );
   await rec.hold(kFinalHeroHoldFrames);
 }

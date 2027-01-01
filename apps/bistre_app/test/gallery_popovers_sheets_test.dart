@@ -74,8 +74,8 @@ Future<void> _shootPopovers(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'popover-thinking-context-sepia-200',
-    theme: 'sepia',
+    'popover-thinking-context-day-200',
+    theme: 'day',
     textScale: 2.0,
     fixtures: seedContextAndSkills,
     prepare: (s) => s.ctrl.memoryCronController
@@ -126,7 +126,7 @@ Future<void> _shootCompositeSheets(
     g.outDir,
     g.written,
     g.problems,
-    'sheet-high-contrast-4-presets.png',
+    'sheet-high-contrast-presets.png',
     const Size(1280, 760),
     BistreThemeData.warmSepia,
     buildHighContrastGrid(),

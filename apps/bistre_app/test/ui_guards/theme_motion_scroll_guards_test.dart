@@ -2,9 +2,10 @@ import 'dart:math' as math;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_scrollbar.dart';
+import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/layout/bistre_searchable_ledger.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
-import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
@@ -232,6 +233,111 @@ void main() {
             .getSize(find.byKey(const Key('guard7_disclosure_reduced')))
             .height,
         closeTo(120.0, 0.5),
+      );
+    },
+  );
+
+  testWidgets(
+    'Guard 7c: twilight theme crossfade, letterpress key-travel, and 3D perspective settle obey reduceMotion',
+    (tester) async {
+      final mid = BistreThemeData.lerp(
+        BistreThemeData.warmSepia,
+        BistreThemeData.warmDark,
+        0.5,
+      );
+      expect(mid.bgCanvas, isNot(BistreThemeData.warmSepia.bgCanvas));
+      expect(mid.bgCanvas, isNot(BistreThemeData.warmDark.bgCanvas));
+
+      final themeNotifier = ValueNotifier<BistreThemeData>(
+        BistreThemeData.warmSepia,
+      );
+      addTearDown(themeNotifier.dispose);
+      late Color observedBg;
+      await pumpFresh(
+        tester,
+        ValueListenableBuilder<BistreThemeData>(
+          valueListenable: themeNotifier,
+          builder: (_, data, _) => AnimatedBistreTheme(
+            data: data,
+            builder: (ctx, t) {
+              observedBg = t.bgCanvas;
+              return ColoredBox(color: t.bgCanvas);
+            },
+          ),
+        ),
+        size: const Size(200, 120),
+        settle: true,
+      );
+      themeNotifier.value = BistreThemeData.warmDark;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(observedBg, isNot(BistreThemeData.warmSepia.bgCanvas));
+      expect(observedBg, isNot(BistreThemeData.warmDark.bgCanvas));
+      await tester.pumpAndSettle();
+      expect(observedBg, BistreThemeData.warmDark.bgCanvas);
+
+      final pressed = ValueNotifier<bool>(false);
+      addTearDown(pressed.dispose);
+      await pumpFresh(
+        tester,
+        ValueListenableBuilder<bool>(
+          valueListenable: pressed,
+          builder: (_, p, _) => Center(
+            child: PressFeedback(
+              pressed: p,
+              pressScale: 0.978,
+              child: const SizedBox(
+                key: Key('guard7c_keycap'),
+                width: 80,
+                height: 36,
+              ),
+            ),
+          ),
+        ),
+        size: const Size(240, 120),
+        settle: true,
+      );
+      final restY = tester
+          .getTopLeft(find.byKey(const Key('guard7c_keycap')))
+          .dy;
+      pressed.value = true;
+      await tester.pump();
+      final downY = tester
+          .getTopLeft(find.byKey(const Key('guard7c_keycap')))
+          .dy;
+      expect(downY, greaterThan(restY));
+      pressed.value = false;
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byKey(const Key('guard7c_keycap'))).dy,
+        closeTo(restY, 0.2),
+      );
+
+      final progress = ValueNotifier<double>(0.5);
+      addTearDown(progress.dispose);
+      await pumpFresh(
+        tester,
+        ValueListenableBuilder<double>(
+          valueListenable: progress,
+          builder: (_, v, _) => bistreScaleSlideTransition(
+            progress: AlwaysStoppedAnimation<double>(v),
+            scaleAlignment: Alignment.center,
+            beginScale: 0.935,
+            dyBegin: 0.03,
+            perspectiveTilt: 0.052,
+            child: const SizedBox(width: 80, height: 40),
+          ),
+        ),
+        size: const Size(240, 120),
+        settle: true,
+      );
+      final midTransform = tester.widget<Transform>(find.byType(Transform));
+      expect(midTransform.transform.entry(3, 2), closeTo(0.0012, 1e-6));
+      progress.value = 1.0;
+      await tester.pump();
+      expect(
+        tester.widget<Transform>(find.byType(Transform)).transform,
+        Matrix4.identity(),
       );
     },
   );

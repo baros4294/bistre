@@ -42,11 +42,29 @@ class ProviderListRow extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final showStatusText =
         !(isPhoneWidth(context) && textScaleOf(context) >= 1.6);
-    final statusColor = isActiveGlobal
+    final tone = isActiveGlobal
         ? theme.accentWax
         : provider.isReady
         ? theme.statusOk
-        : theme.inkMuted;
+        : null;
+    final pillFill = theme.reducedEffects
+        ? theme.bgSurface
+        : tone != null
+        ? theme.surfaceWash(
+            tone,
+            darkAlpha: 0.16,
+            lightAlpha: 0.10,
+            blendOver: theme.bgElevated,
+          )
+        : folioRecessedFill(theme, host: theme.bgElevated);
+    final statusColor = tone == null
+        ? theme.inkMuted
+        : BistreAccentOption.readableInk(
+            tone,
+            <Color>[pillFill, theme.bgElevated],
+            theme.inkPrimary,
+            minRatio: theme.reducedEffects ? 7.0 : 4.5,
+          );
     final statusLabel = l10n.t(
       BistreStatusMark.providerStatusKey(
         isActiveGlobal: isActiveGlobal,
@@ -62,25 +80,37 @@ class ProviderListRow extends StatelessWidget {
       tonalHighlight: cardRow && isActiveGlobal,
       suppressActiveChrome: suppressActiveChrome,
       onTap: onTap,
-      leading: providerLabIcon(provider, size: 18),
-      trailing: bistreRow([
-        BistreStatusMark.providerStatus(
-          context,
-          isActiveGlobal: isActiveGlobal,
-          isReady: provider.isReady,
-        ),
-        if (showStatusText)
-          InkText.caption(
-            statusLabel,
-            color: statusColor,
-            fontWeight: isActiveGlobal
-                ? FontWeight.w600
-                : provider.isReady
-                ? FontWeight.w500
-                : FontWeight.w400,
-            singleLine: true,
+      leading: folioIconPlaque(
+        theme,
+        size: 38,
+        accented: isActiveGlobal,
+        child: providerLabIcon(provider, size: 20),
+      ),
+      trailing: folioTonePill(
+        theme,
+        tone: tone,
+        padding: showStatusText
+            ? BistreSpacing.xy(9, 4)
+            : BistreSpacing.xy(6, 5),
+        child: bistreRow([
+          BistreStatusMark.providerStatus(
+            context,
+            isActiveGlobal: isActiveGlobal,
+            isReady: provider.isReady,
           ),
-      ], spacing: 6),
+          if (showStatusText)
+            InkText.caption(
+              statusLabel,
+              color: statusColor,
+              fontWeight: isActiveGlobal
+                  ? FontWeight.w600
+                  : provider.isReady
+                  ? FontWeight.w500
+                  : FontWeight.w400,
+              singleLine: true,
+            ),
+        ], spacing: 6),
+      ),
     );
   }
 }
@@ -236,55 +266,55 @@ class ModelPickerPopover extends StatelessWidget {
       spacing: 8,
       max: true,
     );
-    return bistrePanel(
-      theme.bgElevated,
+    return folioLiftedFrame(
+      theme,
       key: const ValueKey<String>('model_picker_popover'),
-      radius: BistreRadius.circular(BistreRadius.r12),
-      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-      padding: BistreSpacing.xy(10, 10),
-      boxShadow: theme.floatingShadow,
-      child: bistreColumn([
-        BistreListboxLiveAnnouncement(announcement: activeLabel),
-        headerTitleRow,
-        if (stackHeader) ...[
-          const SizedBox(height: 6),
-          loadButton.align(AlignmentDirectional.centerStart),
-        ],
-        const SizedBox(height: 8),
-        const FolioDivider(),
-        if (matches.isEmpty)
-          BistreLiveStatus.text(
-            l10n.t(
-              loading
-                  ? L10nKey.providerActionLoadingModels
-                  : L10nKey.settingsModelNoLoaded,
-            ),
-            color: theme.inkMuted,
-            padding: BistreSpacing.xy(8, 8),
-            debounce: BistreLiveStatus.defaultDebounce,
-          )
-        else
-          SizedBox(
-            height: listH,
-            child: ExcludeFocus(
-              child: ScrollEdgeFade(
-                fadeColor: theme.bgElevated,
-                child: ListView.separated(
-                  controller: listScroll,
-                  padding: EdgeInsetsDirectional.zero,
-                  itemCount: matches.length,
-                  separatorBuilder: (_, _) => const FolioDivider(),
-                  itemBuilder: (_, i) => _buildRow(
-                    theme,
-                    matches[i],
-                    selected: currentModelId == matches[i].id,
-                    highlighted: i == highlightIndex,
+      radius: BistreRadius.r12,
+      shadows: paletteElevatedShadows(theme),
+      child: BistreSpacing.xy(10, 10).pad(
+        bistreColumn([
+          BistreListboxLiveAnnouncement(announcement: activeLabel),
+          headerTitleRow,
+          if (stackHeader) ...[
+            const SizedBox(height: 6),
+            loadButton.align(AlignmentDirectional.centerStart),
+          ],
+          const SizedBox(height: 8),
+          const FolioDivider(),
+          if (matches.isEmpty)
+            BistreLiveStatus.text(
+              l10n.t(
+                loading
+                    ? L10nKey.providerActionLoadingModels
+                    : L10nKey.settingsModelNoLoaded,
+              ),
+              color: theme.inkMuted,
+              padding: BistreSpacing.xy(8, 8),
+              debounce: BistreLiveStatus.defaultDebounce,
+            )
+          else
+            SizedBox(
+              height: listH,
+              child: ExcludeFocus(
+                child: ScrollEdgeFade(
+                  fadeColor: theme.bgElevated,
+                  child: ListView.separated(
+                    controller: listScroll,
+                    padding: EdgeInsetsDirectional.zero,
+                    itemCount: matches.length,
+                    separatorBuilder: (_, _) => const FolioDivider(),
+                    itemBuilder: (_, i) => _buildRow(
+                      theme,
+                      matches[i],
+                      selected: currentModelId == matches[i].id,
+                      highlighted: i == highlightIndex,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ).flexible,
-      ]),
+            ).flexible,
+        ]),
+      ),
     ).constrain(minWidth: width, maxWidth: width, maxHeight: maxHeight);
   }
 

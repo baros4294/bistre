@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
+import '../motion/disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
 import '../theme/bistre_theme.dart';
 
 export 'bistre_interactive.dart' show PressableArea;
@@ -48,8 +51,8 @@ Color hoverPressTint(BistreThemeData theme, {required bool pressed}) =>
       );
 
 /// Responsive press and hover feedback (`docs/UI_DESIGN.md` §6):
-/// pressing snaps immediately (`0 ms`, zero bounce/overshoot), while hovering eases
-/// deterministically over `BistreMotion.hover` (`80 ms`). Reduced motion disables transforms.
+/// pressing compresses immediately for tactile letterpress crispness while release and hover
+/// settle on critically damped springs (`BistreMotion.pressScaleSpring`). Reduced motion disables transforms.
 class PressFeedback extends StatefulWidget {
   const PressFeedback({
     super.key,
@@ -74,29 +77,56 @@ final Matrix4 _kIdentityMatrix = Matrix4.identity();
 
 class _PressFeedbackState extends State<PressFeedback>
     with SingleTickerProviderStateMixin {
-  AnimationController? _hoverCtrl;
+  AnimationController? _scaleCtrl;
   bool _hovered = false, _pressed = false;
 
   bool get _external => widget.hovered != null || widget.pressed != null;
   bool get _effectiveHovered => widget.hovered ?? _hovered;
   bool get _effectivePressed => widget.pressed ?? _pressed;
 
-  AnimationController _ensureHoverCtrl() => _hoverCtrl ??= AnimationController(
-    vsync: this,
-    duration: BistreMotion.hover,
-  );
+  // Compact tactile controls travel physically along Z/Y like machined letterpress keys,
+  // while wide list rows (`kRowPressScale`) stay vertically flush.
+  bool get _hasKeyTravel => widget.pressScale < 0.983;
 
-  void _resetHover() {
-    _hoverCtrl
+  double get _targetScale => !widget.enabled
+      ? 1.0
+      : _effectivePressed
+      ? widget.pressScale
+      : _effectiveHovered
+      ? widget.hoverScale
+      : 1.0;
+
+  double _resolveVerticalOffset(double s) {
+    if (!_hasKeyTravel) return 0.0;
+    if (s < 1.0) {
+      final span = (1.0 - widget.pressScale).abs();
+      if (span < 1e-4) return 0.0;
+      final pressFrac = ((1.0 - s) / span).clamp(0.0, 1.0);
+      return 2.0 * pressFrac;
+    }
+    if (s > 1.0 && widget.hoverScale > 1.0) {
+      final span = (widget.hoverScale - 1.0).abs();
+      if (span < 1e-4) return 0.0;
+      final hoverFrac = ((s - 1.0) / span).clamp(0.0, 1.0);
+      return -0.75 * hoverFrac;
+    }
+    return 0.0;
+  }
+
+  AnimationController _ensureCtrl() =>
+      _scaleCtrl ??= AnimationController.unbounded(vsync: this, value: 1.0);
+
+  void _snap(double s) {
+    _scaleCtrl
       ?..stop()
-      ..value = 0.0;
+      ..value = s;
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_hoverCtrl != null && BistreMotion.shouldReduceMotion(context)) {
-      _resetHover();
+    if (_scaleCtrl != null && BistreMotion.shouldReduceMotion(context)) {
+      _snap(1.0);
     }
   }
 
@@ -105,60 +135,60 @@ class _PressFeedbackState extends State<PressFeedback>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled && !widget.enabled) {
       _hovered = _pressed = false;
-      if (_hoverCtrl != null) _sync(isPressChange: true);
+      if (_scaleCtrl != null) _snap(1.0);
       return;
     }
-    if (_external) {
-      final pressChanged = oldWidget.pressed != widget.pressed;
-      final hoverChanged = oldWidget.hovered != widget.hovered;
-      if (pressChanged) {
-        _sync(isPressChange: true);
-      } else if (hoverChanged) {
-        _sync(isPressChange: false);
-      }
+    if (_external &&
+        (oldWidget.pressed != widget.pressed ||
+            oldWidget.hovered != widget.hovered)) {
+      _sync(isPressChange: oldWidget.pressed != widget.pressed);
     }
   }
 
   @override
   void dispose() {
-    _hoverCtrl?.dispose();
+    _scaleCtrl?.dispose();
     super.dispose();
   }
 
   void _sync({required bool isPressChange}) {
     if (!widget.enabled || BistreMotion.shouldReduceMotion(context)) {
-      _resetHover();
+      _snap(1.0);
       return;
     }
-    final hovered = _effectiveHovered;
-    final pressed = _effectivePressed;
-    if (isPressChange) {
-      if (pressed) {
-        _resetHover();
-      } else if (hovered) {
-        _ensureHoverCtrl()
-          ..stop()
-          ..value = 1.0;
-      } else {
-        _resetHover();
-      }
+    final target = _targetScale;
+    if (_scaleCtrl == null && (target - 1.0).abs() < 1e-4) return;
+    final ctrl = _ensureCtrl();
+    // Instant crisp press-down detent; spring-weighted release and hover settle.
+    if (isPressChange && _effectivePressed) {
+      ctrl
+        ..stop()
+        ..value = target;
       return;
     }
-    if (pressed || (_hoverCtrl == null && !hovered)) return;
-    final ctrl = _ensureHoverCtrl()..duration = BistreMotion.hover;
-    if (hovered) {
-      ctrl.forward().ignore();
-    } else {
-      ctrl.reverse().ignore();
-    }
+    final desc = isPressChange
+        ? BistreMotion.pressScaleSpring
+        : BistreMotion.hoverLiftSpring;
+    unawaited(
+      ctrl.animateWith(
+        CriticallyDampedSpringSimulation(
+          stiffness: desc.stiffness,
+          mass: desc.mass,
+          start: ctrl.value,
+          end: target,
+          velocity: ctrl.velocity,
+          tolerance: const Tolerance(distance: 0.0005, velocity: 0.005),
+        ),
+      ),
+    );
   }
 
   void _set(bool hover, bool v) {
     if (hover ? _hovered == v : _pressed == v) return;
     hover ? _hovered = v : _pressed = v;
-    final hadCtrl = _hoverCtrl != null;
+    final hadCtrl = _scaleCtrl != null;
     _sync(isPressChange: !hover);
-    if (mounted && (!hover || hadCtrl != (_hoverCtrl != null))) {
+    if (mounted && hadCtrl != (_scaleCtrl != null)) {
       setState(() {});
     }
   }
@@ -166,25 +196,28 @@ class _PressFeedbackState extends State<PressFeedback>
   @override
   Widget build(BuildContext context) {
     final reduced = BistreMotion.shouldReduceMotion(context);
-    final ctrl = _hoverCtrl;
+    final ctrl = _scaleCtrl;
     final transformed = AnimatedBuilder(
       animation: ctrl ?? kAlwaysDismissedAnimation,
       child: widget.child,
       builder: (_, child) {
-        final double s;
-        if (reduced || !widget.enabled) {
-          s = 1.0;
-        } else if (_effectivePressed) {
-          s = widget.pressScale;
+        final s = (reduced || !widget.enabled || ctrl == null)
+            ? 1.0
+            : ctrl.value.clamp(0.92, 1.05);
+        final dy = (reduced || !widget.enabled || ctrl == null)
+            ? 0.0
+            : _resolveVerticalOffset(s);
+        final Matrix4 matrix;
+        if ((s - 1.0).abs() < 1e-4 && dy.abs() < 1e-4) {
+          matrix = _kIdentityMatrix;
         } else {
-          final t = BistreMotion.easeOut.transform(ctrl?.value ?? 0.0);
-          s = 1.0 + (widget.hoverScale - 1.0) * t;
+          matrix = Matrix4.identity()
+            ..translateByDouble(0.0, dy, 0.0, 1.0)
+            ..scaleByDouble(s, s, 1, 1);
         }
         return Transform(
           alignment: Alignment.center,
-          transform: s == 1.0
-              ? _kIdentityMatrix
-              : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
+          transform: matrix,
           child: child,
         );
       },

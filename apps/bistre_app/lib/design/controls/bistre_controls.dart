@@ -355,6 +355,8 @@ class _BistreSliderState extends State<BistreSlider>
                                 focusRingColor: showFocus
                                     ? calibratedFocusRingColor(theme)
                                     : null,
+                                isDark: theme.isDark,
+                                reducedEffects: theme.reducedEffects,
                               ),
                             );
                           },
@@ -389,9 +391,11 @@ class BistreSliderPainter extends CustomPainter {
     required this.thumbBorderWidth,
     this.focusHaloColor,
     this.focusRingColor,
+    this.isDark = false,
+    this.reducedEffects = false,
   }) : super(repaint: animation);
 
-  static const double _thumbSize = 16.0, _trackHeight = 4.0;
+  static const double _thumbSize = 18.0, _trackHeight = 5.5;
   static const double _thumbInset =
       (_thumbSize / 2.0) * 1.15 + kDualFocusInnerWidth + kDualFocusOuterWidth;
 
@@ -402,7 +406,7 @@ class BistreSliderPainter extends CustomPainter {
 
   final Animation<double> animation;
   final double? dragFraction;
-  final bool isRtl, unset;
+  final bool isRtl, unset, isDark, reducedEffects;
   final double thumbScale, thumbBorderWidth;
   final Color trackColor, trackBorder, fillColor, thumbFill, thumbBorder;
   final Color? focusHaloColor, focusRingColor;
@@ -431,13 +435,61 @@ class BistreSliderPainter extends CustomPainter {
       ..color = c
       ..strokeWidth = w;
     final trackRRect = bar(trackInset, trackW);
-    canvas
-      ..drawRRect(trackRRect, _fillPaint..color = trackColor)
-      ..drawRRect(trackRRect, stroke(trackBorder, 1.0));
+    if (!reducedEffects) {
+      // Lower bright specular catch-lip beneath the carved slider groove.
+      canvas.drawRRect(
+        trackRRect.shift(const Offset(0, 0.9)),
+        stroke(
+          (isDark ? const Color(0xFFF3D9B1) : const Color(0xFFFFFFFF))
+              .withValues(alpha: isDark ? 0.14 : 0.85),
+          0.95,
+        ),
+      );
+      final grooveRect = Rect.fromLTWH(trackInset, top, trackW, _trackHeight);
+      final groovePaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            Color.lerp(
+              trackColor,
+              isDark ? const Color(0xFF13100D) : const Color(0xFF3E2916),
+              isDark ? 0.40 : 0.18,
+            )!,
+            trackColor,
+            Color.lerp(
+              trackColor,
+              isDark ? const Color(0xFF3A3026) : const Color(0xFFFFFFFF),
+              isDark ? 0.14 : 0.36,
+            )!,
+          ],
+        ).createShader(grooveRect);
+      canvas.drawRRect(trackRRect, groovePaint);
+    } else {
+      canvas.drawRRect(trackRRect, _fillPaint..color = trackColor);
+    }
+    canvas.drawRRect(trackRRect, stroke(trackBorder, 0.95));
+
     if (!unset && fraction > 0) {
       final fillW = trackW * fraction;
       final fillLeft = isRtl ? trackInset + trackW - fillW : trackInset;
-      canvas.drawRRect(bar(fillLeft, fillW), _fillPaint..color = fillColor);
+      final fillRect = Rect.fromLTWH(fillLeft, top, fillW, _trackHeight);
+      final fillBar = bar(fillLeft, fillW);
+      if (!reducedEffects) {
+        final brassFill = Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[
+              Color.lerp(fillColor, const Color(0xFFFFF2D4), 0.24)!,
+              fillColor,
+              Color.lerp(fillColor, const Color(0xFF3B1E08), 0.26)!,
+            ],
+          ).createShader(fillRect);
+        canvas.drawRRect(fillBar, brassFill);
+      } else {
+        canvas.drawRRect(fillBar, _fillPaint..color = fillColor);
+      }
     }
 
     final center = Offset(thumbCenterXForWidth(size.width), cy);
@@ -455,13 +507,63 @@ class BistreSliderPainter extends CustomPainter {
           _fillPaint..color = halo,
         );
     }
-    canvas
-      ..drawCircle(center, radius, _fillPaint..color = thumbFill)
-      ..drawCircle(
+    if (!reducedEffects) {
+      final shadowInk = isDark
+          ? const Color(0xFF13100D)
+          : const Color(0xFF2B1608);
+      canvas
+        ..drawCircle(
+          center.translate(0, 2.2),
+          radius,
+          Paint()
+            ..color = shadowInk.withValues(alpha: isDark ? 0.56 : 0.28)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.0),
+        )
+        ..drawCircle(
+          center.translate(0, 1.0),
+          radius,
+          Paint()
+            ..color = shadowInk.withValues(alpha: isDark ? 0.42 : 0.18)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.1),
+        );
+      final thumbRect = Rect.fromCircle(center: center, radius: radius);
+      final domeStops = isDark
+          ? const <Color>[
+              Color(0xFFFFF7E8),
+              Color(0xFFE7D4B6),
+              Color(0xFFB5966C),
+            ]
+          : const <Color>[
+              Color(0xFFFFFFFF),
+              Color(0xFFF7F0E4),
+              Color(0xFFD9C7AE),
+            ];
+      canvas.drawCircle(
         center,
-        radius - thumbBorderWidth / 2.0,
-        stroke(thumbBorder, thumbBorderWidth),
+        radius,
+        Paint()
+          ..shader = RadialGradient(
+            center: const Alignment(-0.30, -0.34),
+            radius: 0.94,
+            colors: domeStops,
+          ).createShader(thumbRect),
       );
+      canvas.drawCircle(
+        center,
+        radius - 1.4,
+        stroke(
+          const Color(0xFFFFFFFF).withValues(alpha: isDark ? 0.34 : 0.85),
+          0.85,
+        ),
+      );
+    } else {
+      canvas.drawCircle(center, radius, _fillPaint..color = thumbFill);
+    }
+    canvas.drawCircle(
+      center,
+      radius - thumbBorderWidth / 2.0,
+      stroke(thumbBorder, reducedEffects ? thumbBorderWidth : 1.05),
+    );
     if (!unset) {
       canvas.drawCircle(
         center,
@@ -477,6 +579,8 @@ class BistreSliderPainter extends CustomPainter {
       old.dragFraction != dragFraction ||
       old.isRtl != isRtl ||
       old.unset != unset ||
+      old.isDark != isDark ||
+      old.reducedEffects != reducedEffects ||
       old.thumbScale != thumbScale ||
       old.trackColor != trackColor ||
       old.trackBorder != trackBorder ||

@@ -279,7 +279,11 @@ class _EngravedButtonState extends State<EngravedButton> {
     return padding.pad(
       (widget.expand && !centerExpanded)
           ? row
-          : Center(widthFactor: 1, heightFactor: 1, child: row),
+          : Center(
+              widthFactor: widget.expand ? null : 1,
+              heightFactor: 1,
+              child: row,
+            ),
     );
   }
 
@@ -310,7 +314,8 @@ class _EngravedButtonState extends State<EngravedButton> {
           expanded: widget.expanded,
           selected: widget.selected,
           inMutuallyExclusiveGroup: widget.inMutuallyExclusiveGroup,
-          pressScale: 0.98,
+          pressScale: 0.978,
+          hoverScale: widget.primary ? 1.008 : 1.005,
           stateBuilder: (context, hovered, focused, pressed) {
             final palette = _resolvePalette(
               theme,
@@ -320,19 +325,47 @@ class _EngravedButtonState extends State<EngravedButton> {
             );
             final isSculptedPrimary =
                 widget.primary && enabled && !theme.reducedEffects;
+            final isSculptedSecondary =
+                !widget.primary &&
+                !widget.borderless &&
+                !widget.quiet &&
+                enabled &&
+                !theme.reducedEffects;
+            final plinthTint = widget.destructive || widget.dangerHint
+                ? theme.statusErr
+                : null;
             final primaryRim = isSculptedPrimary
                 ? Color.lerp(
                     palette.bg,
                     theme.isDark
                         ? const Color(0xFFFFF4E0)
-                        : const Color(0xFF4A270B),
-                    0.22,
+                        : const Color(0xFF3A1C06),
+                    0.34,
                   )
                 : palette.outline;
+            final radius = widget.pill
+                ? BistreRadius.full
+                : BistreRadius.control;
+            final content = ConstrainedBox(
+              constraints: BoxConstraints(minHeight: minH, minWidth: 40),
+              child: Align(
+                alignment: AlignmentDirectional.center,
+                widthFactor: widget.expand ? null : 1.0,
+                heightFactor: 1.0,
+                child: _buildContent(
+                  context,
+                  theme,
+                  enabled: enabled,
+                  fg: palette.fg,
+                ),
+              ),
+            );
             final surface = EaseDecoration(
               snap: pressed,
               decoration: BoxDecoration(
-                color: isSculptedPrimary ? null : palette.bg,
+                color: (isSculptedPrimary || isSculptedSecondary)
+                    ? null
+                    : palette.bg,
                 gradient: isSculptedPrimary
                     ? satinBronzeGradient(
                         theme,
@@ -340,24 +373,49 @@ class _EngravedButtonState extends State<EngravedButton> {
                         hovered: hovered,
                         pressed: pressed,
                       )
+                    : isSculptedSecondary
+                    ? folioCardSurfaceGradient(theme, base: palette.bg)
                     : null,
-                borderRadius: widget.pill
-                    ? BistreRadius.full
-                    : BistreRadius.control,
+                borderRadius: radius,
                 border: primaryRim == null || primaryRim.a == 0
                     ? null
                     : Border.all(color: primaryRim),
                 boxShadow: enabled && focused
                     ? calibratedFocusRingShadows(theme)
-                    : (isSculptedPrimary ? satinBronzeShadows(theme) : null),
+                    : isSculptedPrimary
+                    ? (pressed
+                          ? satinBronzePressedShadows(
+                              theme,
+                              baseColor: palette.bg,
+                            )
+                          : satinBronzeShadows(theme, baseColor: palette.bg))
+                    : isSculptedSecondary
+                    ? (pressed
+                          ? folioCardPressedShadows(
+                              theme,
+                              plinthTint: plinthTint,
+                            )
+                          : folioKeycapShadows(theme, plinthTint: plinthTint))
+                    : null,
               ),
-              child: _buildContent(
-                context,
-                theme,
-                enabled: enabled,
-                fg: palette.fg,
-              ),
-            ).constrain(minHeight: minH, minWidth: 40);
+              child: isSculptedPrimary
+                  ? ClipRRect(
+                      borderRadius: radius,
+                      child: FolioMetallicBevelOverlay(
+                        radius: radius,
+                        child: content,
+                      ),
+                    )
+                  : isSculptedSecondary
+                  ? ClipRRect(
+                      borderRadius: radius,
+                      child: Folio3DBevelOverlay(
+                        radius: radius,
+                        child: content,
+                      ),
+                    )
+                  : content,
+            );
             return widget.expand
                 ? Center(
                     heightFactor: 1.0,

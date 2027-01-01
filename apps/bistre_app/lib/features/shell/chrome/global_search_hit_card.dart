@@ -285,7 +285,7 @@ class GlobalSearchHitCard extends StatelessWidget {
       isSelected: isSelected,
       onHoverEnter: onHoverEnter,
       onTap: onTap,
-      padding: BistreSpacing.xy(12, 10),
+      padding: BistreSpacing.steb(14, 10, 12, 10),
       child: bistreColumn(
         [
           _buildHeader(context, theme, title, roleLabel, timestamp),

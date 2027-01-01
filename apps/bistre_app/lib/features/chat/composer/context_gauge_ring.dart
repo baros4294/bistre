@@ -77,8 +77,8 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
       CriticallyDampedMotionDriver(
         vsync: this,
         initialValue: _targetFraction,
-        openSpring: BistreMotion.pressScaleSpring,
-        closeSpring: BistreMotion.pressScaleSpring,
+        openSpring: BistreMotion.disclosureSpring,
+        closeSpring: BistreMotion.disclosureSpring,
         tolerance: const Tolerance(distance: 1e-5, velocity: 1e-4),
       );
   late final CriticallyDampedMotionDriver _activeDriver =

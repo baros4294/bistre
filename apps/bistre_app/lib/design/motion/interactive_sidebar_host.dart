@@ -354,40 +354,56 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                   ),
                 AnimatedBuilder(
                   animation: _spring.controller,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      boxShadow: _closed || theme.reducedEffects
-                          ? null
-                          : theme.floatingShadow,
-                    ),
-                    child: DecoratedBox(
-                      position: DecorationPosition.foreground,
-                      decoration: BoxDecoration(
-                        border: _closed
-                            ? null
-                            : BorderDirectional(
-                                start: BorderSide(color: edgeColor),
-                              ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      excludeInertSubtree(
+                        excluding: _openNotified,
+                        child: RepaintBoundary(child: widget.child),
                       ),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          excludeInertSubtree(
-                            excluding: _openNotified,
-                            child: RepaintBoundary(child: widget.child),
-                          ),
-                          scrimLayer,
-                        ],
+                      scrimLayer,
+                    ],
+                  ),
+                  builder: (_, cachedChat) {
+                    final t = _spring.value.clamp(0.0, 1.0);
+                    final activeSheet = t > 1e-3;
+                    final radius =
+                        activeSheet && !reduced && !theme.reducedEffects
+                        ? BorderRadius.circular(20.0 * t)
+                        : BorderRadius.zero;
+                    final scale = activeSheet && !reduced
+                        ? 1.0 - 0.055 * t
+                        : 1.0;
+                    final dx = (rtl ? -1.0 : 1.0) * drawerW * t;
+                    final m = !activeSheet
+                        ? Matrix4.identity()
+                        : (Matrix4.identity()
+                            ..translateByDouble(dx, 0.0, 0.0, 1.0)
+                            ..scaleByDouble(scale, scale, 1.0, 1.0));
+                    return Transform(
+                      alignment: Alignment.center,
+                      transform: m,
+                      child: DecoratedBox(
+                        decoration: activeSheet
+                            ? BoxDecoration(
+                                borderRadius: radius,
+                                border: Border.all(color: edgeColor),
+                                boxShadow: theme.reducedEffects
+                                    ? null
+                                    : folioSheetShadows(theme),
+                              )
+                            : const BoxDecoration(),
+                        child: ClipRRect(
+                          borderRadius: radius,
+                          clipBehavior:
+                              activeSheet && radius != BorderRadius.zero
+                              ? Clip.antiAlias
+                              : Clip.none,
+                          child: cachedChat,
+                        ),
                       ),
-                    ),
-                  ),
-                  builder: (_, cachedChat) => Transform.translate(
-                    offset: Offset(
-                      (rtl ? -1.0 : 1.0) * drawerW * _spring.value,
-                      0,
-                    ),
-                    child: cachedChat,
-                  ),
+                    );
+                  },
                 ),
               ],
             ),

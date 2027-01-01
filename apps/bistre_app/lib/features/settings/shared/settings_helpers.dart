@@ -553,26 +553,30 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
       context,
       bottom: bottom,
       children: [
-        bistreColumn([
-          for (var i = 0; i < items.length; i++) ...[
-            if (i > 0) const FolioDivider(),
-            SettingsExpandableSection(
-              headerKey: ValueKey<String>(items[i].$1),
-              icon: items[i].$2,
-              label: l10n.t(items[i].$3),
-              description: l10n.t(items[i].$4),
-              expanded: expandedPage == items[i].$5,
-              reduceMotionOverride: hubController.reduceMotionOverride,
-              onToggle: () =>
-                  toggleSubpage(items[i].$5, defaultExpanded: defaultExpanded),
-              childBuilder: (_) => bistreColumn(
-                buildPage(items[i].$5),
-                spacing: spacing,
-                max: true,
+        bistreColumn(
+          [
+            for (var i = 0; i < items.length; i++)
+              SettingsExpandableSection(
+                headerKey: ValueKey<String>(items[i].$1),
+                icon: items[i].$2,
+                label: l10n.t(items[i].$3),
+                description: l10n.t(items[i].$4),
+                expanded: expandedPage == items[i].$5,
+                reduceMotionOverride: hubController.reduceMotionOverride,
+                onToggle: () => toggleSubpage(
+                  items[i].$5,
+                  defaultExpanded: defaultExpanded,
+                ),
+                childBuilder: (_) => bistreColumn(
+                  buildPage(items[i].$5),
+                  spacing: spacing,
+                  max: true,
+                ),
               ),
-            ),
           ],
-        ], max: true),
+          spacing: 12,
+          max: true,
+        ),
       ],
     );
   }
