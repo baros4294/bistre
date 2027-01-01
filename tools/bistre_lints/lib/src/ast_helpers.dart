@@ -1,5 +1,4 @@
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
 
 /// Shared AST helpers resolving import prefixes (`import '...' as w;`) consistently
 /// across standalone AOT CLI scans and unit tests (`parseString` unresolved AST).
@@ -82,12 +81,6 @@ Set<String> collectImportPrefixes(AstNode node) {
   return null;
 }
 
-ArgumentList? callArgumentsOf(Expression expr) {
-  if (expr is InstanceCreationExpression) return expr.argumentList;
-  if (expr is MethodInvocation) return expr.argumentList;
-  return null;
-}
-
 Expression? findNamedArg(ArgumentList args, String name) {
   for (final arg in args.arguments) {
     if (arg is NamedArgument && arg.name.lexeme == name) {
@@ -95,11 +88,6 @@ Expression? findNamedArg(ArgumentList args, String name) {
     }
   }
   return null;
-}
-
-bool hasNonNullNamedArg(ArgumentList args, String name) {
-  final expr = findNamedArg(args, name);
-  return expr != null && expr is! NullLiteral;
 }
 
 double? extractNumericLiteral(Expression expr) {
@@ -110,55 +98,4 @@ double? extractNumericLiteral(Expression expr) {
     return inner == null ? null : -inner;
   }
   return null;
-}
-
-bool isRawColorExpression(Expression expr, Set<String> prefixes) {
-  if (expr is InstanceCreationExpression || expr is MethodInvocation) {
-    final t = extractCallTarget(expr, prefixes);
-    if (t != null && t.typeName == 'Color') return true;
-    if (expr is MethodInvocation && expr.target != null) {
-      return isRawColorExpression(expr.target!, prefixes);
-    }
-  }
-  return false;
-}
-
-/// Returns true when [root] contains a constructor or function invocation whose
-/// resolved target type name belongs to [typeNames].
-bool containsCallTarget(
-  AstNode root,
-  Set<String> typeNames,
-  Set<String> prefixes,
-) {
-  final finder = _CallTargetFinder(typeNames, prefixes);
-  root.accept(finder);
-  return finder.found;
-}
-
-class _CallTargetFinder extends RecursiveAstVisitor<void> {
-  _CallTargetFinder(this.typeNames, this.prefixes);
-
-  final Set<String> typeNames;
-  final Set<String> prefixes;
-  bool found = false;
-
-  void _check(AstNode node) {
-    if (found) return;
-    final t = extractCallTarget(node, prefixes);
-    if (t != null && typeNames.contains(t.typeName)) {
-      found = true;
-    }
-  }
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    _check(node);
-    if (!found) super.visitInstanceCreationExpression(node);
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    _check(node);
-    if (!found) super.visitMethodInvocation(node);
-  }
 }

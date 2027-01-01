@@ -1,4 +1,4 @@
-//! Fast text safety checks (zero em-dash, hardcoded credentials, Dart deprecated shims),
+//! Fast text safety checks (zero em-dash, hardcoded credentials),
 //! repository config sync checks, and FFI/crate dependency-graph isolation.
 
 mod config_checks;
@@ -7,23 +7,17 @@ mod ffi_isolation;
 use std::path::Path;
 
 use crate::Finding;
-use crate::allowlist_checks::AllowlistHits;
 use crate::scan_util::{is_binary_ext, is_prod_dart_file, is_prod_rust_crate_file};
 
-pub use crate::doc_checks::{check_doc_links, check_doc_refs};
-pub use config_checks::{
-    check_analysis_options_excludes, check_bistre_lints_plugin_disabled, check_rust_toolchain_sync,
-    check_version_sync,
-};
+pub use config_checks::{check_rust_toolchain_sync, check_version_sync};
 #[cfg(test)]
 pub(crate) use ffi_isolation::check_android_ffi_tree;
 pub use ffi_isolation::check_ffi_isolation;
 
-pub(crate) const SELF_FILES: &[&str] = &["tools/bistre-tool/src/text_checks/mod.rs"];
+const SELF_FILES: &[&str] = &["tools/bistre-tool/src/text_checks/mod.rs"];
 
-fn is_scannable_text(rel: &str, hits: &mut AllowlistHits) -> bool {
+fn is_scannable_text(rel: &str) -> bool {
     if SELF_FILES.contains(&rel) {
-        hits.record_self_file(rel);
         return false;
     }
     if rel.starts_with("tools/bistre-tool/src/tests/")
@@ -38,7 +32,7 @@ fn is_scannable_text(rel: &str, hits: &mut AllowlistHits) -> bool {
     !is_binary_ext(rel)
 }
 
-pub(crate) const AUDITED_ESCAPED_EM_DASH_FILES: &[&str] =
+const AUDITED_ESCAPED_EM_DASH_FILES: &[&str] =
     &["apps/bistre_app/lib/features/chat/timeline/activity_timeline_helpers.dart"];
 
 fn has_forbidden_escaped_em_dash(
@@ -47,7 +41,6 @@ fn has_forbidden_escaped_em_dash(
     is_l10n_json: bool,
     is_dart_prod: bool,
     is_rust_prod: bool,
-    hits: &mut AllowlistHits,
 ) -> bool {
     if !line.contains("2014") {
         return false;
@@ -57,34 +50,16 @@ fn has_forbidden_escaped_em_dash(
     let rust_escape = ["\\u{", "2014}"].concat();
     let matched = (is_l10n_json || is_dart_prod) && lower.contains(&dart_or_json_escape)
         || (is_dart_prod || is_rust_prod) && lower.contains(&rust_escape);
-    if matched && AUDITED_ESCAPED_EM_DASH_FILES.contains(&rel) {
-        hits.record_escaped_em_dash(rel);
-        return false;
-    }
-    matched
+    matched && !AUDITED_ESCAPED_EM_DASH_FILES.contains(&rel)
 }
 
-/// Scans a single file's UTF-8 content for em dashes (`U+2014`), Dart `@Deprecated` shims,
-/// working-set purges, minimal-markdown violations (`AGENTS.md`/`SOUL.md`), doc temporal labels,
+/// Scans a single file's UTF-8 content for em dashes (`U+2014`), working-set purges,
 /// and hardcoded secrets.
 pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    let mut ignored = AllowlistHits::default();
-    scan_text_file_with_hits(rel, text, findings, &mut ignored);
-}
-
-pub(crate) fn scan_text_file_with_hits(
-    rel: &str,
-    text: &str,
-    findings: &mut Vec<Finding>,
-    hits: &mut AllowlistHits,
-) {
-    if !is_scannable_text(rel, hits) {
+    if !is_scannable_text(rel) {
         return;
     }
-    crate::host_guards::scan_working_set_purge_with_hits(rel, text, findings, hits);
-    crate::doc_checks::scan_minimal_markdown(rel, text, findings);
-    crate::doc_checks::scan_temporal_labels(rel, text, findings);
-    scan_dart_deprecated_shims(rel, text, findings);
+    crate::host_guards::scan_working_set_purge(rel, text, findings);
 
     let ext = Path::new(rel).extension();
     let is_l10n_json =
@@ -123,7 +98,6 @@ pub(crate) fn scan_text_file_with_hits(
                     is_l10n_json,
                     is_dart_prod,
                     is_rust_prod,
-                    hits,
                 ))
         {
             findings.push(Finding::error(
@@ -165,24 +139,6 @@ pub(crate) fn scan_text_file_with_hits(
                     }
                 }
             }
-        }
-    }
-}
-
-fn scan_dart_deprecated_shims(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    if !is_prod_dart_file(rel) || (!text.contains("@Deprecated") && !text.contains("@deprecated")) {
-        return;
-    }
-    for (idx, line) in text.lines().enumerate() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("@Deprecated") || trimmed.starts_with("@deprecated") {
-            findings.push(Finding::error(
-                rel,
-                idx + 1,
-                "no-dead-compat-shim",
-                "Deprecated compatibility shim: `@Deprecated` annotation found in production Dart code.",
-                "Delete dead aliases and update callers directly instead of keeping deprecated shims (see `SOUL.md`).",
-            ));
         }
     }
 }

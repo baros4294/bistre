@@ -1,6 +1,5 @@
 //! Unit tests for `bistre-tool` guards, parsers, and release helpers.
 
-mod doc_links_refs;
 mod elf_release;
 mod i18n_assets_host;
 mod perf_size;

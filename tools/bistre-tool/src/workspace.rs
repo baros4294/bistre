@@ -20,15 +20,6 @@ pub(crate) type ExternalModDecls = Vec<(bool, Vec<String>)>;
 
 const WALK_SKIP_DIRS: &[&str] = &[".git", "target", ".dart_tool", "build", ".gradle"];
 
-const CORE_ROOT_DOCS: &[&str] = &[
-    "AGENTS.md",
-    "SOUL.md",
-    "README.md",
-    "CONTRIBUTING.md",
-    "SECURITY.md",
-    "THIRD_PARTY_NOTICES.md",
-];
-
 pub(crate) fn is_rs_file(rel: &str) -> bool {
     Path::new(rel)
         .extension()
@@ -219,33 +210,6 @@ impl WorkspaceIndex {
                 });
             is_yaml.then_some((rel.as_str(), src.as_str()))
         })
-    }
-
-    /// Returns the sorted list of core markdown docs tracked in this index:
-    /// root docs, top-level `docs/*.md`, and `.agents/skills/*/SKILL.md`.
-    #[must_use]
-    pub(crate) fn doc_files(&self) -> Vec<String> {
-        let mut out: Vec<String> = CORE_ROOT_DOCS.iter().map(|&s| s.to_owned()).collect();
-        for rel in self.files.keys() {
-            if let Some(name) = rel.strip_prefix("docs/")
-                && !name.contains('/')
-                && Path::new(name)
-                    .extension()
-                    .is_some_and(|x| x.eq_ignore_ascii_case("md"))
-            {
-                out.push(rel.clone());
-            }
-        }
-        for rel in self.files.keys() {
-            if let Some(rest) = rel.strip_prefix(".agents/skills/")
-                && let Some(dir_name) = rest.strip_suffix("/SKILL.md")
-                && !dir_name.is_empty()
-                && !dir_name.contains('/')
-            {
-                out.push(rel.clone());
-            }
-        }
-        out
     }
 }
 

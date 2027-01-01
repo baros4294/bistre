@@ -7,7 +7,6 @@
 use syn::spanned::Spanned;
 
 use crate::Finding;
-use crate::allowlist_checks::AllowlistHits;
 use crate::checks::path_to_string;
 
 const RULE: &str = "no-hot-path-json-dom";
@@ -76,17 +75,12 @@ pub(crate) fn check_hot_path_json_dom_call(
     ep: &syn::ExprPath,
     callee: &str,
     findings: &mut Vec<Finding>,
-    hits: &mut AllowlistHits,
 ) {
     check_prod_serde_json_value_call(rel, ep, callee, findings);
     if !rel.starts_with("crates/") || !is_serde_json_parse_callee(callee) {
         return;
     }
-    if path_has_value_turbofish(&ep.path) {
-        if ALLOWED_JSON_DOM_FILES.contains(&rel) {
-            hits.record_allowed_json_dom(rel);
-            return;
-        }
+    if path_has_value_turbofish(&ep.path) && !ALLOWED_JSON_DOM_FILES.contains(&rel) {
         findings.push(Finding::error(
             rel,
             ep.span().start().line,
@@ -105,7 +99,6 @@ pub(crate) fn check_hot_path_json_dom_local(
     rel: &str,
     local: &syn::Local,
     findings: &mut Vec<Finding>,
-    hits: &mut AllowlistHits,
 ) {
     if !rel.starts_with("crates/") {
         return;
@@ -119,11 +112,9 @@ pub(crate) fn check_hot_path_json_dom_local(
     let Some(init) = &local.init else {
         return;
     };
-    if let Some(callee) = find_unannotated_serde_json_parse(&init.expr) {
-        if ALLOWED_JSON_DOM_FILES.contains(&rel) {
-            hits.record_allowed_json_dom(rel);
-            return;
-        }
+    if let Some(callee) = find_unannotated_serde_json_parse(&init.expr)
+        && !ALLOWED_JSON_DOM_FILES.contains(&rel)
+    {
         findings.push(Finding::error(
             rel,
             local.span().start().line,

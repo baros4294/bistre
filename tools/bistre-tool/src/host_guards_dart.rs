@@ -3,14 +3,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::allowlist_checks::AllowlistHits;
 use crate::host_guards::{CH_DESKTOP_HOST, CH_PHONE_USE, CH_POWER_GUARD, MONITORED_CHANNELS};
 use crate::host_guards_native::{
     Tok, TokKind, extract_str_or_const, split_top_level_args, tok_ident, tok_is_punct,
-    tokenize_code,
 };
 
-pub(crate) const DEFAULT_DESKTOP_HOST_FILES: &[&str] = &[
+const DEFAULT_DESKTOP_HOST_FILES: &[&str] = &[
     "host_bridge.dart",
     "desktop_host.dart",
     "desktop_host_helpers.dart",
@@ -29,7 +27,6 @@ pub(crate) struct DartInvocation {
 
 struct DartParseCtx<'a> {
     rel: &'a str,
-    file_name: Option<&'a str>,
     toks: &'a [Tok],
     vars: &'a BTreeMap<String, String>,
     consts: &'a BTreeMap<String, String>,
@@ -98,7 +95,6 @@ fn resolve_channel_expr(
     vars: &BTreeMap<String, String>,
     consts: &BTreeMap<String, String>,
     default_desktop: bool,
-    used_default_desktop: &mut bool,
 ) -> Option<String> {
     let slice = toks.get(start..end)?;
     for (idx, tok) in slice.iter().enumerate() {
@@ -112,7 +108,6 @@ fn resolve_channel_expr(
                 return Some(ch.clone());
             }
             if default_desktop && matches!(id.as_str(), "desktopChannel" | "channel" | "_channel") {
-                *used_default_desktop = true;
                 return Some(CH_DESKTOP_HOST.to_owned());
             }
             if matches!(
@@ -150,23 +145,11 @@ fn push_invocation(
     });
 }
 
-pub(crate) fn parse_dart_platform_invocations(
-    rel: &str,
-    src: &str,
-    consts: &BTreeMap<String, String>,
-    out: &mut Vec<DartInvocation>,
-    hits: &mut AllowlistHits,
-) {
-    let toks = tokenize_code(src, true);
-    parse_dart_platform_invocations_from_tokens(rel, &toks, consts, out, hits);
-}
-
 pub(crate) fn parse_dart_platform_invocations_from_tokens(
     rel: &str,
     toks: &[Tok],
     consts: &BTreeMap<String, String>,
     out: &mut Vec<DartInvocation>,
-    hits: &mut AllowlistHits,
 ) {
     let vars = parse_channel_var_bindings(toks, consts);
     let file_name = Path::new(rel).file_name().and_then(|n| n.to_str());
@@ -174,7 +157,6 @@ pub(crate) fn parse_dart_platform_invocations_from_tokens(
         && file_name.is_some_and(|name| DEFAULT_DESKTOP_HOST_FILES.contains(&name));
     let ctx = DartParseCtx {
         rel,
-        file_name,
         toks,
         vars: &vars,
         consts,
@@ -192,7 +174,7 @@ pub(crate) fn parse_dart_platform_invocations_from_tokens(
         let Some(&first_arg) = args.first() else {
             continue;
         };
-        classify_dart_call(&ctx, i, name, first_arg, args.get(1).copied(), out, hits);
+        classify_dart_call(&ctx, i, name, first_arg, args.get(1).copied(), out);
     }
 }
 
@@ -203,10 +185,9 @@ fn classify_dart_call(
     first_arg: (usize, usize),
     second_arg: Option<(usize, usize)>,
     out: &mut Vec<DartInvocation>,
-    hits: &mut AllowlistHits,
 ) {
     if name == "invokeMethod" {
-        handle_direct_invoke_method(ctx, call_idx, first_arg, out, hits);
+        handle_direct_invoke_method(ctx, call_idx, first_arg, out);
         return;
     }
     if matches!(
@@ -216,7 +197,6 @@ fn classify_dart_call(
     {
         let allow_default_channel =
             ctx.default_desktop && matches!(name, "invokeHostChannel" | "invokeChannelBool");
-        let mut resolved_via_default = false;
         if let Some(ch) = resolve_channel_expr(
             ctx.toks,
             first_arg.0,
@@ -224,12 +204,8 @@ fn classify_dart_call(
             ctx.vars,
             ctx.consts,
             allow_default_channel,
-            &mut resolved_via_default,
         ) && let Some(method) = extract_str_or_const(ctx.toks, sec.0, ctx.consts)
         {
-            if resolved_via_default && let Some(fname) = ctx.file_name {
-                hits.record_default_desktop_host(fname);
-            }
             push_invocation(ctx.rel, ctx.toks, sec.0, ch, method, out);
             return;
         }
@@ -246,18 +222,15 @@ fn classify_dart_call(
                 | "_fileDialog"
                 | "_invokeSaf"
         ) {
-        Some((CH_DESKTOP_HOST, true))
+        Some(CH_DESKTOP_HOST)
     } else if name == "_invokePowerState" {
-        Some((CH_POWER_GUARD, false))
+        Some(CH_POWER_GUARD)
     } else {
         None
     };
-    if let Some((ch, used_default)) = implied_channel
+    if let Some(ch) = implied_channel
         && let Some(method) = extract_str_or_const(ctx.toks, first_arg.0, ctx.consts)
     {
-        if used_default && let Some(fname) = ctx.file_name {
-            hits.record_default_desktop_host(fname);
-        }
         push_invocation(ctx.rel, ctx.toks, first_arg.0, ch.to_owned(), method, out);
     }
 }
@@ -267,7 +240,6 @@ fn handle_direct_invoke_method(
     call_idx: usize,
     method_arg: (usize, usize),
     out: &mut Vec<DartInvocation>,
-    hits: &mut AllowlistHits,
 ) {
     if call_idx < 2 || !tok_is_punct(ctx.toks, call_idx - 1, '.') {
         return;
@@ -280,27 +252,16 @@ fn handle_direct_invoke_method(
         split_ternary(ctx.toks, method_arg.0, method_arg.1),
     ) {
         for ((rs, re), (ms, _)) in [(r_true, m_true), (r_false, m_false)] {
-            let mut used_default = false;
-            if let Some(ch) = resolve_channel_expr(
-                ctx.toks,
-                rs,
-                re,
-                ctx.vars,
-                ctx.consts,
-                ctx.default_desktop,
-                &mut used_default,
-            ) && let Some(method) = extract_str_or_const(ctx.toks, ms, ctx.consts)
+            if let Some(ch) =
+                resolve_channel_expr(ctx.toks, rs, re, ctx.vars, ctx.consts, ctx.default_desktop)
+                && let Some(method) = extract_str_or_const(ctx.toks, ms, ctx.consts)
             {
-                if used_default && let Some(fname) = ctx.file_name {
-                    hits.record_default_desktop_host(fname);
-                }
                 push_invocation(ctx.rel, ctx.toks, ms, ch, method, out);
             }
         }
         return;
     }
 
-    let mut used_default = false;
     if let Some(ch) = resolve_channel_expr(
         ctx.toks,
         recv_start,
@@ -308,12 +269,8 @@ fn handle_direct_invoke_method(
         ctx.vars,
         ctx.consts,
         ctx.default_desktop,
-        &mut used_default,
     ) && let Some(method) = extract_str_or_const(ctx.toks, method_arg.0, ctx.consts)
     {
-        if used_default && let Some(fname) = ctx.file_name {
-            hits.record_default_desktop_host(fname);
-        }
         push_invocation(ctx.rel, ctx.toks, method_arg.0, ch, method, out);
     }
 }

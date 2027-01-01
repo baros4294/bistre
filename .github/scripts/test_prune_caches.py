@@ -6,12 +6,11 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
-
-import yaml
 
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
@@ -63,24 +62,31 @@ class PruneCachesTests(unittest.TestCase):
 
         live_prefixes = prune_caches.load_active_prefixes()
         self.assertTrue(live_prefixes)
+        cache_field_re = re.compile(r"^\s+(key|cache-key|shared-key|cache-shared-key):\s*(.+?)\s*$")
+        prefix_fmts = {
+            "key": "{}",
+            "cache-key": "{}",
+            "shared-key": "v0-rust-{}",
+            "cache-shared-key": "v0-rust-{}",
+        }
         for wf_path in sorted(prune_caches.DEFAULT_WORKFLOWS_DIR.glob("*.yml")):
-            doc = yaml.safe_load(wf_path.read_text(encoding="utf-8")) or {}
-            for job in (doc.get("jobs") or {}).values():
-                for step in job.get("steps") or []:
-                    params = step.get("with") or {}
-                    for field, prefix_fmt in (("key", "{}"), ("cache-key", "{}"), ("shared-key", "v0-rust-{}"), ("cache-shared-key", "v0-rust-{}")):
-                        raw = params.get(field)
-                        if not isinstance(raw, str):
-                            continue
-                        static = prune_caches._static_key_prefix(raw)
-                        if not static:
-                            continue
-                        base = prefix_fmt.format(static)
-                        sample = f"{base}sample" if base.endswith("-") else f"{base}-sample"
-                        self.assertTrue(
-                            prune_caches.is_active_key(sample, live_prefixes),
-                            f"{wf_path.name} {field}={raw!r} not covered by load_active_prefixes()",
-                        )
+            for line in wf_path.read_text(encoding="utf-8").splitlines():
+                if line.lstrip().startswith("#"):
+                    continue
+                m = cache_field_re.match(line)
+                if not m:
+                    continue
+                field = m.group(1)
+                raw = re.sub(r"\s+#.*$", "", m.group(2)).strip().strip("'\"")
+                static = prune_caches._static_key_prefix(raw)
+                if not static:
+                    continue
+                base = prefix_fmts[field].format(static)
+                sample = f"{base}sample" if base.endswith("-") else f"{base}-sample"
+                self.assertTrue(
+                    prune_caches.is_active_key(sample, live_prefixes),
+                    f"{wf_path.name} {field}={raw!r} not covered by load_active_prefixes()",
+                )
 
         self.assertTrue(prune_caches.is_protected_cache("flutter-v2-linux-linux-stable-3.50.1"))
         self.assertTrue(prune_caches.is_protected_cache("gradle-v4-Linux-x64-abc"))

@@ -38,11 +38,6 @@ bool isBistreDesignLibPath(String path) =>
     isBistreAppLibPath(path) &&
     repoRelativePath(path).startsWith('apps/bistre_app/lib/design/');
 
-/// True for hand-written Dart files under `apps/bistre_app/lib/features/settings/`.
-bool isBistreSettingsLibPath(String path) =>
-    isBistreAppLibPath(path) &&
-    repoRelativePath(path).startsWith('apps/bistre_app/lib/features/settings/');
-
 /// True for non-generated Dart files under `apps/bistre_app/` or `tools/`
 /// (excluding guard test fixtures that embed intentional bad snippets).
 bool isCatchEnforcedPath(String path) {

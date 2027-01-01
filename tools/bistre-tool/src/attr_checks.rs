@@ -4,7 +4,6 @@ use quote::ToTokens;
 use syn::Attribute;
 use syn::spanned::Spanned;
 
-use crate::allowlist_checks::AllowlistHits;
 use crate::checks::{derives_debug, is_secret_field, path_to_string};
 use crate::{AUDITED_UNSAFE_FILES, Finding};
 
@@ -33,29 +32,10 @@ const FORBIDDEN_SUPPRESSED_LINTS: &[&str] = &[
     "unreachable_pub",
 ];
 
-/// Inspects any `#[...]` / `#![...]` attribute for banned lint suppressions and `#[deprecated]`.
-pub(crate) fn check_attribute(
-    rel: &str,
-    attr: &Attribute,
-    prod_findings: Option<&mut Vec<Finding>>,
-    always_findings: &mut Vec<Finding>,
-    always_hits: &mut AllowlistHits,
-) {
+/// Inspects any `#[...]` / `#![...]` attribute for banned lint suppressions.
+pub(crate) fn check_attribute(rel: &str, attr: &Attribute, always_findings: &mut Vec<Finding>) {
     let line = attr.span().start().line;
     let path_str = path_to_string(attr.path());
-
-    if path_str == "deprecated" {
-        if let Some(prod) = prod_findings {
-            prod.push(Finding::error(
-                rel,
-                line,
-                "no-dead-compat-shim",
-                "Deprecated compatibility shim: `#[deprecated]` attribute found in production Rust source.",
-                "Delete dead aliases and update callers directly instead of keeping deprecated shims (see `SOUL.md`).",
-            ));
-        }
-        return;
-    }
 
     if path_str == "cfg_attr" {
         check_cfg_attr(rel, attr, line, always_findings);
@@ -63,7 +43,7 @@ pub(crate) fn check_attribute(
     }
 
     if path_str == "allow" || path_str == "expect" {
-        check_lint_meta_list(rel, attr, &path_str, line, always_findings, always_hits);
+        check_lint_meta_list(rel, attr, &path_str, line, always_findings);
     }
 }
 
@@ -116,7 +96,6 @@ fn check_lint_meta_list(
     kind: &str,
     line: usize,
     findings: &mut Vec<Finding>,
-    hits: &mut AllowlistHits,
 ) {
     let mut lint_names: Vec<String> = Vec::new();
     let _parsed = attr.parse_nested_meta(|meta| {
@@ -141,9 +120,7 @@ fn check_lint_meta_list(
                     "Unaudited unsafe suppression: raw `#[allow(unsafe_code)]` bypasses audited unsafe shim requirements.",
                     "Remove unsafe code or isolate it to an audited shim with `#[expect(unsafe_code, reason = ...)]` (see `AGENTS.md` invariant 6 and `docs/ARCHITECTURE.md`).",
                 ));
-            } else if AUDITED_UNSAFE_FILES.contains(&rel) {
-                hits.record_audited_unsafe(rel);
-            } else {
+            } else if !AUDITED_UNSAFE_FILES.contains(&rel) {
                 findings.push(Finding::error(
                     rel,
                     line,

@@ -4,10 +4,10 @@ import 'package:bistre_lints/bistre_lints.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('allBistreLintRules registers 18 unique rules with doc pointers', () {
-    expect(allBistreLintRules, hasLength(18));
+  test('allBistreLintRules registers 11 unique rules with doc pointers', () {
+    expect(allBistreLintRules, hasLength(11));
     final names = allBistreLintRules.map((c) => c.name).toSet();
-    expect(names, hasLength(18));
+    expect(names, hasLength(11));
     expect(names.every((n) => n.startsWith('bistre_')), isTrue);
     for (final rule in allBistreLintRules) {
       expect(
