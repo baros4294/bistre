@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::Finding;
-use crate::allowlist_checks::AllowlistHits;
 use crate::host_guards_dart::parse_dart_platform_invocations_from_tokens;
 use crate::host_guards_native::{
     parse_android_handled_methods, parse_const_string_decls, parse_linux_handled_methods,
@@ -25,8 +24,7 @@ const BANNED_WORKING_SET_SYMBOLS: &[&str] = &[
     "fl_engine_notify_low_memory_warning",
 ];
 
-pub(crate) const AUDITED_WORKING_SET_TRIM_FILE: &str =
-    "apps/bistre_app/windows/runner/host_dispatch.cpp";
+const AUDITED_WORKING_SET_TRIM_FILE: &str = "apps/bistre_app/windows/runner/host_dispatch.cpp";
 
 pub(crate) const CH_DESKTOP_HOST: &str = "bistre/desktop_host";
 pub(crate) const CH_POWER_GUARD: &str = "dev.bistre.app/power_guard";
@@ -135,16 +133,6 @@ fn is_desktop_runner_file(rel: &str) -> bool {
 /// Scans production Rust crates and Windows/Linux native runners for forbidden working-set
 /// purge APIs and foreground low-memory warning calls (`no-working-set-purge`).
 pub fn scan_working_set_purge(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    let mut ignored = AllowlistHits::default();
-    scan_working_set_purge_with_hits(rel, text, findings, &mut ignored);
-}
-
-pub(crate) fn scan_working_set_purge_with_hits(
-    rel: &str,
-    text: &str,
-    findings: &mut Vec<Finding>,
-    hits: &mut AllowlistHits,
-) {
     let prod_rust = is_prod_rust_crate_file(rel);
     let desktop_runner = is_desktop_runner_file(rel);
     if !prod_rust && !desktop_runner {
@@ -164,7 +152,6 @@ pub(crate) fn scan_working_set_purge_with_hits(
         for symbol in BANNED_WORKING_SET_SYMBOLS {
             if contains_ident(code, symbol) {
                 if *symbol == "SetProcessWorkingSetSize" && rel == AUDITED_WORKING_SET_TRIM_FILE {
-                    hits.record_working_set_trim(rel);
                     continue;
                 }
                 findings.push(Finding::error(
@@ -251,43 +238,13 @@ fn collect_native_handlers_from_index(
 /// a live Dart caller, and `DESKTOP_HOST_PLATFORM_ALLOWLIST` has no unused entries
 /// or overly narrow exclusions (`host-channel-method-parity`).
 pub fn check_host_channel_method_parity(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
-    let mut ignored = AllowlistHits::default();
-    check_host_channel_method_parity_with_hits(idx, findings, &mut ignored);
+    check_host_channel_method_parity_with_allowlist(idx, DESKTOP_HOST_PLATFORM_ALLOWLIST, findings);
 }
 
-pub(crate) fn check_host_channel_method_parity_with_hits(
-    idx: &WorkspaceIndex,
-    findings: &mut Vec<Finding>,
-    hits: &mut AllowlistHits,
-) {
-    check_host_channel_method_parity_with_allowlist_and_hits(
-        idx,
-        DESKTOP_HOST_PLATFORM_ALLOWLIST,
-        findings,
-        hits,
-    );
-}
-
-#[cfg(test)]
 pub(crate) fn check_host_channel_method_parity_with_allowlist(
     idx: &WorkspaceIndex,
     allowlist: &[(&str, &[HostPlatform])],
     findings: &mut Vec<Finding>,
-) {
-    let mut ignored = AllowlistHits::default();
-    check_host_channel_method_parity_with_allowlist_and_hits(
-        idx,
-        allowlist,
-        findings,
-        &mut ignored,
-    );
-}
-
-fn check_host_channel_method_parity_with_allowlist_and_hits(
-    idx: &WorkspaceIndex,
-    allowlist: &[(&str, &[HostPlatform])],
-    findings: &mut Vec<Finding>,
-    hits: &mut AllowlistHits,
 ) {
     let mut platform_toks = Vec::new();
     let mut non_platform_candidates = Vec::new();
@@ -315,25 +272,13 @@ fn check_host_channel_method_parity_with_allowlist_and_hits(
 
     let mut invocations = Vec::new();
     for (rel, toks) in &platform_toks {
-        parse_dart_platform_invocations_from_tokens(
-            rel,
-            toks,
-            &platform_consts,
-            &mut invocations,
-            hits,
-        );
+        parse_dart_platform_invocations_from_tokens(rel, toks, &platform_consts, &mut invocations);
     }
     for (rel, src) in non_platform_candidates {
         let mut merged_consts = platform_consts.clone();
         let toks = tokenize_code(src, true);
         parse_const_string_decls(&toks, &mut merged_consts);
-        parse_dart_platform_invocations_from_tokens(
-            rel,
-            &toks,
-            &merged_consts,
-            &mut invocations,
-            hits,
-        );
+        parse_dart_platform_invocations_from_tokens(rel, &toks, &merged_consts, &mut invocations);
     }
 
     let handled = collect_native_handlers_from_index(idx);

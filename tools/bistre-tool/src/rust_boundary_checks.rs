@@ -4,10 +4,9 @@
 use syn::visit::{self, Visit};
 
 use crate::Finding;
-use crate::allowlist_checks::AllowlistHits;
 
 /// Narrow baseline allowlist for the single custom loopback default base URL in `dialect.rs`.
-pub(crate) const PRESETS_BASELINE_ALLOWLIST: &[&str] = &["crates/bistre-protocol/src/dialect.rs"];
+const PRESETS_BASELINE_ALLOWLIST: &[&str] = &["crates/bistre-protocol/src/dialect.rs"];
 
 const FORBIDDEN_EXTRA_PRESET_HOSTS: &[&str] = &[
     "api.deepseek.com",
@@ -25,7 +24,7 @@ const FORBIDDEN_EXTRA_PRESET_HOSTS: &[&str] = &[
 
 /// Pre-existing `bistre-protocol` types whose infallible `parse(&str) -> Self` predates the
 /// fail-closed enum boundary migration (mostly `Unknown` / `Custom` forward-compat parsers).
-pub(crate) const AUDITED_PROTOCOL_PARSE_TYPES: &[(&str, &str)] = &[
+const AUDITED_PROTOCOL_PARSE_TYPES: &[(&str, &str)] = &[
     (
         "crates/bistre-protocol/src/context_resolve.rs",
         "ContextMentionKind",
@@ -60,7 +59,6 @@ pub(crate) fn check_protocol_silent_parse(
     impl_ty: Option<&str>,
     sig: &syn::Signature,
     findings: &mut Vec<Finding>,
-    hits: &mut AllowlistHits,
 ) {
     use quote::ToTokens;
     if !rel.starts_with("crates/bistre-protocol/src/") || sig.ident != "parse" {
@@ -85,7 +83,6 @@ pub(crate) fn check_protocol_silent_parse(
         if let Some(ty_name) = impl_ty
             && AUDITED_PROTOCOL_PARSE_TYPES.contains(&(rel, ty_name))
         {
-            hits.record_protocol_parse(rel, ty_name);
             return;
         }
         findings.push(Finding::error(
@@ -169,12 +166,7 @@ pub(crate) fn check_ffi_catch_unwind(rel: &str, node: &syn::ItemFn, findings: &m
     }
 }
 
-pub(crate) fn check_prod_lit_str(
-    rel: &str,
-    node: &syn::LitStr,
-    findings: &mut Vec<Finding>,
-    hits: &mut AllowlistHits,
-) {
+pub(crate) fn check_prod_lit_str(rel: &str, node: &syn::LitStr, findings: &mut Vec<Finding>) {
     let val = node.value();
     let line = node.span().start().line;
     if crate::checks::is_without_rowid_large_table(&val) {
@@ -198,20 +190,16 @@ pub(crate) fn check_prod_lit_str(
     if rel.starts_with("crates/") && rel.contains("/src/") {
         let lower = val.to_ascii_lowercase();
         for host in FORBIDDEN_EXTRA_PRESET_HOSTS {
-            if lower.contains(host) {
-                if PRESETS_BASELINE_ALLOWLIST.contains(&rel) {
-                    hits.record_presets_baseline(rel);
-                } else {
-                    findings.push(Finding::error(
-                        rel,
-                        line,
-                        "no-extra-provider-presets",
-                        format!(
-                            "Extra hardcoded provider preset: `{host}` falls outside the 4 built-in providers."
-                        ),
-                        "Keep only the 4 built-in providers (OpenRouter, OpenAI, Anthropic, Google) and let users enter custom URLs manually (see `SOUL.md` and `docs/PROVIDERS_AGENT.md`).",
-                    ));
-                }
+            if lower.contains(host) && !PRESETS_BASELINE_ALLOWLIST.contains(&rel) {
+                findings.push(Finding::error(
+                    rel,
+                    line,
+                    "no-extra-provider-presets",
+                    format!(
+                        "Extra hardcoded provider preset: `{host}` falls outside the 4 built-in providers."
+                    ),
+                    "Keep only the 4 built-in providers (OpenRouter, OpenAI, Anthropic, Google) and let users enter custom URLs manually (see `SOUL.md` and `docs/PROVIDERS_AGENT.md`).",
+                ));
             }
         }
         if crate::checks::is_hardcoded_model_literal(&val) {

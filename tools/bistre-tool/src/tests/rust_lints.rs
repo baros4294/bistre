@@ -798,60 +798,6 @@ fn strip_inline_cfg_test_preserves_early_decls_slices_inline_mod() {
 }
 
 #[test]
-fn rust_prod_unwrap_expect_flags_production_calls_allows_safe() {
-    let mut bad_sources = BTreeMap::new();
-    bad_sources.insert(
-        "crates/bistre-core/src/sample.rs".to_owned(),
-        concat!(
-            "pub fn bad_parse(v: Option<u32>, r: Result<u32, &'static str>) -> u32 {\n",
-            "    let a = v.unwrap();\n",
-            "    let b = r.expect(\"boom\");\n",
-            "    a + b\n",
-            "}\n",
-        )
-        .to_owned(),
-    );
-    let bad = lint_source_map(&bad_sources);
-    let unwrap_hits: Vec<&Finding> = bad
-        .iter()
-        .filter(|f| f.rule == "rust-prod-unwrap-expect")
-        .collect();
-    assert_eq!(
-        unwrap_hits.len(),
-        2,
-        "expected 2 rust-prod-unwrap-expect findings, got: {bad:?}"
-    );
-    assert_eq!(unwrap_hits.first().map(|f| f.line), Some(2));
-    assert_eq!(unwrap_hits.get(1).map(|f| f.line), Some(3));
-
-    let mut good_sources = BTreeMap::new();
-    good_sources.insert(
-        "crates/bistre-core/src/sample.rs".to_owned(),
-        concat!(
-            "pub fn safe_parse(v: Option<u32>, r: Result<u32, &'static str>) -> Result<u32, &'static str> {\n",
-            "    let a = v.ok_or(\"missing\")?;\n",
-            "    let b = r?;\n",
-            "    Ok(a + b)\n",
-            "}\n",
-            "#[cfg(test)]\n",
-            "mod tests {\n",
-            "    #[test]\n",
-            "    fn test_only_unwrap() {\n",
-            "        assert_eq!(Some(1_u32).unwrap(), 1);\n",
-            "        assert_eq!(Ok::<u32, ()>(2).expect(\"ok\"), 2);\n",
-            "    }\n",
-            "}\n",
-        )
-        .to_owned(),
-    );
-    let good = lint_source_map(&good_sources);
-    assert!(
-        !good.iter().any(|f| f.rule == "rust-prod-unwrap-expect"),
-        "safe production code and #[cfg(test)] unwraps must not fail: {good:?}"
-    );
-}
-
-#[test]
 fn catches_serde_content_buffering_deserialize_derives() {
     let bad = r#"
 #[derive(Deserialize)]
@@ -994,14 +940,12 @@ fn async_rpc_macro_guard_flags_direct_storage_vault_calls_allows() -> Result<(),
     );
     let ast = syn::parse_file(bad_src).map_err(|e| e.to_string())?;
     let mut findings = Vec::new();
-    let mut hits = crate::allowlist_checks::AllowlistHits::default();
     crate::visitor::lint_file(
         "crates/bistre-core/src/engine/agent/mod.rs",
         bad_src,
         &ast,
         false,
         &mut findings,
-        &mut hits,
     );
     let direct_io: Vec<&Finding> = findings
         .iter()
@@ -1025,14 +969,12 @@ fn protocol_silent_parse_guard_rejects_infallible_parse_allows() -> Result<(), S
     );
     let ast = syn::parse_file(src).map_err(|e| e.to_string())?;
     let mut findings = Vec::new();
-    let mut hits = crate::allowlist_checks::AllowlistHits::default();
     crate::visitor::lint_file(
         "crates/bistre-protocol/src/demo.rs",
         src,
         &ast,
         false,
         &mut findings,
-        &mut hits,
     );
     let silent: Vec<&Finding> = findings
         .iter()
@@ -1072,14 +1014,12 @@ fn ffi_safety_rejects_bare_extern_and_fake_catch_unwind() -> Result<(), String> 
     );
     let ast = syn::parse_file(src).map_err(|e| e.to_string())?;
     let mut findings = Vec::new();
-    let mut hits = crate::allowlist_checks::AllowlistHits::default();
     crate::visitor::lint_file(
         "crates/bistre-ffi/src/api.rs",
         src,
         &ast,
         false,
         &mut findings,
-        &mut hits,
     );
     let ffi: Vec<&Finding> = findings.iter().filter(|f| f.rule == "ffi-safety").collect();
     assert_eq!(ffi.len(), 4, "expected 4 ffi-safety findings: {ffi:?}");

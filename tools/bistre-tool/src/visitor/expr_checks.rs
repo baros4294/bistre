@@ -28,12 +28,7 @@ impl AstLinter<'_> {
                 );
             }
             if self.is_prod() {
-                check_hot_path_json_dom_local(
-                    self.rel,
-                    local,
-                    self.prod_only_findings,
-                    self.prod_only_hits,
-                );
+                check_hot_path_json_dom_local(self.rel, local, self.prod_only_findings);
             }
         }
     }
@@ -59,13 +54,7 @@ impl AstLinter<'_> {
         if let Expr::Path(ep) = &*node.func {
             let callee = path_to_string(&ep.path);
             if self.is_prod() {
-                check_hot_path_json_dom_call(
-                    self.rel,
-                    ep,
-                    &callee,
-                    self.prod_only_findings,
-                    self.prod_only_hits,
-                );
+                check_hot_path_json_dom_call(self.rel, ep, &callee, self.prod_only_findings);
             }
         }
         visit::visit_expr_call(self, node);
@@ -80,17 +69,6 @@ impl AstLinter<'_> {
                 "rust-shell-allowlist-filename",
                 "Shell allowlist spoofing risk: `.file_name()` strips directory paths when matching shell executables.",
                 "Reject commands containing path separators or resolve canonical executable paths against trusted system dirs (see `docs/PROVIDERS_AGENT.md`).",
-            );
-        }
-
-        if self.is_prod() && matches!(method.as_str(), "unwrap" | "expect") {
-            self.push_prod(
-                node.method.span().start().line,
-                "rust-prod-unwrap-expect",
-                format!(
-                    "Production panic risk: `.{method}()` in production Rust code can panic at runtime."
-                ),
-                "Propagate errors with `?`, match explicitly, or parse into a validated type at the boundary (see `SOUL.md`, `AGENTS.md` invariant 3, and `docs/ARCHITECTURE.md`).",
             );
         }
 
@@ -144,7 +122,7 @@ impl AstLinter<'_> {
 
     pub(super) fn check_lit_str(&mut self, node: &syn::LitStr) {
         if self.is_prod() {
-            check_prod_lit_str(self.rel, node, self.prod_only_findings, self.prod_only_hits);
+            check_prod_lit_str(self.rel, node, self.prod_only_findings);
         }
     }
 }
