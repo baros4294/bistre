@@ -101,8 +101,10 @@ class OtaStorageController {
         L10nKey.toastUpdateStageFailed,
         tone: ToastTone.error,
         actionKey: L10nKey.settingsOtaOpenUpdates,
-        onAction: () =>
-            _folio.openSettingsAt(SettingsTab.data, sectionKey: 'updates'),
+        onAction: () => _folio.settingsController.openSettingsAt(
+          SettingsTab.data,
+          sectionKey: 'updates',
+        ),
         duration: const Duration(seconds: 6),
       );
     } finally {

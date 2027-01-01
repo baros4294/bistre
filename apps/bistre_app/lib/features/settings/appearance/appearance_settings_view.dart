@@ -80,7 +80,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   @override
   void initState() {
     super.initState();
-    unawaited(widget.controller.ensureSystemFontsLoaded());
+    unawaited(widget.controller.settingsController.ensureSystemFontsLoaded());
     _syncFieldsFromSettings(force: true);
     _fields.focus[0].addListener(() {
       if (!_fields.focus[0].hasFocus) _applyCustomHex();
@@ -140,8 +140,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
         .last
         .replaceAll(RegExp(r'\.(ttf|otf)$', caseSensitive: false), '');
     final apply = isMono
-        ? widget.controller.applyLocalMonoFont
-        : widget.controller.applyLocalProseFont;
+        ? widget.controller.settingsController.applyLocalMonoFont
+        : widget.controller.settingsController.applyLocalProseFont;
     await apply(familyLabel: cleanLabel, filePath: chosen);
   }
 
@@ -186,6 +186,25 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   ) {
     final tr = l10n.t, s = ctrl.settings;
     final compact = textScaleOf(context) >= 1.5;
+    final customAccent =
+        BistreAccentOption.tryParseHex(_fields.ctrls[0].text) ??
+        theme.accentWax;
+    void syncPickerHex(String hex, {required bool commit}) {
+      _clearHexInvalid();
+      if (commit) _syncedHex = hex;
+      if (!_fields.focus[0].hasFocus &&
+          !isImeComposing(_fields.ctrls[0].value)) {
+        _fields.ctrls[0].text = hex;
+      }
+      if (commit) {
+        _mutateSetting(
+          EngineSettingMutation.textValue('custom_accent_hex', hex),
+        );
+      } else {
+        ctrl.settingsController.previewCustomAccentHex(hex);
+      }
+    }
+
     final themeSection = BistreSettingsSection(
       title: tr(L10nKey.settingsAppearanceThemeSection),
       children: [
@@ -235,11 +254,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                 BistreDropdownOption<String>(
                   value: 'custom',
                   label: tr(L10nKey.settingsAppearanceCustomAccentHex),
-                  leading: bistreDot(
-                    BistreAccentOption.tryParseHex(_fields.ctrls[0].text) ??
-                        theme.accentWax,
-                    12,
-                  ),
+                  leading: bistreDot(customAccent, 12),
                   searchTerms: const <String>['custom'],
                 ),
               ],
@@ -258,36 +273,12 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                   children: [
                     BistreColorPickerButton(
                       key: const ValueKey('appearance_accent_picker_toggle'),
-                      color:
-                          BistreAccentOption.tryParseHex(
-                            _fields.ctrls[0].text,
-                          ) ??
-                          theme.accentWax,
+                      color: customAccent,
                       semanticsLabel: tr(L10nKey.settingsAppearancePickColor),
                       contrastAgainst: theme.bgCanvas,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onChanged: (hex) {
-                        _clearHexInvalid();
-                        if (!_fields.focus[0].hasFocus &&
-                            !isImeComposing(_fields.ctrls[0].value)) {
-                          _fields.ctrls[0].text = hex;
-                        }
-                        ctrl.previewCustomAccentHex(hex);
-                      },
-                      onChangeEnd: (hex) {
-                        _clearHexInvalid();
-                        _syncedHex = hex;
-                        if (!_fields.focus[0].hasFocus &&
-                            !isImeComposing(_fields.ctrls[0].value)) {
-                          _fields.ctrls[0].text = hex;
-                        }
-                        _mutateSetting(
-                          EngineSettingMutation.textValue(
-                            'custom_accent_hex',
-                            hex,
-                          ),
-                        );
-                      },
+                      onChanged: (hex) => syncPickerHex(hex, commit: false),
+                      onChangeEnd: (hex) => syncPickerHex(hex, commit: true),
                     ),
                     QuillInput(
                       key: const ValueKey('appearance_custom_accent_input'),
@@ -314,29 +305,18 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                       compact: true,
                       onPressed: _applyCustomHex,
                     ),
-                    Builder(
-                      builder: (_) {
-                        final activeAccent =
-                            BistreAccentOption.tryParseHex(
-                              _fields.ctrls[0].text,
-                            ) ??
-                            theme.accentWax;
-                        return BistreColorContrastLedger(
-                          key: const ValueKey(
-                            'appearance_custom_accent_contrast',
-                          ),
-                          ratio: BistreAccentOption.contrastRatio(
-                            activeAccent,
-                            theme.bgCanvas,
-                          ),
-                          apcaLc: BistreAccentOption.apcaAbsLc(
-                            activeAccent,
-                            theme.bgCanvas,
-                          ),
-                          isDarkSurface: theme.isDark,
-                          compact: true,
-                        );
-                      },
+                    BistreColorContrastLedger(
+                      key: const ValueKey('appearance_custom_accent_contrast'),
+                      ratio: BistreAccentOption.contrastRatio(
+                        customAccent,
+                        theme.bgCanvas,
+                      ),
+                      apcaLc: BistreAccentOption.apcaAbsLc(
+                        customAccent,
+                        theme.bgCanvas,
+                      ),
+                      isDarkSurface: theme.isDark,
+                      compact: true,
                     ),
                   ],
                 ),

@@ -266,7 +266,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
       _verificationFailed = verify;
       _errorMessage = resolveProviderVerifyError(
         l10n,
-        ctrl.lastDiagnosticKey,
+        ctrl.session.lastDiagnosticKey,
         verify: verify,
         providerName: name,
         serverHost: displayServerHost(baseUrl),

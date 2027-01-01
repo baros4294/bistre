@@ -187,8 +187,11 @@ class ThinkingLevelsChecklist extends StatelessWidget {
               value: !controller.disabledThinkingLevels.contains(level),
               semanticsLabel: l10n.t(labelKey),
               reduceMotionOverride: controller.reduceMotionOverride,
-              onChanged: (_) =>
-                  unawaited(controller.toggleDisabledThinkingLevel(level)),
+              onChanged: (_) => unawaited(
+                controller.settingsController.toggleDisabledThinkingLevel(
+                  level,
+                ),
+              ),
             ),
           ),
         ),
@@ -211,12 +214,13 @@ class HistoryLimitRow extends StatelessWidget {
       dropdownKey: const ValueKey<String>('history_limit_dropdown'),
       label: l10n.t(L10nKey.settingsHistoryLimit),
       description: l10n.t(L10nKey.settingsHistoryLimitHint),
-      selected: controller.historyMessageLimit,
+      selected: controller.settingsController.historyMessageLimit,
       searchable: true,
       formField: true,
       controlWidth: kDefaultModelsControlWidth,
       minMenuWidth: kDefaultModelsControlWidth,
-      onSelected: (v) => unawaited(controller.setHistoryMessageLimit(v)),
+      onSelected: (v) =>
+          unawaited(controller.settingsController.setHistoryMessageLimit(v)),
       options: [
         for (final limit in kHistoryLimits)
           BistreDropdownOption(

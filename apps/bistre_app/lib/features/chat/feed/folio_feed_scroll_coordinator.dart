@@ -79,7 +79,7 @@ class FolioFeedScrollCoordinator {
 
   EngineRenderProjection get matchingProjection {
     final tid = controller.activeThread?.id;
-    final proj = controller.renderProjection;
+    final proj = controller.threadStore.renderProjection;
     return tid != null && proj.threadId == tid
         ? proj
         : EngineRenderProjection.empty;
@@ -474,12 +474,15 @@ class FolioFeedScrollCoordinator {
   }
 
   void selectBranchAndClamp(String parentKey, int delta) {
-    controller.selectSiblingBranch(parentKey, delta);
+    controller.branchCompareController.selectSiblingBranch(parentKey, delta);
     _clampIfPastBottom();
   }
 
   void selectBranchIndexAndClamp(String parentKey, int index) {
-    controller.selectSiblingBranchIndex(parentKey, index);
+    controller.branchCompareController.selectSiblingBranchIndex(
+      parentKey,
+      index,
+    );
     _clampIfPastBottom();
   }
 }

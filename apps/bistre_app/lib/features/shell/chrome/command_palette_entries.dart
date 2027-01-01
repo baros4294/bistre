@@ -40,14 +40,16 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
   final chatsSec = l10n.t(L10nKey.paletteSectionFolios);
   final assistantsSec = l10n.t(L10nKey.paletteSectionAssistants);
   final modelsSec = l10n.t(L10nKey.paletteSectionModels);
-  final dag = ctrl.dagProjection;
+  final dag = ctrl.threadStore.dagProjection;
+  final sc = ctrl.settingsController;
+  final bc = ctrl.branchCompareController;
   final hasThread = ctrl.activeThread != null;
   final hasMessages = ctrl.visibleBranchNodes.isNotEmpty;
   final actionSpecs = <(BistreUiIcon, L10nKey, VoidCallback, String?)>[
     (
       BistreUiIcon.newChat,
       L10nKey.shortcutNewFolio,
-      () => unawaited(ctrl.createNewFolio()),
+      () => unawaited(ctrl.threadController.createNewFolio()),
       'new_chat',
     ),
     if (dag.hasMultipleBranches) ...[
@@ -56,24 +58,24 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
         L10nKey.shellHeaderBranchSwitcher,
         () {
           final parentKey = dag.latestActiveForkParentKey;
-          if (parentKey != null) ctrl.selectSiblingBranch(parentKey, 1);
+          if (parentKey != null) bc.selectSiblingBranch(parentKey, 1);
         },
         null,
       ),
       (
         BistreUiIcon.branchTree,
         L10nKey.chatBranchCompare,
-        ctrl.toggleLatestForkCompare,
+        bc.toggleLatestForkCompare,
         null,
       ),
     ],
     if (hasThread && hasMessages)
-      (BistreUiIcon.rewind, L10nKey.rewindTitle, ctrl.openRewindMenu, null),
+      (BistreUiIcon.rewind, L10nKey.rewindTitle, sc.openRewindMenu, null),
     if (hasThread)
       (
         BistreUiIcon.pin,
         L10nKey.chatPinnedRepliesTitle,
-        ctrl.togglePinnedPanel,
+        sc.togglePinnedPanel,
         null,
       ),
     (
@@ -92,7 +94,7 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
       'find_in_chat',
     ),
     (BistreUiIcon.chat, L10nKey.shortcutSearch, onTriggerSearch, 'search'),
-    (BistreUiIcon.server, L10nKey.studioTitle, ctrl.toggleWorkbench, null),
+    (BistreUiIcon.server, L10nKey.studioTitle, sc.toggleWorkbench, null),
     (BistreUiIcon.sidebar, L10nKey.shortcutSidebar, onToggleSidebar, 'sidebar'),
     if (hasThread && hasMessages && onTriggerExport != null)
       (
@@ -101,23 +103,23 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
         onTriggerExport,
         null,
       ),
-    (BistreUiIcon.key, L10nKey.shortcutSettings, ctrl.openSettings, 'settings'),
+    (BistreUiIcon.key, L10nKey.shortcutSettings, sc.openSettings, 'settings'),
     (
       BistreUiIcon.think,
       L10nKey.settingsTabDefaultModels,
-      () => ctrl.openSettings(SettingsTab.defaultModels),
+      () => sc.openSettings(SettingsTab.defaultModels),
       null,
     ),
     (
       BistreUiIcon.keyboard,
       L10nKey.shortcutShortcuts,
-      ctrl.openShortcutsOverlay,
+      sc.openShortcutsOverlay,
       'shortcuts',
     ),
     (
       BistreUiIcon.download,
       L10nKey.settingsSubtabUpdatesUpdates,
-      () => ctrl.openSettingsAt(SettingsTab.data, sectionKey: 'updates'),
+      () => sc.openSettingsAt(SettingsTab.data, sectionKey: 'updates'),
       null,
     ),
   ];
@@ -128,7 +130,7 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
         source: ActionSourceKind.builtinCommand,
         icon: icon,
         label: l10n.t(key),
-        shortcut: sid == null ? '' : ctrl.shortcutFor(sid),
+        shortcut: sid == null ? '' : sc.shortcutFor(sid),
         isKeyCombo: sid != null,
         onRun: onRun,
       ),
@@ -149,7 +151,7 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
           'count': branch.turnCount,
         }),
         isKeyCombo: false,
-        onRun: () => ctrl.focusBranchNode(branch.nodeId),
+        onRun: () => ctrl.threadBranchController.focusBranchNode(branch.nodeId),
       ),
     for (final thread in ctrl.threads)
       (
@@ -159,7 +161,7 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
         label: resolveThreadDisplayTitle(thread, l10n),
         shortcut: '',
         isKeyCombo: false,
-        onRun: () => unawaited(ctrl.selectThread(thread.id)),
+        onRun: () => unawaited(ctrl.threadController.selectThread(thread.id)),
       ),
     for (final assistant in ctrl.assistants)
       (

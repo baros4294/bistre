@@ -1,7 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_color_picker_painters.dart';

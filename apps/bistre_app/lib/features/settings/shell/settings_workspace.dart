@@ -10,12 +10,13 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
+import '../../../design/theme/bistre_decorations.dart'
+    show folioFloatingSheet, textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shared/settings_error_banner.dart';
+import '../shared/settings_layout_surface.dart' show SettingsErrorBanner;
 import 'settings_mobile.dart';
 import 'settings_nav_rail.dart';
 
@@ -102,8 +103,8 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
   void initState() {
     super.initState();
     widget.onRegisterBackHandler?.call(handleBack);
-    if (controller.settingsProjection.sections.isEmpty) {
-      unawaited(controller.refreshSettingsProjection());
+    if (controller.settingsController.settingsProjection.sections.isEmpty) {
+      unawaited(controller.settingsController.refreshSettingsProjection());
     }
   }
 
@@ -131,7 +132,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     if (!mounted) return false;
     if (_subpageBacks[controller.settingsTab]?.call() == true) return true;
     if (stepBack()) return true;
-    controller.closeSettings();
+    controller.settingsController.closeSettings();
     return true;
   }
 
@@ -175,6 +176,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = controller;
+    final sc = ctrl.settingsController;
     final activeTab = ctrl.settingsTab;
     final activeIndex = math.max(
       0,
@@ -183,42 +185,74 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
 
     return FocusScope(
       autofocus: true,
-      child: ColoredBox(
-        color: theme.bgCanvas,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide =
-                constraints.maxWidth >= BistreBreakpoints.inspectorDock ||
-                (constraints.maxWidth / textScaleOf(context)) >=
-                    BistreBreakpoints.phone;
-            wideLayout = isWide;
-            if (!isWide) return buildMobile(context);
-            final baseNav = (constraints.maxWidth * 0.22).clamp(248.0, 340.0);
-            final maxNavWidth = math
-                .min(
-                  BistreSpacing.settingsNavMaxWidth,
-                  math.max(
-                    BistreSpacing.settingsNavMinWidth,
-                    constraints.maxWidth - 420.0,
-                  ),
-                )
-                .clamp(
-                  BistreSpacing.settingsNavMinWidth,
-                  BistreSpacing.settingsNavMaxWidth,
-                );
-            final defaultNavWidth = math
-                .min(
-                  baseNav * math.min(textScaleOf(context), 1.35),
-                  constraints.maxWidth * 0.36,
-                )
-                .clamp(BistreSpacing.settingsNavMinWidth, maxNavWidth);
-            final navWidth = (_customNavWidth ?? defaultNavWidth).clamp(
-              BistreSpacing.settingsNavMinWidth,
-              maxNavWidth,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide =
+              constraints.maxWidth >= BistreBreakpoints.inspectorDock ||
+              (constraints.maxWidth / textScaleOf(context)) >=
+                  BistreBreakpoints.phone;
+          wideLayout = isWide;
+          if (!isWide) {
+            return ColoredBox(
+              color: theme.bgCanvas,
+              child: buildMobile(context),
             );
-            return bistreColumn([
+          }
+          final baseNav = (constraints.maxWidth * 0.22).clamp(248.0, 340.0);
+          final maxNavWidth = math
+              .min(
+                BistreSpacing.settingsNavMaxWidth,
+                math.max(
+                  BistreSpacing.settingsNavMinWidth,
+                  constraints.maxWidth - 420.0,
+                ),
+              )
+              .clamp(
+                BistreSpacing.settingsNavMinWidth,
+                BistreSpacing.settingsNavMaxWidth,
+              );
+          final defaultNavWidth = math
+              .min(
+                baseNav * math.min(textScaleOf(context), 1.35),
+                constraints.maxWidth * 0.36,
+              )
+              .clamp(BistreSpacing.settingsNavMinWidth, maxNavWidth);
+          final navWidth = (_customNavWidth ?? defaultNavWidth).clamp(
+            BistreSpacing.settingsNavMinWidth,
+            maxNavWidth,
+          );
+          final settingsSheet = folioFloatingSheet(
+            theme,
+            padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 0),
+            child: FocusTraversalGroup(
+              child: BistreSafeArea(
+                top: false,
+                start: false,
+                includeKeyboard: true,
+                child: SettingsErrorBanner.wrapPane(
+                  ctrl,
+                  child: RepaintBoundary(
+                    child: FolioSurfaceDeck.indexed(
+                      index: activeIndex,
+                      itemCount: kSettingsTabs.length,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      itemBuilder: (ctx, i) => _buildDesktopTabPane(
+                        ctx,
+                        l10n,
+                        ctrl,
+                        kSettingsTabs[i],
+                        active: i == activeIndex,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          return ColoredBox(
+            color: theme.bgSurface,
+            child: bistreColumn([
               _buildTopBar(theme, l10n, ctrl),
-              const FolioDivider(),
               Stack(
                 clipBehavior: Clip.none,
                 children: [
@@ -239,13 +273,13 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                                 ),
                                 tabs: kSettingsTabs,
                                 selected: activeTab,
-                                projection: ctrl.settingsProjection,
+                                projection: sc.settingsProjection,
                                 highlightedAnchorKey:
                                     ctrl.highlightedSettingKey,
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
                                 onSelected: (tab, [match]) {
                                   final targetTab = match?.entry.tab ?? tab;
-                                  ctrl.openSettingsAt(
+                                  sc.openSettingsAt(
                                     targetTab,
                                     sectionKey: match?.entry.sectionKey,
                                     settingKey: match?.entry.anchorKey,
@@ -261,31 +295,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                           ),
                         ),
                       ),
-                      const SizedBox(width: 1),
-                      FocusTraversalGroup(
-                        child: BistreSafeArea(
-                          top: false,
-                          start: false,
-                          includeKeyboard: true,
-                          child: SettingsErrorBanner.wrapPane(
-                            ctrl,
-                            child: RepaintBoundary(
-                              child: FolioSurfaceDeck.indexed(
-                                index: activeIndex,
-                                itemCount: kSettingsTabs.length,
-                                reduceMotionOverride: ctrl.reduceMotionOverride,
-                                itemBuilder: (ctx, i) => _buildDesktopTabPane(
-                                  ctx,
-                                  l10n,
-                                  ctrl,
-                                  kSettingsTabs[i],
-                                  active: i == activeIndex,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ).exp,
+                      settingsSheet.exp,
                     ],
                     max: true,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -303,6 +313,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                       minWidth: BistreSpacing.settingsNavMinWidth,
                       maxWidth: maxNavWidth,
                       paneSide: ResizePaneSide.leading,
+                      hideIdleLine: true,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
                       semanticsLabel: l10n.t(L10nKey.shellResizeSettingsNav),
                       semanticsHint: l10n.t(L10nKey.shellResizeHint),
@@ -315,9 +326,9 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                   ),
                 ],
               ).exp,
-            ], max: true);
-          },
-        ),
+            ], max: true),
+          );
+        },
       ),
     );
   }
@@ -327,9 +338,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) => ColoredBox(
-    color: theme.reducedEffects
-        ? theme.bgCanvas
-        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.45),
+    color: theme.bgSurface,
     child: BistreSafeArea(
       bottom: false,
       child: ConstrainedBox(
@@ -347,7 +356,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                 icon: BistreUiIcon.arrowBack,
                 iconSize: 14,
                 iconColor: theme.inkSecondary,
-                onPressed: ctrl.closeSettings,
+                onPressed: ctrl.settingsController.closeSettings,
               ),
               SizedBox(
                 height: 18,

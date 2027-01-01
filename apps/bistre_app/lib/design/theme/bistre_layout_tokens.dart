@@ -46,9 +46,9 @@ class BistreSpacing {
   static const double readingWidthMin = 600,
       readingWidthDefault = 720,
       readingWidthMax = 1120,
-      codeRailMaxWidth = 800,
-      compareRailMaxWidth = 960,
-      settingsRailMaxWidth = 720;
+      codeRailMaxWidth = 920,
+      compareRailMaxWidth = 1040,
+      settingsRailMaxWidth = 760;
 
   /// Returns MD3 canonical sidebar width (`248 dp` on Expanded `840-1199 dp`, `260 dp` otherwise).
   static double sidebarDefaultWidthFor(double viewportWidth) =>

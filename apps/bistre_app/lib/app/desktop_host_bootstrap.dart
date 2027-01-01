@@ -67,13 +67,13 @@ class DesktopHostBootstrap {
     @visibleForTesting bool? isDesktopOverride,
   }) {
     if (!(isDesktopOverride ?? kTargetIsDesktop)) return () {};
-    void onBounds(DesktopWindowBounds bounds) =>
-        unawaited(ctrl.persistWindowBounds(bounds));
-    BistreDesktopHost.attachWindowBoundsListener(onBounds);
-    BistreDesktopHost.attachHostPasteListener(_onHostPaste);
+    final detachBounds = BistreDesktopHost.attachWindowBoundsListener(
+      (b) => unawaited(ctrl.settingsController.persistWindowBounds(b)),
+    );
+    final detachPaste = BistreDesktopHost.attachHostPasteListener(_onHostPaste);
     return () {
-      BistreDesktopHost.detachWindowBoundsListener(onBounds);
-      BistreDesktopHost.detachHostPasteListener(_onHostPaste);
+      detachBounds();
+      detachPaste();
     };
   }
 }

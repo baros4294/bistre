@@ -88,7 +88,7 @@ List<ComposerTriggerItem> _buildSlashCandidates(
         icon: icon,
         group: slashGroup,
       ),
-    for (final sec in ctrl.settingsProjection.sections)
+    for (final sec in ctrl.settingsController.settingsProjection.sections)
       for (final row in sec.rows)
         if (row.slashVerb case final verb? when verb.startsWith('/'))
           ComposerTriggerItem(

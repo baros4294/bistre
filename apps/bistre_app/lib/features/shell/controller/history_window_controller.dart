@@ -1,7 +1,6 @@
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import 'folio_controller.dart';
-import 'folio_controller_base.dart';
 import 'stores/render_projection_sync.dart';
 
 /// Manages windowed history paging, active render-projection reloads, thread
@@ -94,29 +93,6 @@ class HistoryWindowController {
               .search(q, where: (t) => _matchesScope(t, scope));
     _filteredThreadsMemo = (source, scope, archRev, snipRev, q, list);
     return list;
-  }
-
-  int get totalScopedThreadCount {
-    final source = _ts.threads;
-    final scope = _prefs.sidebarThreadScope;
-    if (scope == SidebarThreadScope.all ||
-        (scope == SidebarThreadScope.active && _ts.archivedThreadIds.isEmpty)) {
-      return source.length;
-    }
-    var count = 0;
-    for (final t in source) {
-      if (_matchesScope(t, scope)) count++;
-    }
-    return count;
-  }
-
-  int get archivedThreadCount {
-    if (_ts.archivedThreadIds.isEmpty) return 0;
-    var count = 0;
-    for (final t in _ts.threads) {
-      if (_ts.isThreadArchived(t.id)) count++;
-    }
-    return count;
   }
 
   List<EngineThread> get pinnedThreads {
@@ -247,12 +223,6 @@ class HistoryWindowController {
     }
   }
 
-  Future<void> loadEarlierUntil(bool Function() found) async {
-    while (!found() && _ts.hasEarlierNodes) {
-      if (!await loadEarlierNodes()) return;
-    }
-  }
-
   Future<int> _refreshActiveThreadMeta(
     String tag,
     Future<bool> Function(String tid, bool Function() isAlive) loader, {
@@ -281,47 +251,6 @@ class HistoryWindowController {
       _refreshActiveThreadMeta(
         'tree_outline',
         (tid, alive) => _ts.loadTreeOutline(_gw, tid, alive),
-        notifyOnComplete: notifyOnComplete,
-      );
-}
-
-/// Forwarding facade on [FolioController] delegating to [HistoryWindowController].
-mixin HistoryWindowFacade on FolioControllerBase {
-  HistoryWindowController get historyWindowController;
-
-  @override
-  Future<void> reloadActiveNodes(String threadId) =>
-      historyWindowController.reloadActiveNodes(threadId);
-
-  List<EngineThread> get filteredThreads =>
-      historyWindowController.filteredThreads;
-  List<EngineThread> get pinnedThreads => historyWindowController.pinnedThreads;
-  int get totalScopedThreadCount =>
-      historyWindowController.totalScopedThreadCount;
-  int get archivedThreadCount => historyWindowController.archivedThreadCount;
-  bool isThreadArchived(String threadId) =>
-      threadStore.isThreadArchived(threadId);
-  List<EngineNode> get filteredPinnedNodes =>
-      historyWindowController.filteredPinnedNodes;
-  bool get hasEarlierNodes => threadStore.hasEarlierNodes;
-  bool get hasMoreThreads => threadStore.hasMoreThreads;
-  bool get loadingMoreThreads => threadStore.loadingMoreThreads;
-  EngineThreadSummary? get activeThreadSummary =>
-      threadStore.activeThreadSummary;
-  List<EngineTreeOutlineNode> get treeOutline => threadStore.treeOutline;
-  ThreadDagProjection get dagProjection => threadStore.dagProjection;
-  List<EngineNode> get pinnedNodes => threadStore.pinnedNodes;
-  EngineRenderProjection get renderProjection => threadStore.renderProjection;
-  List<EngineTodoItemRecord> get activeTodos => threadStore.activeTodos;
-  Future<bool> loadEarlierNodes() => historyWindowController.loadEarlierNodes();
-  Future<void> loadEarlierUntil(bool Function() found) =>
-      historyWindowController.loadEarlierUntil(found);
-  Future<int> refreshThreadSummary({bool notifyOnComplete = true}) =>
-      historyWindowController.refreshThreadSummary(
-        notifyOnComplete: notifyOnComplete,
-      );
-  Future<int> refreshTreeOutline({bool notifyOnComplete = true}) =>
-      historyWindowController.refreshTreeOutline(
         notifyOnComplete: notifyOnComplete,
       );
 }

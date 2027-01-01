@@ -13,7 +13,6 @@ import 'frb_harness_rpc_mixin.dart';
 import 'frb_thread_rpc_mixin.dart';
 import 'record_bin.dart';
 import 'snapshot_bin.dart';
-import 'vault_rpc_mixin.dart';
 
 export 'bistre_engine_gateway.dart';
 export 'engine_catalog_rpc.dart';

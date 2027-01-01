@@ -262,20 +262,24 @@ class _EngravedButtonState extends State<EngravedButton> {
             singleLine: true,
             softWrap: false,
           );
+    final centerExpanded =
+        widget.expand && widget.primary && widget.trailing == null;
     final row = bistreRow([
       if (leadingWidget != null) ...[
         tint(leadingWidget),
         if (widget.label.isNotEmpty) const SizedBox(width: 7),
       ],
       if (widget.label.isNotEmpty)
-        widget.expand ? labelText.exp : labelText.flexible,
+        (widget.expand && !centerExpanded) ? labelText.exp : labelText.flexible,
       if (widget.trailing != null) ...[
         const SizedBox(width: 6),
         tint(widget.trailing!),
       ],
-    ], max: widget.expand);
+    ], max: widget.expand && !centerExpanded);
     return padding.pad(
-      widget.expand ? row : Center(widthFactor: 1, heightFactor: 1, child: row),
+      (widget.expand && !centerExpanded)
+          ? row
+          : Center(widthFactor: 1, heightFactor: 1, child: row),
     );
   }
 
@@ -314,15 +318,38 @@ class _EngravedButtonState extends State<EngravedButton> {
               hovered: hovered,
               pressed: pressed,
             );
+            final isSculptedPrimary =
+                widget.primary && enabled && !theme.reducedEffects;
+            final primaryRim = isSculptedPrimary
+                ? Color.lerp(
+                    palette.bg,
+                    theme.isDark
+                        ? const Color(0xFFFFF4E0)
+                        : const Color(0xFF4A270B),
+                    0.22,
+                  )
+                : palette.outline;
             final surface = EaseDecoration(
               snap: pressed,
-              decoration: bistreBox(
-                color: palette.bg,
-                radius: widget.pill ? BistreRadius.full : BistreRadius.control,
-                borderColor: palette.outline,
+              decoration: BoxDecoration(
+                color: isSculptedPrimary ? null : palette.bg,
+                gradient: isSculptedPrimary
+                    ? satinBronzeGradient(
+                        theme,
+                        baseColor: palette.bg,
+                        hovered: hovered,
+                        pressed: pressed,
+                      )
+                    : null,
+                borderRadius: widget.pill
+                    ? BistreRadius.full
+                    : BistreRadius.control,
+                border: primaryRim == null || primaryRim.a == 0
+                    ? null
+                    : Border.all(color: primaryRim),
                 boxShadow: enabled && focused
                     ? calibratedFocusRingShadows(theme)
-                    : null,
+                    : (isSculptedPrimary ? satinBronzeShadows(theme) : null),
               ),
               child: _buildContent(
                 context,

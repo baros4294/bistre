@@ -43,7 +43,7 @@ Future<void> _shootPhone320(GalleryShooter g) async {
     size: GallerySize.phone320,
     theme: 'day',
     prepare: (s) async {
-      s.ctrl.openSettings(SettingsTab.providers);
+      s.ctrl.settingsController.openSettings(SettingsTab.providers);
       await s.tester.pumpAndSettle();
     },
   );
@@ -77,7 +77,7 @@ Future<void> _shootNarrowSplit760(GalleryShooter g) async {
     theme: 'sepia',
     fixtures: seedMultiKeyProvider,
     prepare: (s) async {
-      s.ctrl.openSettings(SettingsTab.providers);
+      s.ctrl.settingsController.openSettings(SettingsTab.providers);
       await s.tester.pumpAndSettle();
     },
   );
@@ -111,7 +111,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     'rtl-modal-command-palette-ar',
     locale: 'ar',
     prepare: (s) async {
-      s.ctrl.toggleCommandPalette();
+      s.ctrl.settingsController.toggleCommandPalette();
       await s.tester.pumpAndSettle();
     },
   );
@@ -120,7 +120,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     locale: 'ar',
     fixtures: seedGallerySearchHits,
     prepare: (s) async {
-      s.ctrl.openGlobalSearch();
+      s.ctrl.settingsController.openGlobalSearch();
       await s.tester.pumpAndSettle();
       final field = find.byType(EditableText).first;
       await s.tester.enterText(field, 'WAL');
@@ -131,7 +131,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     'rtl-inline-branch-compare-ar',
     locale: 'ar',
     prepare: (s) async {
-      s.ctrl.toggleLatestForkCompare();
+      s.ctrl.branchCompareController.toggleLatestForkCompare();
       await s.tester.pumpAndSettle();
     },
   );
@@ -140,7 +140,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     locale: 'ar',
     fixtures: seedMultiKeyProvider,
     prepare: (s) async {
-      s.ctrl.openSettings(SettingsTab.providers);
+      s.ctrl.settingsController.openSettings(SettingsTab.providers);
       await s.tester.pumpAndSettle();
     },
   );
@@ -149,7 +149,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     locale: 'ar',
     theme: 'night',
     prepare: (s) async {
-      s.ctrl.openSettings(SettingsTab.appearance);
+      s.ctrl.settingsController.openSettings(SettingsTab.appearance);
       await s.tester.pumpAndSettle();
     },
   );
@@ -159,7 +159,10 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     fixtures: seedMcpGalleryServers,
     prepare: (s) async {
       await s.ctrl.libraryController.ensureLibraryLoaded();
-      s.ctrl.openSettingsAt(SettingsTab.agent, sectionKey: 'mcp');
+      s.ctrl.settingsController.openSettingsAt(
+        SettingsTab.agent,
+        sectionKey: 'mcp',
+      );
       await s.tester.pumpAndSettle();
     },
   );
@@ -168,7 +171,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     locale: 'ar',
     fixtures: seedGalleryLocalSttStatus,
     prepare: (s) async {
-      s.ctrl.openSettings(SettingsTab.defaultModels);
+      s.ctrl.settingsController.openSettings(SettingsTab.defaultModels);
       await s.tester.pumpAndSettle();
       final stt = find.byType(LocalSttSettingsSection);
       if (stt.evaluate().isNotEmpty) {
@@ -187,7 +190,7 @@ Future<void> _shootFullAppHighContrast(GalleryShooter g) async {
     theme: 'day',
     highContrast: true,
     prepare: (s) async {
-      s.ctrl.openSettings(SettingsTab.appearance);
+      s.ctrl.settingsController.openSettings(SettingsTab.appearance);
       await s.tester.pumpAndSettle();
     },
   );
@@ -197,7 +200,7 @@ Future<void> _shootFullAppHighContrast(GalleryShooter g) async {
     highContrast: true,
     fixtures: seedMultiKeyProvider,
     prepare: (s) async {
-      s.ctrl.openSettings(SettingsTab.providers);
+      s.ctrl.settingsController.openSettings(SettingsTab.providers);
       await s.tester.pumpAndSettle();
     },
   );

@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_scrollbar.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/folio_surfaces.dart';
 import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
@@ -100,8 +99,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (mounted) setState(() {});
   }
 
-  void _rewindCheckpoint(String checkpointId) =>
-      widget.controller.openRewindMenu(checkpointId: checkpointId);
+  void _rewindCheckpoint(String checkpointId) => widget
+      .controller
+      .settingsController
+      .openRewindMenu(checkpointId: checkpointId);
 
   Future<void> _saveCodeBlock(String code, String language) =>
       widget.controller.threadTransferController.saveCodeBlock(
@@ -163,7 +164,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             ),
           if (visibleNodes.length >= 2 &&
               (CodeHighlightGate.isReady ||
-                  ctrl.messageNavVisibility == 'always'))
+                  ctrl.settingsController.messageNavVisibility == 'always'))
             FolioFeedNavRail(
               controller: ctrl,
               coordinator: _coordinator,
@@ -298,13 +299,15 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       scrollCacheExtent: ScrollCacheExtent.pixels(
         CodeHighlightGate.isReady ? kFeedScrollCacheExtent : 0,
       ),
-      // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls
-      // and streaming autoscroll deltas <= 420 px settle in a single viewport layout pass.
+      // Only absorb growth via single-pass paint-offset shifting while actively
+      // streaming; settled thread loads and stream completion run a full sliver
+      // layout pass so semantics and onstage traversal match exact scrollOffset.
+      singlePassMaxDelta: ctrl.isStreaming ? kFeedScrollCacheExtent : 0.0,
       slivers: [
         SliverToBoxAdapter(
-          child: ctrl.hasEarlierNodes
+          child: ctrl.threadStore.hasEarlierNodes
               ? EarlierMessagesButton(controller: ctrl)
-              : const SizedBox(height: 12),
+              : const SizedBox(height: 10),
         ),
         SliverList.builder(
           itemCount: itemCount,
@@ -325,10 +328,15 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             );
           },
         ),
-        // Cleared bottom slot so JumpToLatestPill / FloatingVoicePill never overlap
-        // expanded activity timeline text or badges (ADR-0022).
-        const SliverToBoxAdapter(
-          child: SizedBox(height: kFeedBottomOverlaySlot),
+        SliverToBoxAdapter(
+          child: ListenableBuilder(
+            listenable: ctrl.voiceControlsState,
+            builder: (_, _) => SizedBox(
+              height: FloatingVoicePill.shows(ctrl)
+                  ? kFeedBottomOverlaySlot
+                  : 18.0,
+            ),
+          ),
         ),
       ],
     );
@@ -361,14 +369,19 @@ class _MemoizedFeedRowState extends State<_MemoizedFeedRow> {
     final row = widget.row;
     final pager = row.branchPager;
     final isComparing =
-        pager != null && ctrl.isComparingBranch(pager.parentKey);
+        pager != null &&
+        ctrl.branchCompareController.isComparingBranch(pager.parentKey);
     final compareState = isComparing
         ? (
-            ctrl.compareBaseIndexFor(pager.parentKey),
-            ctrl.compareSiblingIndexFor(pager.parentKey),
-            ctrl.compareViewModeFor(pager.parentKey),
-            ctrl.compareHydrationErrorFor(pager.parentKey),
-            ctrl.branchCompareFrameFor(
+            ctrl.branchCompareController.compareBaseIndexFor(pager.parentKey),
+            ctrl.branchCompareController.compareSiblingIndexFor(
+              pager.parentKey,
+            ),
+            ctrl.branchCompareController.compareViewModeFor(pager.parentKey),
+            ctrl.branchCompareController.compareHydrationErrorFor(
+              pager.parentKey,
+            ),
+            ctrl.branchCompareController.branchCompareFrameFor(
               pager.parentKey,
               activeIndex: pager.index,
             ),
@@ -388,7 +401,9 @@ class _MemoizedFeedRowState extends State<_MemoizedFeedRow> {
       rowKey,
       rowCtx.projection.threadId,
       compareState,
-      pager != null && nodeId != null ? ctrl.descendantCountFor(nodeId) : 0,
+      pager != null && nodeId != null
+          ? ctrl.branchCompareController.descendantCountFor(nodeId)
+          : 0,
       row.kind == 'branch_fold_banner' &&
           ctrl.threadBranchController.isUnfoldingBranch(row.key),
       rowCtx.isPhoneTouch && widget.index + 2 >= rowCtx.itemCount,

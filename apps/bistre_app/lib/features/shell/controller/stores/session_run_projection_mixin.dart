@@ -378,40 +378,44 @@ mixin SessionRunProjectionMixin {
     _evictRunMapExcess(_liveToolActivitiesByRunId);
   }
 
-  bool recordLiveToolActivity(ToolActivityEntry capped) {
-    var updatedExisting = false;
-    if (capped.runId.isNotEmpty) {
-      final runList = List<ToolActivityEntry>.of(
-        _liveToolActivitiesByRunId.remove(capped.runId) ??
-            const <ToolActivityEntry>[],
-      );
-      final runIdx = runList.indexWhere((e) => e.id == capped.id);
-      if (runIdx >= 0) {
-        runList[runIdx] = capped;
-        updatedExisting = true;
-      } else {
-        runList.add(capped);
-        if (runList.length > kMaxToolActivitiesPerThread) runList.removeAt(0);
-      }
-      _liveToolActivitiesByRunId[capped.runId] = runList;
-      _evictRunMapExcess(_liveToolActivitiesByRunId);
-    }
+  bool _upsertBoundedActivity(
+    Map<String, List<ToolActivityEntry>> map,
+    String key,
+    ToolActivityEntry entry,
+    bool Function(ToolActivityEntry e) matches,
+  ) {
     final list = List<ToolActivityEntry>.of(
-      toolActivitiesByThread.remove(capped.threadId) ??
-          const <ToolActivityEntry>[],
+      map.remove(key) ?? const <ToolActivityEntry>[],
     );
-    final idx = list.indexWhere(
-      (e) => e.id == capped.id && e.runId == capped.runId,
-    );
+    final idx = list.indexWhere(matches);
     if (idx >= 0) {
-      list[idx] = capped;
-      updatedExisting = true;
+      list[idx] = entry;
     } else {
-      list.add(capped);
+      list.add(entry);
       if (list.length > kMaxToolActivitiesPerThread) list.removeAt(0);
     }
-    toolActivitiesByThread[capped.threadId] = list;
-    return updatedExisting;
+    map[key] = list;
+    return idx >= 0;
+  }
+
+  bool recordLiveToolActivity(ToolActivityEntry capped) {
+    var updated = false;
+    if (capped.runId.isNotEmpty) {
+      updated = _upsertBoundedActivity(
+        _liveToolActivitiesByRunId,
+        capped.runId,
+        capped,
+        (e) => e.id == capped.id,
+      );
+      _evictRunMapExcess(_liveToolActivitiesByRunId);
+    }
+    return _upsertBoundedActivity(
+          toolActivitiesByThread,
+          capped.threadId,
+          capped,
+          (e) => e.id == capped.id && e.runId == capped.runId,
+        ) ||
+        updated;
   }
 
   void putHydratedRunSteps(String runId, List<ToolActivityEntry> entries) {

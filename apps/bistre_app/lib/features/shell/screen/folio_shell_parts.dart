@@ -14,6 +14,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../chat/composer/composer_model_pill.dart';
 import '../chrome/header_branch_switcher.dart';
 import '../chrome/inline_title_editor.dart';
 import '../controller/folio_controller.dart';
@@ -123,10 +124,64 @@ class HeaderTitleRow extends StatelessWidget {
     final thread = active;
     final displayTitle = resolveThreadDisplayTitle(thread, l10n);
     final titleDir = contentDirection(displayTitle);
-    final hasMessages = controller.visibleBranchNodes.isNotEmpty;
     final compact = isCompactViewport(context);
     final assistantName = _resolveAssistantCue(context, compact, thread);
-    return bistreRow(
+    if (compact) {
+      final hasModel =
+          controller.hasConfiguredProvider && controller.activeProvider != null;
+      final shortHeight = isCompactHeight(context);
+      return bistreColumn(
+        [
+          OwnDirection(
+            text: displayTitle,
+            child: Text(
+              displayTitle,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              textAlign:
+                  titleDir != null && titleDir != Directionality.of(context)
+                  ? TextAlign.end
+                  : TextAlign.start,
+              style:
+                  BistreTypography.titleMedium(
+                    theme.inkPrimary,
+                    config: theme.typography,
+                    isRtl: Directionality.of(context) == TextDirection.rtl,
+                  ).copyWith(
+                    fontSize: (theme.typography.baseFontSizePx + 2.5).clamp(
+                      15.5,
+                      24.0,
+                    ),
+                    height: 1.22,
+                    letterSpacing:
+                        Directionality.of(context) == TextDirection.rtl
+                        ? 0.0
+                        : -0.25,
+                  ),
+            ),
+          ),
+          if (hasModel && !shortHeight)
+            ComposerModelPill(
+              controller: controller,
+              compact: true,
+              headerEmbedded: true,
+            ),
+        ],
+        spacing: 2,
+        start: true,
+      );
+    }
+    final hasBranches =
+        thread != null &&
+        controller.threadStore.dagProjection.hasMultipleBranches;
+    final showSubtitleRow =
+        textScaleOf(context) < kHeaderStackTextScale &&
+        (hasBranches || assistantName != null);
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final titleRow = bistreRow(
       [
         InlineTitleEditor(
           // One editor per chat: switching threads ends an edit without
@@ -161,47 +216,60 @@ class HeaderTitleRow extends StatelessWidget {
             ),
           ).flexible,
         ),
-        if (!compact && thread != null && hasMessages)
+        if (thread != null && thread.isPinned)
           BistreIconButton(
-            icon: BistreUiIcon.refresh,
-            size: 14,
-            dimension: 34,
-            color: controller.sessionOpsController.isGeneratingTitle(thread.id)
-                ? theme.accentBrass
-                : theme.inkSecondary,
-            semanticsLabel: l10n.t(L10nKey.threadRegenerateTitle),
-            onPressed:
-                controller.isStreaming ||
-                    controller.sessionOpsController.isGeneratingTitle(thread.id)
-                ? null
-                : () => unawaited(
-                    controller.threadController.regenerateThreadTitle(
-                      thread.id,
-                    ),
-                  ),
-          ),
-        if (!compact && thread != null && (thread.isPinned || hasMessages))
-          BistreIconButton(
-            icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+            icon: BistreUiIcon.pinFilled,
             morphIcon: true,
-            size: 15,
-            dimension: 34,
-            color: thread.isPinned ? theme.accentBrass : theme.inkSecondary,
-            semanticsLabel: thread.isPinned
-                ? l10n.t(L10nKey.threadUnpin)
-                : l10n.t(L10nKey.threadPin),
+            size: 13,
+            dimension: 24,
+            color: theme.accentBrass,
+            semanticsLabel: l10n.t(L10nKey.threadUnpin),
             onPressed: () => unawaited(
               controller.threadController.togglePinThread(thread.id),
             ),
           ),
-        if (!compact &&
-            thread != null &&
-            controller.dagProjection.hasMultipleBranches)
+        if (!showSubtitleRow && hasBranches)
           HeaderBranchSwitcher(controller: controller),
-        if (assistantName != null) _buildAssistantCue(theme, assistantName),
       ],
-      spacing: 2,
+      spacing: 4,
       max: true,
+    );
+    if (!showSubtitleRow) return titleRow;
+    return bistreColumn(
+      [
+        titleRow,
+        BistreSpacing.only(s: 8).pad(
+          bistreRow([
+            if (assistantName != null)
+              bistreRow([
+                BistreUiIcon.assistant.glyph(11, theme.accentBrass),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 164),
+                  child: OwnDirection(
+                    text: assistantName,
+                    child: InkText.caption(
+                      assistantName,
+                      key: const ValueKey<String>('shell.header_assistant_cue'),
+                      color: theme.inkSecondary,
+                      fontWeight: FontWeight.w500,
+                      singleLine: true,
+                      softWrap: false,
+                    ),
+                  ),
+                ),
+              ], spacing: 5),
+            if (assistantName != null && hasBranches)
+              ColoredBox(
+                color: hairline,
+                child: const SizedBox(width: 1, height: 11),
+              ),
+            if (hasBranches)
+              HeaderBranchSwitcher(controller: controller, embedded: true),
+          ], spacing: 7),
+        ),
+      ],
+      spacing: 1,
+      start: true,
     );
   }
 
@@ -221,34 +289,6 @@ class HeaderTitleRow extends StatelessWidget {
     final name = assistant.name.trim();
     return name.isEmpty ? null : name;
   }
-
-  Widget _buildAssistantCue(BistreThemeData theme, String name) => Flexible(
-    flex: 0,
-    child: BistreSpacing.only(s: 6).pad(
-      bistreRow([
-        ColoredBox(
-          color: theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline,
-          child: const SizedBox(width: 1, height: 14),
-        ),
-        const SizedBox(width: 8),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 168),
-          child: OwnDirection(
-            text: name,
-            child: InkText.caption(
-              name,
-              key: const ValueKey<String>('shell.header_assistant_cue'),
-              color: theme.inkSecondary,
-              singleLine: true,
-              softWrap: false,
-            ),
-          ),
-        ),
-      ]),
-    ),
-  );
 }
 
 enum _ChatColumnSlot { feed, helper, composer }

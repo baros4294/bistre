@@ -227,11 +227,6 @@ final class BinWriter {
     writeU32(v);
   }
 
-  void writeI32(int v) {
-    _scratchData.setInt32(0, v, Endian.little);
-    _buf.add(_u32View);
-  }
-
   void writeU64(int v) {
     _scratchData.setUint64(0, v < 0 ? 0 : v, Endian.little);
     _buf.add(_scratch);

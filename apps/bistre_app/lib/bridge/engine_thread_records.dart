@@ -263,7 +263,6 @@ class EngineAgentRun {
   bool get isSubagent => parentRunId != null && parentRunId!.isNotEmpty;
   bool get isReviewPending => status == EngineRunStatus.reviewPending;
   bool get isConflictPreserved => status == EngineRunStatus.conflictPreserved;
-  bool get hasPendingWorktreeReview => isReviewPending || isConflictPreserved;
 }
 
 class EngineSteeringMessage {

@@ -369,7 +369,7 @@ class EngineEventController {
         _gw.listThreads().then((list) {
           if (!_ses.disposed) _ts.threads = list;
         }),
-      _folio.refreshAgentRuns(),
+      _folio.diagnosticsController.refreshAgentRuns(),
       _folio.toolApprovalController.restorePendingApprovals(),
       _folio.sessionOpsController.refreshBackgroundTasks(
         notifyOnComplete: false,

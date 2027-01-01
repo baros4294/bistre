@@ -49,7 +49,7 @@ Future<void> openLongChatScene(GalleryScene s) async {
     const EngineSettingMutation.textValue('active_model_id', kLongModelId),
     quiet: true,
   );
-  await s.ctrl.selectThread('t-long');
+  await s.ctrl.threadController.selectThread('t-long');
   await s.tester.pumpAndSettle();
 }
 

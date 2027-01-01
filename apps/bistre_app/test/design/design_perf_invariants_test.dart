@@ -7,7 +7,7 @@ import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/platform/calm_chime.dart';
-import 'package:bistre_app/platform/desktop_host_notifications.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -97,16 +97,16 @@ void main() {
   test('const presets, direct equality match canonical tokens', () {
     expect(
       BistreAccentOption.byId('brass').dayPrimary,
-      const Color(0xFF764A0E),
+      const Color(0xFF875220),
     );
     expect(BistreAccentOption.byId('plum').nightBrass, const Color(0xFFD7AFDD));
     expect(
       BistreThemePreset.tryById('sepia')!.theme.bgCanvas,
-      const Color(0xFFF3E8DA),
+      const Color(0xFFF2E6D1),
     );
     expect(
       BistreThemePreset.tryById('pure_black')!.theme.codeBg,
-      const Color(0xFF121110),
+      const Color(0xFF100E0C),
     );
     expect(BistreSyntaxPalette.slateDark.keyword, const Color(0xFFE0B078));
     const a = BistreCustomThemeOverrides(bgCanvas: '#112233');

@@ -98,7 +98,11 @@ class ChatHeaderActions extends StatelessWidget {
       semanticsLabel: label,
       tooltip: sc == null
           ? null
-          : formatHeaderTooltip(l10n, label, controller.shortcutFor(sc)),
+          : formatHeaderTooltip(
+              l10n,
+              label,
+              controller.settingsController.shortcutFor(sc),
+            ),
       onPressed: onPressed,
     );
   }
@@ -118,7 +122,9 @@ class ChatHeaderActions extends StatelessWidget {
   }) => ContextMenuRow(
     icon: icon,
     label: ctx.$1.t(key),
-    shortcut: ctx.$2 && sc != null ? controller.shortcutFor(sc) : '',
+    shortcut: ctx.$2 && sc != null
+        ? controller.settingsController.shortcutFor(sc)
+        : '',
     trailing: trailing,
     active: active,
     autofocus: auto,
@@ -138,10 +144,9 @@ class ChatHeaderActions extends StatelessWidget {
     final canRegen =
         !ctrl.isStreaming &&
         !ctrl.sessionOpsController.isGeneratingTitle(thread.id);
-    final compact = isCompactViewport(hostContext);
     final divider = ctx.$4 ? const FolioDivider() : _menuDivider;
     return [
-      if (compact && (thread.isPinned || hasMsg)) ...[
+      if (thread.isPinned || hasMsg) ...[
         divider,
         _menuRow(
           ctx,
@@ -151,7 +156,7 @@ class ChatHeaderActions extends StatelessWidget {
           active: thread.isPinned,
         ),
       ],
-      if (compact && hasMsg) ...[
+      if (hasMsg) ...[
         if (ctx.$4) const FolioDivider(),
         _menuRow(
           ctx,
@@ -188,18 +193,17 @@ class ChatHeaderActions extends StatelessWidget {
     void Function({bool immediate}) close, {
     bool ledger = false,
   }) {
+    final l10n = BistreLocalizations.of(context);
     final ctx = (
-      BistreLocalizations.of(context),
+      l10n,
       !isPhoneWidth(context) && textScaleOf(context) < kHeaderStackTextScale,
       close,
       ledger,
     );
-    final deferredOta = deferredOtaBannerAction(
-      hostContext,
-      ctx.$1,
-      controller,
-    );
-    final dag = controller.dagProjection;
+    final sc = controller.settingsController;
+    final bc = controller.branchCompareController;
+    final deferredOta = deferredOtaBannerAction(hostContext, l10n, controller);
+    final dag = controller.threadStore.dagProjection;
     final latestFork = dag.latestActiveForkParentKey;
     final divider = ledger ? const FolioDivider() : _menuDivider;
     final list = SingleChildScrollView(
@@ -226,7 +230,7 @@ class ChatHeaderActions extends StatelessWidget {
             ContextMenuRow(
               key: const ValueKey<String>('chat_header_mobile_branches'),
               icon: BistreUiIcon.branchTree,
-              label: ctx.$1.t(L10nKey.shellHeaderBranchSwitcher),
+              label: l10n.t(L10nKey.shellHeaderBranchSwitcher),
               trailing: InkText.caption(
                 '${dag.activeBranchIndex + 1} / ${dag.totalBranches}',
                 color: BistreTheme.of(context).inkMuted,
@@ -249,38 +253,38 @@ class ChatHeaderActions extends StatelessWidget {
                 ctx,
                 BistreUiIcon.sliders,
                 L10nKey.chatBranchCompare,
-                () => controller.toggleBranchCompare(latestFork),
-                active: controller.isComparingBranch(latestFork),
+                () => bc.toggleBranchCompare(latestFork),
+                active: bc.isComparingBranch(latestFork),
               ),
             ],
             divider,
           ],
-          _menuRow(
-            ctx,
-            BistreUiIcon.search,
-            L10nKey.shellHeaderSearchMessages,
-            onToggleSearch,
-            sc: 'find_in_chat',
-            active: controller.searchPanelOpen,
-            auto: deferredOta == null && !dag.hasMultipleBranches,
-          ),
           if (ledger) const FolioDivider(),
           _menuRow(
             ctx,
             BistreUiIcon.server,
             L10nKey.studioTitle,
-            controller.toggleWorkbench,
-            active: controller.workbenchOpen,
+            sc.toggleWorkbench,
+            active: sc.workbenchOpen,
           ),
           divider,
         ],
         _menuRow(
           ctx,
+          BistreUiIcon.search,
+          L10nKey.shellHeaderSearchMessages,
+          onToggleSearch,
+          sc: 'find_in_chat',
+          active: controller.searchPanelOpen,
+          auto: deferredOta == null && (isWide || !dag.hasMultipleBranches),
+        ),
+        if (ledger) const FolioDivider(),
+        _menuRow(
+          ctx,
           BistreUiIcon.keyboard,
           L10nKey.shortcutPalette,
-          controller.toggleCommandPalette,
+          sc.toggleCommandPalette,
           sc: 'palette',
-          auto: deferredOta == null && isWide,
         ),
         ..._threadMenuRows(hostContext, ctx),
       ]),
@@ -377,22 +381,11 @@ class ChatHeaderActions extends StatelessWidget {
           l10n,
           BistreUiIcon.newChat,
           L10nKey.sidebarNewFolio,
-          () => unawaited(ctrl.createNewFolio()),
+          () => unawaited(ctrl.threadController.createNewFolio()),
           dimension: btnDim,
           sc: 'new_chat',
         ),
-      if (isWide) ...[
-        _btn(
-          l10n,
-          BistreUiIcon.search,
-          L10nKey.shellHeaderSearchMessages,
-          onToggleSearch,
-          dimension: btnDim,
-          active: controller.searchPanelOpen,
-          sc: 'find_in_chat',
-        ),
-        _buildStudioButton(l10n),
-      ],
+      if (isWide) _buildStudioButton(l10n),
       if (deferredOta != null)
         Stack(
           clipBehavior: Clip.none,
@@ -424,7 +417,7 @@ class ChatHeaderActions extends StatelessWidget {
           l10n,
           BistreUiIcon.settings,
           L10nKey.sidebarSettings,
-          ctrl.openSettings,
+          ctrl.settingsController.openSettings,
           dimension: btnDim,
           sc: 'settings',
         ),
@@ -438,15 +431,16 @@ class ChatHeaderActions extends StatelessWidget {
 
   Widget _buildStudioButton(BistreLocalizationController l10n) {
     final lbl = l10n.t(L10nKey.studioTitle);
+    final sc = controller.settingsController;
     return BistreIconButton(
       key: const ValueKey('chat_header_studio_btn'),
       icon: BistreUiIcon.server,
       dimension: 34,
-      active: controller.workbenchOpen,
-      toggled: controller.workbenchOpen,
+      active: sc.workbenchOpen,
+      toggled: sc.workbenchOpen,
       semanticsLabel: lbl,
       tooltip: lbl,
-      onPressed: controller.toggleWorkbench,
+      onPressed: sc.toggleWorkbench,
     );
   }
 }

@@ -9,7 +9,6 @@ import '../../../design/layout/fuzzy_search.dart'
     show buildFuzzyHighlightedLabel;
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart'
     show isCompactHeight, isPhoneWidth, paletteElevatedShadows, textScaleOf;

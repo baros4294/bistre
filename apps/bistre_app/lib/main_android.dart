@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'app/bistre_app_bootstrap.dart';
 import 'app/bistre_root_app_shell.dart';
 import 'features/shell/controller/folio_controller.dart';
-import 'features/shell/screen/folio_mobile_shell_screen.dart';
+import 'features/shell/screen/folio_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
 import 'platform/android_host_contract.dart';
 import 'platform/host_bridge.dart';
@@ -15,10 +15,10 @@ import 'platform/vault_key_host.dart';
 /// Explicit compile-time entrypoint for Android builds.
 ///
 /// Built with `flutter build apk -t lib/main_android.dart`.
-/// Excludes desktop-only feature trees (`features/shell/chrome` desktop palettes,
-/// `features/studio`) and `platform/desktop_host.dart` from the Android AOT
-/// snapshot while sharing unified `SettingsWorkspace` and isolating Frame 1
-/// paint from controller allocation, native library loading, and vault IPC.
+/// Excludes `platform/desktop_host.dart` from the Android AOT snapshot while
+/// sharing the unified adaptive `FolioShellScreen` and `SettingsWorkspace` and
+/// isolating Frame 1 paint from controller allocation, native library loading,
+/// and vault IPC.
 Future<void> main(List<String> args) async {
   final bootClock = initBistreFlutterBinding();
   registerAndroidVaultKeyHooks();
@@ -199,7 +199,7 @@ VoidCallback scheduleAndroidBootstrapAfterFirstFrame({
   };
 }
 
-/// Android root app widget wired exclusively to Android host callbacks and [FolioMobileShellScreen].
+/// Android root app widget wired exclusively to Android host callbacks and [FolioShellScreen].
 class BistreAndroidApp extends StatelessWidget {
   const BistreAndroidApp({
     super.key,
@@ -227,6 +227,6 @@ class BistreAndroidApp extends StatelessWidget {
           ctrl.hostHandoffController.handlePendingPickerResult(r),
       ensureHandler: BistreHostBridge.ensureChannelHandler,
     ),
-    home: FolioMobileShellScreen(controller: folioController),
+    home: FolioShellScreen(controller: folioController),
   );
 }

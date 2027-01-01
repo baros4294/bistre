@@ -130,7 +130,7 @@ class FolioEmptyState extends StatelessWidget {
       color: titleColor,
       isHeader: isHeader,
     );
-    final body = FolioSurface.hairline(
+    final body = FolioSurface(
       backgroundColor: fill,
       borderRadius: isCompact ? BistreRadius.r6 : BistreRadius.r10,
       padding: EdgeInsetsDirectional.fromSTEB(

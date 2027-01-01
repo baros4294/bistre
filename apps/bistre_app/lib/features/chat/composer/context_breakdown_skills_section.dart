@@ -5,7 +5,10 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -41,6 +44,7 @@ class _ContextNotSentSkillsSectionState
   late List<EngineSkillStateEntry> _entries;
   late FuzzySearchIndex<EngineSkillStateEntry> _index;
   String _query = '';
+  bool? _expandedOverride;
 
   @override
   void initState() {
@@ -89,16 +93,10 @@ class _ContextNotSentSkillsSectionState
     final headingKey = toggle != null
         ? L10nKey.chatContextSkills
         : L10nKey.chatContextNotSentSkills;
-    return bistreColumn([
-      const FolioDivider(),
-      BistreSpacing.only(t: 10, b: 4).pad(
-        InkText(
-          l10n.t(headingKey, {'count': _entries.length}),
-          role: InkTextRole.sectionEyebrow,
-          color: theme.inkMuted,
-          isHeader: true,
-        ),
-      ),
+    final headingText = l10n.t(headingKey, {'count': _entries.length});
+    final compactScale = textScaleOf(context) >= 1.5;
+    final expanded = _expandedOverride ?? !compactScale;
+    final body = bistreColumn([
       if (showSearch)
         BistreSpacing.only(b: 6).pad(
           BistreSearchField(
@@ -121,7 +119,7 @@ class _ContextNotSentSkillsSectionState
       else
         for (var i = 0; i < visible.length; i++) ...[
           if (i > 0) const FolioDivider(),
-          BistreSpacing.symV(5).pad(
+          BistreSpacing.symV(compactScale ? 4 : 5).pad(
             bistreRow(
               [
                 InkText.compact(
@@ -162,6 +160,44 @@ class _ContextNotSentSkillsSectionState
             ),
           ),
         ],
+    ]);
+    return bistreColumn([
+      const FolioDivider(),
+      BistreInteractive(
+        key: const Key('context_skills_disclosure_header'),
+        onTap: () => setState(() => _expandedOverride = !expanded),
+        semanticsLabel: headingText,
+        expanded: expanded,
+        focusBorderRadius: BistreRadius.r6,
+        builder: (_, hov, _) => bistrePanel(
+          hov ? theme.hoverTint : null,
+          radius: BistreRadius.control,
+          padding: BistreSpacing.steb(2, compactScale ? 6 : 8, 2, 4),
+          child: bistreRow(
+            [
+              InkText(
+                headingText,
+                role: InkTextRole.sectionEyebrow,
+                color: theme.inkMuted,
+                isHeader: true,
+              ).exp,
+              VSyncDisclosureChevron(
+                open: expanded,
+                vertical: true,
+                color: theme.inkMuted,
+                reduceMotionOverride: widget.reduceMotionOverride,
+              ),
+            ],
+            spacing: BistreSpacing.s8,
+            max: true,
+          ),
+        ),
+      ),
+      DisclosureReveal(
+        open: expanded,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        childBuilder: (_) => body,
+      ),
     ]);
   }
 }

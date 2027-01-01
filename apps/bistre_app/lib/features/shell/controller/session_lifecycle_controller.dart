@@ -373,7 +373,7 @@ class SessionLifecycleController extends _SessionLifecycleBase
         'app_resumed',
         () => _gw.notifyPowerEvent('app_resumed'),
       ),
-      _folio.refreshAgentRuns(),
+      _folio.diagnosticsController.refreshAgentRuns(),
       _folio.toolApprovalController.restorePendingApprovals(),
       if (isAndroid) _folio.hostHandoffController.refreshAndroidHostStates(),
     ]);

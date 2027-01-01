@@ -137,14 +137,15 @@ class InlineFindBar extends StatelessWidget {
           showFocusBorder: false,
           onSubmitted: () =>
               unawaited(controller.threadSearchController.stepInlineFind(1)),
-          onChanged: (q) => unawaited(controller.updateSearch(q)),
+          onChanged: (q) =>
+              unawaited(controller.threadSearchController.updateSearch(q)),
         ).exp,
         if (hasText)
           bistreCloseButton(
             l10n.t(L10nKey.settingsClearSearch),
             () {
               textController.clear();
-              unawaited(controller.updateSearch(''));
+              unawaited(controller.threadSearchController.updateSearch(''));
               focusNode.requestFocus();
             },
             key: const ValueKey<String>('inline_find_clear_query'),

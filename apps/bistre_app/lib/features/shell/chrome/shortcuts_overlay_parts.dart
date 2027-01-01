@@ -178,7 +178,7 @@ Widget buildEditorialSectionHeader({
   ),
 ]);
 
-/// Builds the live shortcut directory using [ctrl.shortcutFor] so custom
+/// Builds the live shortcut directory using [ctrl.settingsController.shortcutFor] so custom
 /// rebindings in Settings appear immediately.
 List<ShortcutDirectoryEntry> buildShortcutDirectory({
   required FolioController ctrl,
@@ -188,7 +188,7 @@ List<ShortcutDirectoryEntry> buildShortcutDirectory({
   required VoidCallback onToggleSidebar,
 }) {
   final actions = <String, VoidCallback?>{
-    'palette': ctrl.toggleCommandPalette,
+    'palette': ctrl.settingsController.toggleCommandPalette,
     'sidebar': onToggleSidebar,
     'find_in_chat': onTriggerFindInChat,
     'search': onTriggerSearch,
@@ -197,15 +197,15 @@ List<ShortcutDirectoryEntry> buildShortcutDirectory({
         ctrl.activeThreadMode == 'plan' ? 'act' : 'plan',
       ),
     ),
-    'jump_prompt': ctrl.jumpToPreviousUserPrompt,
+    'jump_prompt': ctrl.branchCompareController.jumpToPreviousUserPrompt,
     'stop_reply': ctrl.isStreaming
         ? () => unawaited(ctrl.composerDraftController.cancelStreaming())
         : null,
-    'new_chat': () => unawaited(ctrl.createNewFolio()),
-    'settings': ctrl.openSettings,
+    'new_chat': () => unawaited(ctrl.threadController.createNewFolio()),
+    'settings': ctrl.settingsController.openSettings,
     'theme': ctrl.toggleTheme,
-    'shortcuts': ctrl.closeShortcutsOverlay,
-    'escape': ctrl.closeShortcutsOverlay,
+    'shortcuts': ctrl.settingsController.closeShortcutsOverlay,
+    'escape': ctrl.settingsController.closeShortcutsOverlay,
   };
   return <ShortcutDirectoryEntry>[
     for (final entry in _kSectionSpecs.entries)
@@ -215,7 +215,7 @@ List<ShortcutDirectoryEntry> buildShortcutDirectory({
           section: entry.key,
           icon: spec.icon,
           label: l10n.t(spec.label),
-          combo: spec.fixed ?? ctrl.shortcutFor(spec.id),
+          combo: spec.fixed ?? ctrl.settingsController.shortcutFor(spec.id),
           onRun: actions[spec.id],
         ),
   ];

@@ -76,7 +76,7 @@ bool hasShellModalOverlayOpen(FolioController ctrl) =>
     ctrl.commandPaletteOpen ||
     ctrl.shortcutsOverlayOpen ||
     ctrl.prefs.globalSearchOpen ||
-    ctrl.rewindMenuOpen ||
+    ctrl.settingsController.rewindMenuOpen ||
     ctrl.pinnedPanelOpen ||
     ctrl.inspectingTurnNode != null ||
     ctrl.previewingAttachment != null;
@@ -101,7 +101,7 @@ class ShellLayoutSnapshot {
     final settingsOpen = controller.settingsOpen;
     final trailingPanel = settingsOpen
         ? const ShellTrailingNone()
-        : controller.workbenchOpen
+        : controller.settingsController.workbenchOpen
         ? ShellTrailingWorkbench(docked: canDockInspector)
         : const ShellTrailingNone();
     final hasModalOverlay =
@@ -245,10 +245,10 @@ class ShellNavigationCoordinator {
 
   void toggleSidebar(FolioController ctrl, {bool? isWide}) {
     if (isWide ?? _lastIsWide) {
-      ctrl.toggleSidebar();
+      ctrl.settingsController.toggleSidebar();
       return;
     }
-    ctrl.closeSettings();
+    ctrl.settingsController.closeSettings();
     mobileDrawer.toggle();
   }
 
@@ -261,12 +261,13 @@ class ShellNavigationCoordinator {
   }) {
     final wide = isWide ?? _lastIsWide;
     final action = resolveShellBackAction(
-      bootReady: ctrl.bootState == BootState.ready,
+      bootReady: ctrl.session.bootState == BootState.ready,
       hasAnchoredPopover: AnchoredPopoverRegistry.dismissTop(),
       settingsOpen: ctrl.settingsOpen,
       hasSettingsSubpage: false,
       hasActiveModal: hasShellModalOverlayOpen(ctrl),
-      workbenchOpen: includeDesktopPanels && ctrl.workbenchOpen,
+      workbenchOpen:
+          includeDesktopPanels && ctrl.settingsController.workbenchOpen,
       searchPanelOpen: includeDesktopPanels && ctrl.searchPanelOpen,
       mobileDrawerOpen: !wide && mobileDrawer.isOpenOrOpening,
     );
@@ -289,11 +290,12 @@ class ShellNavigationCoordinator {
     _lastRootBackAt = null;
     switch (action) {
       case ShellBackAction.settingsSubpage || ShellBackAction.closeSettings:
-        if (settingsBackHandler?.call() != true) ctrl.closeSettings();
+        if (settingsBackHandler?.call() != true)
+          ctrl.settingsController.closeSettings();
       case ShellBackAction.dismissModal:
-        ctrl.dismissActiveModal();
+        ctrl.settingsController.dismissActiveModal();
       case ShellBackAction.closeWorkbench:
-        ctrl.closeWorkbench();
+        ctrl.settingsController.closeWorkbench();
       case ShellBackAction.closeSearch:
         onCloseSearch?.call();
       case ShellBackAction.closeMobileDrawer:
@@ -340,13 +342,14 @@ class ShellSplitPane extends StatelessWidget {
     required this.semanticsLabel,
     required this.semanticsHint,
     required this.paneBuilder,
+    this.hideIdleLine = false,
   });
 
   final String paneId, semanticsLabel, semanticsHint;
   final ValueNotifier<double?> widthNotifier;
   final double defaultWidth, minWidth, maxWidth;
   final ResizePaneSide paneSide;
-  final bool reduceMotionOverride;
+  final bool reduceMotionOverride, hideIdleLine;
   final Widget Function(BuildContext context, double width) paneBuilder;
 
   Widget _divider(double w, double maxW) => RepaintBoundary(
@@ -358,6 +361,7 @@ class ShellSplitPane extends StatelessWidget {
       maxWidth: maxW,
       paneSide: paneSide,
       reduceMotionOverride: reduceMotionOverride,
+      hideIdleLine: hideIdleLine,
       semanticsLabel: semanticsLabel,
       semanticsHint: semanticsHint,
       onChanged: (n) =>

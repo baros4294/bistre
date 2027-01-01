@@ -3,13 +3,13 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/action_stream.dart';
 import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/controls/press_feedback.dart' show EaseDecoration;
 import '../../../design/motion/sliding_rubric_rail.dart'
     show VSyncDisclosureChevron;
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
+import '../../../design/theme/bistre_decorations.dart'
+    show folioCardShadows, textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -147,7 +147,7 @@ class _BranchJunctionBarState extends State<BranchJunctionBar> {
       onToggleCompare: widget.onToggleCompare,
     );
 
-    return BistreSpacing.only(t: 12, b: 2).pad(
+    return BistreSpacing.only(t: 2, b: 2).pad(
       LayoutBuilder(
         builder: (ctx, c) {
           if (c.maxWidth < 340 || textScaleOf(ctx) >= 1.5) {
@@ -194,30 +194,13 @@ Widget buildPassageBranchPager(
   final hc = theme.reducedEffects, active = comparing || navigatorOpen;
   final hairline = hc ? theme.borderControl : theme.borderHairline;
   final accentInk = hc ? theme.borderControl : theme.accentBrass;
-  final fill = hc
-      ? theme.bgSurface
-      : active
-      ? BistreHsv.blendOver(
-          theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.10),
-          theme.bgSurface,
-        )
-      : theme.recessedSurfaceOn(
-          theme.bgCanvas,
-          lightDepth: 0.03,
-          darkDepth: 0.22,
-        );
-  final borderColor = active
-      ? (hc
-            ? theme.borderControl
-            : theme.accentBrass.withValues(alpha: theme.isDark ? 0.44 : 0.34))
-      : hairline;
   final indicator = l10n.t(L10nKey.chatBranchIndicator, {
     'current': index + 1,
     'total': total,
   });
   final counterText = Directionality(
     textDirection: TextDirection.ltr,
-    child: BistreSpacing.sym(4).pad(
+    child: BistreSpacing.xy(6, 2.5).pad(
       bistreRow([
         InkText.caption(
           indicator,
@@ -267,8 +250,8 @@ Widget buildPassageBranchPager(
       final touch = isTouchErgonomicsFor(context);
       final tightScale =
           MediaQuery.sizeOf(context).width < 360 && textScaleOf(context) >= 1.5;
-      final btnDim = tightScale ? 26.0 : (touch ? 32.0 : 24.0);
-      final rowGap = tightScale ? 0.0 : (touch ? 2.0 : 0.0);
+      final btnDim = tightScale ? 26.0 : (touch ? 32.0 : 26.0);
+      final rowGap = tightScale ? 0.0 : (touch ? 2.0 : 1.0);
       Widget navBtn(BistreUiIcon icon, L10nKey key, VoidCallback? onPressed) =>
           BistreIconButton(
             icon: icon,
@@ -286,14 +269,15 @@ Widget buildPassageBranchPager(
             if (rtl ? canPrev : canNext) onDelta(rtl ? -1 : 1);
           },
         },
-        child: EaseDecoration(
+        child: DecoratedBox(
           key: const ValueKey<String>('passage_branch_pager'),
-          decoration: bistreBox(
-            color: fill,
-            borderColor: borderColor,
-            radius: BistreRadius.chip,
+          decoration: BoxDecoration(
+            color: theme.bgElevated,
+            borderRadius: BistreRadius.control,
+            border: Border.all(color: active ? accentInk : hairline),
+            boxShadow: folioCardShadows(theme),
           ),
-          child: BistreSpacing.xy(2, 1).pad(
+          child: BistreSpacing.xy(4, 2).pad(
             bistreRow([
               navBtn(
                 BistreUiIcon.chevronStart,
@@ -307,15 +291,16 @@ Widget buildPassageBranchPager(
                 canNext ? () => onDelta(1) : null,
               ),
               if (onToggleCompare != null) ...[
-                BistreSpacing.sym(tightScale ? 1 : 2).pad(
-                  ColoredBox(
+                Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(horizontal: 2),
+                  child: ColoredBox(
                     color: hairline,
                     child: const SizedBox(width: 1, height: 14),
                   ),
                 ),
                 BistreIconButton(
                   icon: BistreUiIcon.branchTree,
-                  size: 12,
+                  size: 13,
                   dimension: btnDim,
                   active: comparing,
                   toggled: comparing,
@@ -354,8 +339,11 @@ Widget buildPassageBranchNavigatorPager({
   overlayBuilder: (ctx) => ListenableBuilder(
     listenable: controller.threadStore,
     builder: (_, _) {
-      final nodes = controller.siblingNodesFor(branch.parentKey);
-      final comparedIdx = controller.compareSiblingIndexFor(branch.parentKey);
+      final nodes = controller.branchCompareController.siblingNodesFor(
+        branch.parentKey,
+      );
+      final comparedIdx = controller.branchCompareController
+          .compareSiblingIndexFor(branch.parentKey);
       return BranchNavigatorPopover(
         link: slot.link,
         anchorContext: slot.key.currentContext ?? ctx,
@@ -369,7 +357,8 @@ Widget buildPassageBranchNavigatorPager({
               modelId: nodes[i].usageMeta?.modelId ?? '',
               preview: nodes[i].content,
               createdAtMs: nodes[i].createdAtMs,
-              descendantCount: controller.descendantCountFor(nodes[i].id),
+              descendantCount: controller.branchCompareController
+                  .descendantCountFor(nodes[i].id),
               tokenCount:
                   (nodes[i].usageMeta?.inputTokens ?? 0) +
                   (nodes[i].usageMeta?.outputTokens ?? 0),
@@ -381,8 +370,8 @@ Widget buildPassageBranchNavigatorPager({
         activeIndex: branch.index,
         reduceMotionOverride: reduceMotionOverride,
         onSelectBranch: onSelectIndex,
-        onCompareWith: (idx) =>
-            controller.setCompareBranchIndex(branch.parentKey, idx),
+        onCompareWith: (idx) => controller.branchCompareController
+            .setCompareBranchIndex(branch.parentKey, idx),
         onDismiss: slot.ctrl.hide,
       );
     },

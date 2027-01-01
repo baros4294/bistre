@@ -6,10 +6,11 @@ Widget buildSidebarTabSwitch(
   BistreLocalizationController l10n,
 ) => BistreSegmentedControl<SidebarTab>(
   expand: true,
+  ruled: true,
   reduceMotionOverride: ctrl.reduceMotionOverride,
   semanticsLabel: l10n.t(L10nKey.sidebarTabsLabel),
   selected: ctrl.sidebarTab,
-  onSelected: ctrl.setSidebarTab,
+  onSelected: ctrl.settingsController.setSidebarTab,
   options: [
     for (final (tab, key) in const [
       (SidebarTab.assistant, L10nKey.sidebarTabAssistant),
@@ -30,7 +31,7 @@ extension _FolioSidebarChatList on _FolioSidebarState {
     final allPinned = selected.isNotEmpty && selected.every((t) => t.isPinned);
     final allArchived =
         selected.isNotEmpty &&
-        selected.every((t) => ctrl.isThreadArchived(t.id));
+        selected.every((t) => ctrl.threadStore.isThreadArchived(t.id));
     return SidebarBulkActionBar(
       visible: _mode.isSelectionMode && ctrl.sidebarTab != SidebarTab.assistant,
       selectedCount: selected.length,
@@ -99,7 +100,8 @@ extension _FolioSidebarChatList on _FolioSidebarState {
   ) {
     if (_dateEntries.isEmpty) {
       final hasNonDefaultScope =
-          ctrl.sidebarThreadScope != SidebarThreadScope.active;
+          ctrl.settingsController.sidebarThreadScope !=
+          SidebarThreadScope.active;
       final isFilteredOrScoped = _hasFilter || hasNonDefaultScope;
       return SidebarEmptyListState(
         icon: _hasFilter
@@ -124,18 +126,22 @@ extension _FolioSidebarChatList on _FolioSidebarState {
         onAction: _hasFilter
             ? _clearFilter
             : (hasNonDefaultScope
-                  ? () => ctrl.setSidebarThreadScope(SidebarThreadScope.active)
+                  ? () => ctrl.settingsController.setSidebarThreadScope(
+                      SidebarThreadScope.active,
+                    )
                   : () {
-                      unawaited(ctrl.createNewFolio());
+                      unawaited(ctrl.threadController.createNewFolio());
                       widget.onSelectThreadComplete();
                     }),
       );
     }
     final now = ctrl.now();
-    final showMore = ctrl.loadingMoreThreads;
+    final showMore = ctrl.threadStore.loadingMoreThreads;
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
-        if (n.metrics.extentAfter < 240 && ctrl.hasMoreThreads && !showMore) {
+        if (n.metrics.extentAfter < 240 &&
+            ctrl.threadStore.hasMoreThreads &&
+            !showMore) {
           unawaited(ctrl.threadController.loadMoreThreads());
         }
         return false;
@@ -159,7 +165,7 @@ extension _FolioSidebarChatList on _FolioSidebarState {
           }
           if (!ctrl.session.postBootDeferred &&
               index >= _dateEntries.length - 4 &&
-              ctrl.hasMoreThreads &&
+              ctrl.threadStore.hasMoreThreads &&
               !showMore) {
             unawaited(ctrl.threadController.loadMoreThreads());
           }
@@ -236,7 +242,7 @@ extension _FolioSidebarChatList on _FolioSidebarState {
       isGeneratingTitle: ctrl.sessionOpsController.isGeneratingTitle(thread.id),
       selectionMode: _mode.isSelectionMode,
       isBulkSelected: _mode.selectedIds.contains(thread.id),
-      isArchived: isArchived || ctrl.isThreadArchived(thread.id),
+      isArchived: isArchived || ctrl.threadStore.isThreadArchived(thread.id),
       searchQuery: ctrl.sidebarFilter,
       subtitle: sidebarAssistantSubtitle(ctrl, thread),
       timestampLabel: formatSidebarTimestamp(
@@ -273,17 +279,6 @@ extension _FolioSidebarChatList on _FolioSidebarState {
         unawaited(ctrl.threadController.deleteThread(thread.id));
       },
     );
-    if (!isSelected ||
-        _mode.isSelectionMode ||
-        !ctrl.dagProjection.hasMultipleBranches) {
-      return tile;
-    }
-    return bistreColumn([
-      tile,
-      SidebarActiveBranchTree(
-        controller: ctrl,
-        onSelectBranchComplete: widget.onSelectThreadComplete,
-      ),
-    ]);
+    return tile;
   }
 }

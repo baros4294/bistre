@@ -108,7 +108,7 @@ class _CommandPaletteState extends State<CommandPalette>
   }
 
   void _runEntry(CommandPaletteEntry entry) {
-    widget.controller.closeCommandPalette();
+    widget.controller.settingsController.closeCommandPalette();
     entry.onRun();
   }
 
@@ -192,7 +192,7 @@ class _CommandPaletteState extends State<CommandPalette>
     );
 
     return PaletteModalFrame(
-      onDismiss: ctrl.closeCommandPalette,
+      onDismiss: ctrl.settingsController.closeCommandPalette,
       visible: widget.visible,
       onExitComplete: widget.onExitComplete,
       reduceMotionOverride: ctrl.reduceMotionOverride,

@@ -126,7 +126,8 @@ Widget _highContrastTile(String presetId, NodeUsageMeta usage) {
                   role: InkTextRole.titleMedium,
                 ),
                 const Spacer(),
-                FolioSurface.plate(
+                FolioSurface(
+                  tone: FolioTone.plate,
                   padding: BistreSpacing.xy(10, 4),
                   borderColor: theme.statusOk,
                   child: InkText.caption(

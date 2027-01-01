@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import '../../../bridge/action_stream.dart';
 import '../../../bridge/bistre_engine.dart';
 import 'folio_controller.dart';
-import 'folio_controller_base.dart';
 
 /// Fixed 3-mode presentation enum for `BranchCompareCanvas`.
 enum BranchCompareViewMode { diffHighlight, sideBySide, stacked }
@@ -386,65 +385,4 @@ class BranchCompareController {
     _ts.transitions.invalidateBranch();
     _folio.notify(StoreMask.threadCtx);
   }
-}
-
-/// Forwarding facade on [FolioController] delegating to [BranchCompareController].
-mixin BranchCompareFacade on FolioControllerBase {
-  BranchCompareController get branchCompareController;
-  ThreadBranchController get threadBranchController;
-
-  @override
-  void onBranchProjectionSynced() =>
-      unawaited(threadBranchController.refreshTodos());
-
-  BranchSlotInfo? branchInfoFor(EngineNode node) =>
-      branchCompareController.branchInfoFor(node);
-  void selectSiblingBranch(String parentKey, int delta) =>
-      branchCompareController.selectSiblingBranch(parentKey, delta);
-  void selectSiblingBranchIndex(String parentKey, int index) =>
-      branchCompareController.selectSiblingBranchIndex(parentKey, index);
-  List<EngineNode> siblingNodesFor(String parentKey) =>
-      branchCompareController.siblingNodesFor(parentKey);
-  BranchCompareFrame? branchCompareFrameFor(
-    String parentKey, {
-    required int activeIndex,
-  }) => branchCompareController.branchCompareFrameFor(
-    parentKey,
-    activeIndex: activeIndex,
-  );
-  int descendantCountFor(String rootNodeId) =>
-      branchCompareController.descendantCountFor(rootNodeId);
-  String? compareHydrationErrorFor(String parentKey) =>
-      branchCompareController.compareHydrationErrorFor(parentKey);
-  void retryCompareHydration(String parentKey) =>
-      branchCompareController.retryCompareHydration(parentKey);
-  bool isComparingBranch(String parentKey) =>
-      branchCompareController.isComparingBranch(parentKey);
-  int? compareBaseIndexFor(String parentKey) =>
-      branchCompareController.compareBaseIndexFor(parentKey);
-  int? compareSiblingIndexFor(String parentKey) =>
-      branchCompareController.compareSiblingIndexFor(parentKey);
-  BranchCompareViewMode compareViewModeFor(String parentKey) =>
-      branchCompareController.compareViewModeFor(parentKey);
-  void setCompareViewMode(String parentKey, BranchCompareViewMode mode) =>
-      branchCompareController.setCompareViewMode(parentKey, mode);
-  void toggleBranchCompare(String parentKey) =>
-      branchCompareController.toggleBranchCompare(parentKey);
-  void setCompareBaseBranchIndex(String parentKey, int index) =>
-      branchCompareController.setCompareBaseBranchIndex(parentKey, index);
-  void setCompareBranchIndex(String parentKey, int index) =>
-      branchCompareController.setCompareBranchIndex(parentKey, index);
-  void swapCompareBranches(String parentKey, {required int activeIndex}) =>
-      branchCompareController.swapCompareBranches(
-        parentKey,
-        activeIndex: activeIndex,
-      );
-  void toggleLatestForkCompare() =>
-      branchCompareController.toggleLatestForkCompare();
-  void jumpToPreviousUserPrompt() =>
-      branchCompareController.jumpToPreviousUserPrompt();
-  void selectSiblingNodeById(String parentKey, String nodeId) =>
-      branchCompareController.selectSiblingNodeById(parentKey, nodeId);
-  void focusBranchNode(String targetNodeId) =>
-      threadBranchController.focusBranchNode(targetNodeId);
 }

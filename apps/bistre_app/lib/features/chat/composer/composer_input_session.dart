@@ -144,8 +144,8 @@ class ComposerInputSession {
       unawaited(controller.threadWorkspaceController.loadWorkspaceEntries());
     } else if (route.prefix == '/' && cur.prefix != '/') {
       unawaited(controller.memoryCronController.refreshDiscoveredSkills());
-      if (controller.settingsProjection.sections.isEmpty) {
-        unawaited(controller.refreshSettingsProjection());
+      if (controller.settingsController.settingsProjection.sections.isEmpty) {
+        unawaited(controller.settingsController.refreshSettingsProjection());
       }
     }
     if (route.prefix != cur.prefix ||
@@ -356,7 +356,10 @@ class ComposerInputSession {
         .pullSteeringMessageToComposer(steeringId: steeringId);
     if (msg == null || !isMounted()) return;
     final hasAtt = msg.attachments.isNotEmpty;
-    if (hasAtt) controller.restoreSteeringAttachments(msg.attachments);
+    if (hasAtt)
+      controller.composerDraftController.restoreSteeringAttachments(
+        msg.attachments,
+      );
     if (msg.content.isNotEmpty) {
       appendDraft(msg.content, '\n\n', focus: true);
     } else if (hasAtt) {
@@ -436,7 +439,10 @@ class ComposerInputSession {
           isMounted: isMounted,
         );
     if (!handled &&
-        await controller.submitPassage(text, lane: lane) &&
+        await controller.composerDraftController.submitPassage(
+          text,
+          lane: lane,
+        ) &&
         isMounted()) {
       BistreHaptics.confirm();
       clearSentText(text, armStaleGuard: flushed);

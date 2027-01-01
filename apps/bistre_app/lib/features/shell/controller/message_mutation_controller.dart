@@ -162,12 +162,15 @@ class MessageMutationController {
         duration: const Duration(seconds: 8),
         onAction: () {
           if (_ses.disposed) return;
-          _folio.dismissToast();
+          _folio.diagnosticsController.dismissToast();
           if (_folio.isThreadStreaming(tid)) {
             unawaited(_folio.composerDraftController.cancelStreamingFor(tid));
           }
           if (_folio.threadActivationController.isStillOn(tid, gen)) {
-            _folio.selectSiblingNodeById(parentUserId, previousNodeId);
+            _folio.branchCompareController.selectSiblingNodeById(
+              parentUserId,
+              previousNodeId,
+            );
           }
         },
       );

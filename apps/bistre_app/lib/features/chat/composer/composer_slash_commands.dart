@@ -51,18 +51,21 @@ _BareCommandResolution? _bareCommandAction(
   FolioController ctrl,
   BistreLocalizationController l10n,
 ) => switch (trimmed) {
-  '/compare' => (run: ctrl.toggleLatestForkCompare, blockedNotice: null),
-  '/diff' when BistreHostBridge.desktop != null => (
-    run: ctrl.openStudioDiff,
+  '/compare' => (
+    run: ctrl.branchCompareController.toggleLatestForkCompare,
     blockedNotice: null,
   ),
-  '/clear' => (run: ctrl.createNewFolio, blockedNotice: null),
+  '/diff' when BistreHostBridge.desktop != null => (
+    run: ctrl.settingsController.openStudioDiff,
+    blockedNotice: null,
+  ),
+  '/clear' => (run: ctrl.threadController.createNewFolio, blockedNotice: null),
   '/rewind' =>
     ctrl.isStreaming
         ? (run: null, blockedNotice: L10nKey.composerSlashBusyStreaming)
         : !ctrl.visibleBranchNodes.any((n) => n.role == 'user')
         ? (run: null, blockedNotice: L10nKey.rewindEmptyTurns)
-        : (run: ctrl.openRewindMenu, blockedNotice: null),
+        : (run: ctrl.settingsController.openRewindMenu, blockedNotice: null),
   '/fork' =>
     ctrl.isStreaming
         ? (run: null, blockedNotice: L10nKey.composerSlashBusyStreaming)
@@ -84,7 +87,9 @@ _BareCommandResolution? _bareCommandAction(
               final last = ctrl.lastVisibleByRole('assistant');
               return last != null
                   ? ctrl.messageMutationController.continueTurn(last)
-                  : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage));
+                  : ctrl.composerDraftController.submitPassage(
+                      l10n.t(L10nKey.chatFixContinueMessage),
+                    );
             },
             blockedNotice: null,
           ),
@@ -99,7 +104,7 @@ String _canonicalSlashVerb(String raw) {
 /// Finds the projected setting row matching [verb] (for example `/theme`).
 EngineSettingRowSpec? findSlashSettingRow(FolioController ctrl, String verb) {
   final target = _canonicalSlashVerb(verb);
-  for (final sec in ctrl.settingsProjection.sections) {
+  for (final sec in ctrl.settingsController.settingsProjection.sections) {
     for (final row in sec.rows) {
       if (row.slashVerb?.toLowerCase() == target) return row;
     }
@@ -195,8 +200,8 @@ Future<bool> _tryRunSlashSettingCommand({
   final wsIdx = trimmed.indexOf(RegExp(r'\s'));
   final verb = wsIdx < 0 ? trimmed : trimmed.substring(0, wsIdx);
   final arg = wsIdx < 0 ? '' : trimmed.substring(wsIdx + 1).trim();
-  if (ctrl.settingsProjection.sections.isEmpty) {
-    await ctrl.refreshSettingsProjection();
+  if (ctrl.settingsController.settingsProjection.sections.isEmpty) {
+    await ctrl.settingsController.refreshSettingsProjection();
   }
   final row = findSlashSettingRow(ctrl, verb);
   if (row == null) return false;
@@ -276,7 +281,8 @@ Future<bool> runComposerArgumentCommand({
         threadId: tid,
       );
       if (body.trim().isEmpty) {
-        if (ctrl.activeThread?.id == tid && ctrl.lastDiagnosticKey == null) {
+        if (ctrl.activeThread?.id == tid &&
+            ctrl.session.lastDiagnosticKey == null) {
           ctrl.fail('diag.storage.not_found', threadId: tid);
         }
         return true;

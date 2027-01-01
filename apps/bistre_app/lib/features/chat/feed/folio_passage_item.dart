@@ -14,7 +14,7 @@ import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/primitives/user_avatar_thumb.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -202,9 +202,9 @@ class _PassageItemState extends State<PassageItem>
     required Widget contentBody,
     required Widget actionBar,
   }) {
-    final topPad = widget.hasJunctionAbove ? 6.0 : 14.0;
+    final topPad = widget.hasJunctionAbove ? 2.0 : 6.0;
     if (isAssistant) {
-      return BistreSpacing.only(t: topPad, b: 20).pad(
+      return BistreSpacing.only(t: topPad, b: 8).pad(
         bistreColumn([
           speakerHeader,
           const SizedBox(height: 10),
@@ -217,45 +217,106 @@ class _PassageItemState extends State<PassageItem>
         ], start: true),
       );
     }
-    final hasCustomUserHeader =
-        (widget.prefs.showUserName && widget.userName.isNotEmpty) ||
-        (widget.prefs.showUserAvatar && widget.userAvatarPath.isNotEmpty) ||
-        (widget.prefs.showUserTimestamp && widget.node.createdAtMs > 0);
-    final promptFill = theme.reducedEffects
-        ? theme.bgSurface
-        : BistreHsv.blendOver(
-            theme.bgSurface.withValues(alpha: theme.isDark ? 0.62 : 0.56),
-            theme.bgCanvas,
-          );
+    final l10n = BistreLocalizations.of(context);
+    final rawName = widget.userName.trim();
+    final initial = rawName.isNotEmpty
+        ? rawName.characters.first.toUpperCase()
+        : l10n.t(L10nKey.shellRoleUser).characters.first.toUpperCase();
+    final timeLabel = widget.node.createdAtMs > 0
+        ? l10n.formatClockTime(
+            DateTime.fromMillisecondsSinceEpoch(widget.node.createdAtMs),
+          )
+        : null;
+    final medallion = DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.reducedEffects ? theme.bgSurface : null,
+        gradient: satinBronzeGradient(theme),
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: theme.reducedEffects
+              ? theme.borderControl
+              : Color.lerp(
+                  theme.accentWax,
+                  theme.isDark
+                      ? const Color(0xFFFFF4E0)
+                      : const Color(0xFF4A270B),
+                  0.24,
+                )!,
+        ),
+        boxShadow: satinBronzeShadows(theme),
+      ),
+      child: SizedBox.square(
+        dimension: phone ? 24 : 28,
+        child: Center(
+          child: widget.prefs.showUserAvatar && widget.userAvatarPath.isNotEmpty
+              ? UserAvatarThumb(
+                  path: widget.userAvatarPath,
+                  size: phone ? 24 : 28,
+                  fallbackIcon: BistreUiIcon.user,
+                  fallbackColor: theme.onAccentWax,
+                )
+              : InkText.caption(
+                  initial,
+                  color: theme.reducedEffects
+                      ? theme.inkPrimary
+                      : theme.onAccentWax,
+                  fontWeight: FontWeight.w700,
+                  singleLine: true,
+                ),
+        ),
+      ),
+    );
+    final inquiryHeader = bistreRow(
+      [
+        InkText.caption(
+          rawName.isNotEmpty ? rawName : l10n.t(L10nKey.shellRoleUser),
+          color: theme.inkMuted,
+          fontWeight: FontWeight.w600,
+          singleLine: true,
+        ).exp,
+        if (timeLabel != null)
+          InkText.caption(
+            timeLabel,
+            color: theme.inkMuted,
+            tabularFigures: true,
+            singleLine: true,
+          ),
+      ],
+      spacing: 8,
+      max: true,
+    );
     final userRegister = DecoratedBox(
       decoration: BoxDecoration(
-        color: promptFill,
-        borderRadius: BistreRadius.card,
+        color: theme.bgElevated,
+        borderRadius: BistreRadius.surface,
         border: Border.all(color: borderColor),
+        boxShadow: folioFloatingShadows(theme),
       ),
       child:
           (phone
-                  ? BistreSpacing.steb(12, 10, 12, 10)
-                  : BistreSpacing.steb(16, 12, 16, 12))
+                  ? BistreSpacing.steb(12, 9, 12, 9)
+                  : BistreSpacing.steb(14, 10, 14, 10))
               .pad(
-                bistreColumn(
+                bistreRow(
                   [
-                    if (hasCustomUserHeader) speakerHeader,
-                    contentBody,
-                    if (phone) actionBar,
+                    BistreSpacing.only(t: 1).pad(medallion),
+                    bistreColumn(
+                      [inquiryHeader, contentBody, if (phone) actionBar],
+                      spacing: 3,
+                      start: true,
+                    ).exp,
                   ],
-                  spacing: 6,
-                  start: true,
+                  spacing: phone ? 10 : 12,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  max: true,
                 ),
               ),
     );
-    return BistreSpacing.only(t: topPad, b: 10).pad(
+    return BistreSpacing.only(t: topPad, b: 0).pad(
       bistreColumn([
         userRegister,
-        if (!phone && !hasCustomUserHeader)
-          BistreSpacing.only(t: 4).pad(
-            Align(alignment: AlignmentDirectional.centerEnd, child: actionBar),
-          ),
+        if (!phone)
+          Align(alignment: AlignmentDirectional.centerEnd, child: actionBar),
       ]),
     );
   }

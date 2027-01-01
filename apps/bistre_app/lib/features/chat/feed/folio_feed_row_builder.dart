@@ -91,8 +91,12 @@ Widget buildFolioFeedRow(
   final pager = row.branchPager;
   final isSplitCompare =
       pager != null &&
-      rowCtx.controller.isComparingBranch(pager.parentKey) &&
-      rowCtx.controller.compareViewModeFor(pager.parentKey) ==
+      rowCtx.controller.branchCompareController.isComparingBranch(
+        pager.parentKey,
+      ) &&
+      rowCtx.controller.branchCompareController.compareViewModeFor(
+            pager.parentKey,
+          ) ==
           BranchCompareViewMode.sideBySide;
   return _wrapRowColumn(
     rowCtx,
@@ -199,7 +203,7 @@ Widget? _buildSpecialRow(FolioFeedRowContext rowCtx, EngineRenderRow row) {
     'ask_user_prompt' when row.askQuestion != null => AskUserCard(
       question: (question: row.askQuestion!, options: row.askOptions),
       onAnswer: row.style.canAct
-          ? (o) => unawaited(ctrl.submitPassage(o))
+          ? (o) => unawaited(ctrl.composerDraftController.submitPassage(o))
           : null,
     ),
     'plan_approval' when row.planSummary != null => PlanApprovalCard(
@@ -250,7 +254,8 @@ Widget _buildPassageRow(
           total: pager.total,
         );
   final isComparing =
-      branchInfo != null && ctrl.isComparingBranch(branchInfo.parentKey);
+      branchInfo != null &&
+      ctrl.branchCompareController.isComparingBranch(branchInfo.parentKey);
 
   return bistreColumn([
     if (row.style.isPinnedContextStart)
@@ -263,12 +268,14 @@ Widget _buildPassageRow(
         controller: ctrl,
         branch: branchInfo,
         comparing: isComparing,
-        descendantCount: ctrl.descendantCountFor(id),
+        descendantCount: ctrl.branchCompareController.descendantCountFor(id),
         reduceMotionOverride: ctrl.reduceMotionOverride,
         onDelta: (d) => rowCtx.onSelectBranch(branchInfo.parentKey, d),
         onSelectIndex: (idx) =>
             rowCtx.onSelectBranchIndex(branchInfo.parentKey, idx),
-        onToggleCompare: () => ctrl.toggleBranchCompare(branchInfo.parentKey),
+        onToggleCompare: () => ctrl.branchCompareController.toggleBranchCompare(
+          branchInfo.parentKey,
+        ),
       ),
     if (isComparing)
       FolioFadeSlide(
@@ -288,7 +295,9 @@ Widget _buildPassageRow(
           activeIndex: branchInfo.index,
           onSelectBranch: (idx) =>
               rowCtx.onSelectBranchIndex(branchInfo.parentKey, idx),
-          onClose: () => ctrl.toggleBranchCompare(branchInfo.parentKey),
+          onClose: () => ctrl.branchCompareController.toggleBranchCompare(
+            branchInfo.parentKey,
+          ),
         ),
       )
     else
@@ -404,12 +413,15 @@ Widget _buildPassageItem(
     onRegenerate: _asyncWhen(
       has('regenerate'),
       () => isAst
-          ? ctrl.regenerateFromAssistantNode(node)
+          ? ctrl.messageMutationController.regenerateFromAssistantNode(node)
           : mutations.regenerateFromUserNode(node),
     ),
     onRegenerateWithModel: has('regenerate_with_model')
-        ? (p, m) =>
-              ctrl.regenerateFromAssistantNode(node, providerId: p, modelId: m)
+        ? (p, m) => ctrl.messageMutationController.regenerateFromAssistantNode(
+            node,
+            providerId: p,
+            modelId: m,
+          )
         : null,
     onContinue: _asyncWhen(has('continue'), () => mutations.continueTurn(node)),
     onDelete: _asyncWhen(has('delete'), () => mutations.deleteMessageNode(id)),

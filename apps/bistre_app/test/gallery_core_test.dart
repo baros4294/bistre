@@ -96,7 +96,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
   await g.shoot(
     'shell-chat-rich-table-math-mermaid',
     theme: 'sepia',
-    prepare: (s) => s.ctrl.selectThread('t-rich'),
+    prepare: (s) => s.ctrl.threadController.selectThread('t-rich'),
   );
   await g.shoot(
     'shell-chat-sources-and-attachments',
@@ -195,8 +195,8 @@ Future<void> _prepareSourcesAndAttachments(GalleryScene s, int now) async {
         ],
       ),
     );
-  await s.ctrl.selectThread('t-2');
-  await s.ctrl.selectThread('t-1');
+  await s.ctrl.threadController.selectThread('t-2');
+  await s.ctrl.threadController.selectThread('t-1');
   await s.tester.pumpAndSettle();
   final thumbCtx = s.tester.element(find.byType(SentPictureThumb));
   await s.tester.runAsync(() async {

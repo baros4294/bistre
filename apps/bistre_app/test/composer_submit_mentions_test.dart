@@ -123,7 +123,7 @@ void main() {
     );
     gw.gate('sendAndStreamReplyWithAttachments');
 
-    final pending = ctrl.submitPassage('send first');
+    final pending = ctrl.composerDraftController.submitPassage('send first');
     await Future<void>.delayed(Duration.zero);
     expect(ctrl.composerDraftController.isSubmitting, isTrue);
 
@@ -172,7 +172,7 @@ void main() {
     );
     gw.gate('enqueueSteering');
 
-    final pending = ctrl.submitPassage('steer run');
+    final pending = ctrl.composerDraftController.submitPassage('steer run');
     await Future<void>.delayed(Duration.zero);
     expect(ctrl.composerDraftController.isSubmitting, isTrue);
 

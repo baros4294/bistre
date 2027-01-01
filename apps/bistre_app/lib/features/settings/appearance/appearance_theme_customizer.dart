@@ -310,7 +310,8 @@ class AppearanceThemeCustomizer extends StatelessWidget {
                 token: token,
                 overrides: overrides,
                 reduceMotionOverride: controller.reduceMotionOverride,
-                onPreview: controller.previewCustomThemeOverrides,
+                onPreview:
+                    controller.settingsController.previewCustomThemeOverrides,
                 onCommit: _updateOverrides,
               ),
           ],

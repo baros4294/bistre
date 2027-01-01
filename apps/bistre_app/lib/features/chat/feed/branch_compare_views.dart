@@ -152,20 +152,45 @@ Widget _buildDiffLineRow(
       style: isFence ? s.copyWith(fontSize: (s.fontSize ?? 13) - 1) : s,
     );
   } else {
-    final s = BistreTypography.bodyProse(
-      row.kind == BranchDiffRowKind.unchanged
-          ? theme.inkPrimary
-          : palette.codeColor,
-      config: theme.typography,
-      isRtl: textDir == TextDirection.rtl,
-    );
-    lineContent = Text(
-      row.text,
+    final trimmedLeft = row.text.trimLeft();
+    final headingMatch = _kDiffHeadingRe.firstMatch(trimmedLeft);
+    final baseInk = row.kind == BranchDiffRowKind.unchanged
+        ? theme.inkPrimary
+        : palette.codeColor;
+    final isRtl = textDir == TextDirection.rtl;
+    final TextStyle style;
+    final String displayText;
+    if (headingMatch != null) {
+      style =
+          (headingMatch.group(1)!.length <= 2
+                  ? BistreTypography.titleMedium(
+                      baseInk,
+                      config: theme.typography,
+                      isRtl: isRtl,
+                    )
+                  : BistreTypography.labelStrong(
+                      baseInk,
+                      config: theme.typography,
+                      isRtl: isRtl,
+                    ))
+              .copyWith(fontWeight: FontWeight.w700);
+      displayText = headingMatch.group(2)!;
+    } else {
+      style = BistreTypography.bodyProse(
+        baseInk,
+        config: theme.typography,
+        isRtl: isRtl,
+      );
+      final bullet = _kDiffBulletRe.firstMatch(trimmedLeft);
+      displayText = bullet != null ? '\u25C6 ${bullet.group(1)!}' : row.text;
+    }
+    lineContent = Text.rich(
+      TextSpan(
+        style: style,
+        children: _parseInlineDiffMarkdownSpans(theme, displayText, style),
+      ),
       softWrap: true,
       textDirection: textDir,
-      style: row.text.trimLeft().startsWith('#')
-          ? s.copyWith(fontWeight: FontWeight.w600)
-          : s,
     );
   }
   final bg = row.kind == BranchDiffRowKind.unchanged
@@ -385,4 +410,54 @@ Widget buildBranchComparePlate(
         : () => onRestoreBranch(summary.index),
     child: wrapBody == null ? body : wrapBody(body),
   );
+}
+
+final RegExp _kDiffHeadingRe = RegExp(r'^(#{1,6})\s+(.*)$');
+final RegExp _kDiffBulletRe = RegExp(r'^[-*]\s+(.*)$');
+final RegExp _kInlineDiffTokenRe = RegExp(
+  r'`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*',
+);
+
+List<InlineSpan> _parseInlineDiffMarkdownSpans(
+  BistreThemeData theme,
+  String text,
+  TextStyle baseStyle,
+) {
+  final spans = <InlineSpan>[];
+  var cursor = 0;
+  for (final m in _kInlineDiffTokenRe.allMatches(text)) {
+    if (m.start > cursor) {
+      spans.add(TextSpan(text: text.substring(cursor, m.start)));
+    }
+    if (m.group(1) case final code?) {
+      spans.add(
+        TextSpan(
+          text: code,
+          style: BistreTypography.codeBlock(
+            baseStyle.color ?? theme.inkPrimary,
+            config: theme.typography,
+          ).copyWith(fontSize: (baseStyle.fontSize ?? 14) * 0.9),
+        ),
+      );
+    } else if (m.group(2) case final bold?) {
+      spans.add(
+        TextSpan(
+          text: bold,
+          style: baseStyle.copyWith(fontWeight: FontWeight.w700),
+        ),
+      );
+    } else if (m.group(3) case final italic?) {
+      spans.add(
+        TextSpan(
+          text: italic,
+          style: baseStyle.copyWith(fontStyle: FontStyle.italic),
+        ),
+      );
+    }
+    cursor = m.end;
+  }
+  if (cursor < text.length) {
+    spans.add(TextSpan(text: text.substring(cursor)));
+  }
+  return spans.isEmpty ? <InlineSpan>[TextSpan(text: text)] : spans;
 }

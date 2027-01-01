@@ -70,21 +70,6 @@ class InkText extends StatelessWidget {
     this.tabularFigures = false,
   }) : role = InkTextRole.bodyCompact;
 
-  const InkText.title(
-    this.data, {
-    super.key,
-    this.color,
-    this.singleLine = false,
-    this.textAlign,
-    this.textDirection,
-    this.isHeader = true,
-    this.tabularFigures = false,
-  }) : role = InkTextRole.titleMedium,
-       fontWeight = null,
-       maxLines = null,
-       overflow = null,
-       softWrap = null;
-
   final String data;
   final InkTextRole role;
   final Color? color;

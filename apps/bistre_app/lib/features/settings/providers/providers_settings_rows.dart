@@ -206,7 +206,11 @@ class ModelPickerPopover extends StatelessWidget {
       compact: true,
       onPressed: (loading || providerId.isEmpty)
           ? null
-          : () => unawaited(controller.fetchModelsForProvider(providerId)),
+          : () => unawaited(
+              controller.providerCatalogController.fetchModelsForProvider(
+                providerId,
+              ),
+            ),
     );
     final headerTitleRow = bistreRow(
       [

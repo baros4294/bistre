@@ -56,9 +56,8 @@ class _WalletSpendBreakdownSectionState
   Future<void> _loadBreakdown() async {
     final epoch = ++_loadEpoch;
     if (mounted) setState(() => _loading = true);
-    final next = await widget.controller.walletSpendBreakdown(
-      sinceUnixMs: _sinceMs(),
-    );
+    final next = await widget.controller.otaStorageController
+        .walletSpendBreakdown(sinceUnixMs: _sinceMs());
     if (!mounted || _loadEpoch != epoch) return;
     setState(() {
       _breakdown = next;
@@ -70,10 +69,8 @@ class _WalletSpendBreakdownSectionState
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
-      final raw = await widget.controller.exportWalletLedger(
-        sinceUnixMs: _sinceMs(),
-        format: format,
-      );
+      final raw = await widget.controller.otaStorageController
+          .exportWalletLedger(sinceUnixMs: _sinceMs(), format: format);
       if (!mounted || raw == null) return;
       await Clipboard.setData(ClipboardData(text: raw));
       if (!mounted) return;

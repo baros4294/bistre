@@ -36,7 +36,7 @@ final class EmptyComposerEscapeTracker {
         _lastEmptyEscAt != null &&
         now.difference(_lastEmptyEscAt!) <= const Duration(milliseconds: 500);
     _lastEmptyEscAt = isDouble ? null : now;
-    if (isDouble) ctrl.openRewindMenu();
+    if (isDouble) ctrl.settingsController.openRewindMenu();
     return isDouble;
   }
 }

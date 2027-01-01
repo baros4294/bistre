@@ -76,7 +76,10 @@ void main() {
       final firstId = controller.activeThread!.id;
       expect(await gateway.listNodes(firstId), isEmpty);
 
-      expect(await controller.submitPassage('   \n\t  '), isFalse);
+      expect(
+        await controller.composerDraftController.submitPassage('   \n\t  '),
+        isFalse,
+      );
       expect(controller.isStreaming, isFalse);
       expect(await gateway.listNodes(firstId), isEmpty);
 
@@ -102,7 +105,12 @@ void main() {
         'First chunk of ',
         'the real FFI streamed reply.',
       ];
-      expect(await controller.submitPassage('Hello from Journey 2'), isTrue);
+      expect(
+        await controller.composerDraftController.submitPassage(
+          'Hello from Journey 2',
+        ),
+        isTrue,
+      );
       await waitUntil(() => !controller.isStreaming, tester: tester);
       final turn1Nodes = await gateway.listNodes(thread1Id);
       expect(
@@ -154,7 +162,12 @@ void main() {
       final thread2Id = controller.activeThread!.id;
       expect(thread2Id, isNot(thread1Id));
       server.nextChunks = const <String>['Reply on thread two.'];
-      expect(await controller.submitPassage('Prompt on thread two'), isTrue);
+      expect(
+        await controller.composerDraftController.submitPassage(
+          'Prompt on thread two',
+        ),
+        isTrue,
+      );
       await waitUntil(() => !controller.isStreaming, tester: tester);
       expect(
         (await gateway.listNodes(thread2Id))
@@ -162,7 +175,7 @@ void main() {
         isTrue,
       );
 
-      await controller.selectThread(thread1Id);
+      await controller.threadController.selectThread(thread1Id);
       await tester.pump();
       expect(controller.activeThread?.id, thread1Id);
       expect(
@@ -195,7 +208,9 @@ void main() {
         ..holdAfterFirstChunk = holdGate
         ..firstChunkSent = sent;
 
-      await controller.submitPassage('Generate long output');
+      await controller.composerDraftController.submitPassage(
+        'Generate long output',
+      );
       await waitUntil(
         () => controller.isStreaming && sent.isCompleted,
         tester: tester,
@@ -212,7 +227,7 @@ void main() {
       // Start a second gated stream on thread A, switch to thread B mid-stream, and cancel thread A.
       await controller.threadController.createNewFolio(title: 'Thread B');
       final threadBId = controller.activeThread!.id;
-      await controller.selectThread(threadAId);
+      await controller.threadController.selectThread(threadAId);
       await tester.pump();
       final holdGate2 = Completer<void>();
       final sent2 = Completer<void>();
@@ -221,12 +236,14 @@ void main() {
         ..holdAfterFirstChunk = holdGate2
         ..firstChunkSent = sent2;
 
-      await controller.submitPassage('Stream then switch threads');
+      await controller.composerDraftController.submitPassage(
+        'Stream then switch threads',
+      );
       await waitUntil(
         () => controller.isThreadStreaming(threadAId) && sent2.isCompleted,
         tester: tester,
       );
-      await controller.selectThread(threadBId);
+      await controller.threadController.selectThread(threadBId);
       await tester.pump();
       expect(controller.activeThread?.id, threadBId);
 
@@ -251,17 +268,21 @@ void main() {
       final threadId = controller.activeThread!.id;
 
       server.failNextChatStatus = HttpStatus.badRequest;
-      await controller.submitPassage('Trigger recoverable provider error');
+      await controller.composerDraftController.submitPassage(
+        'Trigger recoverable provider error',
+      );
       await waitUntil(
-        () => !controller.isStreaming && controller.lastDiagnosticKey != null,
+        () =>
+            !controller.isStreaming &&
+            controller.session.lastDiagnosticKey != null,
         tester: tester,
       );
-      expect(controller.lastDiagnosticKey, isNotNull);
+      expect(controller.session.lastDiagnosticKey, isNotNull);
 
       server
         ..failNextChatStatus = null
         ..nextChunks = const <String>['Recovered cleanly after HTTP 400.'];
-      await controller.submitPassage('Verify recovery');
+      await controller.composerDraftController.submitPassage('Verify recovery');
       await waitUntil(() => !controller.isStreaming, tester: tester);
       final finalNodes = await gateway.listNodes(threadId);
       expect(

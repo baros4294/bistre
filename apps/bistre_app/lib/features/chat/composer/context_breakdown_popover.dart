@@ -149,10 +149,12 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       onOpenMcpDrilldown: () => _setPage(true),
     );
     final footer = _buildFooter(theme, l10n, b, level);
+    final compactScale = textScaleOf(context) >= 1.5;
+    final gap = compactScale ? 4.0 : BistreSpacing.s8;
 
     return bistreColumn([
       _buildHeader(theme, l10n, used, limit, level),
-      const SizedBox(height: BistreSpacing.s8),
+      SizedBox(height: gap),
       ContextBudgetMeter(
         segments: [
           for (final s in sent) (tokens: s.tokens, color: s.color),
@@ -163,9 +165,9 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         reduceMotionOverride: widget.reduceMotionOverride,
         highlightedIndex: _hoveredBarIndex,
       ),
-      const SizedBox(height: 6),
+      SizedBox(height: compactScale ? 4 : 6),
       _buildTelemetrySubrow(theme, l10n, used, limit, b),
-      const SizedBox(height: BistreSpacing.s8),
+      SizedBox(height: gap),
       const FolioDivider(),
       buildContextBreakdownLedger(
         theme,
@@ -173,6 +175,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         primary: rows.primary,
         deferred: rows.deferred,
         hasDrill: b.mcp.isNotEmpty,
+        compact: compactScale,
         hoveredBarIndex: _hoveredBarIndex,
         onHoverBarIndex: _setHoveredBar,
       ),
@@ -184,7 +187,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         ),
       if (widget.uploadedFilesCount > 0) ...[
         const FolioDivider(),
-        BistreSpacing.symV(6).pad(
+        BistreSpacing.symV(compactScale ? 4 : 6).pad(
           InkText.caption(
             l10n.t(L10nKey.chatContextFiles, {
               'count': widget.uploadedFilesCount,
@@ -196,7 +199,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       ],
       if (footer.isNotEmpty) ...[
         const FolioDivider(),
-        const SizedBox(height: BistreSpacing.s8),
+        SizedBox(height: gap),
         ...footer,
       ],
     ]);

@@ -37,12 +37,6 @@ String _unescapeQuotedMentionTarget(String value) =>
   return (token: token, cursorOffset: token.length);
 }
 
-/// Formats a workspace [path] as a `@file` mention token using the shared codec.
-String formatComposerFileMentionToken(
-  String path, {
-  bool isDirectory = false,
-}) => encodeComposerFileMention(path, isDirectory: isDirectory).token;
-
 /// Extracts deduplicated `@file`, `@diff`, `@memory`, `@thread`, and `@mcp`
 /// mention requests from outgoing composer [text] in order of appearance.
 List<EngineContextMentionRequest> parseComposerContextMentions(String text) {

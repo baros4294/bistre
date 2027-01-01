@@ -87,7 +87,6 @@ class BistreLocalizationController extends ChangeNotifier {
   bool _disposed = false;
 
   String get activeLocale => _activeLocale;
-  String get desiredLocale => _desiredLocale;
   String get clockFormat => _clockFormat;
   BistreLocaleCatalog get currentCatalog => _currentCatalog;
 

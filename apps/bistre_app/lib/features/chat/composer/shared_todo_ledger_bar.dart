@@ -180,76 +180,79 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
     super.dispose();
   }
 
+  void _focusAfterFrame(FocusNode node, bool Function() isActive) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && isActive()) node.requestFocus();
+    });
+  }
+
   void _startAdd() {
     setState(() {
       _adding = true;
       _editingTodoId = null;
       _addCtrl.clear();
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _adding) _addFocus.requestFocus();
-    });
+    _focusAfterFrame(_addFocus, () => _adding);
   }
 
-  void _cancelAdd() {
-    _addFocus.unfocus();
-    setState(() {
-      _adding = false;
-      _addCtrl.clear();
-    });
-  }
-
-  void _submitAdd() {
+  void _closeAdd({bool submit = false}) {
     final trimmed = _addCtrl.text.trim();
     _addFocus.unfocus();
     setState(() {
       _adding = false;
       _addCtrl.clear();
     });
-    if (trimmed.isNotEmpty) widget.onCreateTodo?.call(trimmed);
+    if (submit && trimmed.isNotEmpty) widget.onCreateTodo?.call(trimmed);
   }
 
   void _startEdit(EngineTodoItemRecord todo) {
     setState(() {
       _editingTodoId = todo.id;
       _adding = false;
-      _editCtrl.text = todo.title;
-      _editCtrl.selection = TextSelection.collapsed(offset: todo.title.length);
+      _editCtrl
+        ..text = todo.title
+        ..selection = TextSelection.collapsed(offset: todo.title.length);
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _editingTodoId == todo.id) _editFocus.requestFocus();
-    });
+    _focusAfterFrame(_editFocus, () => _editingTodoId == todo.id);
   }
 
-  void _cancelEdit() {
-    _editFocus.unfocus();
-    setState(() => _editingTodoId = null);
-  }
-
-  void _commitEdit(EngineTodoItemRecord todo) {
+  void _closeEdit([EngineTodoItemRecord? commitTodo]) {
     final trimmed = _editCtrl.text.trim();
     _editFocus.unfocus();
     setState(() => _editingTodoId = null);
-    if (trimmed.isNotEmpty && trimmed != todo.title) {
-      widget.onUpdateTodoTitle?.call(todo, trimmed);
+    if (commitTodo != null &&
+        trimmed.isNotEmpty &&
+        trimmed != commitTodo.title) {
+      widget.onUpdateTodoTitle?.call(commitTodo, trimmed);
     }
   }
 
+  Widget _rowAction(
+    Key key,
+    BistreUiIcon icon,
+    String label,
+    VoidCallback onPressed,
+  ) => BistreIconButton(
+    key: key,
+    icon: icon,
+    size: 13,
+    dimension: 26,
+    semanticsLabel: label,
+    onPressed: onPressed,
+  );
+
   Widget _statusGlyph(String status, Color color, {Key? key}) {
-    final glyph = switch (status) {
+    final Widget glyph = switch (status) {
       'completed' || 'pending_header' => BistreUiIcon.check.glyph(13, color),
       'in_progress' => SizedBox.square(
         dimension: 13,
-        child: Center(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: color.withValues(alpha: 0.20),
-            ),
-            child: const EdgeInsetsDirectional.all(2.5)
-                .pad(bistreDot(color, 6)),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: color.withValues(alpha: 0.20),
           ),
-        ),
+          child: const EdgeInsetsDirectional.all(2.5).pad(bistreDot(color, 6)),
+        ).centered,
       ),
       'cancelled' => BistreUiIcon.close.glyph(13, color),
       _ => const EdgeInsetsDirectional.all(2.5).pad(
@@ -267,7 +270,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
     return key == null ? glyph : KeyedSubtree(key: key, child: glyph);
   }
 
-  BistreUiIcon _proofIcon(String kind) => switch (kind) {
+  static BistreUiIcon _proofIcon(String kind) => switch (kind) {
     'node' => BistreUiIcon.branchTree,
     'url' => BistreUiIcon.globe,
     'file' => BistreUiIcon.document,
@@ -285,18 +288,15 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
     final onOpen = widget.onOpenProofLink;
     final label = '${link.kind}: ${link.displayLabel}';
     final icon = _proofIcon(link.kind);
-    if (onOpen == null) {
-      return BistreSpacing.symV(1).pad(
-        bistreRow([
-          icon.glyph(10, theme.inkMuted),
-          InkText.caption(
-            label,
-            color: theme.inkSecondary,
-            singleLine: true,
-          ).flexible,
-        ], spacing: 5),
-      );
-    }
+    Widget content(bool hovered) => bistreRow([
+      icon.glyph(10, hovered ? theme.accentBrass : theme.inkMuted),
+      InkText.caption(
+        label,
+        color: hovered ? theme.inkPrimary : theme.inkSecondary,
+        singleLine: true,
+      ).flexible,
+    ], spacing: 5);
+    if (onOpen == null) return BistreSpacing.symV(1).pad(content(false));
     return BistreInteractive(
       key: ValueKey<String>('todo_proof_${todo.id}_$index'),
       link: link.kind == 'url',
@@ -309,16 +309,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
           color: hovered ? theme.hoverTint : const Color(0x00000000),
           borderRadius: BistreRadius.control,
         ),
-        child: BistreSpacing.xy(4, 2).pad(
-          bistreRow([
-            icon.glyph(10, hovered ? theme.accentBrass : theme.inkMuted),
-            InkText.caption(
-              label,
-              color: hovered ? theme.inkPrimary : theme.inkSecondary,
-              singleLine: true,
-            ).flexible,
-          ], spacing: 5),
-        ),
+        child: BistreSpacing.xy(4, 2).pad(content(hovered)),
       ),
     );
   }
@@ -350,21 +341,12 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
           maxLines: 1,
           onSubmitted: onSubmit,
         ).exp,
-        BistreIconButton(
-          key: confirmKey,
-          icon: BistreUiIcon.check,
-          size: 13,
-          dimension: 26,
-          semanticsLabel: semanticsLabel,
-          onPressed: onSubmit,
-        ),
-        BistreIconButton(
-          key: cancelKey,
-          icon: BistreUiIcon.close,
-          size: 13,
-          dimension: 26,
-          semanticsLabel: l10n.t(L10nKey.threadCancel),
-          onPressed: onCancel,
+        _rowAction(confirmKey, BistreUiIcon.check, semanticsLabel, onSubmit),
+        _rowAction(
+          cancelKey,
+          BistreUiIcon.close,
+          l10n.t(L10nKey.threadCancel),
+          onCancel,
         ),
       ],
       spacing: BistreSpacing.s4,
@@ -401,6 +383,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
             toggled: todo.isCompleted,
             onPressed: () => widget.onToggleTodo!(todo),
           );
+    final editLabel = l10n.t(L10nKey.chatTodoLedgerEditTitle);
     final titleSlot = editing
         ? _buildInlineInput(
             inputKey: ValueKey<String>('todo_edit_input_${todo.id}'),
@@ -408,10 +391,10 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
             cancelKey: ValueKey<String>('todo_edit_cancel_${todo.id}'),
             controller: _editCtrl,
             focusNode: _editFocus,
-            placeholder: l10n.t(L10nKey.chatTodoLedgerEditTitle),
-            semanticsLabel: l10n.t(L10nKey.chatTodoLedgerEditTitle),
-            onSubmit: () => _commitEdit(todo),
-            onCancel: _cancelEdit,
+            placeholder: editLabel,
+            semanticsLabel: editLabel,
+            onSubmit: () => _closeEdit(todo),
+            onCancel: _closeEdit,
             l10n: l10n,
           )
         : InkText.compact(
@@ -420,18 +403,15 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
             color: muted ? theme.inkMuted : theme.inkPrimary,
             fontWeight: active ? FontWeight.w500 : null,
           );
+    final details = todo.details.trim();
     final row = bistreRow(
       [
         leading,
         bistreColumn(
           [
             titleSlot,
-            if (!editing && todo.details.trim().isNotEmpty)
-              InkText.caption(
-                todo.details.trim(),
-                color: theme.inkMuted,
-                maxLines: 2,
-              ),
+            if (!editing && details.isNotEmpty)
+              InkText.caption(details, color: theme.inkMuted, maxLines: 2),
             if (todo.proofLinks.isNotEmpty)
               bistreVerticalList(
                 [
@@ -452,22 +432,18 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
           start: true,
         ).exp,
         if (!editing && widget.onUpdateTodoTitle != null)
-          BistreIconButton(
-            key: ValueKey<String>('todo_edit_${todo.id}'),
-            icon: BistreUiIcon.edit,
-            size: 13,
-            dimension: 26,
-            semanticsLabel: l10n.t(L10nKey.chatTodoLedgerEditTitle),
-            onPressed: () => _startEdit(todo),
+          _rowAction(
+            ValueKey<String>('todo_edit_${todo.id}'),
+            BistreUiIcon.edit,
+            editLabel,
+            () => _startEdit(todo),
           ),
         if (!editing && widget.onDeleteTodo != null)
-          BistreIconButton(
-            key: ValueKey<String>('todo_delete_${todo.id}'),
-            icon: BistreUiIcon.trash,
-            size: 13,
-            dimension: 26,
-            semanticsLabel: l10n.t(L10nKey.chatTodoLedgerDelete),
-            onPressed: () => widget.onDeleteTodo!(todo),
+          _rowAction(
+            ValueKey<String>('todo_delete_${todo.id}'),
+            BistreUiIcon.trash,
+            l10n.t(L10nKey.chatTodoLedgerDelete),
+            () => widget.onDeleteTodo!(todo),
           ),
       ],
       spacing: BistreSpacing.s4,
@@ -476,12 +452,11 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
     );
     if (!active) return BistreSpacing.xy(10, 7).pad(row);
     return BistreSpacing.xy(6, 2).pad(
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BistreRadius.control,
-        ),
-        child: BistreSpacing.xy(6, 5).pad(row),
+      bistrePanel(
+        theme.bgSurface,
+        radius: BistreRadius.control,
+        padding: BistreSpacing.xy(6, 5),
+        child: row,
       ),
     );
   }
@@ -490,6 +465,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
     BistreThemeData theme,
     BistreLocalizationController l10n,
   ) {
+    final addLabel = l10n.t(L10nKey.chatTodoLedgerAdd);
     if (_adding) {
       return BistreSpacing.xy(10, 6).pad(
         _buildInlineInput(
@@ -499,16 +475,16 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
           controller: _addCtrl,
           focusNode: _addFocus,
           placeholder: l10n.t(L10nKey.chatTodoLedgerAddPlaceholder),
-          semanticsLabel: l10n.t(L10nKey.chatTodoLedgerAdd),
-          onSubmit: _submitAdd,
-          onCancel: _cancelAdd,
+          semanticsLabel: addLabel,
+          onSubmit: () => _closeAdd(submit: true),
+          onCancel: _closeAdd,
           l10n: l10n,
         ),
       );
     }
     return BistreInteractive(
       key: const Key('shared_todo_add_button'),
-      semanticsLabel: l10n.t(L10nKey.chatTodoLedgerAdd),
+      semanticsLabel: addLabel,
       onTap: _startAdd,
       builder: (_, hovered, _) => ColoredBox(
         color: hovered ? theme.hoverTint : const Color(0x00000000),
@@ -520,7 +496,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
                 hovered ? theme.inkPrimary : theme.inkMuted,
               ),
               InkText.caption(
-                l10n.t(L10nKey.chatTodoLedgerAdd),
+                addLabel,
                 color: hovered ? theme.inkPrimary : theme.inkSecondary,
                 fontWeight: FontWeight.w500,
                 singleLine: true,
@@ -559,13 +535,11 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
         ? theme.borderControl
         : theme.borderHairline;
 
-    return DecoratedBox(
+    return bistrePanel(
+      theme.bgElevated,
       key: const Key('shared_todo_ledger_bar'),
-      decoration: BoxDecoration(
-        color: theme.bgElevated,
-        borderRadius: BistreRadius.card,
-        border: Border.all(color: hairline),
-      ),
+      radius: BistreRadius.card,
+      border: hairline,
       child: ClipRRect(
         borderRadius: BistreRadius.card,
         child: bistreColumn([
@@ -601,8 +575,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar>
                           key: const Key('shared_todo_header_title'),
                           color: theme.inkPrimary,
                           fontWeight: FontWeight.w500,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          singleLine: true,
                         ).exp,
                       VSyncDisclosureChevron(
                         key: const Key('shared_todo_header_chevron'),

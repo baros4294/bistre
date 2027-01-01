@@ -196,13 +196,13 @@ Future<void> _recordMobileShowcase(
           await touchTap(tester, rec, ptr, searchHit.first);
           await tester.pumpAndSettle();
         } else {
-          ctrl.closeGlobalSearch();
+          ctrl.settingsController.closeGlobalSearch();
         }
       }
     }
   }
   if (ctrl.searchPanelOpen) {
-    ctrl.toggleSearchPanel();
+    ctrl.settingsController.toggleSearchPanel();
     await rec.animate(8);
   }
 
@@ -226,7 +226,7 @@ Future<void> _recordMobileShowcase(
   await recordLiveVoiceBeat(tester, ctrl, gw, l10n, rec, ptr, isMobile: true);
 
   // Beat 10: Mobile Studio Workbench (Work & Files).
-  await ctrl.refreshTodos();
+  await ctrl.threadBranchController.refreshTodos();
   await ctrl.libraryController.ensureLibraryLoaded();
   if (overflowBtn.evaluate().isNotEmpty) {
     await touchTap(tester, rec, ptr, overflowBtn, fadeIn: true);
@@ -236,11 +236,11 @@ Future<void> _recordMobileShowcase(
       await touchTap(tester, rec, ptr, studioRow);
       await rec.animate(10);
     } else {
-      ctrl.openStudioPane();
+      ctrl.settingsController.openStudioPane();
       await rec.animate(10);
     }
   } else {
-    ctrl.openStudioPane();
+    ctrl.settingsController.openStudioPane();
     await rec.animate(10);
   }
   await showCaptionCue(rec, cap, kMobileDemoCaptions, 'studio');
@@ -255,7 +255,7 @@ Future<void> _recordMobileShowcase(
   if (closeStudioBtn.evaluate().isNotEmpty) {
     await touchTap(tester, rec, ptr, closeStudioBtn);
   } else {
-    ctrl.closeWorkbench();
+    ctrl.settingsController.closeWorkbench();
     await rec.animate(10);
   }
 
@@ -291,7 +291,7 @@ Future<void> _recordMobileShowcase(
     }
   } else {
     await showCaptionCue(rec, cap, kMobileDemoCaptions, 'settings_appearance');
-    ctrl.openSettings(SettingsTab.appearance);
+    ctrl.settingsController.openSettings(SettingsTab.appearance);
     await rec.animate(14);
     await rec.hold(60);
   }
@@ -346,7 +346,7 @@ Future<void> _recordMobileShowcase(
   if (backToChat.evaluate().isNotEmpty) {
     await touchTap(tester, rec, ptr, backToChat);
   } else {
-    ctrl.closeSettings();
+    ctrl.settingsController.closeSettings();
     await rec.animate(14);
   }
   await fadeOutPointer(rec, ptr, steps: 6);

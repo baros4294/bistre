@@ -74,7 +74,10 @@ void main() {
         findsOneWidget,
       );
 
-      h.controller.selectSiblingBranch(seeded.parentId, -1);
+      h.controller.branchCompareController.selectSiblingBranch(
+        seeded.parentId,
+        -1,
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
 
@@ -98,7 +101,10 @@ void main() {
       );
       expect(_deckSlideX(tester, find.byKey(deckKey)), 0.0);
 
-      h.controller.selectSiblingBranch(seeded.parentId, 1);
+      h.controller.branchCompareController.selectSiblingBranch(
+        seeded.parentId,
+        1,
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
 
@@ -197,7 +203,7 @@ void main() {
       addTearDown(h.dispose);
       await tester.pumpAndSettle();
 
-      h.controller.toggleBranchCompare(seeded.parentId);
+      h.controller.branchCompareController.toggleBranchCompare(seeded.parentId);
       await tester.pumpAndSettle();
 
       final compareFinder = find.byType(BranchCompareCanvas);
@@ -215,7 +221,10 @@ void main() {
         1,
       );
 
-      h.controller.selectSiblingBranch(seeded.parentId, -1);
+      h.controller.branchCompareController.selectSiblingBranch(
+        seeded.parentId,
+        -1,
+      );
       await tester.pumpAndSettle();
 
       expect(identical(tester.state(compareFinder), compareStateBefore), true);
@@ -242,7 +251,10 @@ void main() {
       final userRowKey = ValueKey<String>('node:${seeded.parentId}');
       final userStateBefore = tester.state(find.byKey(userRowKey));
 
-      h.controller.selectSiblingBranch(seeded.parentId, -1);
+      h.controller.branchCompareController.selectSiblingBranch(
+        seeded.parentId,
+        -1,
+      );
       await tester.pumpAndSettle();
       expect(
         identical(tester.state(find.byKey(userRowKey)), userStateBefore),
@@ -252,7 +264,7 @@ void main() {
       h.gateway.emit(RunStartedEvent(threadId: threadId, nodeId: 'stream-1'));
       await tester.pump();
       final streamRowKey = 'row:streaming:$threadId';
-      final currentRows = h.controller.renderProjection.rows;
+      final currentRows = h.controller.threadStore.renderProjection.rows;
       seedThreadRenderProjection(
         h.controller,
         threadId,

@@ -357,7 +357,7 @@ void main() {
       bidiIsolateLtr('acme/fallback-1'),
     ]);
     expect(labels, isNot(contains('acme/alpha-70b')));
-    await ctrl.createNewFolio();
+    await ctrl.threadController.createNewFolio();
     entries.first.onRun();
     await Future<void>.delayed(Duration.zero);
     expect(ctrl.activeThread?.modelIdOverride, 'acme/alpha-70b');

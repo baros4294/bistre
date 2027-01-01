@@ -163,7 +163,7 @@ void main() {
       final h = await ShellHarness.pump(tester, gateway: gw);
       addTearDown(h.dispose);
 
-      h.controller.openStudioPane();
+      h.controller.settingsController.openStudioPane();
       await h.controller.sessionOpsController.refreshBackgroundTasks();
       await tester.pumpAndSettle();
       expect(gw.callsTo('getBackgroundTaskOutput'), isEmpty);
@@ -212,7 +212,7 @@ void main() {
       final h = await ShellHarness.pump(tester, gateway: gw);
       addTearDown(h.dispose);
 
-      h.controller.openSettings(SettingsTab.trust);
+      h.controller.settingsController.openSettings(SettingsTab.trust);
       await tester.pumpAndSettle();
       await scrollSettingsTo(
         tester,

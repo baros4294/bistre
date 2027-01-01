@@ -10,7 +10,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_ledger_widgets.dart' show SettingsLedgerToolbar;
 import '../shared/settings_rows.dart' show SettingsInputActionBar;
@@ -74,14 +74,14 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
   }
 
   Future<void> _installFolder(String title) async {
-    final picked = await BistreDesktopHost.pickLocalFolder(title: title);
+    final picked = await BistreHostBridge.pickLocalFolder(title: title);
     if (picked != null && picked.isNotEmpty) {
       await widget.controller.libraryController.installSkill(picked);
     }
   }
 
   Future<void> _installFile(String title) async {
-    final picked = await BistreDesktopHost.pickLocalFile(
+    final picked = await BistreHostBridge.pickLocalFile(
       title: title,
       filterLabel: BistreLocalizations.of(context).t(L10nKey.fileFilterZip),
       filterSpec: '*.zip;SKILL.md',

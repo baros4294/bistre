@@ -57,6 +57,13 @@ Future<void> loadBundledFonts() async {
   );
 
   await loadFamily('Inter', const ['inter-variable.ttf']);
+  await loadFamily('SourceSerif4', const [
+    'source-serif-4-regular.ttf',
+    'source-serif-4-italic.ttf',
+    'source-serif-4-medium.ttf',
+    'source-serif-4-semibold.ttf',
+    'source-serif-4-bold.ttf',
+  ]);
   await LazyFontGate.mono.ensureLoaded(
     sources: [
       for (final n in const [
@@ -226,7 +233,7 @@ bootGalleryController({
     ctrl.catalog.projects = List.unmodifiable(gw.projects);
   }
   if (ctrl.settings.otaAutoCheck) {
-    await ctrl.checkForUpdates(background: true);
+    await ctrl.otaStorageController.checkForUpdates(background: true);
   }
   return (ctrl, gw, l10n);
 }

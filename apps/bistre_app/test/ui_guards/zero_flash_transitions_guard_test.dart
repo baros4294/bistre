@@ -190,13 +190,18 @@ void main() {
             _audit(tester, app.key, out, '$themeId:$tag', run);
         await step(
           'settings_open',
-          () async => app.ctrl.openSettings(SettingsTab.general),
+          () async =>
+              app.ctrl.settingsController.openSettings(SettingsTab.general),
         );
         await step(
           'settings_tab',
-          () async => app.ctrl.openSettings(SettingsTab.appearance),
+          () async =>
+              app.ctrl.settingsController.openSettings(SettingsTab.appearance),
         );
-        await step('settings_close', () async => app.ctrl.closeSettings());
+        await step(
+          'settings_close',
+          () async => app.ctrl.settingsController.closeSettings(),
+        );
         await step('sidebar_ctrl_b_close', () => _sendCtrlB(tester));
         await step('sidebar_ctrl_b_open', () => _sendCtrlB(tester));
         final chatScrollable = find.descendant(
@@ -213,15 +218,18 @@ void main() {
         await tester.pump();
         await step(
           'sidebar_assistant',
-          () async => app.ctrl.setSidebarTab(SidebarTab.assistant),
+          () async =>
+              app.ctrl.settingsController.setSidebarTab(SidebarTab.assistant),
         );
         await step(
           'sidebar_pinned',
-          () async => app.ctrl.setSidebarTab(SidebarTab.pinned),
+          () async =>
+              app.ctrl.settingsController.setSidebarTab(SidebarTab.pinned),
         );
         await step(
           'sidebar_chat_return',
-          () async => app.ctrl.setSidebarTab(SidebarTab.chat),
+          () async =>
+              app.ctrl.settingsController.setSidebarTab(SidebarTab.chat),
         );
         expect(chatPos.pixels, closeTo(120.0, 1.0));
       },
@@ -229,17 +237,20 @@ void main() {
   );
 
   testWidgets(
-    'Zero-flash mobile FolioMobileShellScreen transitions in Light Bistre and Sepia',
+    'Zero-flash mobile BistreAndroidApp transitions in Light Bistre and Sepia',
     (tester) => _runThemes(
       tester,
       desktop: false,
       body: (app, themeId, out) async {
         Future<void> step(String tag, Future<void> Function() run) =>
             _audit(tester, app.key, out, '$themeId:$tag', run);
-        await step('mobile_settings_open', () async => app.ctrl.openSettings());
+        await step(
+          'mobile_settings_open',
+          () async => app.ctrl.settingsController.openSettings(),
+        );
         await step(
           'mobile_settings_close',
-          () async => app.ctrl.closeSettings(),
+          () async => app.ctrl.settingsController.closeSettings(),
         );
         final drawerBtn = find.bySemanticsLabel(
           app.l10n.t(L10nKey.sidebarToggle),
@@ -247,11 +258,13 @@ void main() {
         await step('mobile_drawer_open', () => tester.tap(drawerBtn));
         await step(
           'mobile_sidebar_assistant',
-          () async => app.ctrl.setSidebarTab(SidebarTab.assistant),
+          () async =>
+              app.ctrl.settingsController.setSidebarTab(SidebarTab.assistant),
         );
         await step(
           'mobile_sidebar_chat',
-          () async => app.ctrl.setSidebarTab(SidebarTab.chat),
+          () async =>
+              app.ctrl.settingsController.setSidebarTab(SidebarTab.chat),
         );
       },
     ),

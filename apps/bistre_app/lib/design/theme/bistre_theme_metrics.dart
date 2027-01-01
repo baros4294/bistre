@@ -7,6 +7,7 @@ import 'lazy_font_gate.dart';
 
 export 'bistre_decorations.dart'
     show
+        AdaptiveTapTarget,
         BistreBreakpoints,
         BistreWindowClass,
         ViewportLayoutAspect,
@@ -16,8 +17,12 @@ export 'bistre_decorations.dart'
         isCompactViewport,
         isPhoneWidth,
         isTabletWidth,
+        isTouchErgonomicsFor,
+        isTouchPlatform,
         isTouchViewport,
-        kPhoneBreakpoint;
+        kPhoneBreakpoint,
+        minTapTarget,
+        minTapTargetFor;
 export 'bistre_layout_tokens.dart';
 
 /// Dynamic typography and reading geometry owned by the end user.
@@ -60,7 +65,9 @@ class BistreTypographyConfig {
 class BistreTypography {
   const BistreTypography._();
 
-  static const String fontProse = 'Inter', fontMono = 'JetBrainsMono';
+  static const String fontDisplay = 'SourceSerif4',
+      fontProse = 'Inter',
+      fontMono = 'JetBrainsMono';
   static const List<String> _proseTail = <String>[
     'Segoe UI',
     'Noto Sans Arabic',
@@ -111,39 +118,12 @@ class BistreTypography {
 
   static const _tabular = <FontFeature>[FontFeature.tabularFigures()];
   static const _d = BistreTypographyConfig.defaults;
-  static final BoundedByteLruCache<
-    (
-      int,
-      BistreTypographyConfig,
-      double,
-      double,
-      FontWeight,
-      bool,
-      double?,
-      bool,
-      bool,
-      bool,
-      bool,
-    ),
-    TextStyle
-  >
-  _styleCache =
-      BoundedByteLruCache<
-        (
-          int,
-          BistreTypographyConfig,
-          double,
-          double,
-          FontWeight,
-          bool,
-          double?,
-          bool,
-          bool,
-          bool,
-          bool,
-        ),
-        TextStyle
-      >(name: 'typography_style', maxEntries: 64, maxBytes: 16 * 1024);
+  static final _styleCache =
+      BoundedByteLruCache<_TypographyStyleKey, TextStyle>(
+        name: 'typography_style',
+        maxEntries: 96,
+        maxBytes: 24 * 1024,
+      );
 
   static void clearCache() => _styleCache.clear();
 
@@ -154,6 +134,7 @@ class BistreTypography {
     double height, {
     FontWeight weight = FontWeight.w400,
     bool mono = false,
+    bool display = false,
     double? letterSpacing,
     bool tabularFigures = false,
     bool isRtl = false,
@@ -167,6 +148,7 @@ class BistreTypography {
       height,
       weight,
       mono,
+      display,
       letterSpacing,
       tabularFigures,
       isRtl,
@@ -175,9 +157,15 @@ class BistreTypography {
     );
     if (_styleCache.get(key) case final cached?) return cached;
     final configured = (mono ? c.monoFontFamily : c.proseFontFamily).trim();
-    final requested = configured.isEmpty
-        ? (mono ? fontMono : fontProse)
-        : configured;
+    final useDisplay =
+        !mono &&
+        display &&
+        (configured.isEmpty ||
+            configured == fontProse ||
+            configured == fontDisplay);
+    final requested = useDisplay
+        ? fontDisplay
+        : (configured.isEmpty ? (mono ? fontMono : fontProse) : configured);
     final family = mono && requested == fontMono && !monoReady
         ? null
         : requested;
@@ -204,10 +192,11 @@ class BistreTypography {
   }) => _style(
     color,
     config,
-    (config.baseFontSizePx * 1.92).clamp(24.0, 36.0),
-    1.28,
-    weight: FontWeight.w600,
-    letterSpacing: -0.65,
+    (config.baseFontSizePx * 2.45).clamp(28.0, 44.0),
+    1.12,
+    weight: FontWeight.w700,
+    display: true,
+    letterSpacing: -0.70,
     tabularFigures: tabularFigures,
     isRtl: isRtl,
   );
@@ -220,10 +209,11 @@ class BistreTypography {
   }) => _style(
     color,
     config,
-    (config.baseFontSizePx * 1.56).clamp(19.0, 36.0),
-    1.28,
-    weight: FontWeight.w600,
-    letterSpacing: -0.48,
+    (config.baseFontSizePx * 1.64).clamp(21.0, 36.0),
+    1.18,
+    weight: FontWeight.w700,
+    display: true,
+    letterSpacing: -0.45,
     tabularFigures: tabularFigures,
     isRtl: isRtl,
   );
@@ -236,10 +226,11 @@ class BistreTypography {
   }) => _style(
     color,
     config,
-    (config.baseFontSizePx * 1.15).clamp(15.0, 26.0),
-    1.32,
-    weight: FontWeight.w600,
-    letterSpacing: -0.24,
+    (config.baseFontSizePx * 1.32).clamp(17.5, 28.0),
+    1.22,
+    weight: FontWeight.w700,
+    display: true,
+    letterSpacing: -0.32,
     tabularFigures: tabularFigures,
     isRtl: isRtl,
   );
@@ -397,25 +388,23 @@ class BistreMotion {
       ? Duration.zero
       : base;
 
-  static Duration microDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) => duration(context, hover, reduceMotionOverride: reduceMotionOverride);
-  static Duration openDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) => duration(context, open, reduceMotionOverride: reduceMotionOverride);
-  static Duration overlayDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) => duration(context, open, reduceMotionOverride: reduceMotionOverride);
-  static Duration accordionDuration(
-    BuildContext context, {
-    bool reduceMotionOverride = false,
-  }) =>
-      duration(context, accordion, reduceMotionOverride: reduceMotionOverride);
   static Duration panelDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
   }) => duration(context, sidebar, reduceMotionOverride: reduceMotionOverride);
 }
+
+typedef _TypographyStyleKey = (
+  int,
+  BistreTypographyConfig,
+  double,
+  double,
+  FontWeight,
+  bool,
+  bool,
+  double?,
+  bool,
+  bool,
+  bool,
+  bool,
+);

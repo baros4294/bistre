@@ -30,7 +30,7 @@ enum SidebarTab {
 enum SidebarThreadScope { active, pinned, archived, all }
 
 /// Active tab inside the unified right-side Workbench dock.
-enum WorkbenchTab { work, files }
+enum WorkbenchTab { work, files, branches }
 
 /// Active file diff shown full-height inside `SplitSecondaryPane`.
 @immutable

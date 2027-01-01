@@ -80,7 +80,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 250));
       expect(find.byType(FolioSidebar), findsOneWidget);
 
-      h.controller.toggleCommandPalette();
+      h.controller.settingsController.toggleCommandPalette();
       await tester.pumpAndSettle(const Duration(milliseconds: 250));
       expect(h.controller.commandPaletteOpen, isTrue);
       expect(find.byType(CommandPalette), findsOneWidget);
@@ -103,7 +103,7 @@ void main() {
     ) async {
       final h = await ShellHarness.pump(tester);
       addTearDown(h.dispose);
-      h.controller.toggleWorkbench();
+      h.controller.settingsController.toggleWorkbench();
       await tester.pumpAndSettle(const Duration(milliseconds: 250));
 
       var builds = 0;
@@ -127,11 +127,11 @@ void main() {
       );
       expect(builds, 1);
 
-      h.controller.setWorkbenchTab(WorkbenchTab.files);
+      h.controller.settingsController.setWorkbenchTab(WorkbenchTab.files);
       await tester.pump();
       expect(builds, 1);
 
-      h.controller.toggleWorkbench();
+      h.controller.settingsController.toggleWorkbench();
       await tester.pump();
       expect(builds, 2);
 
@@ -145,8 +145,14 @@ void main() {
       final h = await ShellHarness.pump(tester);
       addTearDown(h.dispose);
 
-      await h.controller.setShortcutBinding('sidebar', 'Alt+Shift+B');
-      await h.controller.setShortcutBinding('new_chat', 'Alt+Shift+N');
+      await h.controller.settingsController.setShortcutBinding(
+        'sidebar',
+        'Alt+Shift+B',
+      );
+      await h.controller.settingsController.setShortcutBinding(
+        'new_chat',
+        'Alt+Shift+N',
+      );
       await tester.pumpAndSettle(const Duration(milliseconds: 250));
 
       BistreIconButton findButton(String label) =>

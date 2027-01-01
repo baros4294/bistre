@@ -358,12 +358,14 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     ]);
     final borderColor = _diffDivider(theme);
     if (widget.frameless) {
-      return FolioSurface.frameless(
+      return FolioSurface(
         backgroundColor: theme.surfaceWash(
           theme.bgCanvas,
           darkAlpha: 0.65,
           lightAlpha: 0.55,
         ),
+        bordered: false,
+        padding: EdgeInsetsDirectional.zero,
         borderRadius: 0,
         child: body,
       );

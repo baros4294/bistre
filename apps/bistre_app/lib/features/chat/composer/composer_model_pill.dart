@@ -33,10 +33,12 @@ class ComposerModelPill extends StatefulWidget {
     super.key,
     required this.controller,
     this.compact = false,
+    this.headerEmbedded = false,
   });
 
   final FolioController controller;
   final bool compact;
+  final bool headerEmbedded;
 
   @override
   State<ComposerModelPill> createState() => _ComposerModelPillState();
@@ -64,7 +66,9 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
     final l10n = BistreLocalizations.of(context);
     final modelName = ctrl.activeProviderModelDisplay.trim();
     final label = modelName.isEmpty ? activeProv.name : modelName;
-    final supportsThinking = supportsThinkingForModel(ctrl.activeModelInfo);
+    final supportsThinking = supportsThinkingForModel(
+      ctrl.diagnosticsController.activeModelInfo,
+    );
     final effort = ctrl.settings.reasoningEffort;
     final effortLabel = supportsThinking
         ? thinkingDisplayLabel(l10n, effort)
@@ -103,9 +107,8 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
         preferBelow: false,
         onDismiss: _popoverCtrl.hide,
       ),
-      builder: (_, open) => AdaptiveTapTarget(
-        compact: true,
-        child: HoverHint(
+      builder: (_, open) {
+        final interactive = HoverHint(
           message: tooltip,
           child: BistreInteractive(
             key: const Key('composer_model_switcher'),
@@ -117,6 +120,11 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
             focusBorderRadius: BistreRadius.r6,
             onTap: _popoverCtrl.toggle,
             stateBuilder: (_, hovered, _, pressed) {
+              final isDesktopDeckPill =
+                  !widget.headerEmbedded && !widget.compact;
+              final wellFill = isDesktopDeckPill
+                  ? folioRecessedFill(theme, host: theme.bgElevated)
+                  : null;
               final pressedFill = theme.reducedEffects
                   ? theme.hoverTint
                   : BistreHsv.blendOver(
@@ -134,13 +142,18 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                   hovered: hovered,
                   reducedMotion: reducedMotion,
                   accent: theme.accentBrass,
-                  restFill: pressed ? pressedFill : null,
+                  restFill: pressed ? pressedFill : wellFill,
+                  restBorder: isDesktopDeckPill ? hairline : null,
                   bordered:
-                      open || ((hovered || pressed) && theme.reducedEffects),
+                      isDesktopDeckPill ||
+                      open ||
+                      ((hovered || pressed) && theme.reducedEffects),
                   child:
-                      (widget.compact
+                      (widget.headerEmbedded
+                              ? BistreSpacing.steb(0, 1, 4, 1)
+                              : widget.compact
                               ? BistreSpacing.xy(4, 4)
-                              : BistreSpacing.steb(6, 5, 6, 5))
+                              : BistreSpacing.steb(9, 5, 8, 5))
                           .pad(
                             bistreRow([
                               LabIcon(
@@ -149,17 +162,28 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                                 dialect: activeProv.dialect,
                                 providerName: activeProv.name,
                                 modelId: modelName,
-                                size: 14,
+                                size: widget.headerEmbedded ? 12 : 14,
                               ),
                               Text(
                                 label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 textDirection: TextDirection.ltr,
-                                style: BistreTypography.bodyCompact(
-                                  theme.inkPrimary,
-                                  config: theme.typography,
-                                ).copyWith(fontWeight: FontWeight.w600),
+                                style:
+                                    (widget.headerEmbedded
+                                            ? BistreTypography.captionMeta(
+                                                theme.inkSecondary,
+                                                config: theme.typography,
+                                              )
+                                            : BistreTypography.bodyCompact(
+                                                theme.inkPrimary,
+                                                config: theme.typography,
+                                              ))
+                                        .copyWith(
+                                          fontWeight: widget.headerEmbedded
+                                              ? FontWeight.w500
+                                              : FontWeight.w600,
+                                        ),
                               ).constrain(maxWidth: maxW).flexible,
                               if (showEffortInline) ...[
                                 SizedBox(
@@ -183,18 +207,21 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                               VSyncDisclosureChevron(
                                 open: open,
                                 vertical: true,
-                                size: 12,
+                                size: widget.headerEmbedded ? 11 : 12,
                                 color: theme.inkMuted,
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
                               ),
                             ], spacing: widget.compact ? 4 : 6),
                           ),
-                ).constrain(minHeight: 32),
+                ).constrain(minHeight: widget.headerEmbedded ? 18 : 32),
               );
             },
           ),
-        ),
-      ),
+        );
+        return widget.headerEmbedded
+            ? interactive
+            : AdaptiveTapTarget(compact: true, child: interactive);
+      },
     );
   }
 }

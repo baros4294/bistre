@@ -23,7 +23,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     theme: 'day',
     fixtures: _seedSharedTodoLedger,
     prepare: (s) async {
-      await s.ctrl.refreshTodos();
+      await s.ctrl.threadBranchController.refreshTodos();
       await s.tester.pumpAndSettle();
       await s.tap(find.byKey(const Key('shared_todo_ledger_toggle')));
     },
@@ -32,7 +32,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     'surface-turn-rewind-overlay',
     fixtures: _seedCheckpoints,
     prepare: (s) async {
-      s.ctrl.openRewindMenu();
+      s.ctrl.settingsController.openRewindMenu();
       await s.tester.pumpAndSettle();
     },
   );
@@ -40,7 +40,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     'surface-inline-branch-compare',
     theme: 'day',
     prepare: (s) async {
-      s.ctrl.toggleLatestForkCompare();
+      s.ctrl.branchCompareController.toggleLatestForkCompare();
       await s.tester.pumpAndSettle();
     },
   );
@@ -60,7 +60,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     'surface-global-search-modal',
     fixtures: seedGallerySearchHits,
     prepare: (s) async {
-      s.ctrl.openGlobalSearch();
+      s.ctrl.settingsController.openGlobalSearch();
       await s.tester.pumpAndSettle();
       final field = find.byType(EditableText).first;
       await s.tester.enterText(field, 'WAL');

@@ -144,8 +144,9 @@ class _MessageNavRailState extends State<MessageNavRail>
   void _syncVisibility({bool inLifecycle = false}) {
     if (!mounted) return;
     final show = _showRail;
-    final dur = BistreMotion.overlayDuration(
+    final dur = BistreMotion.duration(
       context,
+      BistreMotion.open,
       reduceMotionOverride: widget.reduceMotionOverride,
     );
     _syncing = inLifecycle;

@@ -52,8 +52,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     super.initState();
     _syncFromController(force: true);
     _clearPendingSection();
-    _node(_DmSlot.titlePrompt).addListener(_onTitlePromptFocusChanged);
-    _node(_DmSlot.transLang).addListener(_onTransLangFocusChanged);
+    _node(_DmSlot.titlePrompt).addListener(_onBlurTitlePrompt);
+    _node(_DmSlot.transLang).addListener(_onBlurTransLang);
   }
 
   @override
@@ -77,24 +77,22 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
   }
 
   void _clearPendingSection() {
-    if (widget.controller.pendingSettingsSectionKey != 'default_models') return;
+    final sc = widget.controller.settingsController;
+    if (sc.pendingSettingsSectionKey != 'default_models') return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          widget.controller.pendingSettingsSectionKey == 'default_models') {
-        widget.controller.clearPendingSettingsSectionKey();
+      if (mounted && sc.pendingSettingsSectionKey == 'default_models') {
+        sc.clearPendingSettingsSectionKey();
       }
     });
   }
 
   void _syncFromController({bool force = false}) {
-    final dm = widget.controller.modelCatalogController.defaultModels;
+    final c = widget.controller, dm = c.modelCatalogController.defaultModels;
     final desired = <String>[
-      dm.globalModelId.isNotEmpty
-          ? dm.globalModelId
-          : widget.controller.activeModelId,
+      dm.globalModelId.isNotEmpty ? dm.globalModelId : c.activeModelId,
       dm.titleModelId,
       dm.titlePromptTemplate.isEmpty
-          ? widget.controller.threadController.builtInTitlePrompt
+          ? c.threadController.builtInTitlePrompt
           : dm.titlePromptTemplate,
       dm.translationModelId,
       dm.translationTargetLanguage,
@@ -110,8 +108,6 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     }
   }
 
-  /// The typed title prompt, or empty when it matches the built-in default so
-  /// core keeps using its current built-in prompt.
   String _ownTitlePrompt() {
     final text = _ctrl(_DmSlot.titlePrompt).text.trim();
     return text == widget.controller.threadController.builtInTitlePrompt
@@ -119,43 +115,43 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         : text;
   }
 
-  void _onTitlePromptFocusChanged() {
+  void _onBlurTitlePrompt() {
     if (mounted && !_deactivating && !_node(_DmSlot.titlePrompt).hasFocus) {
       _commitTitlePrompt();
     }
   }
 
-  void _onTransLangFocusChanged() {
+  void _onBlurTransLang() {
     if (mounted && !_deactivating && !_node(_DmSlot.transLang).hasFocus) {
       _commitTransLang();
     }
   }
 
   void _commitTitlePrompt() {
-    final ctrl = _ctrl(_DmSlot.titlePrompt);
-    if (isImeComposing(ctrl.value)) return;
+    if (isImeComposing(_ctrl(_DmSlot.titlePrompt).value)) return;
     final dm = widget.controller.modelCatalogController.defaultModels;
-    final nextPrompt = _ownTitlePrompt();
-    if (nextPrompt == dm.titlePromptTemplate) return;
-    _patch(dm.copyWith(titlePromptTemplate: nextPrompt));
+    final next = _ownTitlePrompt();
+    if (next != dm.titlePromptTemplate) {
+      _patch(dm.copyWith(titlePromptTemplate: next));
+    }
   }
 
   void _commitTransLang() {
     final ctrl = _ctrl(_DmSlot.transLang);
     if (isImeComposing(ctrl.value)) return;
     final dm = widget.controller.modelCatalogController.defaultModels;
-    final nextLang = ctrl.text.trim();
-    if (nextLang == dm.translationTargetLanguage) return;
-    _patch(dm.copyWith(translationTargetLanguage: nextLang));
+    final next = ctrl.text.trim();
+    if (next != dm.translationTargetLanguage) {
+      _patch(dm.copyWith(translationTargetLanguage: next));
+    }
   }
 
   void _flushPendingEdits() {
-    final titleCtrl = _ctrl(_DmSlot.titlePrompt);
-    final langCtrl = _ctrl(_DmSlot.transLang);
     final dm = widget.controller.modelCatalogController.defaultModels;
-    final nextPrompt = isImeComposing(titleCtrl.value)
+    final nextPrompt = isImeComposing(_ctrl(_DmSlot.titlePrompt).value)
         ? dm.titlePromptTemplate
         : _ownTitlePrompt();
+    final langCtrl = _ctrl(_DmSlot.transLang);
     final nextLang = isImeComposing(langCtrl.value)
         ? dm.translationTargetLanguage
         : langCtrl.text.trim();
@@ -163,13 +159,13 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         nextLang == dm.translationTargetLanguage) {
       return;
     }
-    final controller = widget.controller;
+    final c = widget.controller;
     scheduleMicrotask(() {
-      if (controller.session.disposed) return;
-      final latest = controller.modelCatalogController.defaultModels;
+      if (c.session.disposed) return;
+      final mc = c.modelCatalogController;
       unawaited(
-        controller.modelCatalogController.saveDefaultModels(
-          latest.copyWith(
+        mc.saveDefaultModels(
+          mc.defaultModels.copyWith(
             titlePromptTemplate: nextPrompt,
             translationTargetLanguage: nextLang,
           ),
@@ -180,8 +176,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
 
   @override
   void dispose() {
-    _node(_DmSlot.titlePrompt).removeListener(_onTitlePromptFocusChanged);
-    _node(_DmSlot.transLang).removeListener(_onTransLangFocusChanged);
+    _node(_DmSlot.titlePrompt).removeListener(_onBlurTitlePrompt);
+    _node(_DmSlot.transLang).removeListener(_onBlurTransLang);
     _scrollCtrl.dispose();
     _fields.dispose();
     super.dispose();
@@ -206,7 +202,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     if (!mounted) return;
     if (ctrl.modelsForProvider(providerId).isEmpty &&
         ctrl.loadingModelsProviderId != providerId) {
-      await ctrl.fetchModelsForProvider(providerId);
+      await ctrl.providerCatalogController.fetchModelsForProvider(providerId);
     }
   }
 

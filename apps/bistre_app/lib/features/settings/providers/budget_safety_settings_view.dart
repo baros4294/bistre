@@ -303,7 +303,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                 label: l10n.t(L10nKey.settingsPricesRefreshNow),
                 compact: true,
                 icon: BistreUiIcon.refresh,
-                onPressed: () => unawaited(ctrl.refreshPrices()),
+                onPressed: () =>
+                    unawaited(ctrl.modelCatalogController.refreshPrices()),
               ).align(AlignmentDirectional.centerStart),
             },
           ),

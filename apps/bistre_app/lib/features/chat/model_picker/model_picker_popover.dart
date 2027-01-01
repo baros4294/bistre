@@ -95,7 +95,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   void _selectOption(ModelPickerOption opt) {
     widget.onDismiss();
     if (widget.onModelSelected case final onSelected?) {
-      unawaited(_ctrl.recordRecentModel(opt.provider.id, opt.modelId));
+      unawaited(
+        _ctrl.modelCatalogController.recordRecentModel(
+          opt.provider.id,
+          opt.modelId,
+        ),
+      );
       onSelected(opt.provider.id, opt.modelId);
       return;
     }
@@ -190,7 +195,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
               compact: true,
               reduceMotionOverride: _ctrl.reduceMotionOverride,
               disabledLevels: _ctrl.disabledThinkingLevels,
-              onChanged: (v) => unawaited(_ctrl.setReasoningEffort(v)),
+              onChanged: (v) =>
+                  unawaited(_ctrl.settingsController.setReasoningEffort(v)),
             ),
           ),
         ),
@@ -210,7 +216,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 setState(() => _unconfiguredOpen = !_unconfiguredOpen),
             onSelectProvider: (p) {
               widget.onDismiss();
-              _ctrl.openSettingsAt(
+              _ctrl.settingsController.openSettingsAt(
                 SettingsTab.providers,
                 sectionKey: 'provider',
                 providerId: p.id,
@@ -224,7 +230,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           label: l10n.t(L10nKey.settingsTabProviders),
           onTap: () {
             widget.onDismiss();
-            _ctrl.openSettings();
+            _ctrl.settingsController.openSettings();
           },
         ),
       ]),

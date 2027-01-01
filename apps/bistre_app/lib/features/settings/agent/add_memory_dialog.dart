@@ -11,6 +11,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shared/settings_helpers.dart' show buildSettingsDialogFooter;
 
 /// Modal dialog for creating a new saved memory entry.
 class AddMemoryDialog extends StatefulWidget {
@@ -82,7 +83,8 @@ class _AddMemoryDialogState extends State<AddMemoryDialog> {
           widget.onClose();
         } else {
           final diagKey =
-              ctrl.settingsDiagnostic?.key ?? ctrl.lastDiagnosticKey;
+              ctrl.session.settingsDiagnostic?.key ??
+              ctrl.session.lastDiagnosticKey;
           setState(() {
             _saving = false;
             _submitError =
@@ -107,24 +109,13 @@ class _AddMemoryDialogState extends State<AddMemoryDialog> {
       maxWidth: 480,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       debugLabel: 'add_memory',
-      footer: bistreWrap(
-        [
-          EngravedButton(
-            label: l.t(L10nKey.threadCancel),
-            compact: true,
-            onPressed: _saving ? null : widget.onClose,
-          ),
-          EngravedButton(
-            key: const Key('memory_add_submit_btn'),
-            label: l.t(L10nKey.memoryAddAction),
-            primary: true,
-            compact: true,
-            onPressed: _saving ? null : () => unawaited(_submit()),
-          ),
-        ],
-        spacing: BistreSpacing.s8,
-        alignment: WrapAlignment.end,
-        center: true,
+      footer: buildSettingsDialogFooter(
+        secondaryLabel: l.t(L10nKey.threadCancel),
+        onSecondary: _saving ? null : widget.onClose,
+        primaryKey: const Key('memory_add_submit_btn'),
+        primaryLabel: l.t(L10nKey.memoryAddAction),
+        onPrimary: _saving ? null : () => unawaited(_submit()),
+        wrapTapTarget: false,
       ),
       child: bistreColumn([
         QuillInput(

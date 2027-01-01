@@ -7,7 +7,6 @@ import '../layout/bistre_safe_area.dart';
 import '../motion/bistre_motion_widgets.dart';
 import '../motion/disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
 import '../primitives/ink_primitives.dart';
-import '../primitives/tap_target_expander.dart';
 import '../theme/bistre_theme.dart';
 
 /// Hairline-framed bottom sheet with optically centered grab-handle rubric,

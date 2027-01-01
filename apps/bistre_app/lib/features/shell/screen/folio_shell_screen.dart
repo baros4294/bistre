@@ -21,6 +21,7 @@ import '../../chat/composer/folio_composer.dart';
 import '../../chat/feed/folio_message_feed.dart';
 import '../../settings/shell/settings_workspace.dart';
 import '../../sidebar/folio_sidebar.dart';
+import '../../sidebar/folio_sidebar_branch_tree.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/chat_header_actions.dart';
 import '../chrome/shortcut_combo.dart';
@@ -53,8 +54,18 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   final _nav = ShellNavigationCoordinator();
 
   bool Function()? _settingsBackHandler;
-  bool _hadConfiguredProvider = false, _wasSettingsOpen = false;
+  bool _hadConfiguredProvider = false,
+      _wasSettingsOpen = false,
+      _branchesRailDismissed = false;
+  String? _branchesRailThreadId;
   String _globalSearchInitialQuery = '';
+
+  void _dismissBranchesRail() {
+    if (!_branchesRailDismissed && mounted) {
+      setState(() => _branchesRailDismissed = true);
+    }
+  }
+
   String? _cachedShortcutJson;
   _ShortcutMaps? _cachedShortcutMaps;
   VoidCallback? _detachHostListeners;
@@ -71,14 +82,14 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   };
 
   Object? _invokeShellAction(String action) {
-    final c = widget.controller;
+    final c = widget.controller, sc = c.settingsController;
     switch (action) {
       case 'palette':
-        c.toggleCommandPalette();
+        sc.toggleCommandPalette();
       case 'settings':
-        c.openSettings();
+        sc.openSettings();
       case 'shortcuts':
-        c.toggleShortcutsOverlay();
+        sc.toggleShortcutsOverlay();
       case 'theme':
         c.toggleTheme();
       case 'escape':
@@ -92,7 +103,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     if (c.settingsOpen) return null;
     switch (action) {
       case 'new_chat':
-        unawaited(c.createNewFolio());
+        unawaited(c.threadController.createNewFolio());
       case 'sidebar':
         _nav.toggleSidebar(c);
       case 'find_in_chat':
@@ -106,7 +117,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         final next = c.activeThreadMode == 'plan' ? 'act' : 'plan';
         unawaited(c.threadController.setActiveThreadMode(next));
       case 'jump_prompt':
-        c.jumpToPreviousUserPrompt();
+        c.branchCompareController.jumpToPreviousUserPrompt();
     }
     return null;
   }
@@ -185,7 +196,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         .getInheritedWidgetOfExactType<BistreLocalizations>()
         ?.notifier;
     if (l10n != null) {
-      widget.controller.syncPrivacyWindowTitle(
+      widget.controller.settingsController.syncPrivacyWindowTitle(
         appTitle: l10n.t(L10nKey.appTitle),
       );
     }
@@ -210,7 +221,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       return;
     }
     final wasSearch = ctrl.searchPanelOpen;
-    ctrl.handleEscape();
+    ctrl.settingsController.handleEscape();
     if (wasSearch && !ctrl.searchPanelOpen) _inlineFind.clear();
   }
 
@@ -223,30 +234,30 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   }
 
   void _openSearchAndFocus() {
-    final ctrl = widget.controller;
+    final ctrl = widget.controller, sc = ctrl.settingsController;
     _inlineFind.ensure(animate: !ctrl.searchPanelOpen);
-    ctrl.searchPanelOpen ? ctrl.closeSettings() : ctrl.toggleSearchPanel();
+    ctrl.searchPanelOpen ? sc.closeSettings() : sc.toggleSearchPanel();
     _focusSearchNextFrame();
   }
 
   void _toggleSearch() {
     final ctrl = widget.controller;
     if (!ctrl.searchPanelOpen) _inlineFind.ensure(animate: true);
-    ctrl.toggleSearchPanel();
+    ctrl.settingsController.toggleSearchPanel();
     ctrl.searchPanelOpen ? _focusSearchNextFrame() : _inlineFind.clear();
   }
 
   void _toggleGlobalSearch() {
     _globalSearchInitialQuery = '';
-    widget.controller.toggleGlobalSearch();
+    widget.controller.settingsController.toggleGlobalSearch();
   }
 
   void _openGlobalSearchFromInlineFind() {
-    final ctrl = widget.controller;
+    final ctrl = widget.controller, sc = ctrl.settingsController;
     _globalSearchInitialQuery = _inlineFind.controller?.text.trim() ?? '';
     _inlineFind.clear();
-    if (ctrl.searchPanelOpen) ctrl.toggleSearchPanel();
-    ctrl.openGlobalSearch();
+    if (ctrl.searchPanelOpen) sc.toggleSearchPanel();
+    sc.openGlobalSearch();
   }
 
   _ShortcutMaps _shortcutMapsFor(FolioController ctrl) {
@@ -341,7 +352,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           buildFolioShellBanners(theme, l10n, ctrl),
         ]),
       ),
-      body: _buildTrailingInspectorHost(l10n, ctrl, workspace),
+      body: workspace,
       footer: const SizedBox.shrink(),
     );
     final baseLayout = _buildBaseLayout(theme, l10n, ctrl, mainArea);
@@ -369,7 +380,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               selector: () =>
                   CodeHighlightGate.isReady ||
                   hasShellModalOverlayOpen(ctrl) ||
-                  (!canDock && ctrl.workbenchOpen),
+                  (!canDock && ctrl.settingsController.workbenchOpen),
               builder: (_, mountedOverlays, _) => mountedOverlays
                   ? buildFolioModalOverlays(
                       controller: ctrl,

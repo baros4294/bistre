@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'private_file_permissions.dart';
 import 'target_platform.dart';
@@ -152,10 +152,6 @@ class PastedFileStaging {
   /// Wipes all staged files and the staging directory associated with [owner].
   static Future<void> wipeOwner(Object owner, {String? dataDir}) =>
       _byOwner[owner]?.wipeAll(dataDir: dataDir) ?? Future<void>.value();
-
-  /// Waits for any queued async unlink/wipe tasks on this staging instance to finish.
-  @visibleForTesting
-  Future<void> flushPendingCleanup() => _cleanupQueue;
 
   Future<void> _enqueueCleanup(Future<void> Function() task) {
     final next = _cleanupQueue.then((_) => task());

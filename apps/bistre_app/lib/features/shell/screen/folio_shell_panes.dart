@@ -11,7 +11,9 @@ _ShortcutMaps buildShellShortcutMaps(FolioController ctrl) {
   };
   final chat = <ShortcutActivator, Intent>{};
   for (final spec in ShortcutActionSpec.defaults) {
-    final act = ShortcutCombo.parse(ctrl.shortcutFor(spec.id));
+    final act = ShortcutCombo.parse(
+      ctrl.settingsController.shortcutFor(spec.id),
+    );
     if (act == null) continue;
     if (_kGlobalShortcutIds.contains(spec.id)) {
       global[act] = ShellIntent(spec.id);
@@ -23,6 +25,11 @@ _ShortcutMaps buildShellShortcutMaps(FolioController ctrl) {
 }
 
 extension _FolioShellPanes on _FolioShellScreenState {
+  static bool _isFirstRun(FolioController ctrl) =>
+      !ctrl.hasConfiguredProvider &&
+      ctrl.visibleBranchNodes.isEmpty &&
+      !ctrl.isStreaming;
+
   Widget _buildWorkspaceColumn(FolioController ctrl) {
     void quote(ValueChanged<String> fn, String s) {
       fn(s);
@@ -51,10 +58,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
     );
     return ListenableSelector<bool>(
       listenable: ctrl.stores.workspace,
-      selector: () =>
-          !ctrl.hasConfiguredProvider &&
-          ctrl.visibleBranchNodes.isEmpty &&
-          !ctrl.isStreaming,
+      selector: () => _isFirstRun(ctrl),
       builder: (_, hideComposer, _) => buildShellChatColumn(
         hideComposer: hideComposer,
         feed: feed,
@@ -64,53 +68,89 @@ extension _FolioShellPanes on _FolioShellScreenState {
   }
 
   Widget _buildTrailingInspectorHost(
+    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-    Widget workspace,
-  ) => Builder(
+    Widget mainArea, {
+    required bool firstRun,
+    required bool sidebarVisible,
+  }) => Builder(
     builder: (context) {
       final canDock = ViewportLayoutScope.canDockInspectorOf(context);
-      return ListenableSelector<(ShellTrailingPanel, bool)>(
-        listenable: ctrl.stores.panes,
-        selector: () {
+      return ListenableBuilder(
+        listenable: Listenable.merge([ctrl.stores.panes, ctrl.threadStore]),
+        builder: (_, _) {
+          final tid = ctrl.activeThread?.id;
+          if (_branchesRailThreadId != tid) {
+            _branchesRailThreadId = tid;
+            _branchesRailDismissed = false;
+          }
           final snap = _resolveSnap(ctrl, isWide: true, canDock: canDock);
-          return (snap.trailingPanel, snap.reduceMotion);
-        },
-        child: workspace,
-        builder: (_, state, ws) {
-          final (panel, reduceMotion) = state;
-          final docked = panel.isDocked ? panel : const ShellTrailingNone();
-          final cfg = (
-            open: docked is ShellTrailingWorkbench,
-            id: 'workbench',
-            notifier: _nav.workbenchWidth,
-            defW: BistreSpacing.workbenchWidth,
-            minW: BistreSpacing.workbenchMinWidth,
-            maxW: BistreSpacing.workbenchMaxWidth,
-            label: l10n.t(L10nKey.shellResizeWorkbench),
-            build: (BuildContext _, double w) =>
-                RunsDockPanel(controller: ctrl, width: w),
-            onDismiss: ctrl.closeWorkbench,
-          );
+          final docked = snap.trailingPanel.isDocked
+              ? snap.trailingPanel
+              : const ShellTrailingNone();
+          final workbenchOpen = docked is ShellTrailingWorkbench;
+          final showBranchesRail =
+              canDock &&
+              !workbenchOpen &&
+              !firstRun &&
+              !snap.isSettingsOpen &&
+              !_branchesRailDismissed &&
+              textScaleOf(context) < kHeaderStackTextScale &&
+              ctrl.threadStore.dagProjection.hasMultipleBranches;
+          final trailingOpen = workbenchOpen || showBranchesRail;
+          final floatingSheet =
+              !firstRun &&
+              MediaQuery.sizeOf(context).width >= BistreBreakpoints.expanded;
+          final sheetChild = floatingSheet
+              ? folioFloatingSheet(
+                  theme,
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    sidebarVisible ? 0.0 : 12.0,
+                    10.0,
+                    trailingOpen ? 0.0 : 12.0,
+                    0.0,
+                  ),
+                  child: mainArea,
+                )
+              : mainArea;
           return SidebarDock(
-            open: cfg.open,
+            open: trailingOpen,
             trailing: true,
-            reduceMotionOverride: reduceMotion,
+            reduceMotionOverride: snap.reduceMotion,
             minDockedContentWidth: 420,
-            onDismissOverlay: cfg.onDismiss,
-            sidebarBuilder: (_) => ShellSplitPane(
-              paneId: cfg.id,
-              widthNotifier: cfg.notifier,
-              defaultWidth: cfg.defW,
-              minWidth: cfg.minW,
-              maxWidth: cfg.maxW,
-              paneSide: ResizePaneSide.trailing,
-              reduceMotionOverride: reduceMotion,
-              semanticsLabel: cfg.label,
-              semanticsHint: l10n.t(L10nKey.shellResizeHint),
-              paneBuilder: cfg.build,
-            ),
-            child: ws!,
+            onDismissOverlay: workbenchOpen
+                ? ctrl.settingsController.closeWorkbench
+                : _dismissBranchesRail,
+            sidebarBuilder: (_) => workbenchOpen
+                ? ShellSplitPane(
+                    paneId: 'workbench',
+                    widthNotifier: _nav.workbenchWidth,
+                    defaultWidth: BistreSpacing.workbenchWidth,
+                    minWidth: BistreSpacing.workbenchMinWidth,
+                    maxWidth: BistreSpacing.workbenchMaxWidth,
+                    paneSide: ResizePaneSide.trailing,
+                    hideIdleLine: true,
+                    reduceMotionOverride: snap.reduceMotion,
+                    semanticsLabel: l10n.t(L10nKey.shellResizeWorkbench),
+                    semanticsHint: l10n.t(L10nKey.shellResizeHint),
+                    paneBuilder: (BuildContext _, double w) =>
+                        RunsDockPanel(controller: ctrl, width: w),
+                  )
+                : SizedBox(
+                    width: 234,
+                    child: ColoredBox(
+                      color: theme.bgSurface,
+                      child: SingleChildScrollView(
+                        child: SidebarActiveBranchTree(
+                          controller: ctrl,
+                          onSelectBranchComplete: () {},
+                          onDismissRail: _dismissBranchesRail,
+                        ),
+                      ),
+                    ),
+                  ),
+            child: sheetChild,
           );
         },
       );
@@ -136,6 +176,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
       minWidth: BistreSpacing.sidebarMinWidth,
       maxWidth: BistreSpacing.sidebarMaxWidth,
       paneSide: ResizePaneSide.leading,
+      hideIdleLine: true,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       semanticsLabel: l10n.t(L10nKey.shellResizeSidebar),
       semanticsHint: l10n.t(L10nKey.shellResizeHint),
@@ -155,29 +196,47 @@ extension _FolioShellPanes on _FolioShellScreenState {
     BistreLocalizationController l10n,
     FolioController ctrl,
     Widget mainArea,
-  ) => ColoredBox(
-    color: theme.bgCanvas,
-    child: Builder(
-      builder: (context) {
-        final isWide = ViewportLayoutScope.isWideOf(context);
-        _nav.syncIsWide(isWide);
-        if (isWide) {
-          Widget? cachedSidebar;
-          return ValueListenableBuilder<bool>(
-            valueListenable: ctrl.sidebarOpenNotifier,
+  ) => Builder(
+    builder: (context) {
+      final isWide = ViewportLayoutScope.isWideOf(context);
+      _nav.syncIsWide(isWide);
+      if (isWide) {
+        Widget? cachedSidebar;
+        return ColoredBox(
+          color: theme.bgSurface,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([
+              ctrl.sidebarOpenNotifier,
+              ctrl.stores.workspace,
+            ]),
             child: mainArea,
-            builder: (context, open, child) => SidebarDock(
-              open: open,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              minDockedContentWidth: 560.0,
-              onDismissOverlay: ctrl.dismissSidebarOverlay,
-              sidebarBuilder: (_) =>
-                  cachedSidebar ??= _buildDesktopSidebar(l10n, ctrl),
-              child: child!,
-            ),
-          );
-        }
-        return ListenableSelector<(bool, bool)>(
+            builder: (context, child) {
+              final firstRun = _isFirstRun(ctrl);
+              final sidebarVisible =
+                  ctrl.sidebarOpenNotifier.value && !firstRun;
+              return SidebarDock(
+                open: sidebarVisible,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                minDockedContentWidth: 560.0,
+                onDismissOverlay: ctrl.settingsController.dismissSidebarOverlay,
+                sidebarBuilder: (_) =>
+                    cachedSidebar ??= _buildDesktopSidebar(l10n, ctrl),
+                child: _buildTrailingInspectorHost(
+                  theme,
+                  l10n,
+                  ctrl,
+                  child!,
+                  firstRun: firstRun,
+                  sidebarVisible: sidebarVisible,
+                ),
+              );
+            },
+          ),
+        );
+      }
+      return ColoredBox(
+        color: theme.bgCanvas,
+        child: ListenableSelector<(bool, bool)>(
           listenable: ctrl.stores.modal,
           selector: () {
             final snap = _resolveSnap(ctrl, isWide: false);
@@ -188,20 +247,22 @@ extension _FolioShellPanes on _FolioShellScreenState {
             controller: _nav.mobileDrawer,
             gestureEnabled: m.$1,
             reduceMotionOverride: m.$2,
+            fullScreen: true,
             sidebarBuilder: (_) => ListenableBuilder(
               listenable: ctrl.stores.sidebar,
               builder: (_, _) => FolioSidebar(
                 controller: ctrl,
                 width: double.infinity,
+                mobileHub: true,
                 onSelectThreadComplete: _nav.mobileDrawer.close,
                 onCloseSidebar: _nav.mobileDrawer.close,
               ),
             ),
             child: body!,
           ),
-        );
-      },
-    ),
+        ),
+      );
+    },
   );
 
   Widget _buildShellHeader(
@@ -211,6 +272,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
     FolioController ctrl,
   ) {
     final isWide = ViewportLayoutScope.isWideOf(context);
+    if (isWide && _isFirstRun(ctrl)) return const SizedBox.shrink();
     final toggleLabel = l10n.t(L10nKey.sidebarToggle);
     final scale = textScaleOf(context);
     final tightPhone =
@@ -232,7 +294,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
                   ? formatHeaderTooltip(
                       l10n,
                       toggleLabel,
-                      ctrl.shortcutFor('sidebar'),
+                      ctrl.settingsController.shortcutFor('sidebar'),
                     )
                   : toggleLabel,
               onPressed: () => _nav.toggleSidebar(ctrl, isWide: isWide),
@@ -244,16 +306,28 @@ extension _FolioShellPanes on _FolioShellScreenState {
         max: true,
       ),
     );
+    final showInlineUpdateChip =
+        isWide &&
+        ViewportLayoutScope.canDockInspectorOf(context) &&
+        scale < kHeaderStackTextScale &&
+        ctrl.visibleBranchNodes.isNotEmpty;
     final headerContent = ValueListenableBuilder<bool>(
       valueListenable: ctrl.sidebarOpenNotifier,
       builder: (_, sidebarOpen, _) => LabelControlLayout(
         label: leadingRow,
-        control: ChatHeaderActions(
-          controller: ctrl,
-          isWide: isWide,
-          sidebarOpen: sidebarOpen,
-          onToggleSearch: _toggleSearch,
-        ),
+        control: bistreRow([
+          if (showInlineUpdateChip)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: buildInlineDesktopUpdateChip(theme, l10n, ctrl),
+            ),
+          ChatHeaderActions(
+            controller: ctrl,
+            isWide: isWide,
+            sidebarOpen: sidebarOpen,
+            onToggleSearch: _toggleSearch,
+          ),
+        ], spacing: 10),
         gap: gap,
         stackGap: 4,
         minLabelWidth: isWide ? 220 : 120,
@@ -261,19 +335,40 @@ extension _FolioShellPanes on _FolioShellScreenState {
         forceStacked: scale >= kHeaderStackTextScale ? null : false,
       ),
     );
-    final hPad = tightPhone ? 8.0 : 16.0;
-    return bistreColumn([
-      ConstrainedBox(
-        key: const ValueKey<String>('shell.titlebar_band'),
-        constraints: BoxConstraints(
-          minHeight: tightPhone ? 46.0 : BistreSpacing.topBarHeight,
-        ),
-        child: BistreSpacing.xy(
-          hPad,
-          tightPhone ? 4.0 : 8.0,
-        ).pad(headerContent),
+    final hPad = tightPhone ? 8.0 : (isWide ? 16.0 : 14.0);
+    final headerRule = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final headerBg = isWide
+        ? theme.bgCanvas
+        : (theme.reducedEffects
+              ? theme.bgCanvas
+              : Color.lerp(
+                  theme.bgCanvas,
+                  theme.bgElevated,
+                  theme.isDark ? 0.24 : 0.42,
+                )!);
+    final headerBand = ConstrainedBox(
+      key: const ValueKey<String>('shell.titlebar_band'),
+      constraints: BoxConstraints(
+        minHeight: tightPhone
+            ? 46.0
+            : (isWide ? 52.0 : BistreSpacing.topBarHeight),
       ),
-      const FolioDivider(),
+      child: BistreSpacing.xy(
+        hPad,
+        tightPhone ? 4.0 : (isWide ? 6.0 : 7.0),
+      ).pad(headerContent),
+    );
+    return bistreColumn([
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: headerBg,
+          border: Border(bottom: BorderSide(color: headerRule)),
+          boxShadow: isWide ? null : folioHeaderCastShadows(theme),
+        ),
+        child: headerBand,
+      ),
       ?_inlineFind.buildSlot(
         hPad: hPad,
         ctrl: ctrl,

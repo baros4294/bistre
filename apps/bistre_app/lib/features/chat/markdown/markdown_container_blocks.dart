@@ -267,12 +267,21 @@ Widget _buildListItem(
   } else {
     markerWidget = SizedBox(
       width: markerWidth,
-      child: Text(
-        '\u2022',
-        textAlign: TextAlign.end,
-        style: baseStyle.copyWith(
-          color: theme.accentBrass,
-          fontWeight: FontWeight.w600,
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(
+          top: (fontSize * 0.08).clamp(0.5, 2.5),
+        ),
+        child: Text(
+          '\u25C6',
+          textAlign: TextAlign.end,
+          style: baseStyle.copyWith(
+            fontSize: (fontSize * 0.64).clamp(7.5, 16.0),
+            height: (lineHeight / (fontSize * 0.64).clamp(7.5, 16.0)).clamp(
+              1.2,
+              2.6,
+            ),
+            color: theme.accentBrass,
+          ),
         ),
       ),
     );

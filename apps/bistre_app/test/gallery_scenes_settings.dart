@@ -66,7 +66,9 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
     fixtures: seedContextAndSkills,
     prepare: (s) async {
       await (
-        s.ctrl.setWorkspaceRootPath('/workspace/bistre'),
+        s.ctrl.threadWorkspaceController.setWorkspaceRootPath(
+          '/workspace/bistre',
+        ),
         s.ctrl.libraryController.ensureLibraryLoaded(),
       ).wait;
       await s.ctrl.memoryCronController.refreshMemorySkillsAndCron();
@@ -175,7 +177,7 @@ void seedMcpGalleryServers(GalleryGateway gw) {
 }
 
 Future<void> _openTab(GalleryScene s, SettingsTab tab) async {
-  s.ctrl.openSettings(tab);
+  s.ctrl.settingsController.openSettings(tab);
   await s.tester.pumpAndSettle();
 }
 
@@ -184,6 +186,6 @@ Future<void> _openSubTab(
   SettingsTab tab,
   String sectionKey,
 ) async {
-  s.ctrl.openSettingsAt(tab, sectionKey: sectionKey);
+  s.ctrl.settingsController.openSettingsAt(tab, sectionKey: sectionKey);
   await s.tester.pumpAndSettle();
 }

@@ -111,7 +111,9 @@ void main() {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final h = await ShellHarness.pump(tester, gateway: gw);
       addTearDown(h.dispose);
-      await h.controller.setWebSearchEndpoint('searxng:https://seed.example');
+      await h.controller.assistantCatalogController.setWebSearchEndpoint(
+        'searxng:https://seed.example',
+      );
 
       final showCard = ValueNotifier<bool>(true);
       addTearDown(showCard.dispose);

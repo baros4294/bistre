@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../layout/label_control_layout.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart' show folioCardShadows;
 import '../theme/bistre_theme.dart';
 import 'bistre_motion_widgets.dart';
 import 'disclosure_reveal.dart';
@@ -53,6 +54,9 @@ class FolioTopBanner extends StatelessWidget {
     borderless: !actionPrimary,
     quiet: !actionPrimary,
     compact: true,
+    padding: actionPrimary
+        ? const EdgeInsetsDirectional.symmetric(horizontal: 11, vertical: 4)
+        : null,
     onPressed: actionEnabled ? onAction : null,
   );
 
@@ -66,12 +70,12 @@ class FolioTopBanner extends StatelessWidget {
   Widget _buildBanner(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = accentColor ?? theme.accentBrass;
-    final stripFill = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.09 : 0.065),
-            theme.isDark ? theme.bgSurface : theme.bgElevated,
-          );
+    final stripFill = accentColor != null && !theme.reducedEffects
+        ? BistreHsv.blendOver(
+            accent.withValues(alpha: theme.isDark ? 0.11 : 0.06),
+            theme.bgElevated,
+          )
+        : theme.bgElevated;
     final readableAccent = BistreAccentOption.readableInk(
       accent,
       <Color>[stripFill],
@@ -80,10 +84,12 @@ class FolioTopBanner extends StatelessWidget {
     );
     final stripBorder = theme.reducedEffects
         ? theme.borderControl
-        : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.30 : 0.24),
-            theme.borderHairline,
-          );
+        : (accentColor != null
+              ? BistreHsv.blendOver(
+                  accent.withValues(alpha: theme.isDark ? 0.30 : 0.24),
+                  theme.borderHairline,
+                )
+              : theme.borderHairline);
     final hasAction =
         actionLabel != null && (onAction != null || !actionEnabled);
     final hasStamp = timestamp != null && timestamp!.trim().isNotEmpty;
@@ -113,29 +119,32 @@ class FolioTopBanner extends StatelessWidget {
       liveRegion: visible,
       child:
           BistreSpacing.steb(
-            isCompact ? 10 : 16,
-            isCompact && topGap > 0 ? topGap : 2 + topGap,
-            isCompact ? 10 : 16,
-            2 + bottomGap,
+            isCompact ? 12 : 24,
+            isCompact && topGap > 0 ? topGap : 4 + topGap,
+            isCompact ? 12 : 24,
+            4 + bottomGap,
           ).pad(
             Center(
               heightFactor: 1.0,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(BistreRadius.r10),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: stripFill,
-                      borderRadius: BorderRadius.circular(BistreRadius.r10),
-                      border: Border.all(color: stripBorder),
-                    ),
+                constraints: const BoxConstraints(
+                  maxWidth: BistreSpacing.readingWidthDefault,
+                ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: stripFill,
+                    borderRadius: BistreRadius.card,
+                    border: Border.all(color: stripBorder),
+                    boxShadow: folioCardShadows(theme),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BistreRadius.card,
                     child: bistreColumn([
                       BistreSpacing.steb(
                         12,
-                        isCompact ? 2 : 3,
+                        isCompact ? 3 : 4,
                         onDismiss != null ? 6 : 12,
-                        isCompact ? 2 : 3,
+                        isCompact ? 3 : 4,
                       ).pad(
                         bistreRow([
                           if (livePulse) ...[
@@ -164,7 +173,7 @@ class FolioTopBanner extends StatelessWidget {
                               dismissLabel ?? message,
                               onDismiss,
                               size: 13,
-                              dimension: 32,
+                              dimension: 30,
                             ),
                           ],
                         ], max: true),

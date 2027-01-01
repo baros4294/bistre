@@ -4,7 +4,6 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../primitives/tap_target_expander.dart' show AdaptiveTapTarget;
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_focus_ring.dart';

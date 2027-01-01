@@ -127,7 +127,7 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
                 onPressed: _ctrl.loadingModelsProviderId == refreshId
                     ? null
                     : () => unawaited(
-                        _ctrl.fetchModelsForProvider(
+                        _ctrl.providerCatalogController.fetchModelsForProvider(
                           refreshId,
                           showErrorToast: true,
                         ),

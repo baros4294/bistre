@@ -99,7 +99,7 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
     final rawName = _fields.ctrls[0].text.trim();
     final resolvedName = rawName.isEmpty ? prompt.split('\n').first : rawName;
     final existing = widget.initial;
-    ctrl.clearDiagnostic();
+    ctrl.diagnosticsController.clearDiagnostic();
     ctrl.clearSettingsDiagnostic();
     var ok = false;
     try {
@@ -124,7 +124,8 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
           widget.onClose();
         } else {
           final diagKey =
-              ctrl.settingsDiagnostic?.key ?? ctrl.lastDiagnosticKey;
+              ctrl.session.settingsDiagnostic?.key ??
+              ctrl.session.lastDiagnosticKey;
           if (diagKey == 'diag.validation.invalid_input') {
             setState(() {
               _saving = false;
@@ -275,29 +276,14 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
       maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       debugLabel: 'add_schedule',
-      footer: bistreWrap(
-        [
-          AdaptiveTapTarget(
-            child: EngravedButton(
-              key: const Key('schedule_cancel_btn'),
-              label: l.t(L10nKey.threadCancel),
-              compact: true,
-              onPressed: _saving ? null : widget.onClose,
-            ),
-          ),
-          AdaptiveTapTarget(
-            child: EngravedButton(
-              key: const Key('schedule_add_btn'),
-              label: l.t(submitKey),
-              primary: true,
-              compact: true,
-              onPressed: _saving ? null : () => unawaited(_submit()),
-            ),
-          ),
-        ],
-        spacing: BistreSpacing.s8,
-        alignment: WrapAlignment.end,
-        center: true,
+      footer: buildSettingsDialogFooter(
+        secondaryKey: const Key('schedule_cancel_btn'),
+        secondaryLabel: l.t(L10nKey.threadCancel),
+        onSecondary: _saving ? null : widget.onClose,
+        primaryKey: const Key('schedule_add_btn'),
+        primaryLabel: l.t(submitKey),
+        onPrimary: _saving ? null : () => unawaited(_submit()),
+        compactTarget: false,
       ),
       child: SingleChildScrollView(
         child: bistreColumn([

@@ -7,7 +7,6 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -105,11 +104,11 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
       _errors[0] = _errors[1] = null;
     });
     final c = widget.controller;
-    c.clearDiagnostic();
+    c.diagnosticsController.clearDiagnostic();
     c.clearSettingsDiagnostic();
     var ok = false;
     try {
-      ok = await c.addMcpServer(
+      ok = await c.mcpController.addMcpServer(
         EngineMcpServerConfig(
           id: uniqueSettingsId('mcp', c.mcpServers.map((s) => s.id)),
           name: name,
@@ -124,7 +123,8 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
         if (ok) {
           widget.onClose();
         } else {
-          final diagKey = c.settingsDiagnostic?.key ?? c.lastDiagnosticKey;
+          final diagKey =
+              c.session.settingsDiagnostic?.key ?? c.session.lastDiagnosticKey;
           setState(() {
             _saving = false;
             _submitError =
@@ -190,30 +190,12 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
       maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       debugLabel: 'add_mcp_server',
-      footer: bistreWrap(
-        [
-          AdaptiveTapTarget(
-            compact: true,
-            child: EngravedButton(
-              label: l10n.t(L10nKey.threadCancel),
-              compact: true,
-              onPressed: _saving ? null : widget.onClose,
-            ),
-          ),
-          AdaptiveTapTarget(
-            compact: true,
-            child: EngravedButton(
-              key: const Key('mcp_add_submit_btn'),
-              label: l10n.t(L10nKey.settingsAgentMcpAdd),
-              primary: true,
-              compact: true,
-              onPressed: _saving ? null : () => unawaited(_submit()),
-            ),
-          ),
-        ],
-        spacing: BistreSpacing.s8,
-        alignment: WrapAlignment.end,
-        center: true,
+      footer: buildSettingsDialogFooter(
+        secondaryLabel: l10n.t(L10nKey.threadCancel),
+        onSecondary: _saving ? null : widget.onClose,
+        primaryKey: const Key('mcp_add_submit_btn'),
+        primaryLabel: l10n.t(L10nKey.settingsAgentMcpAdd),
+        onPrimary: _saving ? null : () => unawaited(_submit()),
       ),
       child: SingleChildScrollView(
         child: bistreColumn([

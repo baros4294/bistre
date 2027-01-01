@@ -10,7 +10,7 @@ import '../../../chat/timeline/tool_timeline_view.dart';
 import '../folio_controller_base.dart';
 import '../folio_controller_models.dart';
 import '../kv_persistence_helper.dart';
-import '../mcp_permission_helpers.dart' show loadCachedMcpToolsForServers;
+import '../mcp_controller.dart' show loadCachedMcpToolsForServers;
 
 /// Resolves a sent attachment's absolute on-disk path under the active data directory.
 String resolveSentAttachmentPath(

@@ -17,7 +17,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/kv_persistence_helper.dart'
     show copyRedactedDiagnostic;
-import '../../shell/controller/mcp_permission_helpers.dart';
 import '../shared/settings_ledger_widgets.dart' show SettingsLtrMetricText;
 import '../shared/settings_rows.dart' show SettingsNoticeBox;
 import 'mcp_env_editor.dart';

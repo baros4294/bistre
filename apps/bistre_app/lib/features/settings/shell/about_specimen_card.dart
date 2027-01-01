@@ -26,14 +26,14 @@ class _AboutSpecimenData {
   });
 
   factory _AboutSpecimenData.from(FolioController controller) {
-    final health = controller.health;
+    final health = controller.session.health;
     final stats = controller.storageStats;
     return _AboutSpecimenData(
       version: health?.coreVersion ?? stats?.coreVersion ?? '0.0.0',
       channel: controller.settings.otaChannel,
       schema: stats?.schemaVersion ?? health?.schemaVersion ?? 0,
       wal: stats?.walModeActive ?? health?.walModeActive ?? false,
-      daemon: controller.powerStatus.daemonConnected,
+      daemon: controller.session.powerStatus.daemonConnected,
       vault: health?.vaultState ?? 'unlocked',
       threads: health?.threadCount ?? stats?.threadCount ?? 0,
       nodes: health?.nodeCount ?? stats?.nodeCount ?? 0,
@@ -131,7 +131,7 @@ class AboutSpecimenCard extends StatelessWidget {
     return Semantics(
       container: true,
       label: l10n.t(L10nKey.settingsAboutHeading),
-      child: FolioSurface.hairline(
+      child: FolioSurface(
         key: const Key('about_specimen_card'),
         padding: EdgeInsetsDirectional.zero,
         child: bistreColumn([

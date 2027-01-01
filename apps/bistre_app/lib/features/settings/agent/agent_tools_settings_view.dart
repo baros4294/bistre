@@ -1,11 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_settings_section.dart';
+import '../../../design/controls/bistre_controls.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -13,10 +15,11 @@ import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/schema_settings_sheet.dart';
 import '../shared/settings_helpers.dart';
+import '../shared/settings_rows.dart';
 import '../shared/settings_search.dart' show SettingsDisclosureIds;
 import '../shell/android_setup_modals.dart';
-import 'agent_sleep_section.dart';
 import 'agent_workspace_sections.dart';
+import 'android_termux_bridge_card.dart';
 import 'mcp_add_dialog.dart';
 import 'mcp_directory_workspace.dart';
 import 'memory_skills_settings_view.dart';
@@ -115,7 +118,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     _syncTarget(fromInit: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(widget.controller.refreshWorkspaceHooks());
+      unawaited(
+        widget.controller.threadWorkspaceController.refreshWorkspaceHooks(),
+      );
       unawaited(
         widget.controller.threadWorkspaceController
             .refreshShellPrefixAllowlist(),
@@ -171,7 +176,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
 
   Future<void> _toggleTermuxBridge(bool enabled) async {
     final c = widget.controller;
-    await c.setTermuxBridgeEnabled(enabled);
+    await c.settingsController.setTermuxBridgeEnabled(enabled);
     if (!enabled || !mounted) return;
     await c.hostHandoffController.refreshAndroidHostStates();
     if (!mounted) return;
@@ -295,20 +300,79 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     BuildContext context,
     BistreLocalizationController l10n,
   ) {
-    final sleepSec = buildAgentSleepSection(
-      context,
-      ctrl: widget.controller,
-      l10n: l10n,
+    final ctrl = widget.controller, tr = l10n.t;
+    final isAndroid = BistrePowerGuardHost.isAndroid;
+    final hideComputerUse =
+        Platform.isLinux &&
+        (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty;
+    Widget phoneUseRow() => settingsToggleRow(
+      key: const ValueKey('agent_phone_use_row'),
+      anchorKey: isAndroid ? 'agent.phone_use' : 'agent.computer_use',
+      label: tr(
+        isAndroid
+            ? L10nKey.settingsAgentPhoneUse
+            : L10nKey.settingsAgentComputerUse,
+      ),
+      description: tr(
+        isAndroid
+            ? L10nKey.settingsAgentPhoneUseHint
+            : L10nKey.settingsAgentComputerUseHint,
+      ),
+      value: ctrl.uiPrefs.computerUseEnabled,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      onChanged: (v) => unawaited(_togglePhoneUse(v)),
+      bottom: !isAndroid
+          ? null
+          : (ctrl.hostHandoffController.androidAccessibilityStatus.enabled
+                    ? BistreStatusNote(
+                        label: tr(L10nKey.settingsAgentPhoneUseEnabled),
+                      )
+                    : EngravedButton(
+                        label: tr(L10nKey.settingsAgentPhoneUseSetup),
+                        compact: true,
+                        onPressed: () => unawaited(
+                          showAndroidPhoneUseSetupModal(
+                            context,
+                            controller: ctrl,
+                          ),
+                        ),
+                      ))
+                .align(AlignmentDirectional.centerStart),
     );
-    final deviceSecs = buildAgentDeviceSection(
-      context,
-      ctrl: widget.controller,
-      l10n: l10n,
-      onTogglePhoneUse: (v) => unawaited(_togglePhoneUse(v)),
-      onToggleTermux: (v) => unawaited(_toggleTermuxBridge(v)),
-      onRequestTermuxGrant: () => unawaited(_requestTermuxGrant()),
-    );
-    return <Widget>[sleepSec, ...deviceSecs];
+    return <Widget>[
+      SchemaSettingsSheet(
+        controller: ctrl,
+        sectionIds: const ['agent.sleep'],
+        excludeRowIds: <String>{
+          if (!ctrl.session.powerStatus.daemonConnected)
+            'daemon_keep_alive_when_active',
+          if (isAndroid) 'android_keep_ready',
+        },
+        sectionExtraChildren: {
+          if (isAndroid)
+            'agent.sleep': buildAndroidPowerSettingsRows(ctrl, l10n),
+        },
+      ),
+      SchemaSettingsSheet(
+        controller: ctrl,
+        sectionIds: const ['agent.device'],
+        excludeRowIds: isAndroid
+            ? const {'termux_bridge_enabled'}
+            : const <String>{},
+        customRowBuilders: {
+          if (!hideComputerUse) 'computer_use_enabled': (_) => phoneUseRow(),
+        },
+        sectionExtraChildren: {
+          if (isAndroid) 'agent.device': [phoneUseRow()],
+        },
+      ),
+      if (isAndroid)
+        AndroidTermuxBridgeCard(
+          controller: ctrl,
+          onToggle: (v) => unawaited(_toggleTermuxBridge(v)),
+          onRequestGrant: () => unawaited(_requestTermuxGrant()),
+        ),
+    ];
   }
 
   List<Widget> _buildWorkspaceTab(BistreLocalizationController l10n) {

@@ -26,7 +26,7 @@ Finder _settingsInputByLabel(ShellHarness h, L10nKey key) {
 }
 
 Future<void> _openProviderAdvanced(WidgetTester tester, ShellHarness h) async {
-  h.controller.openSettings(SettingsTab.providers);
+  h.controller.settingsController.openSettings(SettingsTab.providers);
   await tester.pumpAndSettle(const Duration(milliseconds: 250));
   await tester.tap(find.text('OpenAI').first);
   await tester.pumpAndSettle(const Duration(milliseconds: 250));
@@ -47,7 +47,7 @@ void main() {
       final h = await ShellHarness.pump(tester, gateway: gw);
       addTearDown(h.dispose);
 
-      h.controller.openSettings(SettingsTab.defaultModels);
+      h.controller.settingsController.openSettings(SettingsTab.defaultModels);
       await tester.pumpAndSettle(const Duration(milliseconds: 250));
 
       final picker = find.byType(ModelPickerField).first;
@@ -105,7 +105,7 @@ void main() {
     final h = await ShellHarness.pump(tester, gateway: gw);
     addTearDown(h.dispose);
 
-    h.controller.openSettings(SettingsTab.defaultModels);
+    h.controller.settingsController.openSettings(SettingsTab.defaultModels);
     await tester.pumpAndSettle(const Duration(milliseconds: 250));
 
     final picker = find.byType(ModelPickerField).first;
@@ -115,7 +115,7 @@ void main() {
     await tester.enterText(input, 'vendor/unmount-model');
     await tester.pump();
 
-    h.controller.openSettings(SettingsTab.providers);
+    h.controller.settingsController.openSettings(SettingsTab.providers);
     await tester.pumpAndSettle(const Duration(milliseconds: 250));
     expect(
       h.controller.modelCatalogController.defaultModels.globalModelId,
@@ -130,7 +130,7 @@ void main() {
       final h = await ShellHarness.pump(tester, gateway: gw);
       addTearDown(h.dispose);
 
-      h.controller.openSettings(SettingsTab.defaultModels);
+      h.controller.settingsController.openSettings(SettingsTab.defaultModels);
       await tester.pumpAndSettle(const Duration(milliseconds: 250));
 
       final view = find.byType(DefaultModelsSettingsView);
@@ -187,7 +187,7 @@ void main() {
       await tester.ensureVisible(langRow);
       await tester.enterText(_editableInside(langRow), 'Japanese');
       await tester.pump();
-      h.controller.openSettings(SettingsTab.providers);
+      h.controller.settingsController.openSettings(SettingsTab.providers);
       await tester.pumpAndSettle(const Duration(milliseconds: 250));
       expect(
         h

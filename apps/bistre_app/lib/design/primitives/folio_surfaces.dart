@@ -1,7 +1,12 @@
 import 'package:flutter/widgets.dart';
 
+import '../controls/bistre_interactive.dart';
+import '../controls/press_feedback.dart';
 import '../layout/bistre_safe_area.dart';
+import '../overlays/hover_hint.dart';
 import '../theme/bistre_theme.dart';
+import 'ink_text.dart';
+import 'ink_text_style.dart';
 
 /// Marker widget wrapping [BistreScaffold.body] so anchored popovers can clamp below
 /// the real top chrome (header + active banners) instead of a fixed height guess.
@@ -88,105 +93,6 @@ class FolioSurface extends StatelessWidget {
     this.boxShadow,
   });
 
-  /// Restrained rounded-rectangle container for callouts, blockquotes, banners,
-  /// and info panels with a 1px hairline border and zero left-edge accent bars.
-  const FolioSurface.callout({
-    super.key,
-    required this.child,
-    this.tone = FolioTone.surface,
-    this.padding = const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10),
-    this.borderRadius = BistreRadius.r10,
-    this.customBorderRadius,
-    this.backgroundColor,
-    this.borderColor,
-    this.borderWidth = 1.0,
-    this.boxShadow,
-  }) : bordered = true;
-
-  /// Quiet canvas backdrop sheet (borderless by default).
-  const FolioSurface.canvas({
-    super.key,
-    required this.child,
-    this.padding = EdgeInsetsDirectional.zero,
-    this.borderRadius = BistreRadius.r10,
-    this.customBorderRadius,
-    this.bordered = false,
-    this.borderColor,
-    this.borderWidth = 1.0,
-    this.boxShadow,
-  }) : tone = FolioTone.canvas,
-       backgroundColor = null;
-
-  /// Stepped tonal paper surface separated by tone rather than box outlines.
-  const FolioSurface.surface({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s12),
-    this.borderRadius = BistreRadius.r10,
-    this.customBorderRadius,
-    this.bordered = false,
-    this.borderColor,
-    this.borderWidth = 1.0,
-    this.boxShadow,
-  }) : tone = FolioTone.surface,
-       backgroundColor = null;
-
-  /// Elevated paper sheet for popovers, modals, and floating controls.
-  const FolioSurface.elevated({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s12),
-    this.borderRadius = BistreRadius.r12,
-    this.customBorderRadius,
-    this.bordered = true,
-    this.backgroundColor,
-    this.borderColor,
-    this.borderWidth = 1.0,
-    this.boxShadow,
-  }) : tone = FolioTone.elevated;
-
-  /// Recessed archival plate for code, specimens, formulas, and input wells.
-  const FolioSurface.plate({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s12),
-    this.borderRadius = BistreRadius.r10,
-    this.customBorderRadius,
-    this.bordered = true,
-    this.backgroundColor,
-    this.borderColor,
-    this.borderWidth = 1.0,
-    this.boxShadow,
-  }) : tone = FolioTone.plate;
-
-  /// Crisp 1px hairline-framed container on any [FolioTone].
-  const FolioSurface.hairline({
-    super.key,
-    required this.child,
-    this.tone = FolioTone.surface,
-    this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s12),
-    this.borderRadius = BistreRadius.r10,
-    this.customBorderRadius,
-    this.backgroundColor,
-    this.borderColor,
-    this.borderWidth = 1.0,
-    this.boxShadow,
-  }) : bordered = true;
-
-  /// Borderless tonal container for nested panes obeying the single-border rule.
-  const FolioSurface.frameless({
-    super.key,
-    required this.child,
-    this.tone = FolioTone.surface,
-    this.padding = EdgeInsetsDirectional.zero,
-    this.borderRadius = BistreRadius.r10,
-    this.customBorderRadius,
-    this.backgroundColor,
-    this.boxShadow,
-  }) : bordered = false,
-       borderColor = null,
-       borderWidth = 1.0;
-
   final Widget child;
   final FolioTone tone;
   final EdgeInsetsGeometry padding;
@@ -262,5 +168,137 @@ class FolioDivider extends StatelessWidget {
         ? EdgeInsetsDirectional.only(top: indent, bottom: endIndent)
         : EdgeInsetsDirectional.only(start: indent, end: endIndent);
     return Padding(padding: padding, child: line);
+  }
+}
+
+/// Shared panel, popover, modal, and section header row with `isHeader: true`
+/// semantics enabled by default.
+class BistrePanelHeader extends StatelessWidget {
+  const BistrePanelHeader({
+    super.key,
+    required this.title,
+    this.role = InkTextRole.labelStrong,
+    this.titleColor,
+    this.singleLine = false,
+    this.isHeader = true,
+    this.leading,
+    this.subtitle,
+    this.badge,
+    this.badgeGap = 0,
+    this.trailing,
+    this.trailingGap = 0,
+  });
+
+  final String title;
+  final String? subtitle;
+  final InkTextRole role;
+  final Color? titleColor;
+  final bool singleLine, isHeader;
+  final Widget? leading, badge, trailing;
+  final double badgeGap, trailingGap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = InkText(
+      title,
+      role: role,
+      color: titleColor,
+      singleLine: singleLine,
+      isHeader: isHeader,
+    );
+    final Widget heading = subtitle == null
+        ? t
+        : bistreColumn([t, InkText.caption(subtitle!)], start: true);
+    if (leading == null && badge == null && trailing == null) return heading;
+    return bistreRow([
+      ?leading,
+      if (leading != null) const SizedBox(width: BistreSpacing.s8),
+      heading.exp,
+      if (badge != null && badgeGap > 0) SizedBox(width: badgeGap),
+      ?badge,
+      if (trailing != null && trailingGap > 0) SizedBox(width: trailingGap),
+      ?trailing,
+    ], max: true);
+  }
+}
+
+/// 8. `InkChip`: Compact toggleable chip with explicit selected state semantics,
+/// constant 1 px hairline border (zero layout shift), and keyboard focus ring.
+class InkChip extends StatelessWidget {
+  const InkChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+    this.semanticsLabel,
+    this.tooltip,
+    this.leading,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onSelected;
+  final String? semanticsLabel, tooltip;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final hintMessage =
+        tooltip ??
+        (semanticsLabel != null && semanticsLabel != label
+            ? semanticsLabel!
+            : '');
+    return AdaptiveTapTarget(
+      compact: true,
+      child: HoverHint(
+        message: hintMessage,
+        child: BistreInteractive(
+          onTap: onSelected,
+          selected: selected,
+          semanticsLabel: semanticsLabel ?? label,
+          pressScale: 0.98,
+          stateBuilder: (context, hovered, _, pressed) => Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: EaseDecoration(
+              snap: pressed,
+              decoration: bistreBox(
+                color: oklchSurfaceState(
+                  selected
+                      ? theme.activeSelectionFill(theme.bgSurface)
+                      : theme.bgSurface,
+                  theme,
+                  hovered: hovered,
+                  pressed: pressed,
+                ),
+                borderColor: selected
+                    ? (theme.reducedEffects
+                          ? theme.borderControl
+                          : theme.accentBrass)
+                    : (hovered || pressed || theme.reducedEffects
+                          ? theme.borderControl
+                          : theme.borderHairline),
+                radius: BistreRadius.control,
+              ),
+              child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
+                Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: bistreRow([
+                    ?leading,
+                    InkText.caption(
+                      label,
+                      color: selected ? theme.inkPrimary : theme.inkSecondary,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ).flexible,
+                  ], spacing: 6),
+                ),
+              ),
+            ).constrain(minHeight: 36, minWidth: 36),
+          ),
+        ),
+      ),
+    );
   }
 }

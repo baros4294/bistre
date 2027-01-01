@@ -496,10 +496,11 @@ Future<void> restoreCleanWelcomeState(
   required List<EngineThread> initialThreads,
 }) async {
   FocusManager.instance.primaryFocus?.unfocus();
-  if (ctrl.workbenchOpen) ctrl.closeWorkbench();
-  if (ctrl.searchPanelOpen) ctrl.toggleSearchPanel();
-  ctrl.closeGlobalSearch();
-  ctrl.closeCommandPalette();
+  if (ctrl.settingsController.workbenchOpen)
+    ctrl.settingsController.closeWorkbench();
+  if (ctrl.searchPanelOpen) ctrl.settingsController.toggleSearchPanel();
+  ctrl.settingsController.closeGlobalSearch();
+  ctrl.settingsController.closeCommandPalette();
   ctrl.threadStore.comparingBranchParents.clear();
   await ctrl.voiceController.cancelDictation(force: true);
   await ctrl.voiceController.stopLiveVoice();

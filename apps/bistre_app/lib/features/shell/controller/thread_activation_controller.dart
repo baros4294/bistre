@@ -194,7 +194,8 @@ class ThreadActivationController {
       } else {
         await _activateFromGateway(thread, token, deferExtras: deferExtras);
       }
-      if (_ts.transitions.isCurrentToken(token)) _folio.syncChatFolder();
+      if (_ts.transitions.isCurrentToken(token))
+        _folio.diagnosticsController.syncChatFolder();
     } finally {
       _ts.transitions.finishSwitch(token);
     }
@@ -221,7 +222,8 @@ class ThreadActivationController {
         requestedShowToolCards: _prefs.uiPrefs.showToolCards,
         deferExtras: deferExtras,
       );
-      if (_ts.transitions.isCurrentToken(token)) _folio.syncChatFolder();
+      if (_ts.transitions.isCurrentToken(token))
+        _folio.diagnosticsController.syncChatFolder();
       return true;
     } finally {
       _ts.transitions.finishSwitch(token);
@@ -430,7 +432,7 @@ class ThreadActivationController {
         ),
       );
       if (_ts.treeOutline.isEmpty && _ts.visibleBranchNodes.isNotEmpty) {
-        unawaited(_folio.refreshTreeOutline());
+        unawaited(_folio.historyWindowController.refreshTreeOutline());
       }
     }
   }

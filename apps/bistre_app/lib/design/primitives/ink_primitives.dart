@@ -6,7 +6,6 @@ export 'bistre_keycap.dart'
         BistreKeycapGroup,
         formatShortcutCombo,
         splitShortcutHint;
-export 'bistre_panel_header.dart' show BistrePanelHeader;
 export 'engraved_button.dart' show EngravedButton;
 export 'engraved_icon.dart' show BistreIconTintScope, EngravedIcon;
 export 'folio_empty_state.dart' show FolioEmptyState, FolioEmptyStateDensity;
@@ -15,8 +14,13 @@ export 'folio_error_fallback.dart'
 export 'folio_overlay.dart'
     show FolioOverlay, FolioOverlayController, FolioOverlayFade;
 export 'folio_surfaces.dart'
-    show BistreScaffold, FolioDivider, FolioSurface, FolioTone;
-export 'ink_chip.dart' show InkChip;
+    show
+        BistrePanelHeader,
+        BistreScaffold,
+        FolioDivider,
+        FolioSurface,
+        FolioTone,
+        InkChip;
 export 'ink_text.dart' show InkText, buildPaletteKeycaps;
 export 'ink_text_style.dart' show InkTextRole;
 export 'quill_input.dart' show QuillInput;

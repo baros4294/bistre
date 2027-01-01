@@ -92,11 +92,12 @@ void _appendRunSpan(
       final baseSize = baseStyle.fontSize ?? theme.typography.baseFontSizePx;
       final chipBg = theme.reducedEffects
           ? theme.bgSurface
-          : theme.recessedSurfaceOn(
-              theme.bgCanvas,
-              lightDepth: 0.085,
-              darkDepth: 0.44,
-            );
+          : (theme.isDark
+                ? theme.recessedSurfaceOn(theme.bgCanvas, darkDepth: 0.36)
+                : BistreHsv.blendOver(
+                    theme.bgSurface.withValues(alpha: 0.85),
+                    theme.bgCanvas,
+                  ));
       final chipInk = BistreAccentOption.readableInk(
         theme.inkPrimary,
         <Color>[chipBg],

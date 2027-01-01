@@ -151,7 +151,7 @@ class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
     final empty = ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming;
     if (!ctrl.hasConfiguredProvider && empty) return (false, 0.0);
     final extra =
-        (ctrl.activeTodos.isNotEmpty ? 48.0 : 0.0) +
+        (ctrl.threadStore.activeTodos.isNotEmpty ? 48.0 : 0.0) +
         (FloatingVoicePill.shows(ctrl) ? 64.0 : 0.0);
     return (true, extra);
   }

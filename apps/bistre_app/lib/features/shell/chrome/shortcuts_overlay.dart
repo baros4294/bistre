@@ -151,13 +151,13 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
   }
 
   void _activateEntry(ShortcutDirectoryEntry entry) {
-    widget.controller.closeShortcutsOverlay();
+    widget.controller.settingsController.closeShortcutsOverlay();
     entry.onRun?.call();
   }
 
   void _openCustomize() {
-    widget.controller.closeShortcutsOverlay();
-    widget.controller.openSettingsAt(
+    widget.controller.settingsController.closeShortcutsOverlay();
+    widget.controller.settingsController.openSettingsAt(
       SettingsTab.general,
       sectionKey: 'shortcuts',
     );
@@ -247,7 +247,7 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
           const SizedBox(width: 4),
           bistreCloseButton(
             l10n.t(L10nKey.shellDismiss),
-            widget.controller.closeShortcutsOverlay,
+            widget.controller.settingsController.closeShortcutsOverlay,
             key: const ValueKey<String>('shortcuts_overlay_close'),
             size: 14,
             dimension: 32,
@@ -354,7 +354,7 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
     final placeholder = l10n.t(L10nKey.shortcutsSearchPlaceholder);
 
     return PaletteModalShell(
-      onDismiss: widget.controller.closeShortcutsOverlay,
+      onDismiss: widget.controller.settingsController.closeShortcutsOverlay,
       visible: widget.visible,
       onExitComplete: widget.onExitComplete,
       reduceMotionOverride: widget.controller.reduceMotionOverride,

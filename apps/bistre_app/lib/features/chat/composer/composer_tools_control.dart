@@ -19,8 +19,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../../shell/controller/mcp_permission_helpers.dart'
-    show cachedMcpToolsFor, updateMcpServerConfig;
 
 part 'composer_mcp_section.dart';
 
@@ -73,7 +71,7 @@ class ComposerToolsPanel extends StatelessWidget {
           semanticsLabel: l10n.t(L10nKey.settingsTitle),
           onPressed: () {
             onDismiss();
-            controller.openSettings(SettingsTab.agent);
+            controller.settingsController.openSettings(SettingsTab.agent);
           },
         ),
       ).exp,

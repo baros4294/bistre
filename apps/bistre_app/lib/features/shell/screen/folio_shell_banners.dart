@@ -26,6 +26,81 @@ bool shouldDeferNonUrgentOtaBanner(BuildContext context) =>
     (isCompactViewport(context) &&
         textScaleOf(context) >= kHeaderStackTextScale);
 
+/// Resolved OTA banner message, action, and progress bar state.
+typedef _OtaBannerSpec = ({
+  BistreUiIcon icon,
+  String message,
+  String? actionLabel,
+  VoidCallback? onAction,
+  bool actionEnabled,
+  double? barProgress,
+});
+
+bool _isOtaStaging(FolioController ctrl, UpdateDownloadProgress? progress) =>
+    ctrl.stagingUpdate ||
+    (progress != null && (progress.isDownloading || progress.isVerifying));
+
+_OtaBannerSpec? _resolveOtaBannerSpec(
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+  UpdateDownloadProgress? progress, {
+  bool includeActiveProgress = true,
+}) {
+  final check = ctrl.updateCheck, pending = ctrl.pendingUpdateVersion;
+  if (includeActiveProgress && ctrl.installingUpdate) {
+    return (
+      icon: BistreUiIcon.download,
+      message: l10n.t(L10nKey.settingsOtaInstalling),
+      actionLabel: null,
+      onAction: null,
+      actionEnabled: true,
+      barProgress: -1,
+    );
+  }
+  if (includeActiveProgress && _isOtaStaging(ctrl, progress)) {
+    final s =
+        progress ??
+        UpdateDownloadProgress(
+          version: check?.latestVersion ?? '',
+          downloadedBytes: 0,
+          totalBytes: check?.downloadSizeBytes ?? 0,
+          phase: 'downloading',
+        );
+    return (
+      icon: BistreUiIcon.download,
+      message: updateProgressLabel(l10n, s),
+      actionLabel: null,
+      onAction: null,
+      actionEnabled: true,
+      barProgress: s.isVerifying ? -1 : (s.fraction ?? -1),
+    );
+  }
+  if (pending != null) {
+    return (
+      icon: BistreUiIcon.check,
+      message: l10n.t(L10nKey.settingsOtaStagedReady, {'version': pending}),
+      actionLabel: l10n.t(L10nKey.settingsOtaInstall),
+      onAction: () => unawaited(ctrl.otaStorageController.installUpdate()),
+      actionEnabled: !ctrl.hasAnyActiveRun,
+      barProgress: null,
+    );
+  }
+  if (check != null && check.updateAvailable) {
+    return (
+      icon: BistreUiIcon.download,
+      message: l10n.t(L10nKey.settingsUpdatesAvailable, {
+        'version': check.latestVersion,
+      }),
+      actionLabel: l10n.t(L10nKey.settingsUpdatesStage),
+      onAction: () =>
+          unawaited(ctrl.otaStorageController.stageAvailableUpdate()),
+      actionEnabled: true,
+      barProgress: null,
+    );
+  }
+  return null;
+}
+
 /// Returns the deferred non-urgent OTA update action when hidden from the top banner.
 DeferredOtaAction? deferredOtaBannerAction(
   BuildContext context,
@@ -35,39 +110,26 @@ DeferredOtaAction? deferredOtaBannerAction(
   final isOnboarding =
       !ctrl.hasConfiguredProvider && ctrl.visibleBranchNodes.isEmpty;
   if (isOnboarding ||
-      ctrl.safeMode ||
-      ctrl.pendingCrashReport != null ||
+      ctrl.session.safeMode ||
+      ctrl.session.pendingCrashReport != null ||
       !shouldDeferNonUrgentOtaBanner(context) ||
-      !ctrl.showUpdateBanner) {
+      !ctrl.showUpdateBanner ||
+      ctrl.installingUpdate ||
+      _isOtaStaging(ctrl, ctrl.updateDownloadProgress.value)) {
     return null;
   }
-  final progress = ctrl.updateDownloadProgress.value;
-  final isStaging =
-      ctrl.stagingUpdate ||
-      (progress != null && (progress.isDownloading || progress.isVerifying));
-  if (ctrl.installingUpdate || isStaging) return null;
-  final pending = ctrl.pendingUpdateVersion;
-  if (pending != null) {
-    return (
-      icon: BistreUiIcon.check,
-      label: l10n.t(L10nKey.settingsOtaInstall),
-      onPressed: ctrl.hasAnyActiveRun
-          ? null
-          : () => unawaited(ctrl.otaStorageController.installUpdate()),
-    );
-  }
-  final check = ctrl.updateCheck;
-  if (check != null && check.updateAvailable) {
-    return (
-      icon: BistreUiIcon.download,
-      label: l10n.t(L10nKey.settingsUpdatesAvailable, {
-        'version': check.latestVersion,
-      }),
-      onPressed: () =>
-          unawaited(ctrl.otaStorageController.stageAvailableUpdate()),
-    );
-  }
-  return null;
+  final spec = _resolveOtaBannerSpec(
+    l10n,
+    ctrl,
+    ctrl.updateDownloadProgress.value,
+    includeActiveProgress: false,
+  );
+  if (spec == null) return null;
+  return (
+    icon: spec.icon,
+    label: spec.icon == BistreUiIcon.check ? spec.actionLabel! : spec.message,
+    onPressed: spec.actionEnabled ? spec.onAction : null,
+  );
 }
 
 /// Formats OTA update download/verify progress for banners and settings.
@@ -97,6 +159,87 @@ String updateProgressLabel(
   });
 }
 
+/// Compact inline OTA update badge tucked inside the desktop top chrome bar
+/// so routine update notices never displace the editorial document canvas.
+Widget buildInlineDesktopUpdateChip(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+) => ValueListenableBuilder(
+  valueListenable: ctrl.updateDownloadProgress,
+  builder: (context, progress, _) {
+    final s = ctrl.session;
+    if (s.pendingCrashReport != null ||
+        s.safeMode ||
+        s.connectivityPhase != ConnectivityPhase.connected ||
+        !ctrl.showUpdateBanner ||
+        ctrl.installingUpdate ||
+        _isOtaStaging(ctrl, progress)) {
+      return const SizedBox.shrink();
+    }
+    final spec = _resolveOtaBannerSpec(
+      l10n,
+      ctrl,
+      progress,
+      includeActiveProgress: false,
+    );
+    if (spec == null) return const SizedBox.shrink();
+    final capsuleFill = folioRecessedFill(theme);
+    final dotHalo = theme.reducedEffects
+        ? theme.bgSurface
+        : BistreHsv.blendOver(
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.26 : 0.20),
+            capsuleFill,
+          );
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: bistrePanel(
+        capsuleFill,
+        key: const Key('shell.inline_update_chip'),
+        radius: BistreRadius.card,
+        border: theme.reducedEffects
+            ? theme.borderControl
+            : theme.borderHairline,
+        boxShadow: folioCardShadows(theme),
+        padding: BistreSpacing.steb(9, 4, 5, 4),
+        child: bistreRow([
+          DecoratedBox(
+            decoration: BoxDecoration(color: dotHalo, shape: BoxShape.circle),
+            child: SizedBox.square(
+              dimension: 15,
+              child: bistreDot(theme.accentBrass, 6).centered,
+            ),
+          ),
+          InkText.caption(
+            spec.message,
+            color: theme.inkPrimary,
+            fontWeight: FontWeight.w500,
+            singleLine: true,
+            tabularFigures: true,
+          ).flexible,
+          if (spec.actionLabel case final label?)
+            EngravedButton(
+              label: label,
+              primary: true,
+              compact: true,
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 11,
+                vertical: 4,
+              ),
+              onPressed: spec.actionEnabled ? spec.onAction : null,
+            ),
+          bistreCloseButton(
+            l10n.t(L10nKey.shellDismiss),
+            ctrl.otaStorageController.dismissUpdateBanner,
+            size: 12,
+            dimension: 24,
+          ),
+        ], spacing: 7),
+      ),
+    );
+  },
+);
+
 Widget _buildUpdateTopBanner(
   BistreLocalizationController l10n,
   FolioController ctrl, {
@@ -104,64 +247,35 @@ Widget _buildUpdateTopBanner(
 }) => ValueListenableBuilder(
   valueListenable: ctrl.updateDownloadProgress,
   builder: (context, progress, _) {
-    final check = ctrl.updateCheck, pending = ctrl.pendingUpdateVersion;
-    final isStaging =
-        ctrl.stagingUpdate ||
-        (progress != null && (progress.isDownloading || progress.isVerifying));
+    final isStaging = _isOtaStaging(ctrl, progress);
     final deferNonUrgent = shouldDeferNonUrgentOtaBanner(context);
+    final handledInlineDesktop =
+        ViewportLayoutScope.isWideOf(context) &&
+        ViewportLayoutScope.canDockInspectorOf(context) &&
+        textScaleOf(context) < kHeaderStackTextScale &&
+        ctrl.visibleBranchNodes.isNotEmpty &&
+        !ctrl.installingUpdate &&
+        !isStaging;
     final visible =
         !suppressed &&
+        !handledInlineDesktop &&
         ctrl.showUpdateBanner &&
         (!deferNonUrgent || ctrl.installingUpdate || isStaging);
-    String message = '';
-    String? actionLabel;
-    VoidCallback? onAction;
-    bool actionEnabled = true;
-    double? barProgress;
-    BistreUiIcon icon = BistreUiIcon.download;
-    if (ctrl.installingUpdate) {
-      message = l10n.t(L10nKey.settingsOtaInstalling);
-      barProgress = -1;
-    } else if (isStaging) {
-      final s =
-          progress ??
-          UpdateDownloadProgress(
-            version: check?.latestVersion ?? '',
-            downloadedBytes: 0,
-            totalBytes: check?.downloadSizeBytes ?? 0,
-            phase: 'downloading',
-          );
-      message = updateProgressLabel(l10n, s);
-      barProgress = s.isVerifying ? -1 : (s.fraction ?? -1);
-    } else if (pending != null) {
-      icon = BistreUiIcon.check;
-      message = l10n.t(L10nKey.settingsOtaStagedReady, {'version': pending});
-      actionLabel = l10n.t(L10nKey.settingsOtaInstall);
-      actionEnabled = !ctrl.hasAnyActiveRun;
-      onAction = () => unawaited(ctrl.otaStorageController.installUpdate());
-    } else if (check != null && check.updateAvailable) {
-      message = l10n.t(L10nKey.settingsUpdatesAvailable, {
-        'version': check.latestVersion,
-      });
-      actionLabel = l10n.t(L10nKey.settingsUpdatesStage);
-      onAction = () =>
-          unawaited(ctrl.otaStorageController.stageAvailableUpdate());
-    }
+    final spec = _resolveOtaBannerSpec(l10n, ctrl, progress);
     return FolioTopBanner(
-      visible: visible && message.isNotEmpty,
-      icon: icon,
-      message: message,
-      actionLabel: actionLabel,
-      onAction: onAction,
-      actionEnabled: actionEnabled,
-      actionPrimary: pending != null,
+      visible: visible && spec != null,
+      icon: spec?.icon ?? BistreUiIcon.download,
+      message: spec?.message ?? '',
+      actionLabel: spec?.actionLabel,
+      onAction: spec?.onAction,
+      actionEnabled: spec?.actionEnabled ?? true,
+      actionPrimary: true,
       dismissLabel: l10n.t(L10nKey.shellDismiss),
       onDismiss: ctrl.stagingUpdate || ctrl.installingUpdate
           ? null
           : () => ctrl.otaStorageController.dismissUpdateBanner(),
-      progress: barProgress,
-      topGap: 6.0,
-      bottomGap: 10.0,
+      progress: spec?.barProgress,
+      bottomGap: 6.0,
       reduceMotionOverride: ctrl.settings.reduceMotionOverride,
     );
   },
@@ -312,9 +426,9 @@ Widget buildFolioShellBanners(
   BistreLocalizationController l10n,
   FolioController ctrl,
 ) {
-  final hasCrash = ctrl.pendingCrashReport != null;
-  final inSafeMode = ctrl.safeMode;
-  final connPhase = ctrl.connectivityPhase;
+  final hasCrash = ctrl.session.pendingCrashReport != null;
+  final inSafeMode = ctrl.session.safeMode;
+  final connPhase = ctrl.session.connectivityPhase;
   final hasConnectivityBanner = connPhase != ConnectivityPhase.connected;
   final isOnboarding =
       !ctrl.hasConfiguredProvider && ctrl.visibleBranchNodes.isEmpty;
@@ -367,9 +481,9 @@ Widget buildFolioShellBanners(
         accentColor: theme.statusErr,
         message: l10n.t(L10nKey.shellCrashBanner),
         actionLabel: l10n.t(L10nKey.shellCrashCopy),
-        onAction: () => unawaited(ctrl.copyCrashReport()),
+        onAction: () => unawaited(ctrl.diagnosticsController.copyCrashReport()),
         dismissLabel: l10n.t(L10nKey.shellDismiss),
-        onDismiss: ctrl.dismissCrashReport,
+        onDismiss: ctrl.diagnosticsController.dismissCrashReport,
         topGap: 6.0,
         bottomGap: 8.0,
         reduceMotionOverride: reduceMotion,

@@ -13,7 +13,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_layout_surface.dart';
 import '../shared/settings_rows.dart';
@@ -194,7 +194,7 @@ class _AgentWorkspaceFoldersSectionState
                   compact: true,
                   icon: BistreUiIcon.folder,
                   onPressed: () async {
-                    final picked = await BistreDesktopHost.pickLocalFolder(
+                    final picked = await BistreHostBridge.pickLocalFolder(
                       title: tr(L10nKey.settingsAgentWorkspaceDir),
                     );
                     if (picked != null && picked.isNotEmpty) {

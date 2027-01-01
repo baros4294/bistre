@@ -1,19 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
+import 'calm_chime.dart';
+import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
-import 'desktop_host_notifications.dart';
 import 'host_bridge.dart';
 import 'target_platform.dart';
 
 export 'calm_chime.dart' show NotificationCue;
-export 'desktop_host_notifications.dart' show DesktopHostNotifications;
 export 'desktop_window_bounds.dart';
 export 'host_bridge.dart' show kMaxPastedImageBytes;
 
@@ -114,7 +115,6 @@ class _LiveDesktopHostDelegate implements DesktopHostDelegate {
   @override
   Future<void> quitWindow() async {
     if (!kTargetIsLinux) return;
-    await DesktopHostNotifications.cleanupChimeTempFiles();
     await BistreHostBridge.invokeBool('quitWindow');
   }
 
@@ -167,39 +167,13 @@ class _LiveDesktopHostDelegate implements DesktopHostDelegate {
 /// Thin native desktop host bridge (`bistre/desktop_host`).
 ///
 /// Desktop-only window, tray, autostart, and notification hooks live here;
-/// cross-platform bridge operations delegate directly to [BistreHostBridge].
+/// cross-platform bridge operations live directly on [BistreHostBridge].
 class BistreDesktopHost {
   BistreDesktopHost._();
 
   static final _systemThemeListeners = <VoidCallback>{};
   static final _windowBoundsListeners = <void Function(DesktopWindowBounds)>{};
   static final _hostPasteListeners = <VoidCallback>{};
-
-  @visibleForTesting
-  static Future<bool> Function()? get debugIsSystemQuietOverride =>
-      DesktopHostNotifications.debugIsSystemQuietOverride;
-
-  @visibleForTesting
-  static set debugIsSystemQuietOverride(Future<bool> Function()? value) =>
-      DesktopHostNotifications.debugIsSystemQuietOverride = value;
-
-  @visibleForTesting
-  static Future<bool> Function(String action, Map<String, Object?> args)?
-  get debugLinuxHostCallOverride => BistreHostBridge.debugLinuxHostCallOverride;
-
-  @visibleForTesting
-  static set debugLinuxHostCallOverride(
-    Future<bool> Function(String action, Map<String, Object?> args)? value,
-  ) => BistreHostBridge.debugLinuxHostCallOverride = value;
-
-  @visibleForTesting
-  static void Function(ui.ImmutableBuffer buffer)?
-  get debugOnCopyPictureBuffer => BistreHostBridge.debugOnCopyPictureBuffer;
-
-  @visibleForTesting
-  static set debugOnCopyPictureBuffer(
-    void Function(ui.ImmutableBuffer buffer)? value,
-  ) => BistreHostBridge.debugOnCopyPictureBuffer = value;
 
   static VoidCallback _addListener<T>(Set<T> listeners, T callback) {
     listeners.add(callback);
@@ -252,29 +226,13 @@ class BistreDesktopHost {
     );
   }
 
-  static Future<void> cleanupChimeTempFiles() =>
-      DesktopHostNotifications.cleanupChimeTempFiles();
-
-  static Future<bool> playNotificationSound({
-    NotificationCue cue = NotificationCue.complete,
-    bool respectSystemQuiet = false,
-  }) => DesktopHostNotifications.playNotificationSound(
-    cue: cue,
-    respectSystemQuiet: respectSystemQuiet,
-  );
-
   static VoidCallback attachHostPasteListener(VoidCallback callback) =>
       _addListener(_hostPasteListeners, callback);
-  static void detachHostPasteListener(VoidCallback callback) =>
-      _hostPasteListeners.remove(callback);
   static VoidCallback attachSystemThemeListener(VoidCallback callback) =>
       _addListener(_systemThemeListeners, callback);
   static VoidCallback attachWindowBoundsListener(
     void Function(DesktopWindowBounds bounds) callback,
   ) => _addListener(_windowBoundsListeners, callback);
-  static void detachWindowBoundsListener(
-    void Function(DesktopWindowBounds bounds) callback,
-  ) => _windowBoundsListeners.remove(callback);
 
   static Future<bool> isWindowFocused() async {
     if (!kTargetIsDesktop) {
@@ -310,9 +268,6 @@ class BistreDesktopHost {
     }
   }
 
-  static String linuxAutostartEntry(String executable) =>
-      linuxAutostartEntryImpl(executable);
-
   static Future<void> setTrayLabels({
     required String open,
     required String quit,
@@ -331,68 +286,101 @@ class BistreDesktopHost {
           await BistreHostBridge.invoke<Object?>('getWindowBounds', null),
         )
       : null;
+}
 
-  // Active cross-platform delegates forwarded to BistreHostBridge.
-  static VoidCallback attachFilesDroppedListener(
-    void Function(List<String> paths) cb,
-  ) => BistreHostBridge.attachFilesDroppedListener(cb);
-  static void detachFilesDroppedListener(
-    void Function(List<String> paths) cb,
-  ) => BistreHostBridge.detachFilesDroppedListener(cb);
-  static Future<({List<String> files, Uint8List? png})>
-  clipboardAttachments() => BistreHostBridge.clipboardAttachments();
-  static Future<String?> pickLocalFile({
+/// Desktop alert formatting, quiet-hours checks, and notification dispatch.
+class DesktopHostNotifications {
+  DesktopHostNotifications._();
+
+  static Future<bool> Function()? debugIsSystemQuietOverride;
+
+  static bool claimFailureAlert(String threadId, String key) =>
+      HostAlertBridge.claimFailureAlert(threadId, key);
+
+  static void clearFailureAlertForThread(String threadId) =>
+      HostAlertBridge.clearFailureAlertForThread(threadId);
+
+  static String formatDesktopAlertBody({
+    required String kind,
+    required String threadTitle,
+    required bool masked,
+    String? detail,
+    String Function(L10nKey key, [Map<String, Object?> args])? translateKey,
+  }) => HostAlertBridge.formatAlertBody(
+    kind: kind,
+    threadTitle: threadTitle,
+    masked: masked,
+    detail: detail,
+    translateKey: translateKey,
+  );
+
+  static Future<bool> isSystemQuiet() async {
+    if (debugIsSystemQuietOverride case final override?) return override();
+    if (kTargetIsWindows) {
+      return BistreHostBridge.invoke<bool>('isSystemQuiet', false);
+    }
+    if (!kTargetIsLinux) return false;
+    try {
+      final raw = await core.linuxHostCall(
+        action: 'is_system_quiet',
+        argsJson: '{}',
+      );
+      return jsonDecode(raw) as bool? ?? false;
+    } on Object catch (e) {
+      debugPrint(
+        '[bistre] non-fatal linux_is_system_quiet: ${CrashRecorder.redactSecrets('$e')}',
+      );
+      return false;
+    }
+  }
+
+  static Future<void> showNotification({
     required String title,
-    required String filterLabel,
-    required String filterSpec,
-  }) => BistreHostBridge.pickLocalFile(
-    title: title,
-    filterLabel: filterLabel,
-    filterSpec: filterSpec,
-  );
-  static Future<String?> pickLocalFolder({required String title}) =>
-      BistreHostBridge.pickLocalFolder(title: title);
-  static Future<String?> saveLocalFile({
-    required String title,
-    required String defaultName,
-    required String filterLabel,
-    required String filterSpec,
-  }) => BistreHostBridge.saveLocalFile(
-    title: title,
-    defaultName: defaultName,
-    filterLabel: filterLabel,
-    filterSpec: filterSpec,
-  );
-  static Future<bool> isSafeLocalFolderAsync(String rawPath) =>
-      BistreHostBridge.isSafeLocalFolderAsync(rawPath);
-  static bool isSafeLocalFile(String rawPath) =>
-      BistreHostBridge.isSafeLocalFile(rawPath);
-  static Future<bool> isSafeLocalFileAsync(String rawPath) =>
-      BistreHostBridge.isSafeLocalFileAsync(rawPath);
-  static String? webLink(String url) => BistreHostBridge.webLink(url);
-  static Future<bool> copyPicture(String filePath) =>
-      BistreHostBridge.copyPicture(filePath);
-  static Future<bool> playWavBytes(
-    List<int> wavBytes, {
-    bool waitForCompletion = false,
-  }) => BistreHostBridge.playWavBytes(
-    wavBytes,
-    waitForCompletion: waitForCompletion,
-  );
-  static Future<void> stopAudioPlayback() =>
-      BistreHostBridge.stopAudioPlayback();
-  static VoidCallback attachMicPcmListener(void Function(String) cb) =>
-      BistreHostBridge.attachMicPcmListener(cb);
-  static void detachMicPcmListener([void Function(String)? cb]) =>
-      BistreHostBridge.detachMicPcmListener(cb);
-  static bool get canCaptureMic => BistreHostBridge.canCaptureMic;
-  static bool get canDictate => BistreHostBridge.canDictate;
-  static bool get canDictateOrCaptureMic =>
-      BistreHostBridge.canDictateOrCaptureMic;
-  static Future<bool> startMicCapture() => BistreHostBridge.startMicCapture();
-  static Future<Map<String, Object?>> runComputerUseAction(
-    Map<String, Object?> action, {
-    String Function(L10nKey key)? translateKey,
-  }) =>
-      BistreHostBridge.runComputerUseAction(action, translateKey: translateKey);
+    required String body,
+    bool playSound = false,
+    NotificationCue cue = NotificationCue.complete,
+    String urgency = 'normal',
+    String? threadId,
+  }) async {
+    final level = urgency == 'critical' ? 'critical' : 'normal';
+    if (kTargetIsWindows || kTargetIsAndroid) {
+      await BistreHostBridge.invokeBool('showNotification', <String, Object?>{
+        'title': title,
+        'body': body,
+        'playSound': kTargetIsAndroid && playSound,
+        'urgency': level,
+        if (threadId != null && threadId.isNotEmpty) 'threadId': threadId,
+      });
+      if (kTargetIsWindows && playSound) {
+        unawaited(playNotificationSound(cue: cue, respectSystemQuiet: true));
+      }
+      return;
+    }
+    if (!kTargetIsLinux) return;
+    if (level == 'critical') {
+      await BistreHostBridge.invokeBool('setWindowUrgent', {'urgent': true});
+    }
+    await BistreHostBridge.invokeHostOrLinux('showNotification', 'notify', {
+      'title': title,
+      'body': body,
+      'play_sound': false,
+      'urgency': level,
+    });
+    if (playSound) {
+      unawaited(playNotificationSound(cue: cue, respectSystemQuiet: true));
+    }
+  }
+
+  static Future<bool> playNotificationSound({
+    NotificationCue cue = NotificationCue.complete,
+    bool respectSystemQuiet = false,
+  }) async {
+    if (respectSystemQuiet && await isSystemQuiet()) return false;
+    final wav = CalmChime.wavBytes(cue);
+    return (kTargetIsDesktop || kTargetIsAndroid) &&
+        await BistreHostBridge.playWavBytes(
+          wav,
+          waitForCompletion: kTargetIsLinux,
+        );
+  }
 }

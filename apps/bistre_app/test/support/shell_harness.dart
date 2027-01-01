@@ -13,9 +13,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'recording_stub_gateway.dart';
 
-export 'package:bistre_app/features/shell/controller/folio_controller.dart'
-    show SettingsControllerFacade;
-
 export 'fake_context.dart'
     show
         kTestChatModel,

@@ -110,7 +110,10 @@ void main() {
     final h = await ShellHarness.pump(tester, gateway: gw);
     addTearDown(h.dispose);
 
-    h.controller.openSettingsAt(SettingsTab.data, sectionKey: 'updates');
+    h.controller.settingsController.openSettingsAt(
+      SettingsTab.data,
+      sectionKey: 'updates',
+    );
     await tester.pumpAndSettle(const Duration(milliseconds: 250));
 
     final checkBtn = find.text(h.t(L10nKey.settingsOtaCheckButton));
@@ -167,7 +170,7 @@ void main() {
     expect(h.controller.commandPaletteOpen, isTrue);
     expect(find.byType(CommandPalette), findsOneWidget);
 
-    h.controller.closeCommandPalette();
+    h.controller.settingsController.closeCommandPalette();
     await tester.pumpAndSettle(const Duration(milliseconds: 250));
     expect(find.byType(CommandPalette), findsNothing);
 
@@ -249,7 +252,7 @@ void main() {
     configureTestView(tester, const Size(760, 820));
     await tester.pumpAndSettle(const Duration(milliseconds: 250));
 
-    h.controller.openSettings(SettingsTab.providers);
+    h.controller.settingsController.openSettings(SettingsTab.providers);
     await tester.pumpAndSettle(const Duration(milliseconds: 250));
 
     expect(h.controller.settingsOpen, isTrue);
@@ -346,7 +349,11 @@ void main() {
     expect(find.byType(ThreadListTile), findsWidgets);
     final mountedState = tester.state(find.byType(FolioSidebar));
 
-    await tester.tapAt(const Offset(360, 400));
+    final hubCloseBtn = find.descendant(
+      of: find.byType(FolioSidebar),
+      matching: toggleBtn,
+    );
+    await tester.tap(hubCloseBtn);
     await tester.pumpAndSettle(const Duration(milliseconds: 250));
     expect(find.byType(FolioSidebar), findsNothing);
     expect(find.byType(FolioSidebar, skipOffstage: false), findsOneWidget);

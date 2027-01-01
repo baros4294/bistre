@@ -103,90 +103,215 @@ List<BoxShadow> _ambientPair(
   ];
 }
 
-/// Tightened warm ambient elevation for the composer dock and anchored popovers
-/// (`blurRadius <= 16.0`, zero colored glow halos, empty in `reducedEffects`).
-List<BoxShadow> folioFloatingShadows(
-  BistreThemeData theme, {
+List<BoxShadow> _cachedElevation(
+  BistreThemeData theme,
+  int slot,
+  List<BoxShadow> Function(bool dark, Color tint) build, {
   bool focused = false,
+  int extraColor = 0,
 }) {
   if (theme.reducedEffects) return const <BoxShadow>[];
   final dark = theme.isDark;
   final key = (
-    0,
+    slot,
     dark,
     focused,
     theme.scrim.toARGB32(),
     theme.inkPrimary.toARGB32(),
-    theme.accentBrass.toARGB32(),
+    extraColor,
   );
   if (_elevationCache[key] case final cached?) return cached;
+  final tint = dark ? theme.scrim : theme.inkPrimary;
   return _cachePut(
     _elevationCache,
     key,
-    List<BoxShadow>.unmodifiable(<BoxShadow>[
-      ..._ambientPair(
-        theme,
-        near: (dark ? 0.34 : 0.045, dark ? 5 : 4, dark ? 2 : 1),
-        far: (dark ? 0.46 : 0.08, dark ? 16 : 14, dark ? -4 : -3, dark ? 8 : 6),
-      ),
-      if (focused)
-        BoxShadow(
-          color: theme.accentBrass.withValues(alpha: dark ? 0.32 : 0.22),
-          spreadRadius: 1.5,
-        ),
-    ]),
+    List<BoxShadow>.unmodifiable(build(dark, tint)),
   );
 }
 
-/// Tightened architectural elevation shadow for Command Palette, Shortcuts Overlay,
-/// and Composer trigger popovers (`blurRadius <= 16.0`, empty in `reducedEffects`).
-List<BoxShadow> paletteElevatedShadows(BistreThemeData theme) {
-  if (theme.reducedEffects) return const <BoxShadow>[];
-  final dark = theme.isDark;
-  final key = (
-    1,
-    dark,
-    false,
-    theme.scrim.toARGB32(),
-    theme.inkPrimary.toARGB32(),
-    0,
-  );
-  if (_elevationCache[key] case final cached?) return cached;
-  return _cachePut(
-    _elevationCache,
-    key,
-    List<BoxShadow>.unmodifiable(
-      _ambientPair(
-        theme,
-        near: (dark ? 0.34 : 0.05, 4, 1),
-        far: (dark ? 0.46 : 0.09, 16, dark ? -4 : -3, dark ? 8 : 6),
-      ),
+/// Layered warm tactile paper elevation for the Author Inquiry Card,
+/// Drafting Deck, Onboarding gallery card, and anchored popovers
+/// (empty in `reducedEffects`).
+List<BoxShadow> folioFloatingShadows(
+  BistreThemeData theme, {
+  bool focused = false,
+}) => _cachedElevation(
+  theme,
+  0,
+  focused: focused,
+  extraColor: theme.accentBrass.toARGB32(),
+  (dark, tint) => <BoxShadow>[
+    BoxShadow(
+      color: tint.withValues(alpha: dark ? 0.42 : 0.085),
+      blurRadius: dark ? 4 : 3,
+      offset: const Offset(0, 1),
     ),
+    BoxShadow(
+      color: tint.withValues(alpha: dark ? 0.48 : 0.095),
+      blurRadius: dark ? 14 : 12,
+      spreadRadius: -2,
+      offset: Offset(0, dark ? 5 : 4),
+    ),
+    BoxShadow(
+      color: tint.withValues(alpha: dark ? 0.54 : 0.085),
+      blurRadius: dark ? 24 : 22,
+      spreadRadius: dark ? -5 : -6,
+      offset: Offset(0, dark ? 11 : 10),
+    ),
+    if (focused)
+      BoxShadow(
+        color: theme.accentBrass.withValues(alpha: dark ? 0.34 : 0.24),
+        spreadRadius: 1.5,
+      ),
+  ],
+);
+
+/// Architectural elevation shadow for Command Palette, Shortcuts Overlay,
+/// and Composer trigger popovers (empty in `reducedEffects`).
+List<BoxShadow> paletteElevatedShadows(BistreThemeData theme) =>
+    _cachedElevation(
+      theme,
+      1,
+      (dark, _) => _ambientPair(
+        theme,
+        near: (dark ? 0.40 : 0.075, 4, 1),
+        far: (dark ? 0.54 : 0.11, 18, dark ? -4 : -3, dark ? 9 : 7),
+      ),
+    );
+
+/// Tactile two-layer card elevation for selected sidebar cards, branch pager
+/// capsules, code plates, and floating update bars.
+List<BoxShadow> folioCardShadows(BistreThemeData theme) => _cachedElevation(
+  theme,
+  2,
+  (dark, _) => _ambientPair(
+    theme,
+    near: (dark ? 0.36 : 0.075, dark ? 3 : 2.5, 1),
+    far: (dark ? 0.44 : 0.085, dark ? 14 : 11, -2, dark ? 5 : 4),
+  ),
+);
+
+/// Warm sculpted satin-bronze vertical sheen for primary tactile seals
+/// (New Chat medallion, circular Send key, Update/Connect buttons).
+/// Returns `null` in `reducedEffects` / High Contrast.
+LinearGradient? satinBronzeGradient(
+  BistreThemeData theme, {
+  Color? baseColor,
+  bool hovered = false,
+  bool pressed = false,
+}) {
+  if (theme.reducedEffects) return null;
+  final base = baseColor ?? theme.accentWax;
+  final topLift = pressed ? 0.02 : (hovered ? 0.19 : 0.15);
+  final botShade = pressed ? 0.22 : (hovered ? 0.10 : 0.15);
+  final hi = Color.lerp(
+    base,
+    theme.isDark ? const Color(0xFFFFF6E8) : const Color(0xFFFDF3E2),
+    topLift,
+  )!;
+  final lo = Color.lerp(
+    base,
+    theme.isDark ? const Color(0xFF4A2B0E) : const Color(0xFF3E2008),
+    botShade,
+  )!;
+  return LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: <Color>[hi, base, lo],
+    stops: const <double>[0.0, 0.52, 1.0],
   );
 }
 
-/// Subtle warm micro-elevation for selected sidebar cards, floating pills, and emblem medallions.
-List<BoxShadow> folioCardShadows(BistreThemeData theme) {
-  if (theme.reducedEffects) return const <BoxShadow>[];
-  final dark = theme.isDark;
-  final key = (
-    2,
-    dark,
-    false,
-    theme.scrim.toARGB32(),
-    theme.inkPrimary.toARGB32(),
-    0,
-  );
-  if (_elevationCache[key] case final cached?) return cached;
-  return _cachePut(
-    _elevationCache,
-    key,
-    List<BoxShadow>.unmodifiable(
-      _ambientPair(
-        theme,
-        near: (dark ? 0.30 : 0.04, dark ? 3 : 2, 1),
-        far: (dark ? 0.36 : 0.055, dark ? 12 : 8, -2, dark ? 4 : 3),
+/// Warm tactile contact + lift shadow for sculpted satin-bronze controls.
+List<BoxShadow> satinBronzeShadows(BistreThemeData theme) => _cachedElevation(
+  theme,
+  3,
+  extraColor: theme.accentWax.toARGB32(),
+  (dark, _) {
+    final shadowInk = dark
+        ? theme.scrim
+        : Color.lerp(theme.accentWax, theme.inkPrimary, 0.45)!;
+    return <BoxShadow>[
+      BoxShadow(
+        color: shadowInk.withValues(alpha: dark ? 0.42 : 0.20),
+        blurRadius: 2.5,
+        offset: const Offset(0, 1),
       ),
+      BoxShadow(
+        color: shadowInk.withValues(alpha: dark ? 0.48 : 0.26),
+        blurRadius: 9,
+        spreadRadius: -1.5,
+        offset: const Offset(0, 3.5),
+      ),
+    ];
+  },
+);
+
+/// Recessed warm-sand well fill for inlaid controls (header twin pill,
+/// Thought chip, Search wells, and inline code).
+Color folioRecessedFill(BistreThemeData theme, {Color? host}) {
+  final base = host ?? theme.bgCanvas;
+  if (theme.reducedEffects) return theme.bgSurface;
+  return theme.isDark
+      ? theme.recessedSurfaceOn(base, darkDepth: 0.34)
+      : BistreHsv.blendOver(theme.bgSurface.withValues(alpha: 0.62), base);
+}
+
+/// Soft downward bar shadow cast by the top workspace header over scrolling sheets.
+List<BoxShadow> folioHeaderCastShadows(BistreThemeData theme) =>
+    _cachedElevation(
+      theme,
+      5,
+      (dark, tint) => <BoxShadow>[
+        BoxShadow(
+          color: tint.withValues(alpha: dark ? 0.32 : 0.055),
+          blurRadius: 8,
+          offset: const Offset(0, 2),
+        ),
+      ],
+    );
+
+/// Deep symmetrical 3D elevation cast by the raised center Floating Folio Sheet
+/// onto the surrounding antique-linen desk (left sidebar and right inspector rail).
+List<BoxShadow> folioSheetShadows(BistreThemeData theme) => _cachedElevation(
+  theme,
+  4,
+  (dark, tint) => <BoxShadow>[
+    BoxShadow(color: tint.withValues(alpha: dark ? 0.48 : 0.09), blurRadius: 3),
+    BoxShadow(
+      color: tint.withValues(alpha: dark ? 0.56 : 0.105),
+      blurRadius: 18,
+      spreadRadius: -1,
+      offset: const Offset(0, 2),
+    ),
+    BoxShadow(
+      color: tint.withValues(alpha: dark ? 0.62 : 0.09),
+      blurRadius: 32,
+      spreadRadius: -4,
+      offset: const Offset(0, 6),
+    ),
+  ],
+);
+
+/// Raised rounded-top Floating Folio Sheet resting over the antique-linen desk.
+Widget folioFloatingSheet(
+  BistreThemeData theme, {
+  required EdgeInsetsGeometry padding,
+  required Widget child,
+}) {
+  const outer = BorderRadius.vertical(top: Radius.circular(14));
+  const inner = BorderRadius.vertical(top: Radius.circular(13));
+  final rim = theme.reducedEffects ? theme.borderControl : theme.borderHairline;
+  return Padding(
+    padding: padding,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgCanvas,
+        borderRadius: outer,
+        border: Border.all(color: rim),
+        boxShadow: folioSheetShadows(theme),
+      ),
+      child: ClipRRect(borderRadius: inner, child: child),
     ),
   );
 }

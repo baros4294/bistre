@@ -101,7 +101,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     final def = ShortcutActionSpec.defaults
         .firstWhere((s) => s.id == id)
         .defaultCombo;
-    unawaited(widget.controller.setShortcutBinding(id, def));
+    unawaited(widget.controller.settingsController.setShortcutBinding(id, def));
   }
 
   void _clearQuery() {
@@ -123,8 +123,11 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
           id: s.id,
           section: shortcutSectionForAction(s.id),
           label: l10n.t(s.labelKey),
-          combo: ctrl.shortcutFor(s.id),
-          isCustom: !ShortcutCombo.same(ctrl.shortcutFor(s.id), s.defaultCombo),
+          combo: ctrl.settingsController.shortcutFor(s.id),
+          isCustom: !ShortcutCombo.same(
+            ctrl.settingsController.shortcutFor(s.id),
+            s.defaultCombo,
+          ),
           fixed: false,
         ),
       (
@@ -192,7 +195,10 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     if (combo != null) {
       for (final s in ShortcutActionSpec.defaults) {
         if (s.id != targetId &&
-            ShortcutCombo.same(ctrl.shortcutFor(s.id), combo)) {
+            ShortcutCombo.same(
+              ctrl.settingsController.shortcutFor(s.id),
+              combo,
+            )) {
           takenBy = s.labelKey;
           break;
         }
@@ -211,7 +217,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       return KeyEventResult.handled;
     }
     _cancelRecording();
-    unawaited(ctrl.setShortcutBinding(targetId, combo));
+    unawaited(ctrl.settingsController.setShortcutBinding(targetId, combo));
     return KeyEventResult.handled;
   }
 
@@ -351,7 +357,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
             onArmed: _cancelRecording,
             onConfirmed: () {
               _cancelRecording();
-              unawaited(ctrl.resetShortcuts());
+              unawaited(ctrl.settingsController.resetShortcuts());
             },
           ).align(AlignmentDirectional.centerStart),
         ], spacing: BistreSpacing.s16);
