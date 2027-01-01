@@ -1,4 +1,4 @@
-//! Agent workspace context injection (`AGENTS.md` / `CLAUDE.md`, skills index, saved memory),
+//! Agent workspace context injection (`AGENTS.md`, skills index, saved memory),
 //! multiple workspace roots, web-search endpoint resolution, and harness tools (`skill_load`,
 //! `agent_memory`).
 

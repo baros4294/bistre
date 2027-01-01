@@ -81,7 +81,6 @@ class CiPlannerTests(unittest.TestCase):
         for path in (
             "crates/bistre-daemon/src/daemon_serve.rs",
             "crates/bistre-ipc-client/src/client.rs",
-            "crates/bistre-ota/src/ota_install.rs",
         ):
             routed = ci_planner.plan_changes([path], is_main=False)
             self.assertTrue(routed["rust"], f"expected rust=True for {path}")
@@ -91,6 +90,15 @@ class CiPlannerTests(unittest.TestCase):
             self.assertFalse(routed["android_clippy"], f"expected android_clippy=False for {path}")
             self.assertFalse(routed["android_apk"], f"expected android_apk=False for {path}")
             self.assertFalse(routed["callgrind"], f"expected callgrind=False for {path}")
+
+        ota = ci_planner.plan_changes(["crates/bistre-ota/src/ota_install.rs"], is_main=False)
+        self.assertTrue(ota["rust"])
+        self.assertTrue(ota["windows_clippy"])
+        self.assertTrue(ota["android_clippy"])
+        self.assertFalse(ota["flutter"])
+        self.assertTrue(ota["linux_desktop"])
+        self.assertFalse(ota["android_apk"])
+        self.assertFalse(ota["callgrind"])
 
     def test_pr_android_graph_leaf_crates_run_android_clippy(self) -> None:
         for path in (

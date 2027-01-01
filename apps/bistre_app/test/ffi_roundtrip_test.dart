@@ -514,9 +514,7 @@ void main() {
       'Journey 4 happy path: device enumeration, volume/mute, WAV playback',
       () async {
         final ffiDevices = await audioListDevices();
-        final bridgeDevices = await BistreHostBridge.listAudioDevices();
         expect(ffiDevices, isA<List<DesktopAudioDevice>>());
-        expect(bridgeDevices.length, ffiDevices.length);
         for (final dev in ffiDevices) {
           expect(dev.id, isNotEmpty);
           expect(dev.name, isNotEmpty);
@@ -525,9 +523,8 @@ void main() {
 
         final muted = await audioSetVolume(volume: 0.4, muted: true);
         _expectVolume(muted, 0.4, muted: true);
-        final bridgeVol = await BistreHostBridge.setAudioVolume(volume: 0.75);
-        expect(bridgeVol, isNotNull);
-        _expectVolume(bridgeVol!, 0.75, muted: false);
+        final midVol = await audioSetVolume(volume: 0.75);
+        _expectVolume(midVol, 0.75, muted: false);
         final clampedHigh = await audioSetVolume(volume: 1.5);
         final clampedLow = await audioSetVolume(volume: -0.5);
         expect((clampedHigh.volume, clampedLow.volume), (1.0, 0.0));
@@ -582,7 +579,7 @@ void main() {
         );
 
         clearLastHostAudioError();
-        final devices = await BistreHostBridge.listAudioDevices();
+        final devices = await audioListDevices();
         expect(devices, isA<List<DesktopAudioDevice>>());
         expect(lastHostAudioError, isNull);
       },

@@ -13,9 +13,6 @@ enum NotificationCue {
 
   /// Restrained low muted double-tap (E4 -> C4) for failed background runs.
   failure,
-
-  /// Short soft felt-key tap (D5 with warm D4 body) for subtle confirmation.
-  confirm,
 }
 
 final class _CueVoice {
@@ -150,35 +147,6 @@ abstract final class CalmChime {
         ),
       ],
     ),
-    NotificationCue.confirm: _CueSpec(
-      durationMs: 190,
-      peakAmplitude: 0.18,
-      fadeInSec: 0.005,
-      fadeOutSec: 0.025,
-      voices: [
-        _CueVoice(
-          startSec: 0.0,
-          freqHz: 587.33, // D5
-          attackSec: 0.006,
-          decaySec: 0.062,
-          weight: 0.62,
-          h2: 0.09,
-          h3: 0.012,
-          onsetRatio: 2.76,
-          onsetWeight: 0.035,
-          onsetDecaySec: 0.012,
-        ),
-        _CueVoice(
-          startSec: 0.0,
-          freqHz: 293.66, // D4 warm body
-          attackSec: 0.008,
-          decaySec: 0.072,
-          weight: 0.34,
-          h2: 0.05,
-          h3: 0.0,
-        ),
-      ],
-    ),
   };
 
   static final BoundedByteLruCache<NotificationCue, Uint8List> _cache =
@@ -188,11 +156,10 @@ abstract final class CalmChime {
         maxBytes: 256 * 1024,
       );
 
-  /// Maps desktop alert kinds (`complete`, `approval`, `failure`) to semantic cues.
+  /// Maps alert kinds (`complete`, `approval`, `failure`) to semantic cues.
   static NotificationCue cueForAlertKind(String kind) => switch (kind) {
     'approval' => NotificationCue.approval,
     'failure' => NotificationCue.failure,
-    'confirm' => NotificationCue.confirm,
     _ => NotificationCue.complete,
   };
 

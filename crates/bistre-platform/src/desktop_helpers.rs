@@ -1,9 +1,8 @@
-//! Linux desktop helpers: the folder picker (`zenity` / `kdialog`), notifications
-//! (`notify-send`), files and pictures on the clipboard (`wl-paste` / `xclip`), and opening a
-//! folder, a file, or a web page (`xdg-open`). Each runs through the same containment as
-//! every other child (`no_window_command` + `run_bounded`: process group, parent-death signal,
-//! whole-tree kill on timeout), with arguments built here so text from a chat is never read as
-//! an option.
+//! Linux desktop helpers: notifications (`notify-send`), files and pictures on the clipboard
+//! (`wl-paste` / `xclip`), and opening a folder, a file, or a web page (`xdg-open`). Each runs
+//! through the same containment as every other child (`no_window_command` + `run_bounded`:
+//! process group, parent-death signal, whole-tree kill on timeout), with arguments built here
+//! so text from a chat is never read as an option.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -11,10 +10,8 @@ use std::time::Duration;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 pub use super::desktop_speech_chime::{
-    MAX_SOUND_CLIP_BYTES, MAX_SPEAK_CHARS, QUIET_CHECK_TIMEOUT, SOUND_PLAY_TIMEOUT, SPEAK_TIMEOUT,
-    format_wav_player_failure, is_system_quiet, parse_linux_quiet_output, play_wav_bytes,
-    speak_commands, speak_text_aloud, stop_speaking, stop_speech_command, wav_player_commands,
-    wav_player_commands_for,
+    MAX_SPEAK_CHARS, QUIET_CHECK_TIMEOUT, SPEAK_TIMEOUT, is_system_quiet, parse_linux_quiet_output,
+    speak_commands, speak_text_aloud, stop_speaking, stop_speech_command,
 };
 use crate::path_policy::checked_open_file_path;
 use crate::process_util::{desktop_host_command, find_on_path, run_bounded};
@@ -38,22 +35,10 @@ pub(super) async fn run_helper(
     run_bounded(cmd, timeout).await
 }
 
-/// The folder picker waits for the user, but never forever.
-pub const PICKER_TIMEOUT: Duration = Duration::from_mins(10);
 /// Notifications and `xdg-open` hand off to a desktop service and return at once.
 pub const HANDOFF_TIMEOUT: Duration = Duration::from_secs(15);
 /// Longest notification title or body passed on (in characters).
 pub const MAX_NOTIFICATION_CHARS: usize = 512;
-
-/// The folder pickers tried in order, with their arguments.
-#[must_use]
-pub fn folder_picker_commands(title: &str) -> [(&'static str, Vec<String>); 2] {
-    let title = clip(title);
-    let z_title = format!("--title={title}");
-    let z = owned(&["--file-selection", "--directory", &z_title]);
-    let k = owned(&["--title", &title, "--getexistingdirectory", "."]);
-    [("zenity", z), ("kdialog", k)]
-}
 
 /// `notify-send` arguments; `--` ends the options, so a title or body that starts with `-` is
 /// shown as text. When `play_sound` is false, `suppress-sound:true` silences the daemon's
@@ -85,23 +70,6 @@ pub(super) fn first_on_path<const N: usize>(
     cmds: [(&'static str, Vec<String>); N],
 ) -> Option<(&'static str, Vec<String>)> {
     cmds.into_iter().find(|(p, _)| find_on_path(p).is_some())
-}
-
-/// Asks the desktop for a folder. `Ok(None)` when the user cancels or no picker is installed
-/// (the caller then offers to type the path).
-pub async fn pick_folder(title: &str) -> BistreResult<Option<String>> {
-    let Some((program, args)) = first_on_path(folder_picker_commands(title)) else {
-        tracing::info!("no folder picker (zenity or kdialog) on PATH");
-        return Ok(None);
-    };
-    let out = run_helper(program, &args, PICKER_TIMEOUT).await?;
-    if !out.status.success() {
-        return Ok(None);
-    }
-    let chosen = String::from_utf8(out.stdout)
-        .map_err(|_| helper_err(DiagnosticKey::InvalidInput, "picked_path_not_utf8"))?;
-    let chosen = chosen.trim_end_matches(['\r', '\n']);
-    Ok((!chosen.is_empty()).then(|| chosen.to_owned()))
 }
 
 /// Shows a desktop notification through `notify-send`.

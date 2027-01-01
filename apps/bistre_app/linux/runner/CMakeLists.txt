@@ -13,7 +13,6 @@ add_executable(${BINARY_NAME}
   "desktop_host_dialogs.cc"
   "desktop_host_window.cc"
   "host_media.cc"
-  "host_mic.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 

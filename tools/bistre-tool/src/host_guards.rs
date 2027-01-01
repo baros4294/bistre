@@ -98,7 +98,10 @@ const DESKTOP_HOST_PLATFORM_ALLOWLIST: &[(&str, &[HostPlatform])] = &[
     ("discardSavedFile", ANDROID_ONLY),
     ("getAppDataDir", ANDROID_ONLY),
     ("installUpdate", ANDROID_ONLY),
+    ("playNotificationSound", ANDROID_ONLY),
     ("playWavBytes", ANDROID_ONLY),
+    ("startMicCapture", ANDROID_ONLY),
+    ("stopMicCapture", ANDROID_ONLY),
     ("stopVoiceDictation", ANDROID_ONLY),
     ("waitForDeferredMaintenance", ANDROID_ONLY),
     ("waitForFirstFrameDisplayed", ANDROID_ONLY),
@@ -113,8 +116,6 @@ const DESKTOP_HOST_PLATFORM_ALLOWLIST: &[(&str, &[HostPlatform])] = &[
     ("showNotification", WIN_ANDROID_HOSTS),
     ("speakTextAloud", WIN_ANDROID_HOSTS),
     ("consumePendingHandoffs", LINUX_ANDROID_HOSTS),
-    ("startMicCapture", LINUX_ANDROID_HOSTS),
-    ("stopMicCapture", LINUX_ANDROID_HOSTS),
 ];
 
 fn is_desktop_runner_file(rel: &str) -> bool {

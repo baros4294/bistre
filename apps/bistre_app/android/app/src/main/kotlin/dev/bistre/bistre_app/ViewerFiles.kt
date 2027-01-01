@@ -22,6 +22,27 @@ import java.io.File
  */
 object ViewerFiles {
     /**
+     * Canonical executable/script/active-content extensions that Bistre never hands to another app
+     * via `ACTION_VIEW` (parity-checked against Rust `BLOCKED_OPEN_EXTENSIONS`, Windows C++, and Dart).
+     */
+    internal val BLOCKED_OPEN_EXTENSIONS: Set<String> = setOf(
+        "exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse",
+        "wsf", "wsh", "msi", "msp", "scr", "pif", "cpl", "hta", "jar", "lnk",
+        "url", "reg", "inf", "dll", "sys", "drv", "msc", "sh", "bash", "appimage",
+        "desktop", "command", "pkg", "dmg", "apk", "msix", "appx", "py", "rb",
+        "pl", "scf", "svg", "chm", "iso", "vhd", "vhdx", "html", "htm", "xlsm",
+    )
+
+    internal fun isBlockedOpenFile(file: File): Boolean {
+        val trimmed = file.name.trimEnd('.', ' ', '\t')
+        if (trimmed.isEmpty()) return true
+        val dot = trimmed.lastIndexOf('.')
+        if (dot <= 0 || dot >= trimmed.length - 1) return false
+        val ext = trimmed.substring(dot + 1).lowercase()
+        return ext in BLOCKED_OPEN_EXTENSIONS
+    }
+
+    /**
      * Canonicalizes [path] and verifies it is a regular non-symlink file inside the viewer-allowed
      * FileProvider roots (`bistre_data/attachments/` or `cacheDir/shared_exports/`).
      */
@@ -46,9 +67,10 @@ object ViewerFiles {
         }
     }
 
-    /** Opens [path] in the app the user picks; false when outside allowed roots or no app opens it. */
+    /** Opens [path] in the app the user picks; false when outside allowed roots, blocked, or no app opens it. */
     fun openInApp(context: Context, path: String): Boolean {
         val file = resolveAllowedViewerFile(context, path) ?: return false
+        if (isBlockedOpenFile(file)) return false
         val uri = sharedUri(context, file) ?: return false
         val view = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mimeOf(file))

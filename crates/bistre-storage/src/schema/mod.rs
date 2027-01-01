@@ -1,4 +1,4 @@
-//! Clean-sheet canonical SQLite Schema v1 initialization, seeding, and storage reclaim.
+//! Clean-sheet canonical SQLite Schema v2 initialization, seeding, and storage reclaim.
 
 mod ddl;
 
@@ -11,10 +11,7 @@ use crate::{
     ProviderDialect, durability, map_sqlite_err, now_unix_ms, params, query_one,
 };
 
-pub(crate) use ddl::{
-    CREATE_SEARCH_TRIGGERS_SQL, DROP_SEARCH_TRIGGERS_SQL, MIGRATION_V1_TO_V2_DROP_SQL,
-    SCHEMA_V1_SQL,
-};
+pub(crate) use ddl::{CREATE_SEARCH_TRIGGERS_SQL, DROP_SEARCH_TRIGGERS_SQL, SCHEMA_V1_SQL};
 
 fn map_migration_err(err: BistreError, code: &'static str) -> BistreError {
     match durability::classify_storage_error(&err) {
@@ -52,35 +49,8 @@ pub(crate) enum MigrationOutcome {
     MigratedNonEmpty,
 }
 
-fn table_has_column(tx: &Transaction<'_>, table: &str, col: &str) -> BistreResult<bool> {
-    let mut stmt = tx
-        .prepare(&format!("PRAGMA table_info({table})"))
-        .map_err(map_sqlite_err)?;
-    let names = stmt
-        .query_map([], |r| r.get::<_, String>(1))
-        .map_err(map_sqlite_err)?;
-    for name in names {
-        if name.map_err(map_sqlite_err)? == col {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-fn migrate_v1_to_v2(tx: &Transaction<'_>) -> BistreResult<()> {
-    apply_batch_tx(tx, "v1_to_v2", MIGRATION_V1_TO_V2_DROP_SQL)?;
-    if table_has_column(tx, "agent_runs", "sub_run_id")? {
-        apply_batch_tx(
-            tx,
-            "v1_to_v2_drop_sub_run_id",
-            "ALTER TABLE agent_runs DROP COLUMN sub_run_id;",
-        )?;
-    }
-    Ok(())
-}
-
-/// Initializes a fresh (`user_version = 0`) database or applies forward migrations up to
-/// `CURRENT_SCHEMA_VERSION` in one atomic `BEGIN IMMEDIATE` transaction.
+/// Initializes a fresh (`user_version = 0`) database to `CURRENT_SCHEMA_VERSION` in one
+/// atomic `BEGIN IMMEDIATE` transaction.
 pub(crate) fn run_migrations(
     conn: &mut Connection,
     db_path: &Path,
@@ -114,9 +84,6 @@ pub(crate) fn run_migrations(
     }
     if tx_v == 0 {
         apply_batch_tx(&tx, "v0_to_v2", SCHEMA_V1_SQL)?;
-    }
-    if tx_v == 1 {
-        migrate_v1_to_v2(&tx)?;
     }
     if is_empty_db {
         tx.pragma_update(None, "secure_delete", "ON")

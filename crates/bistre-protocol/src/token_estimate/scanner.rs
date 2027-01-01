@@ -1,7 +1,5 @@
 //! Single-pass lexical scanners and Unicode script weight tables for [`super::count_tokens`].
 
-use super::ModelTokenizerFamily;
-
 #[derive(Default)]
 pub(super) struct TokenAccumulator {
     ascii_milli: u64,
@@ -19,11 +17,8 @@ impl TokenAccumulator {
         self.non_ascii_milli = self.non_ascii_milli.saturating_add(milli);
     }
 
-    pub(super) fn finish(self, family: ModelTokenizerFamily) -> u64 {
-        let (ascii_mult, non_ascii_mult) = family.density_permille();
-        let scaled_ascii = self.ascii_milli.saturating_mul(ascii_mult) / 1_000;
-        let scaled_non_ascii = self.non_ascii_milli.saturating_mul(non_ascii_mult) / 1_000;
-        let total = scaled_ascii.saturating_add(scaled_non_ascii);
+    pub(super) fn finish(self) -> u64 {
+        let total = self.ascii_milli.saturating_add(self.non_ascii_milli);
         (total.saturating_add(500) / 1_000).max(1)
     }
 }

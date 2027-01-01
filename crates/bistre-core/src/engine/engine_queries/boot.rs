@@ -1,6 +1,5 @@
 //! Boot housekeeping coordination, deferred background integrity checks, and allocator reclaim.
 
-#[cfg(feature = "desktop-host")]
 use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::atomic::Ordering;
@@ -9,9 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use bistre_protocol::BistreResult;
 use bistre_storage::StorageHandle;
 
-#[cfg(feature = "desktop-host")]
 use crate::CORE_VERSION;
-#[cfg(feature = "desktop-host")]
 use crate::ota_install;
 use crate::{InProcessEngine, http_clients, media_jobs, providers, turn_context};
 use bistre_platform::power::{PowerCoordinator, PowerLeasePolicy};
@@ -26,7 +23,6 @@ pub(super) static RECLAIM_CALL_COUNT_FOR_TEST: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
 struct BootHousekeepingWork {
-    #[cfg(feature = "desktop-host")]
     dir: PathBuf,
     engine: std::sync::Weak<InProcessEngine>,
     storage: Arc<StorageHandle>,
@@ -47,7 +43,6 @@ fn execute_boot_housekeeping_work(work: &BootHousekeepingWork) {
         return;
     }
     run_boot_housekeeping(
-        #[cfg(feature = "desktop-host")]
         &work.dir,
         &work.engine,
         &work.storage,
@@ -77,7 +72,7 @@ impl BootHousekeepingGate {
 
     pub(crate) fn start(
         &self,
-        #[cfg(feature = "desktop-host")] dir: PathBuf,
+        dir: PathBuf,
         engine: std::sync::Weak<InProcessEngine>,
         storage: Arc<StorageHandle>,
         power: Arc<PowerCoordinator>,
@@ -85,7 +80,6 @@ impl BootHousekeepingGate {
     ) {
         *bistre_protocol::lock_or_recover(&self.work, "boot_housekeeping") =
             Some(BootHousekeepingWork {
-                #[cfg(feature = "desktop-host")]
                 dir,
                 engine,
                 storage,
@@ -146,7 +140,7 @@ impl BootHousekeepingGate {
 /// Runs deferred boot-time housekeeping (stale video job cut-off, power policy hydration,
 /// finished OTA cleanup, and startup drain of `pending_remote_deletions`).
 pub(crate) fn run_boot_housekeeping(
-    #[cfg(feature = "desktop-host")] dir: &Path,
+    dir: &Path,
     engine: &std::sync::Weak<InProcessEngine>,
     storage: &Arc<StorageHandle>,
     power: &PowerCoordinator,
@@ -165,7 +159,6 @@ pub(crate) fn run_boot_housekeeping(
             windows_keep_awake_on_battery: settings.windows_keep_awake_on_battery,
         });
     }
-    #[cfg(feature = "desktop-host")]
     crate::events::note_write(
         "clear_finished_updates",
         ota_install::clear_finished_updates(dir, CORE_VERSION),

@@ -277,15 +277,22 @@ class ProviderAdvancedConfig {
   }
 }
 
-final RegExp _kNonChatModelPattern = RegExp(
-  r'embed|tts|whisper|transcribe|moderation|dall-e|imagen|veo|audio|realtime',
-  caseSensitive: false,
-);
-
-/// Picks the first text-capable model ID from [models], skipping non-chat
-/// models and falling back to the first returned model ID when all match.
+/// Picks the first text-capable model ID from [models] using Rust-enriched
+/// catalog modalities (`writesText && !writesEmbeddings`), falling back to
+/// uncatalogued custom/local models and finally the first returned ID.
 String? pickDefaultTextModel(List<EngineProviderModel> models) {
-  final ids = models.map((m) => m.id.trim()).where((id) => id.isNotEmpty);
-  return ids.where((id) => !_kNonChatModelPattern.hasMatch(id)).firstOrNull ??
-      ids.firstOrNull;
+  String? firstUncatalogued;
+  String? firstAny;
+  for (final model in models) {
+    final id = model.id.trim();
+    if (id.isEmpty) continue;
+    firstAny ??= id;
+    final catalog = model.catalog;
+    if (catalog == null) {
+      firstUncatalogued ??= id;
+    } else if (catalog.writesText && !catalog.writesEmbeddings) {
+      return id;
+    }
+  }
+  return firstUncatalogued ?? firstAny;
 }

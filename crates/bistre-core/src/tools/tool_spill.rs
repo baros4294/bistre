@@ -264,13 +264,13 @@ impl ToolExecutionOutput {
     }
 }
 
+#[cfg(feature = "desktop-host")]
+pub(crate) use bistre_runtime::errors::err_stale_read;
 pub(crate) use bistre_runtime::errors::{
     err_approval, err_blocked, err_export, err_internal, err_invalid, err_io, err_mcp,
-    err_not_found, err_path_denied, err_price_unknown, err_provider, err_running, err_stream,
-    err_tier, err_wallet,
+    err_not_found, err_ota_integrity, err_path_denied, err_price_unknown, err_provider,
+    err_running, err_stream, err_tier, err_wallet,
 };
-#[cfg(feature = "desktop-host")]
-pub(crate) use bistre_runtime::errors::{err_ota_integrity, err_stale_read};
 
 /// Copies spilled tool blobs from `source_thread_id` to `target_thread_id` prefix on branch fork
 /// so forked threads retain readable `blob:` handles without following symlinks or leaking partials.

@@ -1,20 +1,14 @@
 //! OTA URL validation, redirect policy enforcement, and hardened OTA client builder.
 
-#[cfg(feature = "desktop-host")]
 use std::sync::Arc;
-#[cfg(feature = "desktop-host")]
 use std::time::Duration;
 
-#[cfg(feature = "desktop-host")]
 use bistre_protocol::BistreResult;
 
 use bistre_protocol::url_parse::Url;
-#[cfg(feature = "desktop-host")]
 use bistre_runtime::errors::err_internal;
 
-#[cfg(feature = "desktop-host")]
 use super::USER_AGENT;
-#[cfg(feature = "desktop-host")]
 use super::client::{ClientBuildSpec, ClientPolicy, HttpClient, RedirectPolicy, build_http_client};
 
 /// Most redirects an OTA feed or artifact request follows.
@@ -23,7 +17,6 @@ pub(crate) const MAX_OTA_REDIRECTS: usize = 6;
 /// Validates an initial OTA feed or artifact URL before issuing a request.
 /// Accepts public `https://` URLs and loopback `http://` test feeds; refuses RFC1918,
 /// link-local, loopback `https://`, embedded credentials, and non-HTTP(S) schemes.
-#[cfg(feature = "desktop-host")]
 pub fn validate_ota_initial_url(url: &Url) -> Result<(), &'static str> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err("ota_embedded_credentials");
@@ -81,7 +74,6 @@ pub(crate) fn validate_ota_redirect(
 
 /// Builds the hardened OTA client: credential-free, no proxy, public-only DNS resolver,
 /// and strict redirect validation rejecting downgrades, loopback, and RFC1918 targets.
-#[cfg(feature = "desktop-host")]
 pub fn ota_client() -> BistreResult<HttpClient> {
     build_http_client(ClientBuildSpec {
         resolver: Some(Arc::new(crate::ssrf::PublicOnlyDnsResolver::ota())),

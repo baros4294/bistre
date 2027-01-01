@@ -150,47 +150,16 @@ fn emoji_single_modifiers_zwj_clusters_are_calibrated() {
 }
 
 #[test]
-fn model_family_multipliers_unknown_fallback_work() {
-    let o200k_id = ["openai/gpt-", "4o"].concat();
-    let cl100k_id = ["openai/gpt-", "3.5-turbo"].concat();
-    let claude_id = ["anthropic/claude-", "sonnet"].concat();
-    let gemini_id = ["google/gemini-", "2.5-pro"].concat();
-
-    assert_eq!(
-        ModelTokenizerFamily::from_model_id(Some(&o200k_id)),
-        ModelTokenizerFamily::OpenAiO200k
-    );
-    assert_eq!(
-        ModelTokenizerFamily::from_model_id(Some(&cl100k_id)),
-        ModelTokenizerFamily::OpenAiCl100k
-    );
-    assert_eq!(
-        ModelTokenizerFamily::from_model_id(Some(&claude_id)),
-        ModelTokenizerFamily::AnthropicClaude
-    );
-    assert_eq!(
-        ModelTokenizerFamily::from_model_id(Some(&gemini_id)),
-        ModelTokenizerFamily::GoogleGemini
-    );
-    assert_eq!(
-        ModelTokenizerFamily::from_model_id(Some("test-chat-model")),
-        ModelTokenizerFamily::Default
-    );
-    assert_eq!(
-        ModelTokenizerFamily::from_model_id(None),
-        ModelTokenizerFamily::Default
-    );
-
+fn fallback_estimator_is_neutral_across_model_identifiers() {
     let sample = "Local-first software keeps user data on the device. 你好世界测试 مرحبا بالعالم";
-    let o200k = count_tokens_for_model(sample, Some(&o200k_id));
-    let gemini = count_tokens_for_model(sample, Some(&gemini_id));
-    let default = count_tokens_for_model(sample, Some("test-chat-model"));
-    let cl100k = count_tokens_for_model(sample, Some(&cl100k_id));
-    let claude = count_tokens_for_model(sample, Some(&claude_id));
-
-    assert_eq!(default, count_tokens(sample));
-    assert!(o200k < default);
-    assert!(gemini < default);
-    assert!(cl100k >= default);
-    assert!(claude > cl100k);
+    let baseline = count_tokens(sample);
+    for id in [
+        None,
+        Some(""),
+        Some("test-chat-model"),
+        Some("local/custom-model"),
+        Some("provider/any-model-id"),
+    ] {
+        assert_eq!(count_tokens_for_model(sample, id), baseline);
+    }
 }

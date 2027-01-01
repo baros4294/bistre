@@ -1138,15 +1138,11 @@ async fn ipc_mux_boot_fails_closed_on_protocol_or_core_version_mismatch() -> Tes
     Ok(())
 }
 
-/// Verifies `get_checkpoint_blob` (`Some` and `None`), `_host_linux_play_wav` binary body
-/// validation, and `_host_linux_clipboard` `LinuxClipboardBytes` wire dispatch over daemon IPC.
+/// Verifies `get_checkpoint_blob` (`Some` and `None`) and `_host_linux_clipboard`
+/// `LinuxClipboardBytes` wire dispatch over daemon IPC.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn binary_blob_host_rpcs_roundtrip_over_daemon_ipc() -> TestResult {
-    use bistre_ipc_client::framing::{read_ipc_frame, write_ipc_frame};
-    use bistre_protocol::{
-        BinaryRpcPayload, DaemonRpcRequest, DaemonRpcResponse, IPC_PROTOCOL_VERSION,
-        decode_linux_clipboard, decode_opt_raw_bytes,
-    };
+    use bistre_protocol::{BinaryRpcPayload, decode_linux_clipboard, decode_opt_raw_bytes};
 
     let dir = tempfile::tempdir()?;
     let engine = test_engine(dir.path())?;
@@ -1192,45 +1188,6 @@ async fn binary_blob_host_rpcs_roundtrip_over_daemon_ipc() -> TestResult {
         return Err("expected OptRawBytes for missing checkpoint".into());
     };
     assert_eq!(decode_opt_raw_bytes(&none_wire)?, None);
-
-    let missing_wav = call_raw_daemon_rpc(
-        Arc::clone(&engine),
-        Arc::clone(&apps),
-        3,
-        "_host_linux_play_wav",
-        serde_json::Value::Null,
-    )
-    .await?;
-    assert_eq!(
-        missing_wav.error.and_then(|e| e.detail_code).as_deref(),
-        Some("rpc_params")
-    );
-
-    let (mut client, server_side) = tokio::io::duplex(64 * 1024);
-    let task = bistre_runtime::task_spawn::spawn_erased({
-        let (engine, apps) = (Arc::clone(&engine), Arc::clone(&apps));
-        async move { serve_ipc_connection(engine.as_ref(), server_side, &apps).await }
-    });
-    let play_req = DaemonRpcRequest {
-        protocol_version: IPC_PROTOCOL_VERSION,
-        request_id: 4,
-        method: "_host_linux_play_wav".to_owned(),
-        params: Box::default(),
-        binary_body: Some(b"not-a-wav".to_vec()),
-    };
-    write_ipc_frame(&mut client, &play_req).await?;
-    let play_resp: DaemonRpcResponse = read_ipc_frame(&mut client).await?;
-    task.await?;
-    assert_ne!(
-        play_resp
-            .error
-            .as_ref()
-            .and_then(|e| e.detail_code.as_deref()),
-        Some("rpc_params")
-    );
-    if play_resp.error.is_none() {
-        assert!(matches!(play_resp.payload.get(), "true" | "false"));
-    }
 
     let clip_resp = call_raw_daemon_rpc(
         Arc::clone(&engine),

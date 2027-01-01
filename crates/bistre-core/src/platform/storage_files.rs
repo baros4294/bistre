@@ -167,7 +167,6 @@ pub(crate) fn delete_storage_file(data_dir: &Path, rel_path: &str) -> BistreResu
 
 /// An update slot (`ota_staging/<version>/`) is stale only once that version is no
 /// longer newer than the running one; a staged, newer update is kept for install.
-#[cfg(feature = "desktop-host")]
 pub(super) fn is_stale_update(rel_path: &str) -> bool {
     let mut parts = rel_path.split('/');
     match (parts.next(), parts.next(), parts.next()) {
@@ -176,11 +175,6 @@ pub(super) fn is_stale_update(rel_path: &str) -> bool {
         }
         _ => false,
     }
-}
-
-#[cfg(not(feature = "desktop-host"))]
-pub(super) fn is_stale_update(_rel_path: &str) -> bool {
-    false
 }
 
 #[cfg(test)]

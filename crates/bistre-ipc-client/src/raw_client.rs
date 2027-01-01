@@ -262,23 +262,13 @@ impl IpcRawClient {
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
     }
 
-    /// Forwards a Linux desktop helper action (`pick_folder`, `notify`, `open_*`, `speak_*`) to `bistre-daemon`.
+    /// Forwards a Linux desktop helper action (`notify`, `open_*`, `speak_*`, `is_system_quiet`) to `bistre-daemon`.
     pub async fn linux_host_call(&self, action: &str, args_json: &str) -> BistreResult<String> {
         let raw_args: &RawValue = serde_json::from_str(args_json)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "args"))?;
         let params_json = serde_json::to_string(&(action, raw_args))
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
         self.call_raw_json("_host_linux_call", &params_json).await
-    }
-
-    /// Forwards raw RIFF/WAVE bytes to `bistre-daemon` for Linux playback over binary IPC.
-    pub async fn linux_play_wav_bytes(&self, wav_bytes: &[u8]) -> BistreResult<bool> {
-        let raw = self
-            .call_raw_bin_response("_host_linux_play_wav", "null", wav_bytes)
-            .await?
-            .into_payload_json()?;
-        serde_json::from_str(&raw)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
     }
 
     /// Requests copied files or raw PNG bytes from the Linux clipboard via `bistre-daemon`.

@@ -335,13 +335,13 @@ pub(crate) async fn agent_web_search_setting_controls_tool_exposure() -> TestRes
     Ok(())
 }
 
-/// Whenever tools are on (outside Write mode), CLAUDE.md/AGENTS.md, the workspace skills
+/// Whenever tools are on (outside Write mode), `AGENTS.md`, the workspace skills
 /// index, and saved memory entries are injected into the turn context.
 #[tokio::test]
-pub(crate) async fn agent_prompt_injects_claude_md_skills_memory_in_chat_mode() -> TestResult {
+pub(crate) async fn agent_prompt_injects_agents_md_skills_memory_in_chat_mode() -> TestResult {
     let dir = tempfile::tempdir()?;
     bistre_protocol::atomic_write_bytes(
-        &dir.path().join("CLAUDE.md"),
+        &dir.path().join("AGENTS.md"),
         b"Always run cargo clippy.",
     )?;
     let skill_dir = dir.path().join(".agents/skills/review");

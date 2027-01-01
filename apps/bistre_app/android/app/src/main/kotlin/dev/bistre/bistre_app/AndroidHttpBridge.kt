@@ -213,6 +213,11 @@ object AndroidHttpBridge {
                 "HTTP request failed: Unsupported URL scheme '$scheme'. Use http or https.",
             )
         }
+        if (proxyHost.isNotEmpty() && proxyPort > 0 && pinnedIp.isNotEmpty()) {
+            throw IOException(
+                "HTTP request failed: Proxy routing and pinned IP cannot be combined safely.",
+            )
+        }
         if (scheme == "http") {
             return PlainHttpTransport.openPlainHttpConnection(
                 call = call,
@@ -340,20 +345,27 @@ object AndroidHttpBridge {
 
     @JvmStatic
     fun openTlsSocket(host: String, port: Int, connectTimeoutMs: Int): AndroidTlsSocketHandle {
+        val cleanHost = host.trim()
+        if (cleanHost.isEmpty() || cleanHost.any { it.code <= 0x20 || it.code >= 0x7F }) {
+            throw IOException("TLS connection failed: Invalid target host.")
+        }
+        if (port !in 1..65535) {
+            throw IOException("TLS connection failed: Invalid target port $port.")
+        }
         val timeout = connectTimeoutMs.coerceAtLeast(1)
         val raw = Socket()
         var ssl: SSLSocket? = null
         try {
-            raw.connect(InetSocketAddress(host, port), timeout)
+            raw.connect(InetSocketAddress(cleanHost, port), timeout)
             raw.soTimeout = timeout
             val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-            ssl = factory.createSocket(raw, host, port, true) as SSLSocket
+            ssl = factory.createSocket(raw, cleanHost, port, true) as SSLSocket
             ssl.soTimeout = timeout
             ssl.startHandshake()
-            val verified = HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ssl.session)
+            val verified = HttpsURLConnection.getDefaultHostnameVerifier().verify(cleanHost, ssl.session)
             if (!verified) {
                 throw IOException(
-                    "TLS connection failed: Hostname verification failed for $host. " +
+                    "TLS connection failed: Hostname verification failed for $cleanHost. " +
                         "Check the server certificate and hostname.",
                 )
             }

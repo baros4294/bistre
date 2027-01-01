@@ -1,11 +1,9 @@
-//! Fast, zero-dependency script- and syntax-aware LLM token estimator.
+//! Fast, zero-dependency script- and syntax-aware fallback LLM token estimator.
 //!
-//! Replaces coarse 2-bucket byte heuristics and embedded BPE vocabularies with a
-//! deterministic single-pass lexical scanner that weights ASCII prose, camelCase
-//! and `snake_case` identifiers, code/JSON punctuation, digit runs/UUIDs,
-//! indentation/whitespace runs, Latin-extended/Vietnamese diacritics, CJK scripts,
-//! Arabic/Hebrew/Cyrillic/Indic/Thai scripts, and emoji/ZWJ clusters, scaled by
-//! model-family tokenization density multipliers.
+//! Supported cloud providers (Anthropic, Google Gemini, `OpenAI` Responses) use exact
+//! pre-send provider token-counting endpoints (`token_count_wire`); this deterministic
+//! single-pass lexical scanner serves as the neutral offline/local fallback with zero
+//! hardcoded commercial model IDs or per-vendor multipliers.
 
 mod scanner;
 #[cfg(test)]
@@ -17,110 +15,15 @@ use scanner::{
     try_scan_hex_run,
 };
 
-/// Tokenizer family used to scale estimated token density from a model ID.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ModelTokenizerFamily {
-    /// High-compression 200k-vocab BPE family (e.g. o200k).
-    OpenAiO200k,
-    /// Legacy 100k-vocab BPE family (e.g. cl100k).
-    OpenAiCl100k,
-    /// Anthropic Claude BPE family.
-    AnthropicClaude,
-    /// Google Gemini 256k `SentencePiece` family.
-    GoogleGemini,
-    /// Neutral baseline for unknown, custom, or local model identifiers.
-    Default,
-}
-
-impl ModelTokenizerFamily {
-    /// Classifies a model identifier (with optional `provider/` prefix) into a tokenizer family.
-    #[must_use]
-    pub fn from_model_id(model_id: Option<&str>) -> Self {
-        let Some(raw) = model_id.map(str::trim).filter(|s| !s.is_empty()) else {
-            return Self::Default;
-        };
-        let lower = raw.to_ascii_lowercase();
-        let (provider, name) = match lower.rsplit_once('/') {
-            Some((p, n)) => (Some(p), n),
-            None => (None, lower.as_str()),
-        };
-
-        if is_claude_id(provider, name) {
-            return Self::AnthropicClaude;
-        }
-        if is_gemini_id(provider, name) {
-            return Self::GoogleGemini;
-        }
-        if is_o200k_id(name) {
-            return Self::OpenAiO200k;
-        }
-        if is_cl100k_id(name) {
-            return Self::OpenAiCl100k;
-        }
-        Self::Default
-    }
-
-    /// Returns `(ascii_permille, non_ascii_permille)` density multipliers relative to baseline 1000.
-    #[must_use]
-    pub const fn density_permille(self) -> (u64, u64) {
-        match self {
-            Self::OpenAiO200k => (950, 880),
-            Self::OpenAiCl100k => (1_000, 1_050),
-            Self::AnthropicClaude => (1_080, 1_140),
-            Self::GoogleGemini => (970, 920),
-            Self::Default => (1_000, 1_000),
-        }
-    }
-}
-
-fn is_claude_id(provider: Option<&str>, name: &str) -> bool {
-    name.starts_with("claude") || provider.is_some_and(|p| p.contains("anthropic"))
-}
-
-fn is_gemini_id(provider: Option<&str>, name: &str) -> bool {
-    name.starts_with("gemini") || provider.is_some_and(|p| p == "google" || p.ends_with("/google"))
-}
-
-fn is_o200k_id(name: &str) -> bool {
-    if name.contains("o200k") || name.starts_with("chatgpt") {
-        return true;
-    }
-    if let Some(rest) = name.strip_prefix("gpt-") {
-        return rest.starts_with("4o")
-            || rest.starts_with("4.1")
-            || rest.starts_with("4.5")
-            || rest.starts_with('5');
-    }
-    if let Some(rest) = name.strip_prefix('o')
-        && matches!(rest.as_bytes().first(), Some(b'1' | b'3' | b'4'))
-    {
-        return matches!(rest.as_bytes().get(1), None | Some(b'-' | b'.'));
-    }
-    false
-}
-
-fn is_cl100k_id(name: &str) -> bool {
-    name.contains("cl100k")
-        || name.starts_with("gpt-")
-        || name.starts_with("text-embedding")
-        || name.starts_with("davinci")
-}
-
 /// Always returns `true` (estimator requires zero vocabulary initialization).
 #[must_use]
 pub const fn is_initialized() -> bool {
     true
 }
 
-/// Estimates LLM token count for `text` using the neutral baseline model family.
+/// Estimates LLM token count for `text` using the neutral lexical fallback scanner.
 #[must_use]
 pub fn count_tokens(text: &str) -> u64 {
-    count_tokens_for_model(text, None)
-}
-
-/// Estimates LLM token count for `text` calibrated for `model_id`.
-#[must_use]
-pub fn count_tokens_for_model(text: &str, model_id: Option<&str>) -> u64 {
     if text.is_empty() {
         return 0;
     }
@@ -183,6 +86,12 @@ pub fn count_tokens_for_model(text: &str, model_id: Option<&str>) -> u64 {
             }
         }
     }
-    let family = ModelTokenizerFamily::from_model_id(model_id);
-    acc.finish(family)
+    acc.finish()
+}
+
+/// Fallback token estimator entry point matching model-scoped call sites without
+/// hardcoded commercial model-ID prefixes; exact counts come from provider endpoints.
+#[must_use]
+pub fn count_tokens_for_model(text: &str, _model_id: Option<&str>) -> u64 {
+    count_tokens(text)
 }

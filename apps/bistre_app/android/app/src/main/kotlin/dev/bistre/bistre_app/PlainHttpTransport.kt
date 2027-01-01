@@ -96,6 +96,76 @@ internal object PlainHttpTransport {
         }
     }
 
+    private fun isHttpTokenChar(c: Char): Boolean {
+        val code = c.code
+        if (code <= 0x20 || code >= 0x7F) return false
+        return c.isLetterOrDigit() || c in "!#$%&'*+-.^_`|~"
+    }
+
+    private fun validateHttpToken(value: String, label: String) {
+        if (value.isEmpty() || value.any { !isHttpTokenChar(it) }) {
+            throw IOException(
+                "HTTP request failed: Invalid $label. Remove control or delimiter characters and retry.",
+            )
+        }
+    }
+
+    private fun validateRequestTarget(value: String, label: String) {
+        if (value.isEmpty() || value.any { it.code <= 0x20 || it.code >= 0x7F }) {
+            throw IOException(
+                "HTTP request failed: Invalid $label. Remove whitespace or control characters and retry.",
+            )
+        }
+    }
+
+    private fun validateHeaderValue(value: String) {
+        if (value.any { ch ->
+                val code = ch.code
+                ch == '\r' || ch == '\n' || ch == '\u0000' || (code < 0x20 && ch != '\t') || code == 0x7F
+            }
+        ) {
+            throw IOException(
+                "HTTP request failed: Invalid header value containing control characters.",
+            )
+        }
+    }
+
+    internal fun serializePlainHttpHead(
+        method: String,
+        requestTarget: String,
+        authority: String,
+        headerNames: Array<String>,
+        headerValues: Array<String>,
+        bodySize: Int,
+    ): String {
+        validateHttpToken(method, "HTTP method")
+        validateRequestTarget(requestTarget, "request target")
+        validateRequestTarget(authority, "authority")
+        var hasHost = false
+        var hasConnection = false
+        var hasContentLength = false
+        val count = minOf(headerNames.size, headerValues.size)
+        val head = StringBuilder(256)
+        head.append(method).append(' ').append(requestTarget).append(" HTTP/1.1\r\n")
+        for (i in 0 until count) {
+            val name = headerNames[i]
+            val value = headerValues[i]
+            validateHttpToken(name, "header name")
+            validateHeaderValue(value)
+            if (name.equals("Host", ignoreCase = true)) hasHost = true
+            if (name.equals("Connection", ignoreCase = true)) hasConnection = true
+            if (name.equals("Content-Length", ignoreCase = true)) hasContentLength = true
+            head.append(name).append(": ").append(value).append("\r\n")
+        }
+        if (!hasHost) head.append("Host: ").append(authority).append("\r\n")
+        if (!hasConnection) head.append("Connection: close\r\n")
+        if (bodySize > 0 && !hasContentLength) {
+            head.append("Content-Length: ").append(bodySize).append("\r\n")
+        }
+        head.append("\r\n")
+        return head.toString()
+    }
+
     private fun writePlainHttpRequest(
         socket: Socket,
         method: String,
@@ -105,27 +175,16 @@ internal object PlainHttpTransport {
         headerValues: Array<String>,
         body: ByteArray,
     ) {
-        var hasHost = false
-        var hasConnection = false
-        var hasContentLength = false
-        val count = minOf(headerNames.size, headerValues.size)
-        val head = StringBuilder(256)
-        head.append(method).append(' ').append(requestTarget).append(" HTTP/1.1\r\n")
-        for (i in 0 until count) {
-            val name = headerNames[i]
-            if (name.equals("Host", ignoreCase = true)) hasHost = true
-            if (name.equals("Connection", ignoreCase = true)) hasConnection = true
-            if (name.equals("Content-Length", ignoreCase = true)) hasContentLength = true
-            head.append(name).append(": ").append(headerValues[i]).append("\r\n")
-        }
-        if (!hasHost) head.append("Host: ").append(authority).append("\r\n")
-        if (!hasConnection) head.append("Connection: close\r\n")
-        if (body.isNotEmpty() && !hasContentLength) {
-            head.append("Content-Length: ").append(body.size).append("\r\n")
-        }
-        head.append("\r\n")
+        val head = serializePlainHttpHead(
+            method = method,
+            requestTarget = requestTarget,
+            authority = authority,
+            headerNames = headerNames,
+            headerValues = headerValues,
+            bodySize = body.size,
+        )
         val out = socket.getOutputStream()
-        out.write(head.toString().toByteArray(StandardCharsets.US_ASCII))
+        out.write(head.toByteArray(StandardCharsets.US_ASCII))
         if (body.isNotEmpty()) {
             out.write(body)
         }
@@ -181,7 +240,7 @@ internal object PlainHttpTransport {
         }
     }
 
-    private fun buildPlainBodyStream(
+    internal fun buildPlainBodyStream(
         method: String,
         status: Int,
         headerNames: List<String>,
@@ -191,25 +250,50 @@ internal object PlainHttpTransport {
         if (method.equals("HEAD", ignoreCase = true) || status == 204 || status == 304) {
             return null
         }
+        var hasTransferEncoding = false
         var isChunked = false
         var contentLength: Long? = null
         for (i in headerNames.indices) {
             val name = headerNames[i]
             val value = headerValues[i]
-            if (name.equals("Transfer-Encoding", ignoreCase = true) &&
-                value.contains("chunked", ignoreCase = true)
-            ) {
-                isChunked = true
-            } else if (name.equals("Content-Length", ignoreCase = true)) {
-                val parsedLen = value.trim().toLongOrNull()
-                if (parsedLen == null || parsedLen < 0L) {
-                    throw IOException(
-                        "HTTP response failed: Invalid Content-Length header '$value'. " +
-                            "Fix the upstream server response framing.",
-                    )
+            if (name.equals("Transfer-Encoding", ignoreCase = true)) {
+                hasTransferEncoding = true
+                if (value.contains("chunked", ignoreCase = true)) {
+                    isChunked = true
                 }
-                contentLength = parsedLen
+            } else if (name.equals("Content-Length", ignoreCase = true)) {
+                for (part in value.split(',')) {
+                    val trimmed = part.trim()
+                    val parsedLen = if (trimmed.isNotEmpty() && trimmed.all { it.isDigit() }) {
+                        trimmed.toLongOrNull()
+                    } else {
+                        null
+                    }
+                    if (parsedLen == null || parsedLen < 0L) {
+                        throw IOException(
+                            "HTTP response failed: Invalid Content-Length header '$value'. " +
+                                "Fix the upstream server response framing.",
+                        )
+                    }
+                    val existing = contentLength
+                    if (existing != null && existing != parsedLen) {
+                        throw IOException(
+                            "HTTP response failed: Conflicting Content-Length headers ($existing vs $parsedLen).",
+                        )
+                    }
+                    contentLength = parsedLen
+                }
             }
+        }
+        if (hasTransferEncoding && contentLength != null) {
+            throw IOException(
+                "HTTP response failed: Ambiguous response with both Transfer-Encoding and Content-Length.",
+            )
+        }
+        if (hasTransferEncoding && !isChunked) {
+            throw IOException(
+                "HTTP response failed: Unsupported Transfer-Encoding framing.",
+            )
         }
         return when {
             isChunked -> ChunkedBodyInputStream(buffered)

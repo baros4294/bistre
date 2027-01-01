@@ -293,4 +293,101 @@ class AndroidHttpBridgeTest {
             }
         }
     }
+
+    @Test
+    fun plainHttpTransportRejectsCrlfAndNulInjectionInRequestHead() {
+        val badInputs = listOf(
+            { PlainHttpTransport.serializePlainHttpHead("GET\r\nInjected", "/", "example.com", emptyArray(), emptyArray(), 0) },
+            { PlainHttpTransport.serializePlainHttpHead("GET", "/path\r\nX-Evil: 1", "example.com", emptyArray(), emptyArray(), 0) },
+            { PlainHttpTransport.serializePlainHttpHead("GET", "/path", "example.com\nEvil", emptyArray(), emptyArray(), 0) },
+            { PlainHttpTransport.serializePlainHttpHead("GET", "/", "example.com", arrayOf("X-Bad\r\nName"), arrayOf("ok"), 0) },
+            { PlainHttpTransport.serializePlainHttpHead("GET", "/", "example.com", arrayOf("X-Ok"), arrayOf("val\r\nX-Smuggled: 1"), 0) },
+            { PlainHttpTransport.serializePlainHttpHead("GET", "/", "example.com", arrayOf("X-Ok"), arrayOf("val\u0000nul"), 0) },
+        )
+        for (attempt in badInputs) {
+            try {
+                attempt()
+                fail("Expected IOException for injected HTTP head field")
+            } catch (_: IOException) {
+                // Expected fail-closed rejection.
+            }
+        }
+    }
+
+    @Test
+    fun plainHttpTransportRejectsConflictingContentLengthAndMixedTransferEncoding() {
+        val buf = java.io.BufferedInputStream(java.io.ByteArrayInputStream(ByteArray(0)))
+        try {
+            PlainHttpTransport.buildPlainBodyStream(
+                method = "GET",
+                status = 200,
+                headerNames = listOf("Content-Length", "Content-Length"),
+                headerValues = listOf("5", "12"),
+                buffered = buf,
+            )
+            fail("Expected IOException for conflicting duplicate Content-Length")
+        } catch (_: IOException) {
+            // Expected.
+        }
+
+        try {
+            PlainHttpTransport.buildPlainBodyStream(
+                method = "GET",
+                status = 200,
+                headerNames = listOf("Transfer-Encoding", "Content-Length"),
+                headerValues = listOf("chunked", "5"),
+                buffered = buf,
+            )
+            fail("Expected IOException for simultaneous Transfer-Encoding and Content-Length")
+        } catch (_: IOException) {
+            // Expected.
+        }
+
+        // Identical repeated Content-Length values are accepted per RFC 9110.
+        val ok = PlainHttpTransport.buildPlainBodyStream(
+            method = "GET",
+            status = 200,
+            headerNames = listOf("Content-Length", "Content-Length"),
+            headerValues = listOf("5", "5"),
+            buffered = buf,
+        )
+        assertNotNull(ok)
+    }
+
+    @Test
+    fun androidHttpBridgeRejectsSimultaneousProxyAndPinnedIpAndInvalidTlsTarget() {
+        val call = AndroidHttpBridge.createCall()
+        try {
+            AndroidHttpBridge.openConnection(
+                call = call,
+                method = "GET",
+                rawUrl = "https://example.com/",
+                headerNames = emptyArray(),
+                headerValues = emptyArray(),
+                body = ByteArray(0),
+                connectTimeoutMs = 1_000,
+                readTimeoutMs = 1_000,
+                proxyHost = "127.0.0.1",
+                proxyPort = 8080,
+                pinnedIp = "93.184.216.34",
+            )
+            fail("Expected IOException when proxy and pinnedIp are both set")
+        } catch (_: IOException) {
+            // Expected fail-closed rejection.
+        }
+
+        for (badCall in listOf(
+            { AndroidHttpBridge.openTlsSocket("", 443, 1_000) },
+            { AndroidHttpBridge.openTlsSocket("bad host\r\n", 443, 1_000) },
+            { AndroidHttpBridge.openTlsSocket("example.com", 0, 1_000) },
+            { AndroidHttpBridge.openTlsSocket("example.com", 70_000, 1_000) },
+        )) {
+            try {
+                badCall()
+                fail("Expected IOException for invalid openTlsSocket host/port")
+            } catch (_: IOException) {
+                // Expected.
+            }
+        }
+    }
 }

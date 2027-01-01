@@ -8,7 +8,6 @@
 
 #![recursion_limit = "256"]
 
-#[cfg(feature = "desktop-host")]
 use crate::tool_spill::err_ota_integrity;
 pub(crate) mod agent;
 pub(crate) mod catalog;
@@ -16,7 +15,6 @@ pub(crate) mod context;
 pub(crate) mod engine;
 pub mod mcp;
 pub(crate) mod media;
-#[cfg(feature = "desktop-host")]
 pub(crate) mod ota;
 pub(crate) mod platform;
 pub(crate) mod providers;
@@ -97,7 +95,6 @@ pub(crate) use media::{
     attachment_upload, chat_files, live_voice, media_fallback, media_gen, media_jobs, media_pick,
     media_wire, mime_sniff, office_text, voice,
 };
-#[cfg(feature = "desktop-host")]
 pub(crate) use ota::{ota_install, ota_manifest};
 pub(crate) use platform::{forensic_cleanup, storage_files};
 pub(crate) use providers::{
@@ -222,7 +219,6 @@ pub struct InProcessEngine {
     vault_lifecycle_lock: Arc<tokio::sync::Mutex<()>>,
     http: http_clients::SwappableHttpPool,
     /// Update feeds and artifacts (`http_clients::ota_client`); never carries credentials.
-    #[cfg(feature = "desktop-host")]
     ota_http: http_clients::SwappableHttpPool,
     /// Hardened transport for every model-directed fetch (never the provider client), lazily initialized.
     web: std::sync::OnceLock<ssrf::PublicWebTransport>,
@@ -258,16 +254,13 @@ pub struct InProcessEngine {
     update_handed_over: Arc<AtomicBool>,
     /// The last signature-verified OTA manifest; `stage_update` acts only on this, never on
     /// fields round-tripped through the UI.
-    #[cfg(feature = "desktop-host")]
     verified_update: Arc<Mutex<Option<ota::VerifiedManifest>>>,
     /// Every spawned run; shutdown cancels and drains them before closing storage.
     run_tasks: Arc<Mutex<task_spawn::ErasedJoinSet<()>>>,
     /// Release key override (tests only); unset uses `ota::OFFICIAL_RELEASE_PUBKEY_B64`.
-    #[cfg(feature = "desktop-host")]
     ota_release_key: std::sync::OnceLock<String>,
     /// Package kind override (tests only, so a check reads the same asset on every host);
     /// unset uses `OtaTarget::current`.
-    #[cfg(feature = "desktop-host")]
     ota_target: std::sync::OnceLock<Option<ota_manifest::OtaTarget>>,
     /// Active bidirectional Live Voice WebSocket sessions, lazily initialized.
     live_voice: std::sync::OnceLock<Arc<voice::LiveVoiceManager>>,
@@ -411,7 +404,6 @@ impl InProcessEngine {
         let (events_tx, _) = broadcast::channel(EVENT_BUS_CAPACITY);
         let boot_http = preseeded_http.clone();
         let http = engine::engine_queries::init_http_lock(preseeded_http);
-        #[cfg(feature = "desktop-host")]
         let ota_http =
             http_clients::SwappableHttpPool::with_optional_client(None, http_clients::ota_client);
         let engine = Arc::new(Self {
@@ -422,7 +414,6 @@ impl InProcessEngine {
             }),
             vault_lifecycle_lock: Arc::new(tokio::sync::Mutex::new(())),
             http,
-            #[cfg(feature = "desktop-host")]
             ota_http,
             mcp_http: std::sync::OnceLock::new(),
             web: std::sync::OnceLock::new(),
@@ -442,12 +433,9 @@ impl InProcessEngine {
             maintenance_barrier: Arc::new(tokio::sync::RwLock::new(())),
             maintenance_lock: Arc::new(tokio::sync::Mutex::new(())),
             update_handed_over: Arc::new(AtomicBool::new(false)),
-            #[cfg(feature = "desktop-host")]
             verified_update: Arc::new(Mutex::new(None)),
             run_tasks: Arc::new(Mutex::new(task_spawn::ErasedJoinSet::new())),
-            #[cfg(feature = "desktop-host")]
             ota_release_key: std::sync::OnceLock::new(),
-            #[cfg(feature = "desktop-host")]
             ota_target: std::sync::OnceLock::new(),
             live_voice: std::sync::OnceLock::new(),
             local_stt: std::sync::OnceLock::new(),
@@ -462,7 +450,6 @@ impl InProcessEngine {
             boot_housekeeping,
         });
         engine.boot_housekeeping.start(
-            #[cfg(feature = "desktop-host")]
             dir,
             Arc::downgrade(&engine),
             Arc::clone(&storage),
@@ -745,7 +732,6 @@ impl InProcessEngine {
         (done_tx, stop_signal, power_lease)
     }
 
-    #[cfg(feature = "desktop-host")]
     pub(crate) async fn stage_verified_update(
         &self,
         expected_version: String,

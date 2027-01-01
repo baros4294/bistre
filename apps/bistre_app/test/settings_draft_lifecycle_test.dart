@@ -327,4 +327,46 @@ void main() {
       );
     },
   );
+
+  test('pickDefaultTextModel selects text-capable catalog models without model-name regexes', () {
+    const embedOnly = EngineProviderModel(
+      id: 'vendor/alpha-001',
+      displayName: 'Alpha Embed',
+      catalog: EngineModelCatalogInfo(
+        writesText: false,
+        writesEmbeddings: true,
+      ),
+    );
+    const imageOnly = EngineProviderModel(
+      id: 'vendor/beta-002',
+      displayName: 'Beta Image',
+      catalog: EngineModelCatalogInfo(writesText: false, writesImages: true),
+    );
+    const chatText = EngineProviderModel(
+      id: 'vendor/embed-chat-v1',
+      displayName: 'Embed Chat',
+      catalog: EngineModelCatalogInfo(),
+    );
+    const customLocal = EngineProviderModel(
+      id: 'local/custom-v1',
+      displayName: 'Custom Local',
+    );
+
+    // Catalog modality wins over model-ID tokens (even if ID contains "embed").
+    expect(
+      pickDefaultTextModel(const [embedOnly, imageOnly, customLocal, chatText]),
+      'vendor/embed-chat-v1',
+    );
+    // Falls back to uncatalogued custom/local model when no catalogued text model exists.
+    expect(
+      pickDefaultTextModel(const [embedOnly, customLocal]),
+      'local/custom-v1',
+    );
+    // Falls back to first non-empty ID when all models are non-text.
+    expect(
+      pickDefaultTextModel(const [embedOnly, imageOnly]),
+      'vendor/alpha-001',
+    );
+    expect(pickDefaultTextModel(const []), isNull);
+  });
 }

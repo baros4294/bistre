@@ -122,7 +122,6 @@ impl InProcessEngine {
     }
 
     /// Lazily builds the credential-free OTA HTTP client on first use and evicts across OS wakes.
-    #[cfg(feature = "desktop-host")]
     pub(crate) fn ota_http_client(&self) -> BistreResult<crate::ota::CoreOtaHttp> {
         self.ota_http.get().map(crate::ota::CoreOtaHttp)
     }

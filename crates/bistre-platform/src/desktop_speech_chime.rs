@@ -1,14 +1,11 @@
-//! Linux desktop speech synthesis, Do Not Disturb probing, and short WAV chime playback.
+//! Linux desktop speech synthesis and Do Not Disturb probing.
 
-use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use bistre_crypto::fs_confinement::{random_hex, unlink_confined_file};
-use bistre_protocol::{BistreResult, DiagnosticKey, lock_or_recover};
+use bistre_protocol::{BistreResult, lock_or_recover};
 
-use super::desktop_helpers::{first_on_path, helper_err, owned, run_helper};
-use crate::path_policy::write_private_chime_wav;
+use super::desktop_helpers::{first_on_path, owned, run_helper};
 use crate::process_util::{
     ChildContainment, ContainedChild, desktop_host_command, find_on_path, spawn_contained,
 };
@@ -164,10 +161,6 @@ pub async fn speak_text_aloud(text: &str) -> BistreResult<bool> {
     finished
 }
 
-/// Maximum WAV clip size played by the Linux notification sound helper (in bytes).
-pub const MAX_SOUND_CLIP_BYTES: usize = 1024 * 1024;
-/// Hard ceiling on one short WAV notification chime playback.
-pub const SOUND_PLAY_TIMEOUT: Duration = Duration::from_secs(5);
 /// Fast ceiling for querying Linux Do Not Disturb / quiet-mode desktop state.
 pub const QUIET_CHECK_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -206,134 +199,4 @@ pub async fn is_system_quiet() -> bool {
         }
     }
     false
-}
-
-/// Linux short-clip WAV players tried in order (`PipeWire`, `PulseAudio`, ALSA).
-#[must_use]
-pub fn wav_player_commands(path: &Path) -> [(&'static str, Vec<String>); 3] {
-    wav_player_commands_for(path, true)
-}
-
-/// Linux short-clip WAV players ordered for the active audio server.
-/// Prefers `pw-play` when a `PipeWire` socket exists; otherwise tries `paplay` first.
-#[must_use]
-pub fn wav_player_commands_for(
-    path: &Path,
-    has_pipewire_socket: bool,
-) -> [(&'static str, Vec<String>); 3] {
-    let p = path.to_string_lossy();
-    let pw = ("pw-play", owned(&[&p]));
-    let pa = ("paplay", owned(&[&p]));
-    let alsa = ("aplay", owned(&["-q", &p]));
-    if has_pipewire_socket {
-        [pw, pa, alsa]
-    } else {
-        [pa, pw, alsa]
-    }
-}
-
-fn has_pipewire_socket() -> bool {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|v| !v.is_empty())
-        .is_some_and(|dir| std::fs::metadata(PathBuf::from(dir).join("pipewire-0")).is_ok())
-}
-
-/// Formats a compact, single-line diagnostic for a failed Linux WAV player invocation.
-#[must_use]
-pub fn format_wav_player_failure(program: &str, exit_code: Option<i32>, stderr: &[u8]) -> String {
-    let status = match exit_code {
-        Some(code) => format!("exit {code}"),
-        None => "terminated by signal".to_owned(),
-    };
-    let stderr_text: String = String::from_utf8_lossy(stderr)
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let trimmed = stderr_text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if trimmed.is_empty() {
-        format!("{program} ({status})")
-    } else {
-        let short: String = trimmed.chars().take(120).collect();
-        format!("{program} ({status}): {short}")
-    }
-}
-
-fn private_runtime_dir() -> Option<PathBuf> {
-    let env_dir = |k: &str| {
-        std::env::var_os(k)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    env_dir("XDG_RUNTIME_DIR")
-        .or_else(|| env_dir("XDG_CACHE_HOME"))
-        .map(|d| d.join("bistre"))
-        .or_else(|| env_dir("HOME").map(|h| h.join(".cache/bistre")))
-}
-
-/// Plays a short RIFF/WAVE clip on Linux, trying each installed player (`pw-play`, `paplay`,
-/// `aplay`) until one succeeds, and removing its temp file afterward.
-pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
-    if wav.len() < 44
-        || wav.len() > MAX_SOUND_CLIP_BYTES
-        || wav.get(..4) != Some(b"RIFF".as_slice())
-        || wav.get(8..12) != Some(b"WAVE".as_slice())
-    {
-        return Err(helper_err(DiagnosticKey::InvalidInput, "invalid_wav_clip"));
-    }
-    let Some(base_dir) = private_runtime_dir() else {
-        return Err(internal_err(
-            "linux_wav_no_runtime_dir: XDG_RUNTIME_DIR and HOME are unset",
-        ));
-    };
-    let nonce = random_hex(16).map_err(|_| internal_err("chime_rng"))?;
-    let file_name = format!("bistre_chime_{nonce}.wav");
-    let tmp_path = base_dir.join(&file_name);
-    let players: Vec<(&'static str, Vec<String>)> =
-        wav_player_commands_for(&tmp_path, has_pipewire_socket())
-            .into_iter()
-            .filter(|(p, _)| find_on_path(p).is_some())
-            .collect();
-    if players.is_empty() {
-        return Err(internal_err(
-            "linux_wav_no_player: no pw-play, paplay, or aplay found on PATH",
-        ));
-    }
-    let (dir, name, data) = (base_dir.clone(), file_name.clone(), wav.to_vec());
-    bistre_runtime::blocking::blocking(move || write_private_chime_wav(&dir, &name, &data)).await?;
-    let mut played = false;
-    let mut failures = Vec::new();
-    for (program, args) in players {
-        match run_helper(program, &args, SOUND_PLAY_TIMEOUT).await {
-            Ok(out) if out.status.success() => {
-                played = true;
-                break;
-            }
-            Ok(out) => {
-                failures.push(format_wav_player_failure(
-                    program,
-                    out.status.code(),
-                    &out.stderr,
-                ));
-            }
-            Err(err) => failures.push(format!("{program} ({})", err.key.as_key())),
-        }
-    }
-    if let Err(err) = bistre_runtime::blocking::blocking(move || {
-        unlink_confined_file(&base_dir, Path::new(&file_name))
-            .map_err(|_| helper_err(DiagnosticKey::StorageIoError, "chime_cleanup"))
-    })
-    .await
-    {
-        tracing::debug!(
-            key = err.key.as_key(),
-            "failed to remove temporary chime wav"
-        );
-    }
-    if played {
-        return Ok(true);
-    }
-    Err(internal_err(format!(
-        "linux_wav_play_failed: {}",
-        failures.join("; ")
-    )))
 }

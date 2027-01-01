@@ -28,11 +28,11 @@ use super::ota_verify::{
 };
 use crate::OtaProcessHost;
 
-#[cfg(not(windows))]
+#[cfg(any(not(windows), test))]
 use crate::ota_stage::write_staged_receipt_record;
 #[cfg(not(target_os = "android"))]
 use crate::semver_util::remove_file_with_sharing_retry_sync;
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", test))]
 use crate::semver_util::rename_with_sharing_retry_sync;
 
 #[cfg(not(any(windows, target_os = "android")))]
@@ -121,32 +121,28 @@ pub fn install_staged_update_with_key(
     }
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 fn finish_android_install(
     _host: &dyn OtaProcessHost,
     data_dir: &Path,
-    verified: VerifiedStagedArtifact,
+    mut verified: VerifiedStagedArtifact,
 ) -> BistreResult<StagedInstall> {
-    let VerifiedStagedArtifact {
-        mut receipt,
-        canon_payload,
-        file,
-        expected_sha,
-    } = verified;
-    drop(file);
-    let installer = canon_payload.with_file_name("bistre.apk");
-    if matches!(is_path_reparse_or_symlink(&installer), Ok(true)) {
-        return Err(integrity("ota_installer_symlink"));
+    drop(verified.file);
+    let installer = verified.canon_payload.with_file_name("bistre.apk");
+    if verified.canon_payload != installer {
+        if matches!(is_path_reparse_or_symlink(&installer), Ok(true)) {
+            return Err(integrity("ota_installer_symlink"));
+        }
+        rename_with_sharing_retry_sync(&verified.canon_payload, &installer)
+            .map_err(|_| io_error("ota_installer_rename"))?;
     }
-    rename_with_sharing_retry_sync(&canon_payload, &installer)
-        .map_err(|_| io_error("ota_installer_rename"))?;
     let apk = installer.to_string_lossy().into_owned();
-    receipt.payload_path.clone_from(&apk);
-    receipt.sha256 = expected_sha;
-    receipt.reinstall = false;
-    write_staged_receipt_record(data_dir, &receipt)?;
+    verified.receipt.payload_path.clone_from(&apk);
+    verified.receipt.sha256 = verified.expected_sha;
+    verified.receipt.reinstall = false;
+    write_staged_receipt_record(data_dir, &verified.receipt)?;
     Ok(StagedInstall {
-        version: receipt.version,
+        version: verified.receipt.version,
         android_apk_path: apk,
     })
 }
@@ -157,17 +153,12 @@ fn finish_windows_install(
     data_dir: &Path,
     verified: VerifiedStagedArtifact,
 ) -> BistreResult<StagedInstall> {
-    let VerifiedStagedArtifact {
-        receipt,
-        canon_payload,
-        file,
-    } = verified;
-    drop(file);
-    let installer = canon_payload.with_file_name("bistre-setup.exe");
+    drop(verified.file);
+    let installer = verified.canon_payload.with_file_name("bistre-setup.exe");
     if matches!(is_path_reparse_or_symlink(&installer), Ok(true)) {
         return Err(integrity("ota_installer_symlink"));
     }
-    rename_with_sharing_retry_sync(&canon_payload, &installer)
+    rename_with_sharing_retry_sync(&verified.canon_payload, &installer)
         .map_err(|_| io_error("ota_installer_rename"))?;
     let args: Vec<&std::ffi::OsStr> = WINDOWS_SETUP_ARGS
         .iter()
@@ -177,7 +168,7 @@ fn finish_windows_install(
         .spawn_detached(&installer, &args)
         .map_err(|_| io_error("ota_installer_start"))
     {
-        return match rename_with_sharing_retry_sync(&installer, &canon_payload) {
+        return match rename_with_sharing_retry_sync(&installer, &verified.canon_payload) {
             Ok(()) => Err(err),
             Err(_) => Err(io_error("ota_installer_restore")),
         };
@@ -185,7 +176,7 @@ fn finish_windows_install(
     remove_file_with_sharing_retry_sync(&staging_dir(data_dir).join(RECEIPT_FILE))
         .map_err(|_| io_error("ota_receipt_remove"))?;
     Ok(StagedInstall {
-        version: receipt.version,
+        version: verified.receipt.version,
         android_apk_path: String::new(),
     })
 }

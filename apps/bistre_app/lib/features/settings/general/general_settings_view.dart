@@ -17,6 +17,7 @@ import '../shared/settings_helpers.dart'
         SettingsControllerListenerMixin,
         SettingsExpandableSection,
         SettingsHubMixin;
+import '../shared/settings_search.dart' show SettingsPlatformEnv;
 
 /// Settings > General: Profile, Language, Shortcuts drill-down, Chat behavior,
 /// and OS notifications/tray controls rendered via [SchemaSettingsSheet].
@@ -26,11 +27,13 @@ class GeneralSettingsView extends StatefulWidget {
     required this.controller,
     this.onRegisterBackHandler,
     this.shortcutsBuilder,
+    this.platformEnv,
   });
 
   final FolioController controller;
   final void Function(bool Function()? handler)? onRegisterBackHandler;
   final Widget Function(FolioController controller)? shortcutsBuilder;
+  final SettingsPlatformEnv? platformEnv;
 
   @override
   State<GeneralSettingsView> createState() => _GeneralSettingsViewState();
@@ -103,6 +106,7 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
       children: [
         SchemaSettingsSheet(
           controller: ctrl,
+          platformEnv: widget.platformEnv,
           sectionIds: const ['general.profile', 'general.language'],
           sectionExtraChildren: {
             'general.profile': [_buildAvatarRow(l10n, ctrl)],
@@ -121,27 +125,29 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
           ),
         SchemaSettingsSheet(
           controller: ctrl,
+          platformEnv: widget.platformEnv,
           sectionIds: const [
             'general.behavior',
             'general.rendering',
+            'general.notifications',
             'general.desktop',
           ],
-          rowBottomBuilders: BistreHostBridge.desktop == null
+          rowBottomBuilders: BistreHostBridge.alerts == null
               ? const <String, WidgetBuilder>{}
               : {
                   'desktop_notify_sound': (_) => EngravedButton(
                     label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
                     compact: true,
                     onPressed: () {
-                      final desktop = BistreHostBridge.desktop;
-                      if (desktop == null) {
+                      final alerts = BistreHostBridge.alerts;
+                      if (alerts == null) {
                         recordHostAudioFailure(
                           'playNotificationSound',
-                          'desktop_host_unregistered',
+                          'alert_host_unregistered',
                         );
                       }
                       unawaited(
-                        (desktop?.playNotificationSound() ??
+                        (alerts?.playNotificationSound() ??
                                 Future<bool>.value(false))
                             .then((ok) {
                               if (!ok && !ctrl.session.disposed) {

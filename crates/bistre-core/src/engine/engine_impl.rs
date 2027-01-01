@@ -23,7 +23,6 @@ use crate::{
     raw_exchange::RawExchange,
     storage_files,
 };
-#[cfg(feature = "desktop-host")]
 use crate::{ota, ota_install};
 use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, ContextMentionRequest, CreateTodoInput,
@@ -108,18 +107,11 @@ impl InProcessEngine {
     }
 
     async fn pending_update_version_inner(&self) -> BistreResult<Option<String>> {
-        #[cfg(feature = "desktop-host")]
-        {
-            let dir = self.data_dir.clone();
-            crate::off_worker::blocking(move || {
-                Ok(ota_install::pending_staged_update(&dir, CORE_VERSION)?.map(|r| r.version))
-            })
-            .await
-        }
-        #[cfg(not(feature = "desktop-host"))]
-        {
-            std::future::ready(Ok(None)).await
-        }
+        let dir = self.data_dir.clone();
+        crate::off_worker::blocking(move || {
+            Ok(ota_install::pending_staged_update(&dir, CORE_VERSION)?.map(|r| r.version))
+        })
+        .await
     }
 
     async fn stage_update_inner(
@@ -127,80 +119,52 @@ impl InProcessEngine {
         expected_version: String,
         allow_reinstall: bool,
     ) -> BistreResult<String> {
-        #[cfg(feature = "desktop-host")]
-        {
-            self.stage_verified_update(expected_version, allow_reinstall)
-                .await
-        }
-        #[cfg(not(feature = "desktop-host"))]
-        {
-            drop((expected_version, allow_reinstall));
-            std::future::ready(Err(crate::tool_spill::err_invalid("ota_unavailable"))).await
-        }
+        self.stage_verified_update(expected_version, allow_reinstall)
+            .await
     }
 
     async fn install_staged_update_inner(
         &self,
     ) -> BistreResult<crate::engine_client::StagedInstall> {
-        #[cfg(feature = "desktop-host")]
-        {
-            let (dir, active) = (
-                self.data_dir.clone(),
-                self.active_runs.load(Ordering::Relaxed),
-            );
-            let install = crate::off_worker::blocking(move || {
-                ota_install::install_staged_update(
-                    &ota::CoreOtaProcessHost,
-                    &dir,
-                    CORE_VERSION,
-                    active,
-                )
-            })
-            .await?;
-            if install.android_apk_path.is_empty() {
-                self.update_handed_over.store(true, Ordering::SeqCst);
-            }
-            Ok(install)
+        let (dir, active) = (
+            self.data_dir.clone(),
+            self.active_runs.load(Ordering::Relaxed),
+        );
+        let install = crate::off_worker::blocking(move || {
+            ota_install::install_staged_update(&ota::CoreOtaProcessHost, &dir, CORE_VERSION, active)
+        })
+        .await?;
+        if install.android_apk_path.is_empty() {
+            self.update_handed_over.store(true, Ordering::SeqCst);
         }
-        #[cfg(not(feature = "desktop-host"))]
-        {
-            std::future::ready(Err(crate::tool_spill::err_invalid("ota_unavailable"))).await
-        }
+        Ok(install)
     }
 
     async fn check_for_updates_inner(
         &self,
         feed_url_override: Option<String>,
     ) -> BistreResult<UpdateCheckResult> {
-        #[cfg(feature = "desktop-host")]
-        {
-            let settings = off_worker(&self.storage, StorageHandle::load_settings).await?;
-            let feed_url = feed_url_override
-                .map(|u| u.trim().to_owned())
-                .filter(|u| !u.is_empty())
-                .unwrap_or(settings.ota_feed_url);
-            let ota_http = self.ota_http_client()?;
-            let (summary, verified) = ota::check_for_updates_on_channel(
-                &ota_http,
-                &feed_url,
-                CORE_VERSION,
-                &settings.ota_channel,
-                self.active_runs.load(Ordering::Relaxed),
-                self.ota_release_key.get().map(String::as_str),
-                *self
-                    .ota_target
-                    .get_or_init(crate::ota_manifest::OtaTarget::current),
-            )
-            .await?;
-            *bistre_protocol::lock_or_recover(&self.verified_update, "verified_update") =
-                Some(verified);
-            Ok(summary)
-        }
-        #[cfg(not(feature = "desktop-host"))]
-        {
-            drop(feed_url_override);
-            std::future::ready(Err(crate::tool_spill::err_invalid("ota_unavailable"))).await
-        }
+        let settings = off_worker(&self.storage, StorageHandle::load_settings).await?;
+        let feed_url = feed_url_override
+            .map(|u| u.trim().to_owned())
+            .filter(|u| !u.is_empty())
+            .unwrap_or(settings.ota_feed_url);
+        let ota_http = self.ota_http_client()?;
+        let (summary, verified) = ota::check_for_updates_on_channel(
+            &ota_http,
+            &feed_url,
+            CORE_VERSION,
+            &settings.ota_channel,
+            self.active_runs.load(Ordering::Relaxed),
+            self.ota_release_key.get().map(String::as_str),
+            *self
+                .ota_target
+                .get_or_init(crate::ota_manifest::OtaTarget::current),
+        )
+        .await?;
+        *bistre_protocol::lock_or_recover(&self.verified_update, "verified_update") =
+            Some(verified);
+        Ok(summary)
     }
 
     async fn import_settings_json_inner(

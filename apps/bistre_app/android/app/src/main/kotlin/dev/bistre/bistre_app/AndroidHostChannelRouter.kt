@@ -21,6 +21,7 @@ internal class AndroidHostChannelRouter(
     private val startupCoordinator: AndroidStartupCoordinator,
     private val obtainTtsController: () -> AndroidTtsController,
     private val obtainAudioPlayer: () -> AndroidAudioPlayer,
+    private val obtainNotificationSoundPlayer: () -> AndroidNotificationSoundPlayer,
     private val obtainMicCapture: () -> AndroidMicCapture,
     private val obtainSpeechDictation: () -> AndroidSpeechDictation,
     private val stopAudioAndTts: () -> Unit,
@@ -273,6 +274,18 @@ internal class AndroidHostChannelRouter(
                     result.success(false)
                 } else {
                     obtainAudioPlayer().playWavBytes(bytes, waitForCompletion, result)
+                }
+            }
+            AndroidHostContract.METHOD_PLAY_NOTIFICATION_SOUND -> {
+                val bytes = call.argument<ByteArray>(AndroidHostContract.ARG_NOTIFICATION_SOUND_BYTES)
+                val respectSystemQuiet =
+                    call.argument<Boolean>(AndroidHostContract.ARG_RESPECT_SYSTEM_QUIET) ?: false
+                if (bytes == null || bytes.isEmpty()) {
+                    result.success(false)
+                } else {
+                    result.success(
+                        obtainNotificationSoundPlayer().play(bytes, respectSystemQuiet),
+                    )
                 }
             }
             "stopAudioPlayback" -> {

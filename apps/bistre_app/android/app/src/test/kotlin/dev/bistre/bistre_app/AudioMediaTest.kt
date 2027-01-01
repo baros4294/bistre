@@ -653,4 +653,83 @@ class AudioMediaTest {
         }
         override fun notImplemented() {}
     }
+
+    private fun buildTestPcm16Wav(sampleRateHz: Int = 44100, sampleCount: Int = 882): ByteArray {
+        val dataLen = sampleCount * 2
+        val out = ByteArray(44 + dataLen)
+        val buf = java.nio.ByteBuffer.wrap(out).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        "RIFF".toByteArray().copyInto(out, 0)
+        buf.putInt(4, 36 + dataLen)
+        "WAVE".toByteArray().copyInto(out, 8)
+        "fmt ".toByteArray().copyInto(out, 12)
+        buf.putInt(16, 16)
+        buf.putShort(20, 1) // PCM
+        buf.putShort(22, 1) // mono
+        buf.putInt(24, sampleRateHz)
+        buf.putInt(28, sampleRateHz * 2)
+        buf.putShort(32, 2)
+        buf.putShort(34, 16)
+        "data".toByteArray().copyInto(out, 36)
+        buf.putInt(40, dataLen)
+        for (i in 0 until sampleCount) {
+            buf.putShort(44 + i * 2, ((i % 32) * 100).toShort())
+        }
+        return out
+    }
+
+    private class FakeNotificationTrack : AndroidNotificationSoundPlayer.TrackHandle {
+        var writtenBytes = 0
+        var playCount = 0
+        var releaseCount = 0
+        override fun writePcm(pcm: ByteArray): Int {
+            writtenBytes += pcm.size
+            return pcm.size
+        }
+        override fun play() {
+            playCount++
+        }
+        override fun stopAndRelease() {
+            releaseCount++
+        }
+    }
+
+    @Test
+    fun notificationSoundPlayerParsesPcmWavPlaysInMemoryAndRespectsQuietMode() {
+        val tracks = mutableListOf<FakeNotificationTrack>()
+        var quiet = false
+        val player = AndroidNotificationSoundPlayer(
+            appContext = app,
+            mainHandler = Handler(Looper.getMainLooper()),
+            quietChecker = { quiet },
+            trackFactory = { FakeNotificationTrack().also { tracks.add(it) } },
+        )
+        val wav = buildTestPcm16Wav()
+
+        // Normal mode plays in-memory PCM with zero temp files.
+        assertTrue(player.play(wav, respectSystemQuiet = true))
+        assertEquals(1, tracks.size)
+        assertEquals(882 * 2, tracks[0].writtenBytes)
+        assertEquals(1, tracks[0].playCount)
+        assertTrue(tempAudioFiles().isEmpty())
+
+        // Quiet mode suppresses background alert chimes, while explicit preview still plays.
+        quiet = true
+        assertFalse(player.play(wav, respectSystemQuiet = true))
+        assertEquals(1, tracks.size)
+
+        assertTrue(player.play(wav, respectSystemQuiet = false))
+        assertEquals(2, tracks.size)
+        assertEquals(1, tracks[0].releaseCount)
+        assertEquals(1, tracks[1].playCount)
+
+        // Malformed WAV bytes fail closed without allocating a track.
+        assertFalse(player.play(byteArrayOf(1, 2, 3, 4), respectSystemQuiet = false))
+        assertEquals(2, tracks.size)
+
+        // Destroy stops active track and rejects further playback.
+        player.destroy()
+        assertEquals(1, tracks[1].releaseCount)
+        assertFalse(player.play(wav, respectSystemQuiet = false))
+        assertEquals(2, tracks.size)
+    }
 }

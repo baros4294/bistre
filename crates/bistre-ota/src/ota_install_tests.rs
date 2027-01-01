@@ -459,3 +459,42 @@ fn windows_ota_setup_args_opt_into_silent_relaunch() {
     assert!(WINDOWS_SETUP_ARGS.contains(&"/NORESTART"));
     assert!(WINDOWS_SETUP_ARGS.contains(&"/RELAUNCH"));
 }
+
+#[test]
+fn android_ota_finish_install_renames_to_apk_and_supports_permission_retry() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    stage_with_manifest(
+        dir.path(),
+        "2.0.0",
+        false,
+        INSTALL_PAYLOAD,
+        FIXTURE_INSTALL_V2,
+        FIXTURE_INSTALL_V2_SIG,
+    )?;
+
+    let verified_first = verify_staged_artifact(
+        dir.path(),
+        "1.0.0",
+        FIXTURE_PK,
+        Some(OtaTarget::AndroidArm64),
+    )?;
+    let first = finish_android_install(&NoopHost, dir.path(), verified_first)?;
+    assert_eq!(first.version, "2.0.0");
+    assert!(first.android_apk_path.ends_with("bistre.apk"));
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(Path::new(&first.android_apk_path), 1024)?,
+        INSTALL_PAYLOAD
+    );
+
+    // Retry install tap after granting Android unknown-sources permission must re-verify
+    // the already-renamed `bistre.apk` without failing on self-rename.
+    let verified_retry = verify_staged_artifact(
+        dir.path(),
+        "1.0.0",
+        FIXTURE_PK,
+        Some(OtaTarget::AndroidArm64),
+    )?;
+    let retry = finish_android_install(&NoopHost, dir.path(), verified_retry)?;
+    assert_eq!(retry, first);
+    Ok(())
+}

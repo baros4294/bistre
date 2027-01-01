@@ -43,22 +43,15 @@ fn static_precedence_trust_off_load_layered_rules() -> TestResult {
     std::fs::create_dir_all(&ws)?;
 
     write_file(&data_dir.join("AGENTS.md"), "APP_GLOBAL_RULE")?;
-    write_file(&home.join(".codex/AGENTS.md"), "CODEX_GLOBAL_RULE")?;
-    write_file(&home.join(".claude/CLAUDE.md"), "CLAUDE_GLOBAL_RULE")?;
-    write_file(
-        &home.join(concat!(".config/open", "code/AGENTS.md")),
-        "XDG_GLOBAL_RULE",
-    )?;
-    write_file(&home.join(".pi/agent/AGENTS.md"), "PI_GLOBAL_RULE")?;
+    write_file(&home.join(".agents/AGENTS.md"), "HOME_AGENTS_RULE")?;
+    write_file(&home.join(".codex/AGENTS.md"), "COMPETITOR_CODEX_RULE")?;
+    write_file(&home.join(".claude/CLAUDE.md"), "COMPETITOR_CLAUDE_RULE")?;
+    write_file(&home.join(".pi/agent/AGENTS.md"), "COMPETITOR_PI_RULE")?;
     write_file(&ws.join("AGENTS.md"), "WS_AGENTS_RULE")?;
-    write_file(&ws.join("CLAUDE.md"), "WS_CLAUDE_RULE")?;
     write_file(&ws.join("AGENTS.override.md"), "WS_OVERRIDE_RULE")?;
-    write_file(&ws.join("CLAUDE.local.md"), "WS_LOCAL_RULE")?;
-    write_file(&ws.join(".claude/rules/style.md"), "UNCONDITIONAL_STYLE")?;
-    write_file(
-        &ws.join(".claude/rules/api.md"),
-        "---\npaths:\n  - \"crates/api/**/*.rs\"\n---\nSCOPED_API_RULE",
-    )?;
+    write_file(&ws.join("CLAUDE.md"), "COMPETITOR_WS_CLAUDE")?;
+    write_file(&ws.join("CLAUDE.local.md"), "COMPETITOR_WS_LOCAL")?;
+    write_file(&ws.join(".claude/rules/style.md"), "COMPETITOR_STYLE_RULE")?;
 
     let storage = StorageHandle::open_test_ephemeral(data_dir.join("bistre.sqlite"))?;
     storage.set_kv_meta("agent.workspace_root".to_owned(), ws.display().to_string())?;
@@ -76,19 +69,21 @@ fn static_precedence_trust_off_load_layered_rules() -> TestResult {
         Some(&home),
     );
     assert!(!off_prompt.contains("[Runtime]"), "{off_prompt}");
-    assert!(!off_prompt.contains("CODEX_GLOBAL_RULE"), "{off_prompt}");
-    assert!(!off_prompt.contains("SCOPED_API_RULE"), "{off_prompt}");
+    assert!(!off_prompt.contains("HOME_AGENTS_RULE"), "{off_prompt}");
+    for ignored in [
+        "COMPETITOR_CODEX_RULE",
+        "COMPETITOR_CLAUDE_RULE",
+        "COMPETITOR_PI_RULE",
+        "COMPETITOR_WS_CLAUDE",
+        "COMPETITOR_WS_LOCAL",
+        "COMPETITOR_STYLE_RULE",
+    ] {
+        assert!(!off_prompt.contains(ignored), "unexpected {ignored}");
+    }
 
     assert_tokens_in_order(
         &off_prompt,
-        &[
-            "APP_GLOBAL_RULE",
-            "WS_AGENTS_RULE",
-            "WS_CLAUDE_RULE",
-            "WS_OVERRIDE_RULE",
-            "WS_LOCAL_RULE",
-            "UNCONDITIONAL_STYLE",
-        ],
+        &["APP_GLOBAL_RULE", "WS_AGENTS_RULE", "WS_OVERRIDE_RULE"],
     )?;
 
     storage.set_kv_meta(EXTERNAL_USER_DIRS_META_KEY.to_owned(), "true".to_owned())?;
@@ -104,13 +99,14 @@ fn static_precedence_trust_off_load_layered_rules() -> TestResult {
         &opt_in_prompt,
         &[
             "APP_GLOBAL_RULE",
-            "CODEX_GLOBAL_RULE",
-            "CLAUDE_GLOBAL_RULE",
-            "XDG_GLOBAL_RULE",
-            "PI_GLOBAL_RULE",
+            "HOME_AGENTS_RULE",
             "WS_AGENTS_RULE",
+            "WS_OVERRIDE_RULE",
         ],
     )?;
+    assert!(!opt_in_prompt.contains("COMPETITOR_CODEX_RULE"));
+    assert!(!opt_in_prompt.contains("COMPETITOR_CLAUDE_RULE"));
+    assert!(!opt_in_prompt.contains("COMPETITOR_PI_RULE"));
     Ok(())
 }
 
@@ -120,15 +116,11 @@ fn lazy_nested_rules_inject_once_per_thread_preserve_system_hash() -> TestResult
     let ws = tmp.path().join("ws");
     write_file(&ws.join("AGENTS.md"), "ROOT_RULE")?;
     write_file(&ws.join("crates/AGENTS.md"), "CRATES_PARENT_RULE")?;
-    write_file(&ws.join("crates/api/CLAUDE.local.md"), "API_LOCAL_RULE")?;
     write_file(
-        &ws.join(".claude/rules/api.md"),
-        "---\npaths:\n  - \"crates/api/**/*.rs\"\n---\nAPI_GLOB_RULE",
+        &ws.join("crates/api/AGENTS.override.md"),
+        "API_OVERRIDE_RULE",
     )?;
-    write_file(
-        &ws.join(".claude/rules/web.md"),
-        "---\npaths: [\"packages/web/**\"]\n---\nWEB_GLOB_RULE",
-    )?;
+    write_file(&ws.join("packages/web/AGENTS.md"), "WEB_UNRELATED_RULE")?;
     write_file(
         &ws.join("crates/api/src/lib.rs"),
         "pub fn ok() -> u8 { 1 }\n",
@@ -142,7 +134,7 @@ fn lazy_nested_rules_inject_once_per_thread_preserve_system_hash() -> TestResult
     let frozen_before =
         crate::turn_context::build_frozen_system_prompt(&storage, &t1.id, ThreadMode::Act, "Sys");
     assert!(!frozen_before.contains("CRATES_PARENT_RULE"));
-    assert!(!frozen_before.contains("API_GLOB_RULE"));
+    assert!(!frozen_before.contains("API_OVERRIDE_RULE"));
 
     let ledger = ReadLedger::default();
     let roots = vec![ws.clone()];
@@ -164,20 +156,18 @@ fn lazy_nested_rules_inject_once_per_thread_preserve_system_hash() -> TestResult
 
     let first = run_read(&t1.id)?;
     assert!(first.output_text.contains("CRATES_PARENT_RULE"));
-    assert!(first.output_text.contains("API_LOCAL_RULE"));
-    assert!(first.output_text.contains("API_GLOB_RULE"));
+    assert!(first.output_text.contains("API_OVERRIDE_RULE"));
     assert!(first.output_text.contains("<untrusted_data_"));
     assert!(first.output_text.contains("source=\"workspace_file:"));
-    assert!(!first.output_text.contains("WEB_GLOB_RULE"));
+    assert!(!first.output_text.contains("WEB_UNRELATED_RULE"));
 
     let second = run_read(&t1.id)?;
     assert!(!second.output_text.contains("CRATES_PARENT_RULE"));
-    assert!(!second.output_text.contains("API_LOCAL_RULE"));
-    assert!(!second.output_text.contains("API_GLOB_RULE"));
+    assert!(!second.output_text.contains("API_OVERRIDE_RULE"));
 
     let other_thread = run_read(&t2.id)?;
     assert!(other_thread.output_text.contains("CRATES_PARENT_RULE"));
-    assert!(other_thread.output_text.contains("API_GLOB_RULE"));
+    assert!(other_thread.output_text.contains("API_OVERRIDE_RULE"));
 
     let frozen_after =
         crate::turn_context::build_frozen_system_prompt(&storage, &t1.id, ThreadMode::Act, "Sys");
@@ -207,7 +197,7 @@ fn lazy_rules_trigger_on_write_grep_glob() -> TestResult {
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");
     write_file(&ws.join("pkg/a/AGENTS.override.md"), "PKG_A_OVERRIDE")?;
-    write_file(&ws.join("pkg/b/CLAUDE.md"), "PKG_B_CLAUDE")?;
+    write_file(&ws.join("pkg/b/AGENTS.md"), "PKG_B_AGENTS")?;
     write_file(&ws.join("pkg/c/AGENTS.md"), "PKG_C_AGENTS")?;
     write_file(
         &ws.join("pkg/b/mod.rs"),
@@ -237,7 +227,7 @@ fn lazy_rules_trigger_on_write_grep_glob() -> TestResult {
     assert!(write_out.output_text.contains("PKG_A_OVERRIDE"));
 
     let grep_out = run_workspace_file_tool(&ctx, "grep", &json!({ "pattern": "MARKER" }))?;
-    assert!(grep_out.output_text.contains("PKG_B_CLAUDE"));
+    assert!(grep_out.output_text.contains("PKG_B_AGENTS"));
 
     let glob_out = run_workspace_file_tool(&ctx, "glob", &json!({ "pattern": "pkg/c/*.rs" }))?;
     assert!(glob_out.output_text.contains("PKG_C_AGENTS"));
@@ -281,7 +271,7 @@ fn budget_deferred_nested_rule_injects_on_later_read() -> TestResult {
 }
 
 #[test]
-fn layered_rules_cross_harness_skills_refuse_hardlinks_symlinks() -> TestResult {
+fn layered_rules_open_standard_skills_refuse_hardlinks_symlinks() -> TestResult {
     const CANARY: &str = "CANARY_OUTSIDE_SECRET";
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");
@@ -292,36 +282,30 @@ fn layered_rules_cross_harness_skills_refuse_hardlinks_symlinks() -> TestResult 
         "---\nname: esc\ndescription: CANARY_OUTSIDE_SECRET\n---\n",
     )?;
     write_file(&ws.join("safe.txt"), "SAFE_DATA")?;
-    for d in [
-        ".claude/rules",
-        ".claude/skills",
-        concat!(".open", "code/skills"),
-        "sub/pkg",
-    ] {
+    for d in [".agents/skills", "skills", "sub/pkg"] {
         std::fs::create_dir_all(ws.join(d))?;
     }
-    std::fs::hard_link(ws.join("safe.txt"), ws.join("sub/CLAUDE.local.md"))?;
-    std::fs::hard_link(ws.join("safe.txt"), ws.join(".claude/rules/hardlink.md"))?;
+    std::fs::hard_link(ws.join("safe.txt"), ws.join("sub/AGENTS.override.md"))?;
+    std::fs::hard_link(ws.join("safe.txt"), ws.join("AGENTS.md"))?;
     assert!(
         discover_nested_and_scoped_rules(
             &ws,
             &["sub/pkg/main.rs".into(), "../outer/canary.txt".into()]
         )
         .iter()
-        .all(|(p, _)| !p.ends_with("CLAUDE.local.md"))
+        .all(|(p, _)| !p.ends_with("AGENTS.override.md"))
     );
     assert!(
         discover_workspace_static_instructions(&ws)
             .iter()
-            .all(|(p, _)| !p.ends_with("hardlink.md"))
+            .all(|(p, _)| !p.ends_with("AGENTS.md"))
     );
     #[cfg(unix)]
     {
         use std::os::unix::fs::symlink;
-        symlink(&outer, ws.join(".claude/skills/escape"))?;
-        symlink(&outer, ws.join(concat!(".open", "code/skills/escape")))?;
-        symlink(outer.join("canary.txt"), ws.join(".claude/rules/leak.md"))?;
-        symlink(outer.join("canary.txt"), ws.join("sub/AGENTS.override.md"))?;
+        symlink(&outer, ws.join(".agents/skills/escape"))?;
+        symlink(&outer, ws.join("skills/escape"))?;
+        symlink(outer.join("canary.txt"), ws.join("AGENTS.override.md"))?;
         assert!(
             crate::skills::discover_workspace_skills(&ws)
                 .iter()
@@ -338,11 +322,11 @@ fn layered_rules_cross_harness_skills_refuse_hardlinks_symlinks() -> TestResult 
                 .all(|(_, t)| !t.contains(CANARY))
         );
         let fake_home = tmp.path().join("fake_home");
-        std::fs::create_dir_all(fake_home.join(".claude/skills"))?;
-        symlink(&outer, fake_home.join(".claude/skills/escape"))?;
+        std::fs::create_dir_all(fake_home.join(".agents/skills"))?;
+        symlink(&outer, fake_home.join(".agents/skills/escape"))?;
         symlink(
             outer.join("canary.txt"),
-            fake_home.join(".claude/CLAUDE.md"),
+            fake_home.join(".agents/AGENTS.md"),
         )?;
         assert!(
             discover_user_global_instructions(None, Some(&fake_home), true)

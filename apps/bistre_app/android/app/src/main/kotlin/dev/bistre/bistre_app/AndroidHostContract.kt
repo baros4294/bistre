@@ -39,12 +39,15 @@ object AndroidHostContract {
         CALLBACK_MEDIA_PLAYBACK_COMPLETED,
     )
 
-    // Dart-to-Host cold-start replay, display gate, and idle compaction methods on `bistre/desktop_host`.
+    // Dart-to-Host cold-start replay, display gate, notification audio, and idle compaction methods on `bistre/desktop_host`.
     const val METHOD_CONSUME_PENDING_SHARED_TEXT = "consumePendingSharedText"
     const val METHOD_CONSUME_PENDING_HANDOFFS = "consumePendingHandoffs"
     const val METHOD_WAIT_FOR_FIRST_FRAME_DISPLAYED = "waitForFirstFrameDisplayed"
     const val METHOD_WAIT_FOR_DEFERRED_MAINTENANCE = "waitForDeferredMaintenance"
     const val METHOD_TRIM_HOST_MEMORY = "trimHostMemory"
+    const val METHOD_PLAY_NOTIFICATION_SOUND = "playNotificationSound"
+    const val ARG_NOTIFICATION_SOUND_BYTES = "bytes"
+    const val ARG_RESPECT_SYSTEM_QUIET = "respectSystemQuiet"
 
     // `onFlutterUiDisplayed` direct bootstrap prewarm payload keys.
     const val BOOTSTRAP_KEY_DATA_DIR = "dataDir"

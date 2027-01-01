@@ -201,6 +201,21 @@ class SecurityStorageTest {
         assertEquals("Lazy TLS verifier init must run once after succeeding", 1, initCalls)
     }
 
+    @Test
+    fun viewerFilesBlocksDangerousExtensionsBeforeFileProviderHandoff() {
+        val attachmentsDir = File(app.filesDir, "bistre_data/attachments").apply { mkdirs() }
+        for (name in listOf("payload.apk", "script.sh", "page.html", "vector.svg", "macro.xlsm", "trick.EXE")) {
+            val file = File(attachmentsDir, name).apply { writeText("test") }
+            assertTrue("Expected $name to be blocked", ViewerFiles.isBlockedOpenFile(file))
+            assertFalse("ViewerFiles.openInApp must refuse $name", ViewerFiles.openInApp(app, file.absolutePath))
+        }
+        assertTrue(ViewerFiles.isBlockedOpenFile(File(attachmentsDir, "obfuscated.apk . ")))
+        for (safeName in listOf("notes.txt", "diagram.png", "report.pdf", "README")) {
+            val safe = File(attachmentsDir, safeName)
+            assertFalse("Expected $safeName to remain allowed", ViewerFiles.isBlockedOpenFile(safe))
+        }
+    }
+
     private class FakeAesKeyBackend : VaultKeyStore.KeyBackend {
         private var key: SecretKey = generateLocalAesKey()
         var nextUnwrapError: Exception? = null

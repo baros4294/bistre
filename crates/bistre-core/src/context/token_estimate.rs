@@ -32,7 +32,7 @@ mod tests {
     }
 
     #[test]
-    fn node_tokens_apply_model_family_multiplier() {
+    fn node_tokens_include_framing_overhead_neutrally_across_models() {
         let node = NodeRecord {
             id: "n1".to_owned(),
             thread_id: "t1".to_owned(),
@@ -42,24 +42,21 @@ mod tests {
             provider_meta_json: None,
             created_at_ms: 0,
         };
-        let o200k_id = ["openai/gpt-", "4o"].concat();
-        let claude_id = ["anthropic/claude-", "sonnet"].concat();
-        let o200k = count_node_tokens_for_model(&node, Some(&o200k_id));
         let default = count_node_tokens_for_model(&node, None);
-        let claude = count_node_tokens_for_model(&node, Some(&claude_id));
-        assert!(o200k < default);
-        assert!(claude > default);
+        let named = count_node_tokens_for_model(&node, Some("test-chat-model"));
+        assert_eq!(named, default);
+        assert!(default > count_tokens(&node.content));
 
-        let branch_o200k = crate::compaction::estimate_branch_tokens_for_model(
+        let branch_default = crate::compaction::estimate_branch_tokens_for_model(
             "System instructions for coding tasks.",
             std::slice::from_ref(&node),
-            Some(&o200k_id),
+            None,
         );
-        let branch_claude = crate::compaction::estimate_branch_tokens_for_model(
+        let branch_named = crate::compaction::estimate_branch_tokens_for_model(
             "System instructions for coding tasks.",
             std::slice::from_ref(&node),
-            Some(&claude_id),
+            Some("test-chat-model"),
         );
-        assert!(branch_o200k < branch_claude);
+        assert_eq!(branch_named, branch_default);
     }
 }

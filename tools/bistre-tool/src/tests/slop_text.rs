@@ -232,17 +232,19 @@ fn android_ffi_tree_rejects_forbidden_deps_and_accepts_clean_tree() {
     let clean = concat!(
         "bistre-ffi v3.2.5 [in-process-engine]\n",
         "├── bistre-core v3.2.5 []\n",
-        "│   └── bistre-crypto v3.2.5 []\n",
-        "│       └── cap-std v4.0.3 [default]\n",
+        "│   ├── bistre-crypto v3.2.5 [minisign]\n",
+        "│   │   ├── cap-std v4.0.3 [default]\n",
+        "│   │   └── minisign-verify v0.3.0 []\n",
+        "│   └── bistre-ota v3.2.5 []\n",
         "└── tokio v1.45.0 [rt,sync,time]\n",
     );
     assert!(
         crate::text_checks::check_android_ffi_tree(clean).is_ok(),
-        "clean Android tree with cap-std must pass"
+        "clean Android tree with signed OTA must pass"
     );
 
     for (snippet, expected) in [
-        ("└── minisign-verify v0.2.4 []\n", "minisign-verify"),
+        ("└── bistre-ipc-client v3.2.5 []\n", "bistre-ipc-client"),
         ("└── socket2 v0.5.9 []\n", "socket2"),
         ("└── tokio v1.45.0 [process,rt]\n", "tokio/process"),
         ("└── tokio v1.45.0 [net,rt]\n", "tokio/net"),

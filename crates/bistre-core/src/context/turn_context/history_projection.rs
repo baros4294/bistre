@@ -88,7 +88,7 @@ pub(crate) fn load_thread_mode(
         .map_or(ThreadMode::Act, |t| t.mode))
 }
 
-/// Assembles the frozen system prompt (project instructions, workspace `AGENTS.md`/`CLAUDE.md`,
+/// Assembles the frozen system prompt (project instructions, workspace `AGENTS.md`,
 /// skills index, and saved memory entries) without dynamic goal reminders so `system_hash` and
 /// provider KV prefixes remain immutable. Callers on async runtimes must invoke this on a
 /// blocking-pool thread (`crate::off_worker::off_worker` / `blocking`).

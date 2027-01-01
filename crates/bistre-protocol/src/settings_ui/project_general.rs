@@ -145,28 +145,14 @@ pub(super) fn general_rendering_section(u: &UiPrefsRecord) -> SettingSection {
     }
 }
 
-pub(super) fn general_desktop_section(u: &UiPrefsRecord) -> SettingSection {
+pub(super) fn general_notifications_section(u: &UiPrefsRecord) -> SettingSection {
     let g = SettingTabId::General;
-    let sec = "general.desktop";
-    let item = |id, anchor, label, val| {
-        toggle_ext(
-            RowMeta {
-                id,
-                anchor,
-                tab: g,
-                sec,
-                label,
-                desc: None,
-                platform: SettingPlatform::Desktop,
-                verb: None,
-            },
-            val,
-        )
-    };
+    let sec = "general.notifications";
+    let item = |id, anchor, label, val| toggle(id, anchor, g, sec, label, val);
     SettingSection {
         id: sec.to_owned(),
         tab: g,
-        title_key: "settings.desktop.heading".to_owned(),
+        title_key: "settings.notifications.heading".to_owned(),
         rows: vec![
             item(
                 SettingId::DesktopNotifyOnComplete,
@@ -192,6 +178,33 @@ pub(super) fn general_desktop_section(u: &UiPrefsRecord) -> SettingSection {
                 "settings.desktop.notify_sound",
                 u.desktop_notify_sound,
             ),
+        ],
+    }
+}
+
+pub(super) fn general_desktop_section(u: &UiPrefsRecord) -> SettingSection {
+    let g = SettingTabId::General;
+    let sec = "general.desktop";
+    let item = |id, anchor, label, val| {
+        toggle_ext(
+            RowMeta {
+                id,
+                anchor,
+                tab: g,
+                sec,
+                label,
+                desc: None,
+                platform: SettingPlatform::Desktop,
+                verb: None,
+            },
+            val,
+        )
+    };
+    SettingSection {
+        id: sec.to_owned(),
+        tab: g,
+        title_key: "settings.desktop.heading".to_owned(),
+        rows: vec![
             item(
                 SettingId::RunOnStartup,
                 "appearance.desktop.run_startup",
