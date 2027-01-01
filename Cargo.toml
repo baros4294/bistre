@@ -38,7 +38,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }
 tokio = { version = "1.54", default-features = false }
 rusqlite = { version = "0.43", default-features = false, features = ["bundled", "backup", "cache"] }
-parking_lot = "0.12"
+parking_lot = "0.13"
 minisign-verify = "0.3"
 sha2 = { version = "0.11", default-features = false }
 hex = { version = "0.4", default-features = false, features = ["alloc"] }
