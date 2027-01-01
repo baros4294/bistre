@@ -11,7 +11,7 @@ Bistre is an MIT open-source project built around strict layer boundaries, zero 
    just check-all
    ```
    - `just check` runs fast formatting (`cargo fmt --check`, `dart format`) and `bistre-tool check --with-fmt` while iterating.
-   - `just lint-rust` runs workspace Clippy, `bistre-ffi --features in-process-engine` Clippy, and `bistre-tool ffi-isolation`.
+   - `just lint-rust` runs workspace Clippy, unified `bistre-ffi/in-process-engine` Clippy, and `bistre-tool ffi-isolation`.
    - `just lint-dart` runs `dart analyze` and the standalone AOT `bistre_lints` CLI (`tools/bistre_lints/bin/bistre_lints.dart`).
    - `just check-full` adds the 4-shard parallel Flutter gallery goldens (`just test-goldens`).
    - `just install-hooks` configures `.githooks/` (`pre-commit` staged checks, `pre-push` diff-scoped checks).
@@ -45,7 +45,6 @@ Each entry cost a session time before it was written here. Add the next one you 
 - Cross-OS `#[cfg(target_os = ...)]` checks: pure-Rust crates (`bistre-protocol`, `bistre-crypto`, `bistre-ipc-client`, `bistre-tool`) check locally with `cargo check --target <triple>`; crates with native C builds (`libsqlite3-sys`) still verify in CI unless cross-CC/NDK toolchains are configured. Start a release dry run (`gh workflow run release.yml --ref <branch>`) whenever Linux packaging changes.
 - Windows Store MSIX binaries under `WindowsApps` (`AppExecAlias` shims and `Program Files\WindowsApps` targets like Store `pwsh.exe`) join a caller's Win32 `KillOnCloseJob`, but their grandchildren launch via Desktop Bridge outside that job and outlive `TerminateJobObject`. `is_windows_app_exec_alias` rejects any path with a `WindowsApps` segment so `preferred_shell()` selects only containable non-MSIX `pwsh.exe`, then `powershell.exe`, then `cmd.exe`.
 - Windows Flutter/Dart CLI under sandboxed shells: when `WindowsApps\pwsh.exe` is on `PATH`, `flutter.bat` invokes it via `shared.bat` and fails with `Access is denied` / `Unable to determine engine version`. Strip `WindowsApps` entries from `PATH` so `flutter.bat` uses `WindowsPowerShell\v1.0\powershell.exe`.
-- `crates/bistre-ffi/rust-toolchain.toml` must stay in sync with root `rust-toolchain.toml`: `native_toolchain_rust` checks `path.join(crateDirectory.path, 'rust-toolchain.toml')` directly without walking up, so deleting it breaks every `flutter test` / `flutter build` native-assets hook.
 - Never cast `rusqlite::ErrorCode` to `i32`: `ErrorCode::DiskFull as i32` evaluates to `11` (`SQLITE_CORRUPT`), not `SQLITE_FULL = 13`; always use `rusqlite::ffi::SQLITE_*` constants.
 - Windows MSVC `/DEPENDENTLOADFLAG`: `/DEPENDENTLOADFLAG:0x800` (`LOAD_LIBRARY_SEARCH_SYSTEM32`) excludes the app directory and exits immediately with `0xC0000135` (`STATUS_DLL_NOT_FOUND` for side-by-side `flutter_windows.dll`). Always use `/DEPENDENTLOADFLAG:0x0A00` (`LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32`) paired with `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`.
 - Never pass `--no-pub` to `flutter build apk --release`: Flutter skips `regeneratePlatformSpecificTooling(releaseMode: true)`, leaving dev-only `IntegrationTestPlugin` in `GeneratedPluginRegistrant.java` and breaking `compileReleaseJavaWithJavac`. Run `flutter pub get --enforce-lockfile` first, then `flutter build apk --release` without `--no-pub`.

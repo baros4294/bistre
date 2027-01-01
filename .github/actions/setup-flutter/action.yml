@@ -37,7 +37,7 @@ runs:
         flutter-version: ${{ inputs.flutter-version }}
         channel: stable
         cache: true
-        cache-key: "flutter-v2-${{ inputs.target }}-:os:-:channel:-:version:-:arch:-:hash:"
+        cache-key: "flutter-v3-${{ inputs.target }}-:os:-:channel:-:version:-:arch:-:hash:"
         cache-path: /home/runner/.flutter/stable-${{ inputs.flutter-version }}-x64-${{ inputs.target }}
         pub-cache: ${{ inputs.pub-cache == 'true' }}
     - name: Setup Flutter SDK (non-Linux)
@@ -48,45 +48,13 @@ runs:
         flutter-version: ${{ inputs.flutter-version }}
         channel: stable
         cache: true
-        cache-key: "flutter-v2-${{ inputs.target }}-:os:-:channel:-:version:-:arch:-:hash:"
+        cache-key: "flutter-v3-${{ inputs.target }}-:os:-:channel:-:version:-:arch:-:hash:"
         pub-cache: ${{ inputs.pub-cache == 'true' }}
     - name: Prune unused Flutter SDK engines before cache save
       shell: bash
       env:
         PRUNE_TARGET: ${{ inputs.target }}
-      run: |
-        set -euo pipefail
-        rm -f cache.tar
-        [ -n "${FLUTTER_ROOT:-}" ] && [ -d "$FLUTTER_ROOT" ] || exit 0
-        # Keep $FLUTTER_ROOT/.git intact: Flutter bin/internal/shared.sh requires it.
-        rm -rf "${FLUTTER_ROOT}/bin/cache/flutter_web_sdk" "${FLUTTER_ROOT}/examples" "${FLUTTER_ROOT}/dev"
-        eng="${FLUTTER_ROOT}/bin/cache/artifacts/engine"
-        [ -d "$eng" ] || exit 0
-        case "${PRUNE_TARGET:-all}" in
-          linux)
-            rm -rf "${FLUTTER_ROOT}/bin/cache/artifacts/gradle_wrapper" \
-              "${eng}"/android-* "${eng}"/ios-* "${eng}"/darwin-* "${eng}"/windows-* "${eng}/linux-x64-profile"
-            ;;
-          windows)
-            rm -rf "${FLUTTER_ROOT}/bin/cache/artifacts/gradle_wrapper" \
-              "${eng}"/android-* "${eng}"/ios-* "${eng}"/darwin-* "${eng}"/linux-* \
-              "${eng}/windows-x64-profile" "${eng}"/windows-arm64*
-            ;;
-          android)
-            rm -rf "${eng}"/ios-* "${eng}"/darwin-* "${eng}"/windows-* \
-              "${eng}/linux-x64-profile" "${eng}/linux-x64-release" \
-              "${eng}/android-arm" "${eng}/android-arm-profile" "${eng}/android-arm-release" \
-              "${eng}/android-x64" "${eng}/android-x64-profile" "${eng}/android-x64-release" \
-              "${eng}/android-arm64-profile"
-            ;;
-          all)
-            rm -rf "${eng}"/ios-* "${eng}"/darwin-*
-            ;;
-          *)
-            echo "ERROR: unsupported setup-flutter target '${PRUNE_TARGET}'" >&2
-            exit 2
-            ;;
-        esac
+      run: bash .github/scripts/prune-flutter-sdk.sh "${PRUNE_TARGET}"
     - name: Resolve Dart workspace dependencies
       if: inputs.pub-get == 'true'
       shell: bash

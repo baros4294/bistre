@@ -5,20 +5,25 @@ set windows-shell := ["pwsh", "-NoLogo", "-NoProfile", "-Command"]
 default:
     @just --list
 
-# Build the consolidated bistre-tool binary (release, LTO off for fast local builds).
+# Build the consolidated bistre-tool binary when missing or stale (LTO off for fast local builds).
 [unix]
 tool-build:
-    CARGO_PROFILE_RELEASE_LTO=off cargo build --release -p bistre-tool
+    bin="./target/release/bistre-tool"; if [ ! -x "$bin" ] || [ -n "$(find tools/bistre-tool/src tools/bistre-tool/Cargo.toml Cargo.lock -newer "$bin" -print -quit 2>/dev/null)" ]; then CARGO_PROFILE_RELEASE_LTO=off cargo build --release -p bistre-tool; fi
 
-# Build the consolidated bistre-tool binary (release, LTO off for fast local builds).
+# Build the consolidated bistre-tool binary when missing or stale (LTO off for fast local builds).
 [windows]
 tool-build:
-    $env:CARGO_PROFILE_RELEASE_LTO='off'; cargo build --release -p bistre-tool
+    $bin = 'target/release/bistre-tool.exe'; $stale = -not (Test-Path $bin); if (-not $stale) { $binTime = (Get-Item $bin).LastWriteTimeUtc; $stale = @(Get-ChildItem -Path tools/bistre-tool/src -Recurse -File -Filter *.rs; Get-Item tools/bistre-tool/Cargo.toml,Cargo.lock) | Where-Object { $_.LastWriteTimeUtc -gt $binTime } | Select-Object -First 1 }; if ($stale) { $env:CARGO_PROFILE_RELEASE_LTO='off'; cargo build --release -p bistre-tool; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
 
-# Fast local check: bistre-tool checks + Rust/Dart formatting.
+# Fast local check: bistre-tool checks + Rust/Dart formatting in parallel.
+[unix]
 check: tool-build
-    ./target/release/bistre-tool check --with-fmt
-    dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints
+    ./target/release/bistre-tool check --with-fmt & pid_tool=$!; dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints & pid_dart=$!; rc=0; wait "$pid_tool" || rc=$?; wait "$pid_dart" || rc=$?; exit "$rc"
+
+# Fast local check: bistre-tool checks + Rust/Dart formatting in parallel.
+[windows]
+check: tool-build
+    $jTool = Start-Job -ScriptBlock { param($d) Set-Location $d; & ./target/release/bistre-tool.exe check --with-fmt; $LASTEXITCODE } -ArgumentList $PWD.Path; $jDart = Start-Job -ScriptBlock { param($d) Set-Location $d; dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints; $LASTEXITCODE } -ArgumentList $PWD.Path; $rTool = Receive-Job -Job $jTool -Wait -AutoRemoveJob; $rDart = Receive-Job -Job $jDart -Wait -AutoRemoveJob; $ecTool = @($rTool)[-1]; $ecDart = @($rDart)[-1]; if ($rTool.Count -gt 1) { $rTool[0..($rTool.Count - 2)] }; if ($rDart.Count -gt 1) { $rDart[0..($rDart.Count - 2)] }; if ($ecTool -ne 0) { exit $ecTool }; if ($ecDart -ne 0) { exit $ecDart }
 
 # Full local verification: check + lint + fast tests.
 check-all: check lint test
@@ -29,10 +34,10 @@ check-full: check-all test-goldens
 # Lint both Rust and Dart workspaces.
 lint: lint-rust lint-dart
 
-# Lint Rust crates (clippy + desktop FFI isolation).
+# Lint Rust crates (clippy + unified FFI in-process clippy + desktop FFI isolation).
 lint-rust: tool-build
     cargo clippy --workspace --all-targets -- -D warnings
-    cargo clippy -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
+    cargo clippy --workspace --all-targets --features bistre-ffi/in-process-engine -- -D warnings
     ./target/release/bistre-tool ffi-isolation
 
 # Lint Dart/Flutter app and run the standalone AOT bistre_lints CLI.
@@ -60,22 +65,27 @@ fmt-check:
 # Run fast Rust, Flutter, and tooling unit tests.
 test: test-rust test-flutter test-tools
 
-# Run fast Rust workspace tests (excludes heavy-tests benchmarks).
+# Run fast Rust workspace tests (prefers cargo-nextest --profile fast, reuses bistre-core for FFI).
+[unix]
 test-rust:
-    cargo test --workspace --exclude bistre-tool
-    cargo test -p bistre-ffi --features in-process-engine
+    if command -v cargo-nextest >/dev/null 2>&1; then cargo nextest run --profile fast --workspace --exclude bistre-tool && cargo nextest run --profile fast --workspace --exclude bistre-tool --features bistre-ffi/in-process-engine -E 'package(bistre-ffi)'; else cargo test --workspace --exclude bistre-tool && cargo test -p bistre-ffi --features "in-process-engine,bistre-core/default"; fi
+
+# Run fast Rust workspace tests (prefers cargo-nextest --profile fast, reuses bistre-core for FFI).
+[windows]
+test-rust:
+    if (Get-Command cargo-nextest -ErrorAction SilentlyContinue) { cargo nextest run --profile fast --workspace --exclude bistre-tool; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; cargo nextest run --profile fast --workspace --exclude bistre-tool --features bistre-ffi/in-process-engine -E 'package(bistre-ffi)' } else { cargo test --workspace --exclude bistre-tool; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; cargo test -p bistre-ffi --features "in-process-engine,bistre-core/default" }
 
 # Run Flutter unit and UI guard tests (excludes native FFI tests).
 [unix]
 [working-directory: 'apps/bistre_app']
 test-flutter:
-    BISTRE_EXCLUDE_FFI=1 flutter test --no-pub -j 4 --exclude-tags ffi
+    flutter test --no-pub -j 4 --exclude-tags ffi
 
 # Run Flutter unit and UI guard tests (excludes native FFI tests).
 [windows]
 [working-directory: 'apps/bistre_app']
 test-flutter:
-    $env:BISTRE_EXCLUDE_FFI='1'; flutter test --no-pub -j 4 --exclude-tags ffi
+    flutter test --no-pub -j 4 --exclude-tags ffi
 
 # Run developer tooling unit tests (bistre-tool + bistre_lints + Python CI/tool scripts).
 [unix]

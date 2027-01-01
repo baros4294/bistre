@@ -1,6 +1,8 @@
 //! Release trigger safety and workflow toolchain pin checks:
 //! - `no-scheduled-auto-release`: `release*.yml` workflows never define `schedule:` / `cron:`.
 //! - `workflow-rust-version`: `RUST_VERSION` env pins match `rust-toolchain.toml`.
+//! - `workflow-toolchain-parity`: `FLUTTER_VERSION`, `ANDROID_NDK_VERSION`, `ANDROID_COMPILE_SDK`,
+//!   and `ANDROID_BUILD_TOOLS` stay synchronized across workflows and Android Gradle config.
 
 use std::sync::LazyLock;
 
@@ -11,16 +13,23 @@ use crate::scan_util::{StaticRegex, clean_yaml_scalar, resolve_re, strip_unquote
 use crate::workspace::WorkspaceIndex;
 
 const CI_DOC_REL: &str = "docs/CI_RELEASE.md";
+const ANDROID_GRADLE_REL: &str = "apps/bistre_app/android/app/build.gradle.kts";
 const NO_SCHEDULED_RELEASE_RULE: &str = "no-scheduled-auto-release";
+const WORKFLOW_TOOLCHAIN_PARITY_RULE: &str = "workflow-toolchain-parity";
 
 pub(crate) static SEMVER_RE: StaticRegex = LazyLock::new(|| Regex::new(r"^\d+\.\d+\.\d+$"));
 static RUST_TOOLCHAIN_CHANNEL_RE: StaticRegex =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*channel\s*=\s*"(\d+\.\d+\.\d+)""#));
+static GRADLE_COMPILE_SDK_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*compileSdk\s*=\s*(\d+)\b"));
+static GRADLE_NDK_VERSION_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*ndkVersion\s*=\s*"([^"]+)""#));
 
-/// Runs release-trigger safety and workflow Rust toolchain pin checks using [`WorkspaceIndex`].
+/// Runs release-trigger safety and workflow toolchain pin checks using [`WorkspaceIndex`].
 pub(crate) fn run_all_workflow_checks(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
     check_no_scheduled_auto_release(idx, findings);
     check_workflow_rust_versions(idx, findings);
+    check_workflow_toolchain_parity(idx, findings);
 }
 
 fn is_release_workflow(wf_rel: &str) -> bool {
@@ -140,4 +149,89 @@ pub fn check_workflow_rust_versions(idx: &WorkspaceIndex, findings: &mut Vec<Fin
             }
         }
     }
+}
+
+fn collect_workflow_env_pins<'a>(
+    idx: &'a WorkspaceIndex,
+    key: &str,
+) -> Vec<(&'a str, usize, String)> {
+    let prefix = format!("{key}:");
+    let mut pins = Vec::new();
+    for (rel, text) in idx.workflow_files() {
+        for (line_idx, raw) in text.lines().enumerate() {
+            if let Some(rest) = raw.trim().strip_prefix(&prefix) {
+                let val = clean_yaml_scalar(rest);
+                if !val.is_empty() && !val.contains("${{") {
+                    pins.push((rel, line_idx + 1, val));
+                }
+            }
+        }
+    }
+    pins
+}
+
+fn check_pin_consistency(
+    idx: &WorkspaceIndex,
+    key: &str,
+    canonical: Option<(&str, &str)>,
+    findings: &mut Vec<Finding>,
+) {
+    let pins = collect_workflow_env_pins(idx, key);
+    let Some((anchor_src, expected)) = canonical
+        .map(|(src, val)| (src.to_owned(), val.to_owned()))
+        .or_else(|| {
+            pins.first()
+                .map(|(rel, _, val)| ((*rel).to_owned(), val.clone()))
+        })
+    else {
+        return;
+    };
+    for (rel, line_no, val) in pins {
+        if val != expected {
+            findings.push(Finding::error(
+                rel,
+                line_no,
+                WORKFLOW_TOOLCHAIN_PARITY_RULE,
+                format!(
+                    "Workflow toolchain drift: `{key}` (`{val}`) differs from `{anchor_src}` (`{expected}`)."
+                ),
+                format!(
+                    "Update `{key}` in `{rel}` to `\"{expected}\"` so workflows and Gradle stay synchronized (see `{CI_DOC_REL}`)."
+                ),
+            ));
+        }
+    }
+}
+
+/// Verifies `FLUTTER_VERSION`, `ANDROID_NDK_VERSION`, `ANDROID_COMPILE_SDK`, and
+/// `ANDROID_BUILD_TOOLS` stay synchronized across workflows and `build.gradle.kts`.
+pub fn check_workflow_toolchain_parity(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    check_pin_consistency(idx, "FLUTTER_VERSION", None, findings);
+    check_pin_consistency(idx, "ANDROID_BUILD_TOOLS", None, findings);
+
+    let compile_sdk = idx.get(ANDROID_GRADLE_REL).and_then(|gradle| {
+        let re = resolve_re(&GRADLE_COMPILE_SDK_RE, "GRADLE_COMPILE_SDK_RE", findings)?;
+        re.captures(gradle)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_owned())
+    });
+    let ndk_version = idx.get(ANDROID_GRADLE_REL).and_then(|gradle| {
+        let re = resolve_re(&GRADLE_NDK_VERSION_RE, "GRADLE_NDK_VERSION_RE", findings)?;
+        re.captures(gradle)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_owned())
+    });
+
+    check_pin_consistency(
+        idx,
+        "ANDROID_COMPILE_SDK",
+        compile_sdk.as_deref().map(|v| (ANDROID_GRADLE_REL, v)),
+        findings,
+    );
+    check_pin_consistency(
+        idx,
+        "ANDROID_NDK_VERSION",
+        ndk_version.as_deref().map(|v| (ANDROID_GRADLE_REL, v)),
+        findings,
+    );
 }

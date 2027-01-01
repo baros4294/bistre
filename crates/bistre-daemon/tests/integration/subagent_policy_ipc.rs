@@ -7,9 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::launch_support::{DesktopEngine, open_desktop_engine};
+use super::launch_support::{DesktopEngine, open_desktop_engine, stop_daemon_cleanly};
 use bistre_core::hooks::load_workspace_hooks;
-use bistre_ipc_client::client::{daemon_ipc_endpoint, probe_daemon_alive};
 use bistre_protocol::{
     EngineEvent, ProviderDialect, RunStatus, ThreadMode, ThreadPatch, ToolApprovalDecision,
     TrustPreset, lock_or_recover,
@@ -311,13 +310,8 @@ async fn daemon_ipc_blocks_subagent_hooks() -> TestResult {
 
     app.shutdown().await?;
     drop(app);
-    let ep = daemon_ipc_endpoint(&data_dir);
-    for _ in 0..40 {
-        if !probe_daemon_alive(&ep).await {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    stop_daemon_cleanly(&exe, &data_dir).await?;
     Ok(())
 }
 
@@ -392,12 +386,7 @@ async fn daemon_ipc_worker_prompts_edit_ask() -> TestResult {
 
     app.shutdown().await?;
     drop(app);
-    let ep = daemon_ipc_endpoint(&data_dir);
-    for _ in 0..40 {
-        if !probe_daemon_alive(&ep).await {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    stop_daemon_cleanly(&exe, &data_dir).await?;
     Ok(())
 }

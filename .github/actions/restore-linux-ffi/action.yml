@@ -1,5 +1,5 @@
-name: Restore or Save Linux Desktop Rust FFI Binaries
-description: Restore or save cached Linux CI bistre-daemon and libbistre_ffi.so binaries with optional Rust fallback build.
+name: Restore or Save Linux Desktop Rust FFI and Daemon Binaries
+description: Restore or save cached Linux CI libbistre_ffi.so (keyed on its 6-crate closure) and optional bistre-daemon binary.
 
 inputs:
   mode:
@@ -9,32 +9,52 @@ inputs:
   rust-version:
     description: Pinned Rust toolchain version used in the cache key
     required: true
+  include-daemon:
+    description: Whether to also restore target/release/bistre-daemon ("true" or "false")
+    required: false
+    default: "false"
   setup-rust-on-miss:
-    description: Whether to run setup-rust with mold linker on cache miss ("true" or "false")
+    description: Whether to run setup-rust with mold linker on FFI cache miss ("true" or "false")
     required: false
     default: "true"
   build-on-miss:
-    description: Whether to build target/release/libbistre_ffi.so on cache miss ("true" or "false")
+    description: Whether to build target/release/libbistre_ffi.so on FFI cache miss ("true" or "false")
+    required: false
+    default: "false"
+  save-ffi:
+    description: Whether to save target/release/libbistre_ffi.so when mode is save ("true" or "false")
+    required: false
+    default: "true"
+  save-daemon:
+    description: Whether to save target/release/bistre-daemon when mode is save ("true" or "false")
     required: false
     default: "false"
 
 outputs:
   cache-hit:
-    description: Whether the Linux desktop Rust binary cache was an exact hit ("true" or "false")
+    description: Whether the Linux FFI binary cache was an exact hit ("true" or "false")
     value: ${{ steps.ffi-lib-cache.outputs.cache-hit }}
+  daemon-cache-hit:
+    description: Whether the Linux daemon binary cache was an exact hit ("true" or "false")
+    value: ${{ steps.daemon-bin-cache.outputs.cache-hit }}
 
 runs:
   using: composite
   steps:
-    - name: Restore cached Linux CI desktop Rust binaries
+    - name: Restore cached Linux CI libbistre_ffi.so
       id: ffi-lib-cache
       if: inputs.mode == 'restore'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: |
-          target/release/bistre-daemon
-          target/release/libbistre_ffi.so
-        key: bistre-desktop-rust-bin-linux-v1-${{ inputs.rust-version }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+        path: target/release/libbistre_ffi.so
+        key: bistre-ffi-bin-linux-v1-${{ inputs.rust-version }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'crates/bistre-runtime/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+    - name: Restore cached Linux CI bistre-daemon
+      id: daemon-bin-cache
+      if: inputs.mode == 'restore' && inputs.include-daemon == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target/release/bistre-daemon
+        key: bistre-daemon-bin-linux-v1-${{ inputs.rust-version }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
     - name: Setup Rust toolchain on FFI cache miss
       if: inputs.mode == 'restore' && inputs.setup-rust-on-miss == 'true' && steps.ffi-lib-cache.outputs.cache-hit != 'true'
       uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
@@ -53,11 +73,15 @@ runs:
         cargo build --locked --profile release-ci -p bistre-ffi
         mkdir -p target/release
         cp -f target/release-ci/libbistre_ffi.so target/release/libbistre_ffi.so
-    - name: Save cached Linux CI desktop Rust binaries
-      if: inputs.mode == 'save'
+    - name: Save cached Linux CI libbistre_ffi.so
+      if: inputs.mode == 'save' && inputs.save-ffi == 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: |
-          target/release/bistre-daemon
-          target/release/libbistre_ffi.so
-        key: bistre-desktop-rust-bin-linux-v1-${{ inputs.rust-version }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+        path: target/release/libbistre_ffi.so
+        key: bistre-ffi-bin-linux-v1-${{ inputs.rust-version }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'crates/bistre-runtime/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+    - name: Save cached Linux CI bistre-daemon
+      if: inputs.mode == 'save' && inputs.save-daemon == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target/release/bistre-daemon
+        key: bistre-daemon-bin-linux-v1-${{ inputs.rust-version }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}

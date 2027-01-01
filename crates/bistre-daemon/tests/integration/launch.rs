@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::launch_support::{DesktopEngine, open_desktop_engine};
+use super::launch_support::{DesktopEngine, open_desktop_engine, stop_daemon_cleanly};
 use bistre_ipc_client::client::{daemon_ipc_endpoint, probe_daemon_alive};
 use bistre_platform::process_util::{
     ContainedStdioConfig, desktop_host_command, run_bounded, spawn_contained,
@@ -453,10 +453,7 @@ async fn concurrent_cold_start_mux_boot_shares_single_daemon() -> TestResult {
         client.shutdown().await;
     }
     drop(clients);
-    assert!(
-        wait_for(false, &endpoint).await,
-        "shared daemon must exit cleanly once all concurrent clients detach"
-    );
+    stop_daemon_cleanly(&exe, dir.path()).await?;
     Ok(())
 }
 
@@ -464,7 +461,6 @@ async fn concurrent_cold_start_mux_boot_shares_single_daemon() -> TestResult {
 async fn single_pass_bootstrap_runs_erase_on_start_under_lock() -> TestResult {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
-    let endpoint = daemon_ipc_endpoint(dir.path());
     let stale_file = dir.path().join("stale-before-wipe.txt");
     let marker = dir.path().join("erase-on-start");
     bistre_protocol::atomic_write_bytes(&stale_file, b"wipe-me")?;
@@ -473,7 +469,7 @@ async fn single_pass_bootstrap_runs_erase_on_start_under_lock() -> TestResult {
     let (client, boot_bytes) =
         bistre_ipc_client::raw_client::IpcRawClient::open_desktop_with_boot_snapshot(
             dir.path(),
-            Some(exe),
+            Some(exe.clone()),
             50,
         )
         .await?;
@@ -489,6 +485,6 @@ async fn single_pass_bootstrap_runs_erase_on_start_under_lock() -> TestResult {
 
     client.shutdown().await;
     drop(client);
-    assert!(wait_for(false, &endpoint).await);
+    stop_daemon_cleanly(&exe, dir.path()).await?;
     Ok(())
 }

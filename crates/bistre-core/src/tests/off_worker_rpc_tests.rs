@@ -13,16 +13,16 @@ use bistre_protocol::{
 };
 use serde_json::json;
 
+use crate::InProcessEngine;
 pub(crate) use crate::off_worker::test_util::{
     assert_runs_on_blocking_pool, assert_runs_on_blocking_pool_with_check,
 };
 use crate::tests::test_support::TEST_CHAT_MODEL;
-use crate::{InProcessEngine, VaultKey};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn open_test_engine(dir: &std::path::Path) -> BistreResult<Arc<InProcessEngine>> {
-    InProcessEngine::open(dir, Some(VaultKey::generate()?))
+    InProcessEngine::open_for_test(dir, bistre_platform::http_clients::provider_client()?)
 }
 
 #[test]

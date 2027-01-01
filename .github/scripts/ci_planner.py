@@ -17,6 +17,7 @@ PLAN_KEYS = (
     "workflow_checks",
     "packaging",
     "flutter",
+    "linux_desktop",
     "android_clippy",
     "android_apk",
     "callgrind",
@@ -65,6 +66,11 @@ WINDOWS_CLIPPY_PREFIXES = (
     "crates/bistre-platform/",
     "crates/bistre-core/src/platform/",
 )
+FLUTTER_RUST_PREFIXES = (
+    "crates/bistre-protocol-macros/",
+    "crates/bistre-protocol/",
+    "crates/bistre-ffi/",
+)
 
 
 def is_pr_scoped_dispatch(event: str, base_ref: str, pr_number: str) -> bool:
@@ -103,6 +109,7 @@ def _full_plan(*, include_windows: bool, nightly_audit: bool) -> Dict[str, bool]
         "workflow_checks": True,
         "packaging": True,
         "flutter": True,
+        "linux_desktop": True,
         "android_clippy": True,
         "android_apk": True,
         "callgrind": True,
@@ -125,22 +132,24 @@ def plan_changes(files: Sequence[str], *, is_main: bool = False) -> Dict[str, bo
         if f.startswith(".github/"):
             plan["workflow_checks"] = True
             if f in (".github/workflows/ci.yml", ".github/scripts/ci_planner.py", ".github/scripts/install-rust.sh", ".github/scripts/with-download-retry.sh"):
-                for k in ("rust", "windows_clippy", "flutter", "android_clippy", "android_apk", "callgrind"):
+                for k in ("rust", "windows_clippy", "flutter", "linux_desktop", "android_clippy", "android_apk", "callgrind"):
                     plan[k] = True
                 if f == ".github/workflows/ci.yml":
                     pr_windows_desktop = True
             elif "android" in f or "gradle" in f:
                 plan["android_clippy"] = plan["android_apk"] = True
-            elif f.startswith(".github/actions/setup-flutter/") or f.endswith("build-desktop-release.sh"):
-                plan["flutter"] = True
+            elif f.startswith(".github/actions/setup-flutter/") or f.endswith(("build-desktop-release.sh", "prune-flutter-sdk.sh")):
+                plan["flutter"] = plan["linux_desktop"] = True
                 pr_windows_desktop = True
+            elif f.startswith(".github/actions/restore-linux-ffi/"):
+                plan["flutter"] = plan["linux_desktop"] = True
             elif f.startswith(".github/actions/setup-rust/") or f.endswith("ci-helpers.sh"):
-                plan["rust"] = plan["windows_clippy"] = plan["flutter"] = True
+                plan["rust"] = plan["windows_clippy"] = plan["flutter"] = plan["linux_desktop"] = True
             elif "windows" in f:
                 plan["windows_rust"] = plan["windows_desktop"] = True
                 pr_windows_desktop = True
         if f in ROOT_CARGO_FILES or f.startswith((".cargo/", ".config/")):
-            for k in ("rust", "windows_clippy", "bistre_tool", "workflow_checks", "flutter", "android_clippy", "callgrind"):
+            for k in ("rust", "windows_clippy", "bistre_tool", "workflow_checks", "flutter", "linux_desktop", "android_clippy", "callgrind"):
                 plan[k] = True
             if f in ANDROID_APK_CARGO_FILES or f.startswith((".cargo/", ".config/")):
                 plan["android_apk"] = True
@@ -149,7 +158,9 @@ def plan_changes(files: Sequence[str], *, is_main: bool = False) -> Dict[str, bo
             if f.startswith("tools/bistre-tool/"):
                 plan["bistre_tool"] = True
             if f.startswith("crates/"):
-                plan["flutter"] = True
+                plan["linux_desktop"] = True
+                if f.startswith(FLUTTER_RUST_PREFIXES):
+                    plan["flutter"] = True
             f_lower = f.lower()
             if (
                 f.startswith(WINDOWS_CLIPPY_PREFIXES)
@@ -166,11 +177,13 @@ def plan_changes(files: Sequence[str], *, is_main: bool = False) -> Dict[str, bo
             plan["android_clippy"] = plan["android_apk"] = True
             if f.startswith("apps/bistre_app/android/app/src/main/kotlin/"):
                 plan["flutter"] = True
-        elif f.startswith(("apps/", "tools/bistre_lints/", "l10n/", "docs/tokens/")) or f in ("pubspec.yaml", "pubspec.lock", "analysis_options.yaml", "docs/UI_DESIGN.md"):
+        elif f.startswith("tools/bistre_lints/"):
             plan["flutter"] = True
+        elif f.startswith(("apps/", "l10n/", "docs/tokens/")) or f in ("pubspec.yaml", "pubspec.lock", "analysis_options.yaml", "docs/UI_DESIGN.md"):
+            plan["flutter"] = plan["linux_desktop"] = True
         if f.startswith("packaging/"):
             plan["packaging"] = True
-            plan["flutter"] = True
+            plan["linux_desktop"] = True
         if f.startswith("tools/") and f.endswith(".py") or f == "docs/CI_RELEASE.md":
             plan["workflow_checks"] = True
 
@@ -179,7 +192,7 @@ def plan_changes(files: Sequence[str], *, is_main: bool = False) -> Dict[str, bo
     if is_main:
         plan["windows_clippy"] = plan["windows_clippy"] or plan["rust"]
         plan["windows_rust"] = plan["windows_rust"] or plan["rust"]
-        plan["windows_desktop"] = plan["windows_desktop"] or plan["flutter"]
+        plan["windows_desktop"] = plan["windows_desktop"] or plan["flutter"] or plan["linux_desktop"]
     else:
         plan["windows_rust"] = False
         plan["windows_desktop"] = pr_windows_desktop

@@ -7,14 +7,12 @@ use crate::client::MAX_IPC_FRAME_BYTES;
 async fn oversized_frame_fails_locally_without_dialing() {
     let pool = IpcMuxPool::new("tcp://127.0.0.1:1".to_owned());
     let coordinator = RelaunchCoordinator::default();
-    let huge = "x".repeat(MAX_IPC_FRAME_BYTES + 128);
     let req = DaemonRpcRequest {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: 1,
         method: "get_kv_meta".to_owned(),
-        params: serde_json::value::to_raw_value(&serde_json::json!({ "key": huge }))
-            .unwrap_or_else(|_| Box::default()),
-        binary_body: None,
+        params: Box::default(),
+        binary_body: Some(vec![b'x'; MAX_IPC_FRAME_BYTES + 128]),
     };
     let res = pool
         .call(req, Duration::from_secs(1), &coordinator, None, None)

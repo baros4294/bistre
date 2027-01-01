@@ -22,7 +22,6 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CARGO_ENCODED_RUSTFLAGS");
     println!("cargo:rerun-if-env-changed=RUSTFLAGS");
     println!("cargo:rerun-if-env-changed=CARGO_PROFILE_RELEASE_PANIC");
-    println!("cargo:rerun-if-env-changed=CARGO_PROFILE_RELEASE_FFI_PANIC");
     println!("cargo:rerun-if-env-changed=CARGO_PROFILE_RELEASE_DAEMON_PANIC");
     let target_linker_var = optional_env("TARGET").map(|t| build_linker::target_linker_env_var(&t));
     if let Some(ref key) = target_linker_var {
@@ -68,20 +67,12 @@ fn main() {
     let is_release_daemon_abort = (profile.as_deref() == Some("release-daemon")
         || in_profile_dir("release-daemon"))
         && std::env::var("CARGO_PROFILE_RELEASE_DAEMON_PANIC").as_deref() != Ok("unwind");
-    let is_release_ffi_abort = (profile.as_deref() == Some("release-ffi")
-        || in_profile_dir("release-ffi"))
-        && std::env::var("CARGO_PROFILE_RELEASE_FFI_PANIC").as_deref() != Ok("unwind");
     let is_abort = is_android
         || is_release_daemon_abort
-        || is_release_ffi_abort
         || std::env::var("CARGO_CFG_PANIC").as_deref() == Ok("abort")
-        || std::env::var("CARGO_PROFILE_RELEASE_PANIC").as_deref() == Ok("abort")
-        || std::env::var("CARGO_PROFILE_RELEASE_FFI_PANIC").as_deref() == Ok("abort");
+        || std::env::var("CARGO_PROFILE_RELEASE_PANIC").as_deref() == Ok("abort");
     let is_size_or_release = std::env::var("OPT_LEVEL").as_deref() == Ok("z")
-        || matches!(
-            profile.as_deref(),
-            Some("release" | "release-daemon" | "release-ffi")
-        );
+        || matches!(profile.as_deref(), Some("release" | "release-daemon"));
     if is_abort && is_size_or_release {
         println!("cargo:rustc-cdylib-link-arg=-Wl,--no-eh-frame-hdr");
         println!("cargo:rustc-cdylib-link-arg=-Wl,--icf=all");

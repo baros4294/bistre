@@ -21,7 +21,11 @@ use crate::media_wire::{
 use crate::registry::Modality;
 
 /// How often a running video job is asked for its state.
+#[cfg(not(test))]
 const VIDEO_POLL_INTERVAL: Duration = Duration::from_secs(5);
+/// Fast video job poll cadence under unit tests against local `MockServer`.
+#[cfg(test)]
+const VIDEO_POLL_INTERVAL: Duration = Duration::from_millis(10);
 /// Longest a video job may run before the turn gives up on it.
 const VIDEO_JOB_DEADLINE: Duration = Duration::from_mins(30);
 
