@@ -91,12 +91,12 @@ impl AsyncOpContext {
         .await
     }
 
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     async fn wait_event(&self, context: &'static str) -> Result<AsyncEvent, HttpError> {
         self.wait_event_raw(context).await
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     #[expect(
         clippy::disallowed_methods,
         reason = "Test-only real-time grace wait so start_paused virtual clock does not outrun WinHTTP OS callbacks."

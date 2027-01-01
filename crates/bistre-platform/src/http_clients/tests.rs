@@ -457,6 +457,28 @@ fn http_clients_gzip_stay_within_prod_sloc_fn_budgets() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn winhttp_async_wait_event_gates_grace_wait_on_test_support() -> TestResult {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("http_clients")
+        .join("winhttp_async.rs");
+    let source = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
+    assert!(
+        source.contains("#[cfg(not(any(test, feature = \"test-support\")))]"),
+        "winhttp_async.rs must gate production wait_event on not(any(test, feature = \"test-support\"))"
+    );
+    assert!(
+        source.contains("#[cfg(any(test, feature = \"test-support\"))]"),
+        "winhttp_async.rs must gate start_paused grace wait_event on any(test, feature = \"test-support\")"
+    );
+    assert!(
+        !source.contains("#[cfg(not(test))]"),
+        "winhttp_async.rs must not use bare cfg(not(test)), which breaks downstream crate tests"
+    );
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 async fn read_http_request_head(stream: &mut tokio::net::TcpStream) -> std::io::Result<()> {
     use tokio::io::AsyncReadExt;
