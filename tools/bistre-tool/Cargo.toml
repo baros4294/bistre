@@ -13,7 +13,7 @@ quote = "1.0"
 regex-lite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-syn = { version = "2.0", features = ["full", "visit", "extra-traits"] }
+syn = { version = "3.0", features = ["full", "visit", "extra-traits"] }
 
 [lints]
 workspace = true
