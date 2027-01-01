@@ -176,7 +176,7 @@ jobs:
           cache-all-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with: # zizmor: ignore[cache-poisoning] -- restores main-scoped pruned Linux Flutter SDK and pub caches with exact host paths; pubspec.lock enforced
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -310,7 +310,7 @@ jobs:
       - name: Ensure unzip shim on Windows runners
         shell: bash
         run: bash .github/scripts/ensure-windows-unzip.sh
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with: # zizmor: ignore[cache-poisoning] -- restores main-scoped pruned Windows Flutter SDK and pub caches; pubspec.lock enforced
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -450,7 +450,7 @@ jobs:
         with:
           name: release-tools-linux-x64
           path: release-tools
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with: # zizmor: ignore[cache-poisoning] -- restores main-scoped pruned Android Flutter SDK and pub caches; pubspec.lock enforced
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -721,7 +721,7 @@ jobs:
       - name: Install pinned Rust toolchain
         shell: bash
         run: bash .github/scripts/install-rust.sh
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-cyclonedx@0.5.10
       - name: Generate and validate CycloneDX SBOMs
