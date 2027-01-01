@@ -101,20 +101,25 @@ def plan_changes(files: Sequence[str], *, is_main: bool = False) -> Dict[str, bo
 
     plan = dict.fromkeys(PLAN_KEYS, False)
     plan["workflow_checks"] = is_main
+    pr_windows_desktop = False
     for f in files:
         if f.startswith(".github/"):
             plan["workflow_checks"] = True
             if f in (".github/workflows/ci.yml", ".github/scripts/ci_planner.py", ".github/scripts/install-rust.sh", ".github/scripts/with-download-retry.sh"):
                 for k in ("rust", "windows_clippy", "flutter", "android_clippy", "android_apk", "callgrind"):
                     plan[k] = True
+                if f == ".github/workflows/ci.yml":
+                    pr_windows_desktop = True
             elif "android" in f or "gradle" in f:
                 plan["android_clippy"] = plan["android_apk"] = True
             elif f.startswith(".github/actions/setup-flutter/") or f.endswith("build-desktop-release.sh"):
                 plan["flutter"] = True
+                pr_windows_desktop = True
             elif f.startswith(".github/actions/setup-rust/") or f.endswith("ci-helpers.sh"):
                 plan["rust"] = plan["windows_clippy"] = plan["flutter"] = True
             elif "windows" in f:
                 plan["windows_rust"] = plan["windows_desktop"] = True
+                pr_windows_desktop = True
         if f in ROOT_CARGO_FILES or f.startswith((".cargo/", ".config/")):
             for k in ("rust", "windows_clippy", "bistre_tool", "workflow_checks", "flutter", "android_clippy", "callgrind"):
                 plan[k] = True
@@ -150,14 +155,15 @@ def plan_changes(files: Sequence[str], *, is_main: bool = False) -> Dict[str, bo
         if f.startswith("tools/") and f.endswith(".py") or f == "docs/CI_RELEASE.md":
             plan["workflow_checks"] = True
 
-    # Windows runs only on main, merge_group, schedule, and full dispatch (off PRs).
+    # Windows runs on main, merge_group, schedule, and full dispatch; PRs run
+    # windows_desktop only when CI workflow, Flutter setup, or Windows scripts change.
     if is_main:
         plan["windows_clippy"] = plan["windows_clippy"] or plan["rust"]
         plan["windows_rust"] = plan["windows_rust"] or plan["rust"]
         plan["windows_desktop"] = plan["windows_desktop"] or plan["flutter"]
     else:
         plan["windows_rust"] = False
-        plan["windows_desktop"] = False
+        plan["windows_desktop"] = pr_windows_desktop
     return plan
 
 

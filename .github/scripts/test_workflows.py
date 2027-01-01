@@ -1378,7 +1378,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertIn("bistre-tool.tar.zst", shard2_block)
         self.assertIn("ffi-inproc.tar.zst", shard2_block)
 
-        # Windows Desktop overlaps pub get with Rust build and caps MSVC /MP workers.
+        # Windows Desktop overlaps pub get with Rust build and bounds CMake parallelism without CL env vars.
         win_desktop_job = ci["jobs"]["windows-desktop"]
         win_desktop_setup_flutter = next(
             (s.get("with") or {} for s in (win_desktop_job.get("steps") or []) if str(s.get("uses") or "").endswith("/setup-flutter")),
@@ -1387,7 +1387,8 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertIs(win_desktop_setup_flutter.get("pub-get"), False)
         win_desktop_runs = "\n".join(str(s.get("run") or "") for s in (win_desktop_job.get("steps") or []))
         self.assertIn("flutter pub get --enforce-lockfile --offline", win_desktop_runs)
-        self.assertIn('CL="$flutter_cl_flags"', win_desktop_runs)
+        self.assertIn('CMAKE_BUILD_PARALLEL_LEVEL="$flutter_cmake_jobs"', win_desktop_runs)
+        self.assertNotIn("CL=", win_desktop_runs)
 
     def test_shared_rust_cache_key_linux_linker_parity(self) -> None:
         setup_rust_path = SCRIPTS_DIR.parent / "actions" / "setup-rust" / "action.yml"
