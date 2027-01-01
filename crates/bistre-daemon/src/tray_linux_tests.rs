@@ -2,8 +2,8 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 use bistre_core::VaultKey;
-use bistre_core::daemon_serve::serve_ipc_connection;
-use bistre_core::ipc_client::{daemon_ipc_endpoint, read_ipc_frame, write_ipc_frame};
+use bistre_daemon::daemon_serve::serve_ipc_connection;
+use bistre_ipc_client::client::{daemon_ipc_endpoint, read_ipc_frame, write_ipc_frame};
 use bistre_protocol::{
     DaemonEventFrame, DaemonRpcRequest, DaemonRpcResponse, EngineEvent, IPC_PROTOCOL_VERSION,
     ThreadMode, lock_or_recover,

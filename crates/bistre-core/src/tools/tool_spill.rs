@@ -9,7 +9,7 @@ use std::io::Read as _;
 use std::path::Path;
 
 use bistre_crypto::fs_confinement::{ConfinedOpen, open_confined};
-use bistre_protocol::{BistreError, DiagnosticKey, ToolRiskTier};
+use bistre_protocol::ToolRiskTier;
 use uuid::Uuid;
 
 use crate::{
@@ -264,42 +264,13 @@ impl ToolExecutionOutput {
     }
 }
 
-fn err_with_detail_owned(key: DiagnosticKey, detail: String) -> BistreError {
-    BistreError::with_detail(key, detail)
-}
-
-macro_rules! def_err {
-    ($($name:ident => $key:ident),+ $(,)?) => {
-        $(#[inline]
-        pub(crate) fn $name(detail: impl Into<String>) -> BistreError {
-            err_with_detail_owned(DiagnosticKey::$key, detail.into())
-        })+
-    };
-}
-def_err!(
-    err_invalid => InvalidInput,
-    err_tier => ToolTierBlocked,
-    err_provider => ProviderRequestFailed,
-    err_internal => InternalError,
-    err_mcp => McpRequestFailed,
-    err_not_found => StorageNotFound,
-    err_stream => ProviderStreamInterrupted,
-    err_running => RuntimeAlreadyRunning,
-    err_path_denied => ToolPathDenied,
-    err_blocked => NetworkDestinationBlocked,
-    err_approval => ToolApprovalRequired,
-    err_wallet => WalletCheckUnavailable,
-    err_io => StorageIoError,
-    err_price_unknown => WalletPriceUnknown,
-    err_export => ExportFailed,
-);
-
+pub(crate) use bistre_runtime::errors::{
+    err_approval, err_blocked, err_export, err_internal, err_invalid, err_io, err_mcp,
+    err_not_found, err_path_denied, err_price_unknown, err_provider, err_running, err_stream,
+    err_tier, err_wallet,
+};
 #[cfg(feature = "desktop-host")]
-def_err!(
-    err_ota_check => OtaCheckFailed,
-    err_ota_integrity => OtaIntegrityFailed,
-    err_stale_read => ToolStaleRead,
-);
+pub(crate) use bistre_runtime::errors::{err_ota_integrity, err_stale_read};
 
 /// Copies spilled tool blobs from `source_thread_id` to `target_thread_id` prefix on branch fork
 /// so forked threads retain readable `blob:` handles without following symlinks or leaking partials.

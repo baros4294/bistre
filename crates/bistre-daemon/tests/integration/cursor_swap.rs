@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bistre_core::daemon_launch::open_desktop_engine;
-use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive, read_ipc_frame};
+use super::launch_support::open_desktop_engine;
 use bistre_core::process_util::{
     ChildContainment, ContainedChild, desktop_host_command, spawn_contained,
 };
 use bistre_ipc_client::client::DaemonStream;
+use bistre_ipc_client::client::{daemon_ipc_endpoint, probe_daemon_alive, read_ipc_frame};
 use bistre_ipc_client::relaunch::{
     FollowConfig, RelaunchCoordinator, SupervisorTimings, follow_events, subscribe_events,
 };

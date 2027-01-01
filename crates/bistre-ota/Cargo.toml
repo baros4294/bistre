@@ -1,0 +1,28 @@
+[package]
+name = "bistre-ota"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "ota_manifest"
+path = "src/bin/ota_manifest.rs"
+
+[dependencies]
+bistre-crypto = { workspace = true, features = ["minisign"] }
+bistre-protocol.workspace = true
+bistre-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["process", "rt", "sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

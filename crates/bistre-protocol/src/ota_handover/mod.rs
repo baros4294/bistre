@@ -5,6 +5,15 @@
 use std::ffi::OsString;
 use std::path::Path;
 
+/// What happens after OTA hands an update over to the platform installer.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, crate::ThinDeserialize)]
+pub struct StagedInstall {
+    pub version: String,
+    /// Android: the verified APK the app hands to the system installer. Empty on desktop,
+    /// where core already started the installer and the app quits.
+    pub android_apk_path: String,
+}
+
 /// POSIX shell helper waiting for old app/daemon PIDs (sending `SIGTERM` after 5 s grace so
 /// `bistre-daemon` drains IPC and SQLite WAL cleanly), then atomically swapping `$APPIMAGE`
 /// with `$APPIMAGE.bak` preservation and automatic rollback if launching the new image fails.

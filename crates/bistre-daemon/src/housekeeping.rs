@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bistre_core::InProcessEngine;
-use bistre_core::daemon_serve::AttachedApps;
+use bistre_daemon::daemon_serve::AttachedApps;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, EngineEvent};
 use tokio::sync::{Notify, watch};
 

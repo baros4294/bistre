@@ -70,7 +70,7 @@ fn bistre_daemon_prod_files_stay_within_sloc_budget() -> Result<(), Box<dyn std:
         checked += 1;
         if sloc > MAX_PROD_SLOC {
             violations.push(format!("{rel}: {sloc} prod SLOC (max {MAX_PROD_SLOC})"));
-        } else if name != "mod.rs" && sloc < MIN_PROD_SLOC {
+        } else if name != "mod.rs" && name != "lib.rs" && sloc < MIN_PROD_SLOC {
             violations.push(format!("{rel}: {sloc} prod SLOC (min {MIN_PROD_SLOC})"));
         }
     }

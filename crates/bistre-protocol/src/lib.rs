@@ -128,6 +128,7 @@ pub mod json_indent;
 pub use json_indent::{indent_compact_json, indent_compact_json_bytes};
 pub mod mime_sniff;
 pub mod ota_handover;
+pub use ota_handover::StagedInstall;
 #[cfg(windows)]
 pub mod win32_acl;
 pub use dialect::{

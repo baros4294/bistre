@@ -45,12 +45,62 @@ class CiPlannerTests(unittest.TestCase):
         for path in (
             "crates/bistre-ffi/src/lib.rs",
             "crates/bistre-daemon/src/main.rs",
+            "crates/bistre-ota/src/ota_manifest.rs",
             "crates/bistre-crypto/src/containment_win32.rs",
             "crates/bistre-core/Cargo.toml",
             "Cargo.toml",
         ):
             routed = ci_planner.plan_changes([path], is_main=False)
             self.assertTrue(routed["windows_clippy"], f"expected windows_clippy=True for {path}")
+
+    def test_crate_classification_covers_workspace_and_is_disjoint(self) -> None:
+        android = set(ci_planner.ANDROID_RUST_PREFIXES)
+        desktop_only = set(ci_planner.DESKTOP_ONLY_RUST_PREFIXES)
+        self.assertEqual(android & desktop_only, set())
+
+        crates_dir = REPO_ROOT / "crates"
+        discovered = {
+            f"crates/{entry.name}/"
+            for entry in crates_dir.iterdir()
+            if entry.is_dir() and (entry / "Cargo.toml").is_file()
+        }
+        self.assertEqual(discovered, android | desktop_only)
+
+    def test_pr_desktop_only_crates_skip_android_and_callgrind(self) -> None:
+        for path in (
+            "crates/bistre-daemon/src/daemon_serve.rs",
+            "crates/bistre-ipc-client/src/client.rs",
+            "crates/bistre-ota/src/ota_install.rs",
+        ):
+            routed = ci_planner.plan_changes([path], is_main=False)
+            self.assertTrue(routed["rust"], f"expected rust=True for {path}")
+            self.assertTrue(routed["windows_clippy"], f"expected windows_clippy=True for {path}")
+            self.assertTrue(routed["flutter"], f"expected flutter=True for {path}")
+            self.assertFalse(routed["android_clippy"], f"expected android_clippy=False for {path}")
+            self.assertFalse(routed["android_apk"], f"expected android_apk=False for {path}")
+            self.assertFalse(routed["callgrind"], f"expected callgrind=False for {path}")
+
+    def test_pr_android_graph_leaf_crates_run_android_clippy(self) -> None:
+        for path in (
+            "crates/bistre-runtime/src/task_spawn.rs",
+            "crates/bistre-catalog/src/effort_levels.rs",
+        ):
+            routed = ci_planner.plan_changes([path], is_main=False)
+            self.assertTrue(routed["rust"], f"expected rust=True for {path}")
+            self.assertTrue(routed["android_clippy"], f"expected android_clippy=True for {path}")
+            self.assertTrue(routed["callgrind"], f"expected callgrind=True for {path}")
+            self.assertFalse(routed["windows_clippy"], f"expected windows_clippy=False for {path}")
+            self.assertFalse(routed["android_apk"], f"expected android_apk=False for {path}")
+
+        mixed = ci_planner.plan_changes(
+            ["crates/bistre-ota/src/lib.rs", "crates/bistre-catalog/src/lib.rs"],
+            is_main=False,
+        )
+        self.assertTrue(mixed["rust"])
+        self.assertTrue(mixed["windows_clippy"])
+        self.assertTrue(mixed["android_clippy"])
+        self.assertTrue(mixed["callgrind"])
+        self.assertFalse(mixed["android_apk"])
 
     def test_pr_ui_android_doc_routing(self) -> None:
         ui_pr = ci_planner.plan_changes(["apps/bistre_app/lib/app.dart"], is_main=False)

@@ -97,8 +97,9 @@ enum EventReceiverInner {
 
 impl EngineEventReceiver {
     /// Wraps an internal [`BroadcastEvent`] broadcast receiver.
+    #[doc(hidden)]
     #[must_use]
-    pub(crate) const fn from_broadcast(rx: broadcast::Receiver<BroadcastEvent>) -> Self {
+    pub const fn from_broadcast(rx: broadcast::Receiver<BroadcastEvent>) -> Self {
         Self {
             inner: EventReceiverInner::Broadcast(rx),
         }
@@ -138,10 +139,8 @@ impl EngineEventReceiver {
     }
 
     /// Receives the next [`BroadcastEvent`] preserving its persisted cursor metadata.
-    #[cfg(feature = "daemon-server")]
-    pub(crate) async fn recv_envelope(
-        &mut self,
-    ) -> Result<BroadcastEvent, broadcast::error::RecvError> {
+    #[cfg(feature = "desktop-host")]
+    pub async fn recv_envelope(&mut self) -> Result<BroadcastEvent, broadcast::error::RecvError> {
         match &mut self.inner {
             EventReceiverInner::Broadcast(rx) => rx.recv().await,
             EventReceiverInner::Plain(rx) => rx.recv().await.map(BroadcastEvent::live),
@@ -149,10 +148,8 @@ impl EngineEventReceiver {
     }
 
     /// Attempts to receive a buffered [`BroadcastEvent`] without awaiting.
-    #[cfg(feature = "daemon-server")]
-    pub(crate) fn try_recv_envelope(
-        &mut self,
-    ) -> Result<BroadcastEvent, broadcast::error::TryRecvError> {
+    #[cfg(feature = "desktop-host")]
+    pub fn try_recv_envelope(&mut self) -> Result<BroadcastEvent, broadcast::error::TryRecvError> {
         match &mut self.inner {
             EventReceiverInner::Broadcast(rx) => rx.try_recv(),
             EventReceiverInner::Plain(rx) => rx.try_recv().map(BroadcastEvent::live),

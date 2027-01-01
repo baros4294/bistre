@@ -9,24 +9,19 @@ publish = false
 [lints]
 workspace = true
 
-[[bin]]
-name = "ota_manifest"
-path = "src/bin/ota_manifest.rs"
-required-features = ["desktop-host"]
-
 [features]
 # `replay-harness` is included in `default` so integration tests run without a self-dev-dependency
 # (which serializes `bistre-core` lib and unit tests). Shipped binaries (`bistre-daemon`,
 # `bistre-ffi`) disable default features so `replay-harness` never compiles into production builds.
 default = ["desktop-ipc", "desktop-host", "replay-harness"]
-daemon-server = ["dep:bistre-ipc-client", "tokio/net", "tokio/io-util"]
-desktop-ipc = ["daemon-server"]
+desktop-ipc = ["dep:bistre-ipc-client", "tokio/net", "tokio/io-util"]
 desktop-host = [
     "tokio/process",
     "tokio/rt-multi-thread",
     "tokio/net",
     "tokio/io-util",
     "bistre-crypto/minisign",
+    "dep:bistre-ota",
     "dep:cap-std",
 ]
 failpoints = ["bistre-storage/failpoints"]
@@ -55,7 +50,10 @@ required-features = ["heavy-tests"]
 
 [dependencies]
 bistre-protocol.workspace = true
+bistre-runtime.workspace = true
 bistre-crypto.workspace = true
+bistre-catalog.workspace = true
+bistre-ota = { workspace = true, optional = true }
 bistre-ipc-client = { workspace = true, optional = true }
 bistre-storage.workspace = true
 base64.workspace = true

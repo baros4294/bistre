@@ -107,7 +107,7 @@ fn bistre_daemon_keeps_bistre_core_default_features_disabled() -> Result<(), std
     let daemon_toml = read_src("../bistre-daemon/Cargo.toml")?;
     assert!(
         daemon_toml.contains(
-            r#"bistre-core = { workspace = true, default-features = false, features = ["daemon-server", "desktop-host"] }"#
+            r#"bistre-core = { workspace = true, default-features = false, features = ["desktop-host"] }"#
         ),
         "bistre-daemon must keep default-features = false on bistre-core so production builds omit replay-harness"
     );

@@ -34,9 +34,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bistre_core::InProcessEngine;
 use bistre_core::power::PowerGuardBackend;
 use bistre_core::task_spawn::spawn_blocking_erased;
-use bistre_core::{InProcessEngine, daemon_launch::WriterLock};
+use bistre_daemon::daemon_launch::WriterLock;
 use cli::{cli_fail, cli_out, parse_cli, seed_synthetic_chats};
 use ipc_server::stop_running_daemon;
 use resident::{run_resident, shutdown_unlock};

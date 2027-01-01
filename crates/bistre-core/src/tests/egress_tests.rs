@@ -894,7 +894,7 @@ async fn provider_advanced_model_overrides_feed_limits() -> TestResult {
 /// A level the catalog says the model lacks is sent as its nearest listed level below.
 #[tokio::test]
 async fn a_thinking_level_the_model_lacks_steps_down_to_one_it_has() -> TestResult {
-    use crate::effort_levels::EffortSet;
+    use bistre_catalog::EffortSet;
     use bistre_protocol::ReasoningEffort::{High, Low, Medium};
     let server = MockServer::start(vec![chat_reply("ok")]).await?;
     let chat = local_chat(&server).await?;

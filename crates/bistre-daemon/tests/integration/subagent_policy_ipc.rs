@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bistre_core::daemon_launch::{DesktopEngine, open_desktop_engine};
+use super::launch_support::{DesktopEngine, open_desktop_engine};
 use bistre_core::hooks::load_workspace_hooks;
-use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive};
+use bistre_ipc_client::client::{daemon_ipc_endpoint, probe_daemon_alive};
 use bistre_protocol::{
     EngineEvent, ProviderDialect, RunStatus, ThreadMode, ThreadPatch, ToolApprovalDecision,
     TrustPreset, lock_or_recover,

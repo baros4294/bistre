@@ -6,10 +6,12 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bistre_core::ipc_client::daemon_ipc_endpoint;
+use bistre_core::InProcessEngine;
 use bistre_core::task_spawn::{ErasedJoinHandle, spawn_blocking_erased, spawn_erased};
-use bistre_core::{InProcessEngine, daemon_launch::WriterLock, daemon_serve::AttachedApps};
 use bistre_crypto::containment::DaemonReadyNotifier;
+use bistre_daemon::daemon_launch::WriterLock;
+use bistre_daemon::daemon_serve::AttachedApps;
+use bistre_ipc_client::client::daemon_ipc_endpoint;
 use bistre_protocol::BistreResult;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -142,7 +144,7 @@ async fn spawn_resident_tasks(
     let (tray_active_tx, tray_active_rx) = watch::channel(false);
     #[cfg(target_os = "linux")]
     let tray_task = tray_linux::spawn_linux_tray_task(
-        bistre_core::ipc_client::data_dir_instance_key(&cli.data_dir),
+        bistre_ipc_client::client::data_dir_instance_key(&cli.data_dir),
         Arc::clone(engine),
         Arc::clone(&apps),
         Arc::clone(shutdown_tx),

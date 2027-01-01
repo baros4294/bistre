@@ -35,16 +35,33 @@ GUARDED_DOCS = frozenset({
     "docs/ARCHITECTURE.md", "docs/PROVIDERS_AGENT.md", "docs/UI_DESIGN.md", "docs/CI_RELEASE.md",
 })
 ANDROID_RUST_PREFIXES = (
-    "crates/bistre-protocol-macros/", "crates/bistre-protocol/", "crates/bistre-crypto/",
-    "crates/bistre-storage/", "crates/bistre-core/", "crates/bistre-ffi/",
+    "crates/bistre-protocol-macros/",
+    "crates/bistre-protocol/",
+    "crates/bistre-runtime/",
+    "crates/bistre-crypto/",
+    "crates/bistre-storage/",
+    "crates/bistre-catalog/",
+    "crates/bistre-core/",
+    "crates/bistre-ffi/",
 )
-CALLGRIND_PREFIXES = ("crates/bistre-core/", "crates/bistre-storage/", "crates/bistre-protocol/")
+DESKTOP_ONLY_RUST_PREFIXES = (
+    "crates/bistre-daemon/",
+    "crates/bistre-ipc-client/",
+    "crates/bistre-ota/",
+)
+CALLGRIND_PREFIXES = (
+    "crates/bistre-core/",
+    "crates/bistre-storage/",
+    "crates/bistre-protocol/",
+    "crates/bistre-runtime/",
+    "crates/bistre-catalog/",
+)
 WINDOWS_CLIPPY_PREFIXES = (
     "crates/bistre-ffi/",
     "crates/bistre-daemon/",
     "crates/bistre-ipc-client/",
+    "crates/bistre-ota/",
     "crates/bistre-core/src/platform/",
-    "crates/bistre-core/src/daemon/",
 )
 
 

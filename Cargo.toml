@@ -3,7 +3,10 @@ resolver = "3"
 members = [
   "crates/bistre-protocol-macros",
   "crates/bistre-protocol",
+  "crates/bistre-runtime",
   "crates/bistre-crypto",
+  "crates/bistre-catalog",
+  "crates/bistre-ota",
   "crates/bistre-ipc-client",
   "crates/bistre-storage",
   "crates/bistre-core",
@@ -21,7 +24,10 @@ license = "MIT"
 [workspace.dependencies]
 bistre-protocol-macros = { path = "crates/bistre-protocol-macros" }
 bistre-protocol = { path = "crates/bistre-protocol" }
+bistre-runtime = { path = "crates/bistre-runtime" }
 bistre-crypto = { path = "crates/bistre-crypto" }
+bistre-catalog = { path = "crates/bistre-catalog" }
+bistre-ota = { path = "crates/bistre-ota" }
 bistre-ipc-client = { path = "crates/bistre-ipc-client" }
 bistre-storage = { path = "crates/bistre-storage" }
 bistre-core = { path = "crates/bistre-core" }

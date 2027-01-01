@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bistre_core::InProcessEngine;
-use bistre_core::daemon_serve::AttachedApps;
-use bistre_core::ipc_client::daemon_ipc_endpoint;
+use bistre_daemon::daemon_serve::AttachedApps;
+use bistre_ipc_client::client::daemon_ipc_endpoint;
 use tokio::sync::watch;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;

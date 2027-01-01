@@ -4,7 +4,6 @@
 //! the trait, `InProcessEngine`, `LocalIpcEngine`, and `dispatch_engine_rpc` share a single
 //! source of truth; only streaming/base64-byte methods are declared explicitly below.
 
-use bistre_protocol::ThinDeserialize;
 use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, SkillStateEntry, ToolApprovalResponse, WalletSpendBreakdown,
 };
@@ -29,14 +28,7 @@ use crate::{
     tools::engine_ops::EngineRewindClient,
 };
 
-/// What happens after core hands an update over.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, ThinDeserialize)]
-pub struct StagedInstall {
-    pub version: String,
-    /// Android: the verified APK the app hands to the system installer. Empty on desktop,
-    /// where core already started the installer and the app quits.
-    pub android_apk_path: String,
-}
+pub(crate) use bistre_protocol::StagedInstall;
 
 /// Unified engine boundary implemented by:
 /// - `InProcessEngine` (Android embedded & desktop direct mode)

@@ -19,6 +19,7 @@ required-features = ["heavy-tests"]
 [dependencies]
 bistre-crypto.workspace = true
 bistre-protocol.workspace = true
+bistre-runtime.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
