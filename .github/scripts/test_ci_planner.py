@@ -81,6 +81,22 @@ class CiPlannerTests(unittest.TestCase):
         self.assertFalse(pkg_pr["windows_rust"])
         self.assertFalse(pkg_pr["windows_desktop"])
 
+    def test_pr_ci_infra_runs_windows_desktop(self) -> None:
+        for path in (
+            ".github/workflows/ci.yml",
+            ".github/actions/setup-flutter/action.yml",
+            ".github/scripts/build-desktop-release.sh",
+            ".github/scripts/prefer-windows-bsdtar.sh",
+        ):
+            routed = ci_planner.plan_changes([path], is_main=False)
+            self.assertTrue(routed["workflow_checks"], f"expected workflow_checks=True for {path}")
+            self.assertTrue(routed["windows_desktop"], f"expected windows_desktop=True for {path}")
+            self.assertFalse(routed["windows_rust"], f"expected windows_rust=False for {path}")
+
+        planner_only = ci_planner.plan_changes([".github/scripts/test_ci_planner.py"], is_main=False)
+        self.assertTrue(planner_only["workflow_checks"])
+        self.assertFalse(planner_only["windows_desktop"])
+
     def test_main_push_routing(self) -> None:
         main_ui = ci_planner.plan_changes(["apps/bistre_app/lib/app.dart"], is_main=True)
         self.assertTrue(main_ui["flutter"])
