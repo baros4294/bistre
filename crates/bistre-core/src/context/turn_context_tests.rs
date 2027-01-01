@@ -729,7 +729,7 @@ fn current_thread_reserve_paid_request_estimates_attachment() -> TestResult {
         let dir = tempfile::tempdir()?;
         let engine = crate::InProcessEngine::open_for_test(
             dir.path(),
-            crate::http_clients::provider_client()?,
+            bistre_platform::http_clients::provider_client()?,
         )?;
         let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
         let thread =

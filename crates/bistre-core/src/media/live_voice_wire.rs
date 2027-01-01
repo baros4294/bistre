@@ -84,9 +84,9 @@ pub(crate) fn live_ws_target_with_auth(
     allow_insecure_http: bool,
 ) -> BistreResult<LiveTarget> {
     let base = resolve_base_url(dialect, base_url);
-    let parsed = crate::url_parse::Url::parse(&base)
+    let parsed = bistre_protocol::url_parse::Url::parse(&base)
         .map_err(|_| crate::tool_spill::err_invalid("live_invalid_base_url"))?;
-    let is_local = crate::net::is_loopback_url(parsed.as_str());
+    let is_local = bistre_platform::net::is_loopback_url(parsed.as_str());
     let clean_key = crate::credentials::sanitize_secret(api_key);
     if clean_key.is_empty() && !is_local {
         return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
@@ -145,7 +145,7 @@ pub(crate) fn live_ws_target_with_auth(
 }
 
 fn build_gemini_live_auth(
-    target: &mut crate::url_parse::Url,
+    target: &mut bistre_protocol::url_parse::Url,
     clean_key: &str,
     auth_mode: AuthMode,
 ) -> Vec<(String, String)> {

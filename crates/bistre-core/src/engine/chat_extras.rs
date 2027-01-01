@@ -80,7 +80,7 @@ pub(crate) fn export_chats_zip(
     let mut guard = bistre_protocol::TempFileGuard::new(tmp.clone());
     let file = std::fs::File::create(&tmp).map_err(io_err("zip_create"))?;
     bistre_protocol::restrict_file_permissions(&tmp).map_err(io_err("zip_perms"))?;
-    let mut zip = crate::platform::mini_zip::MiniZipWriter::new(file);
+    let mut zip = bistre_platform::mini_zip::MiniZipWriter::new(file);
     zip.start_file(CHATS_FILE, true)
         .map_err(|_| invalid("zip_write"))?;
     zip.write_all(exported.json.as_bytes())
@@ -118,7 +118,7 @@ fn stream_bounded_attachment_to_zip(
     path: &Path,
     rel: &str,
     buf: &mut [u8],
-    zip: &mut crate::platform::mini_zip::MiniZipWriter<std::fs::File>,
+    zip: &mut bistre_platform::mini_zip::MiniZipWriter<std::fs::File>,
 ) -> BistreResult<bool> {
     let (src, expected) =
         match crate::platform::storage_gc::open_regular_bounded_file(path, MAX_ATTACHMENT_BYTES) {
@@ -160,7 +160,7 @@ pub(crate) fn import_chats_zip(
     if !meta.is_file() || meta.len() > MAX_CHATS_ZIP_BYTES {
         return Err(invalid("import_too_large"));
     }
-    let mut zip = crate::platform::mini_zip::MiniZipArchive::new(file)
+    let mut zip = bistre_platform::mini_zip::MiniZipArchive::new(file)
         .map_err(|_| invalid("zip_unreadable"))?;
     if zip.len() > MAX_CHATS_ZIP_ENTRIES {
         return Err(invalid("import_too_large"));
@@ -185,18 +185,19 @@ pub(crate) fn import_chats_zip(
     let stage_dir = data_dir.join(format!(".bistre_import_stage_{suffix}"));
     bistre_protocol::ensure_private_dir(&stage_dir).map_err(io_err("zip_stage"))?;
     let stage = StageDirGuard(stage_dir);
-    let staged = crate::platform::archive_validate::stage_referenced_zip_attachments(
+    let staged = bistre_platform::archive_validate::stage_referenced_zip_attachments(
         &mut zip,
         &prepared.referenced_blobs,
         &stage.0,
         u64::try_from(chats.len()).unwrap_or(u64::MAX),
+        MAX_ATTACHMENT_BYTES,
         MAX_CHATS_ZIP_BYTES,
     )?;
-    let promoted = crate::platform::archive_validate::promote_staged_attachments(data_dir, staged)?;
+    let promoted = bistre_platform::archive_validate::promote_staged_attachments(data_dir, staged)?;
     match crate::platform::chat_archive::commit_prepared_chat_import(storage, prepared) {
         Ok(imported) => Ok(imported),
         Err(err) => {
-            crate::platform::archive_validate::rollback_promoted_blobs(&promoted);
+            bistre_platform::archive_validate::rollback_promoted_blobs(&promoted);
             Err(err)
         }
     }

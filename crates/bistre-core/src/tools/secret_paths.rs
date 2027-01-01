@@ -31,20 +31,7 @@ const FORBIDDEN_SECRET_EXTENSIONS: &[&str] =
 /// when NTFS 8.3 generation is enabled (`3D D1-03`).
 const FORBIDDEN_SHORT_NAME_PREFIXES: &str = "env envrc git gitmod ssh gnupg aws kube docker cred secret vault bistre id_rsa id_ed2 id_ecd id_dsa npmrc netrc pypirc minisi key hooks config htpass";
 
-/// Returns `true` when `segment` matches a Windows DOS reserved device name (`CON`, `PRN`, `AUX`,
-/// `NUL`, `COM0..9`, `LPT0..9`), including extensions, trailing dots/spaces, or NTFS ADS (`:`).
-#[must_use]
-pub fn is_windows_reserved_device_name(segment: &str) -> bool {
-    let before_ads = segment.split(':').next().unwrap_or(segment);
-    let cleaned = before_ads.trim().trim_end_matches(['.', ' ']);
-    let stem = cleaned.split('.').next().unwrap_or(cleaned);
-    let upper = stem.to_ascii_uppercase();
-    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || upper
-            .strip_prefix("COM")
-            .or_else(|| upper.strip_prefix("LPT"))
-            .is_some_and(|rest| rest.len() == 1 && rest.bytes().all(|b| b.is_ascii_digit()))
-}
+pub use bistre_platform::path_policy::is_windows_reserved_device_name;
 
 /// Returns `true` when a Windows-normalized segment is an 8.3 short-name alias (`NAME~1`) whose
 /// stem matches a forbidden secret directory or filename prefix.
@@ -105,7 +92,7 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
         return false;
     }
     if trimmed.contains('\0')
-        || crate::net::is_windows_unc_path(trimmed)
+        || bistre_platform::net::is_windows_unc_path(trimmed)
         || trimmed.starts_with(['/', '\\'])
         || Path::new(trimmed).is_absolute()
         || Path::new(trimmed).components().any(|c| {

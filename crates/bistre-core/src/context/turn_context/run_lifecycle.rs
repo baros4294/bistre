@@ -175,7 +175,7 @@ pub(crate) fn finish_run(
     if final_status != bistre_protocol::RunStatus::Completed {
         crate::goal::mark_stopped_if_open(storage, events_tx, thread_id);
     }
-    crate::diag_log::record(
+    bistre_platform::diag_log::record(
         if error_key.is_some() { "warn" } else { "info" },
         "run",
         &format!(

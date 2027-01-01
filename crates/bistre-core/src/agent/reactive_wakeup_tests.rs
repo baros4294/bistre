@@ -24,12 +24,15 @@ async fn daemon_tasks_do_not_trigger_auto_wakeup_while_normal_tasks_do() {
     let cancel = Arc::new(crate::providers::AtomicStopSignal::new());
     let notify = mgr.wakeup_notifier(&thread.id);
 
-    let cmd = match crate::process_util::preferred_shell() {
-        crate::process_util::ShellKind::Pwsh | crate::process_util::ShellKind::PowerShell => {
+    let cmd = match bistre_platform::process_util::preferred_shell() {
+        bistre_platform::process_util::ShellKind::Pwsh
+        | bistre_platform::process_util::ShellKind::PowerShell => {
             "Start-Sleep -Milliseconds 1500; Write-Output done-task"
         }
-        crate::process_util::ShellKind::Cmd => "ping -n 4 127.0.0.1 > nul & echo done-task",
-        crate::process_util::ShellKind::Sh => "sleep 1.5 && echo done-task",
+        bistre_platform::process_util::ShellKind::Cmd => {
+            "ping -n 4 127.0.0.1 > nul & echo done-task"
+        }
+        bistre_platform::process_util::ShellKind::Sh => "sleep 1.5 && echo done-task",
     };
     let out = mgr
         .run_or_background_shell(
@@ -64,12 +67,11 @@ async fn daemon_tasks_do_not_trigger_auto_wakeup_while_normal_tasks_do() {
     }
 
     // Daemon task must not register as a waking task.
-    let daemon_cmd = match crate::process_util::preferred_shell() {
-        crate::process_util::ShellKind::Pwsh | crate::process_util::ShellKind::PowerShell => {
-            "Start-Sleep -Seconds 5"
-        }
-        crate::process_util::ShellKind::Cmd => "ping -n 6 127.0.0.1 > nul",
-        crate::process_util::ShellKind::Sh => "sleep 5",
+    let daemon_cmd = match bistre_platform::process_util::preferred_shell() {
+        bistre_platform::process_util::ShellKind::Pwsh
+        | bistre_platform::process_util::ShellKind::PowerShell => "Start-Sleep -Seconds 5",
+        bistre_platform::process_util::ShellKind::Cmd => "ping -n 6 127.0.0.1 > nul",
+        bistre_platform::process_util::ShellKind::Sh => "sleep 5",
     };
     let daemon = mgr
         .run_or_background_shell(
@@ -155,8 +157,10 @@ fn goal_policy_respects_abnormal_stop_active_tasks() {
 async fn delayed_killed_finalization_after_kill_thread_tasks_does_not()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let storage = engine.storage();
     let thread = storage.create_thread(None, "wakeup-race", ThreadMode::Act, None, None)?;
     let user = storage.append_node(
@@ -234,8 +238,10 @@ async fn followup_wakes_waiting_for_tasks_without_task_exit()
     use std::time::Duration;
 
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let storage = engine.storage();
     let thread = storage.create_thread(None, "followup-wake", ThreadMode::Act, None, None)?;
     let user = storage.append_node(

@@ -20,7 +20,7 @@ use crate::{BoxFuture, InProcessEngine};
 #[cfg(feature = "desktop-host")]
 fn rewind_workspace_roots(storage: &StorageHandle, workspace_root: &str) -> Vec<PathBuf> {
     let trimmed = workspace_root.trim();
-    if trimmed.is_empty() || crate::net::is_windows_unc_path(trimmed) {
+    if trimmed.is_empty() || bistre_platform::net::is_windows_unc_path(trimmed) {
         return Vec::new();
     }
     let mut roots = vec![PathBuf::from(trimmed)];

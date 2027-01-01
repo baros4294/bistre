@@ -16,12 +16,12 @@ use serde_json::Value;
 
 use crate::agent_tools::WireTool;
 
-use crate::diag_log::{redact_secrets, redact_secrets_preserving_layout};
 use crate::engine::run_machine::wire_replay::fingerprint_history_request;
-use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use crate::replay_policy::StoredToolCall;
 use crate::sse::SseFrame;
 use crate::tools::{OutputTrustPolicy, ToolExecutionOutput};
+use bistre_platform::diag_log::{redact_secrets, redact_secrets_preserving_layout};
+use bistre_platform::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
 
 /// Computes the canonical BLAKE3 digest for a dialect-formatted `tools_wire` slice.
 #[must_use]

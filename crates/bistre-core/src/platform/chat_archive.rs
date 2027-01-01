@@ -16,8 +16,8 @@ use bistre_storage::{
 };
 use serde::Serialize;
 
-use super::archive_validate::validate_and_collect_attachments_meta;
 use crate::{internal_err, invalid_input};
+use bistre_platform::archive_validate::validate_and_collect_attachments_meta;
 
 /// Highest supported `ChatArchiveBundle.format_version`.
 const SUPPORTED_CHAT_ARCHIVE_MAX_VERSION: u32 = 2;

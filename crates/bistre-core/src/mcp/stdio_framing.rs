@@ -14,7 +14,7 @@ use crate::mcp::mcp_wire::JsonRpcResponse;
 use crate::mcp::stdio_io::{
     MAX_STDIO_LINE_BYTES, STDIO_WRITE_TIMEOUT, SharedTransport, WriterCmd, stdio_err,
 };
-use crate::process_util::ContainedStdout;
+use bistre_platform::process_util::ContainedStdout;
 
 pub(super) const MAX_QUARANTINED_STDOUT_LINES: usize = 64;
 

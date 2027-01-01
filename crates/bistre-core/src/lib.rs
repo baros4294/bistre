@@ -62,18 +62,7 @@ pub use media::{attachments, remote_cleanup};
 #[cfg(feature = "desktop-host")]
 #[doc(hidden)]
 pub use ota::release_cli::run_ota_manifest_cli;
-#[cfg(any(windows, target_os = "linux"))]
-pub use platform::audio;
-#[cfg(feature = "desktop-host")]
-pub use platform::desktop_helpers;
-#[cfg(target_os = "android")]
-pub use platform::http_clients::{
-    android_jstring_to_string, register_android_class_loader, register_android_jvm,
-};
-#[doc(hidden)]
-pub use platform::mini_zip;
-pub use platform::power;
-pub use platform::{data_wipe, http_types, net, process_util, url_parse, vault_key};
+pub use platform::{data_wipe, vault_key};
 pub use providers::{AtomicStopSignal, credentials, privacy_policy};
 #[cfg(feature = "desktop-host")]
 pub use tools::rules;
@@ -110,7 +99,7 @@ pub(crate) use media::{
 };
 #[cfg(feature = "desktop-host")]
 pub(crate) use ota::{ota_install, ota_manifest};
-pub(crate) use platform::{diag_log, forensic_cleanup, http_clients, ssrf, storage_files};
+pub(crate) use platform::{forensic_cleanup, storage_files};
 pub(crate) use providers::{
     capability_cache, custom_headers, error_policy, finish, provider_backoff, provider_prefs,
     raw_exchange, request_body, sse, wire_parse, wire_stream,
@@ -154,10 +143,6 @@ pub use engine_rpc::dispatch_engine_rpc;
 #[doc(hidden)]
 pub use engine_rpc::to_payload;
 use engine_runs::utc_day_start_unix_ms;
-pub use platform::diag_log::{
-    format_redacted_panic_text, install_redacted_panic_hook, record_rss_sample,
-    record_slow_cold_start, record_slow_query,
-};
 #[doc(hidden)]
 pub use providers::{
     sse::{SseFrame, SseFramer},
@@ -172,6 +157,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::events::{emit, emit_logged};
 use bistre_crypto::LocalSecretVault;
+use bistre_platform::power::{
+    NoopPowerGuardBackend, PowerCoordinator, PowerGuardBackend, PowerRunLease,
+};
+use bistre_platform::{diag_log, http_clients, ssrf};
 use bistre_protocol::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreError, BistreResult, CronJobRecord, CursorEventRecord, DiagnosticKey,
@@ -183,7 +172,6 @@ use bistre_protocol::{
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use credentials::KeyRing;
-use power::{NoopPowerGuardBackend, PowerCoordinator, PowerGuardBackend};
 use tokio::sync::{Notify, broadcast};
 use uuid::Uuid;
 
@@ -484,7 +472,7 @@ impl InProcessEngine {
         let (vault_state, vault_detail) = engine.vault_state_detail();
         platform::vault_rpc::emit_degraded_vault_state(vault_state, vault_detail, &events_tx);
         engine::engine_queries::reconcile_cold_boot_on_open(&engine);
-        record_slow_cold_start("engine_open", started.elapsed().as_millis());
+        diag_log::record_slow_cold_start("engine_open", started.elapsed().as_millis());
         Ok(engine)
     }
 
@@ -676,7 +664,7 @@ impl InProcessEngine {
     ) -> (
         Arc<tokio::sync::watch::Sender<bool>>,
         Arc<AtomicStopSignal>,
-        power::PowerRunLease,
+        PowerRunLease,
     ) {
         let (stop_signal, done_tx) =
             self.run_registry
@@ -701,7 +689,7 @@ impl InProcessEngine {
     ) -> Option<(
         Arc<tokio::sync::watch::Sender<bool>>,
         Arc<AtomicStopSignal>,
-        power::PowerRunLease,
+        PowerRunLease,
     )> {
         let (stop_signal, done_tx) = self.run_registry.try_register_if_vacant(
             thread_id,
@@ -729,7 +717,7 @@ impl InProcessEngine {
     ) -> (
         Arc<tokio::sync::watch::Sender<bool>>,
         Arc<AtomicStopSignal>,
-        power::PowerRunLease,
+        PowerRunLease,
     ) {
         self.active_runs.fetch_add(1, Ordering::SeqCst);
         let power_lease = self.power.acquire_run_lease(format!("Bistre run {title}"));

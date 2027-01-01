@@ -190,8 +190,10 @@ async fn shutdown_drains_inflight_cron_completion_watcher_before() -> TestResult
         .notify_on_sent(Arc::clone(&ready)),
     ])
     .await?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let storage = engine.storage();
     let prov = engine
         .create_provider(

@@ -80,8 +80,10 @@ fn extra_binary_rpc_table_matches_bin_extra_wire_tags_is_disjoint() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn extra_binary_rpcs_reject_malformed_params_round_trip() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
 
     for method in extra_binary_rpc_handler_names() {
         let res = try_dispatch_binary_rpc(engine.as_ref(), method, "\"not arguments\"").await;

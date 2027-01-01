@@ -7,10 +7,10 @@ use std::time::Duration;
 use bistre_protocol::{ContextMentionKind, ResolvedContextItem};
 
 use super::{MAX_RESOLVED_BYTES, clip_utf8, error_item};
-#[cfg(feature = "desktop-host")]
-use crate::process_util::{no_window_command, run_bounded};
 use crate::tools::secret_paths::is_forbidden_secret_path;
 use crate::tools::untrusted::wrap_untrusted;
+#[cfg(feature = "desktop-host")]
+use bistre_platform::process_util::{no_window_command, run_bounded};
 
 #[cfg(feature = "desktop-host")]
 const DIFF_TIMEOUT: Duration = Duration::from_secs(5);

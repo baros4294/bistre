@@ -6,11 +6,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bistre_core::net::is_windows_unc_path;
-use bistre_core::process_util::{
-    SCRUBBED_ENV_VARS, build_desktop_host_env_map, build_untrusted_env_map, is_blocked_open_path,
-    is_blocked_overlay_env_key,
-};
 use bistre_core::secret_paths::{
     is_forbidden_secret_path, is_suspicious_short_name, is_windows_reserved_device_name,
     normalize_rel, read_workspace_file_confined, shell_command_targets_secret_path,
@@ -24,6 +19,11 @@ use bistre_core::{
     BackgroundTaskManager, classify_tool_risk, dispatch_task_control, shell_exec, skills,
     tool_glob, tool_grep, tool_read_with_media,
 };
+use bistre_platform::net::is_windows_unc_path;
+use bistre_platform::process_util::{
+    SCRUBBED_ENV_VARS, build_desktop_host_env_map, build_untrusted_env_map, is_blocked_open_path,
+    is_blocked_overlay_env_key,
+};
 use bistre_protocol::{DiagnosticKey, ThreadMode, ToolRiskTier, TrustPreset};
 use bistre_storage::StorageHandle;
 use serde_json::json;
@@ -35,7 +35,7 @@ const CANARY_TOKEN: &str = "OUTER_CANARY_TOKEN_7741";
 async fn create_dir_link_or_junction(target: &Path, link: &Path) -> Result<bool, std::io::Error> {
     #[cfg(windows)]
     {
-        use bistre_core::process_util::{no_window_command, run_bounded};
+        use bistre_platform::process_util::{no_window_command, run_bounded};
         use std::path::PathBuf;
         use std::time::Duration;
 

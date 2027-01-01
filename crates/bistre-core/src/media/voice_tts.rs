@@ -12,7 +12,7 @@ use super::media_gen_http::{MediaHttpConfig, build_media_request, key_attempt_sl
 use super::pcm_audio::{parse_pcm_sample_rate_hz, wrap_pcm16_as_wav};
 use super::voice::{MAX_TTS_AUDIO_BYTES, SpeechOptions};
 use crate::credentials::{KeyRing, is_key_failover_status};
-use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
+use bistre_platform::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
 
 /// Per-attempt HTTP request timeout for TTS synthesis.
 const TTS_REQUEST_TIMEOUT: Duration = Duration::from_mins(1);
@@ -20,7 +20,7 @@ const TTS_REQUEST_TIMEOUT: Duration = Duration::from_mins(1);
 const TTS_BODY_READ_TIMEOUT: Duration = Duration::from_mins(1);
 
 async fn post_tts_with_rotation(
-    http: &crate::http_clients::HttpClient,
+    http: &bistre_platform::http_clients::HttpClient,
     url: &str,
     base_url: &str,
     keys: &KeyRing,
@@ -60,7 +60,7 @@ async fn post_tts_with_rotation(
         }
         return tokio::time::timeout(
             TTS_BODY_READ_TIMEOUT,
-            crate::http_clients::read_body_capped(
+            bistre_platform::http_clients::read_body_capped(
                 resp,
                 max_bytes,
                 crate::tool_spill::err_stream("tts_read"),
@@ -149,7 +149,7 @@ struct GeminiTtsInlineData<'a> {
 }
 
 pub(super) async fn synthesize_gemini_tts(
-    http: &crate::http_clients::HttpClient,
+    http: &bistre_platform::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     cfg: &MediaHttpConfig,
@@ -277,7 +277,7 @@ pub(super) fn build_openai_tts_body<'a>(
 }
 
 pub(super) async fn synthesize_openai_tts(
-    http: &crate::http_clients::HttpClient,
+    http: &bistre_platform::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     cfg: &MediaHttpConfig,

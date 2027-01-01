@@ -21,7 +21,7 @@ use bistre_protocol::{BistreResult, ensure_private_dir};
 use bistre_storage::StorageHandle;
 use uuid::Uuid;
 
-use crate::process_util::{no_window_command, resolve_trusted_system_exe, run_bounded};
+use bistre_platform::process_util::{no_window_command, resolve_trusted_system_exe, run_bounded};
 
 async fn add_detached_worktree(
     git_exe: &Path,

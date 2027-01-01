@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect, UsageMetrics};
 use serde_json::{Value, json};
 
-use crate::http_types::{HeaderMap, HeaderValue, Method};
+use bistre_platform::http_types::{HeaderMap, HeaderValue, Method};
 
 use crate::error_policy::{Http400Heal, try_apply_wire_heal};
 use crate::finish::FinishKind;
@@ -575,11 +575,11 @@ async fn chained_speculative_targeted_heals_persist_generic_beta()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::capability_cache::{CachedCapability, active_capabilities, record_capability};
     use crate::error_policy::{HealEvent, try_heal_header_error};
-    use crate::http_types::{HeaderMap, HeaderValue, Method};
     use crate::providers::{
         AuthMode, StreamCompletionRequest, StreamRequestOptions, WireRequest, stream_completion,
     };
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
+    use bistre_platform::http_types::{HeaderMap, HeaderValue, Method};
     use bistre_protocol::GenerationParams;
 
     let server = MockServer::start(vec![

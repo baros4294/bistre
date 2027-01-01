@@ -4,8 +4,8 @@ use bistre_protocol::{BistreResult, ProviderDialect};
 
 use super::has_cap;
 use crate::capability_cache::CachedCapability;
-use crate::http_types::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use crate::providers::StreamRequestOptions;
+use bistre_platform::http_types::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 
 /// Verified Anthropic Messages API production version (`YYYY-MM-DD`).
 pub(crate) const VERIFIED_ANTHROPIC_API_VERSION: &str = "2023-06-01";

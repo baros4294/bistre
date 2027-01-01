@@ -8,7 +8,7 @@ use std::time::Duration;
 use bistre_protocol::lock_or_recover;
 use tokio::sync::watch;
 
-use crate::http_clients::{HttpClient, ota_client};
+use bistre_platform::http_clients::{HttpClient, ota_client};
 
 use super::catalog::{
     LocalSttModelSpec, LocalSttRuntimeSpec, catalog_models, current_runtime_spec, default_model_id,

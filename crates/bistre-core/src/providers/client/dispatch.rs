@@ -16,11 +16,11 @@ use crate::error_policy::{
     failure_error, log_http_status_error, parse_retry_hint, should_fallback_wire,
     try_apply_wire_heal_step, try_heal_header_error,
 };
-use crate::http_clients::{HttpClient, HttpRequestBuilder, HttpResponse};
-use crate::http_types::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue, Method};
 use crate::privacy_policy::{AuthMode, WireRequest};
 use crate::tool_spill::{err_invalid, err_provider};
 use crate::wire_parse::parse_models_payload_str;
+use bistre_platform::http_clients::{HttpClient, HttpRequestBuilder, HttpResponse};
+use bistre_platform::http_types::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue, Method};
 
 /// Per-request timeout for non-streaming provider control-plane calls (such as `/models`).
 const CONTROL_PLANE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -151,8 +151,8 @@ pub(crate) fn build_attempt_request(
         }
         (AuthMode::Query, _) | (_, None) => {}
     }
-    let mut url =
-        crate::url_parse::Url::parse(&wire.url).map_err(|_| err_invalid("provider_url"))?;
+    let mut url = bistre_protocol::url_parse::Url::parse(&wire.url)
+        .map_err(|_| err_invalid("provider_url"))?;
     if let (AuthMode::Query, Some(key)) = (wire.auth, key) {
         url.query_pairs_mut().append_pair("key", key);
     }
@@ -267,13 +267,13 @@ fn apply_wire_fallback(
     if wire.dialect == ProviderDialect::GoogleGemini {
         applied_heals.push(HealEvent::FallbackGeminiGenerateContent);
     }
-    crate::diag_log::record(
+    bistre_platform::diag_log::record(
         "info",
         "http",
         &format!(
             "fallback from={} to={} after status={status}",
-            crate::diag_log::sanitize_url(&wire.url),
-            crate::diag_log::sanitize_url(&fallback.url)
+            bistre_platform::diag_log::sanitize_url(&wire.url),
+            bistre_platform::diag_log::sanitize_url(&fallback.url)
         ),
     );
     *wire = fallback;
@@ -298,13 +298,13 @@ pub(super) async fn dispatch_with_context<S: BuildHasher>(
             req = req.timeout(limit);
         }
         let resp = req.send().await.map_err(|err| {
-            crate::diag_log::record(
+            bistre_platform::diag_log::record(
                 "warn",
                 "http",
                 &format!(
                     "connect failed dialect={} url={} err={err}",
                     wire.dialect.as_str(),
-                    crate::diag_log::sanitize_url(&wire.url)
+                    bistre_platform::diag_log::sanitize_url(&wire.url)
                 ),
             );
             DispatchFailure::Other(err_provider("connect"))
@@ -374,7 +374,7 @@ pub(crate) async fn fetch_models_with_auth(
     let resp = dispatch(client, wire, keys, &mut notices).await?;
     let bytes = tokio::time::timeout(
         CONTROL_PLANE_TIMEOUT,
-        crate::http_clients::read_body_capped(
+        bistre_platform::http_clients::read_body_capped(
             resp,
             8 * 1024 * 1024,
             err_provider("json_decode"),

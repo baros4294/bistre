@@ -14,16 +14,16 @@ use serde::Serialize;
 use serde::de::IgnoredAny;
 use serde_json::value::RawValue;
 
-use crate::http_clients::{HttpClient, HttpResponse};
-use crate::http_types::{
-    ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode,
-};
 use crate::mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT};
 use crate::mcp::mcp_support::{CancellationToken, mcp_err};
 use crate::mcp::mcp_wire::JsonRpcResponse;
-use crate::ssrf::{PublicBody, PublicWebTransport};
 use crate::tool_spill::{err_blocked, err_internal, err_invalid};
-use crate::url_parse::Url;
+use bistre_platform::http_clients::{HttpClient, HttpResponse};
+use bistre_platform::http_types::{
+    ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode,
+};
+use bistre_platform::ssrf::{PublicBody, PublicWebTransport};
+use bistre_protocol::url_parse::Url;
 
 const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
 
@@ -56,8 +56,11 @@ impl McpHttpTransport {
     fn local_client(&self) -> BistreResult<&HttpClient> {
         self.local
             .get_or_init(|| {
-                crate::http_clients::loopback_client(Duration::from_secs(5), MCP_CALL_TIMEOUT)
-                    .map_err(|_| err_internal("mcp_client_init"))
+                bistre_platform::http_clients::loopback_client(
+                    Duration::from_secs(5),
+                    MCP_CALL_TIMEOUT,
+                )
+                .map_err(|_| err_internal("mcp_client_init"))
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -73,7 +76,7 @@ impl McpHttpTransport {
         max_open: Duration,
     ) -> BistreResult<HttpResponse> {
         let parsed = validate_remote_mcp_url(url, true)?;
-        if !crate::net::is_loopback_url(parsed.as_str()) {
+        if !bistre_platform::net::is_loopback_url(parsed.as_str()) {
             return self
                 .public
                 .open_json_stream(parsed.as_str(), headers, body, max_open)
@@ -136,7 +139,7 @@ impl McpHttpTransport {
     /// Sends a bodiless `DELETE` (session close, zero JSON `null` body); only the status matters.
     pub(super) async fn delete(&self, url: &str, headers: HeaderMap) -> BistreResult<StatusCode> {
         let parsed = validate_remote_mcp_url(url, true)?;
-        if !crate::net::is_loopback_url(parsed.as_str()) {
+        if !bistre_platform::net::is_loopback_url(parsed.as_str()) {
             let scope = bistre_protocol::NetworkHostScope::allow_hosts(parsed.host_str());
             return self
                 .public
@@ -203,7 +206,8 @@ pub(super) fn mcp_headers(
     if let Some(tok) = bearer_token.map(str::trim).filter(|t| !t.is_empty()) {
         let safe_scheme = Url::parse(url.trim()).is_ok_and(|parsed| {
             parsed.scheme() == "https"
-                || (parsed.scheme() == "http" && crate::net::is_loopback_url(parsed.as_str()))
+                || (parsed.scheme() == "http"
+                    && bistre_platform::net::is_loopback_url(parsed.as_str()))
         });
         if !safe_scheme {
             return Err(err_blocked("mcp_bearer_requires_https_or_loopback"));
@@ -420,19 +424,19 @@ fn inspect_sse_event(
 /// Validates an MCP HTTP URL: rejects embedded credentials, scoped zones, and private
 /// RFC1918 addresses. Loopback is allowed only when `allow_loopback` is true (never remote registry).
 pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> BistreResult<Url> {
-    let parsed = crate::net::parse_http_url_without_credentials(
+    let parsed = bistre_platform::net::parse_http_url_without_credentials(
         raw,
         "invalid_mcp_url",
         DiagnosticKey::InvalidInput,
         "invalid_mcp_url",
     )?;
-    if crate::net::is_loopback_url(parsed.as_str()) {
+    if bistre_platform::net::is_loopback_url(parsed.as_str()) {
         if allow_loopback {
             return Ok(parsed);
         }
         return Err(err_blocked("mcp_loopback_requires_confirmation"));
     }
-    crate::ssrf::validate_public_url(parsed.as_str())
+    bistre_platform::ssrf::validate_public_url(parsed.as_str())
 }
 
 fn map_too_large(err: BistreError) -> BistreError {

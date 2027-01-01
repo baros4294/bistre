@@ -37,7 +37,7 @@ pub(super) fn validate_hit_url(raw: &str) -> Option<String> {
     if clean.is_empty() || clean.chars().any(char::is_control) {
         return None;
     }
-    let Ok(parsed) = crate::url_parse::Url::parse(clean) else {
+    let Ok(parsed) = bistre_protocol::url_parse::Url::parse(clean) else {
         return None;
     };
     if !matches!(parsed.scheme(), "http" | "https")

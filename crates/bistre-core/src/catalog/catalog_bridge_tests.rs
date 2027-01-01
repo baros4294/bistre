@@ -1,9 +1,9 @@
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::http_clients;
 use crate::registry::{CatalogEntry, Modality, ModalitySet, ModelExtras, ModelRates};
 use crate::{InProcessEngine, ProviderDialect, ProviderModelInfo};
+use bistre_platform::http_clients;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 

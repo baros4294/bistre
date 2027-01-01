@@ -143,7 +143,7 @@ fn digest_url_minisig_query_string_policy() -> TestResult {
 #[tokio::test]
 async fn staging_refuses_not_newer_enforces_guards_across_all_tracks() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let http = crate::http_clients::ota_client()?;
+    let http = CoreOtaHttp(bistre_platform::http_clients::ota_client()?);
     for version in ["0.1.2", "0.1.1", "0.1.2-rc.1", "9.9.9garbage"] {
         let check = sample_verified(
             version,
@@ -202,7 +202,7 @@ async fn staging_refuses_not_newer_enforces_guards_across_all_tracks() -> TestRe
 async fn staging_requires_digest_rejects_mismatch() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let dir = tempfile::tempdir()?;
-    let http = crate::providers::build_http_client()?;
+    let http = CoreOtaHttp(crate::providers::build_http_client()?);
     let mut check = sample_verified(
         "0.2.0",
         "track_a",
@@ -297,7 +297,7 @@ async fn missing_release_key_disables_ota_before_any_request() -> TestResult {
         resolve_release_key_with(None, "").err().map(|e| e.key),
         Some(DiagnosticKey::OtaSigningKeyMissing)
     );
-    let http = crate::providers::build_http_client()?;
+    let http = CoreOtaHttp(crate::providers::build_http_client()?);
     let res = check_for_updates(
         &http,
         "http://127.0.0.1:9/manifest.json",
@@ -338,7 +338,7 @@ fgsYLnenA1gdfE3Qca40F0ZfGmgfjF6sYP6BkmoLf+vN0UwGF+ThF99aEy3Gk5XDViORhA2BwS4QcSXG
 
 #[tokio::test]
 async fn signed_manifest_yields_verified_manifest_query_string_sig_works() -> TestResult {
-    let http = crate::providers::build_http_client()?;
+    let http = CoreOtaHttp(crate::providers::build_http_client()?);
     let (addr, server) = serve_feed(FIXTURE_MANIFEST, Some(FIXTURE_SIG), 2).await?;
     let (summary, verified) = check_for_updates(
         &http,
@@ -379,7 +379,7 @@ async fn signed_manifest_yields_verified_manifest_query_string_sig_works() -> Te
 
 #[tokio::test]
 async fn expired_or_missing_expiry_manifests_are_rejected() -> TestResult {
-    let http = crate::providers::build_http_client()?;
+    let http = CoreOtaHttp(crate::providers::build_http_client()?);
     for (manifest, sig, expected_detail) in [
         (
             FIXTURE_MANIFEST_EXPIRED,
@@ -413,7 +413,7 @@ async fn expired_or_missing_expiry_manifests_are_rejected() -> TestResult {
 
 #[tokio::test]
 async fn old_or_incomplete_manifests_fail_with_their_own_reason() -> TestResult {
-    let http = crate::providers::build_http_client()?;
+    let http = CoreOtaHttp(crate::providers::build_http_client()?);
     for (manifest, sig, key) in [
         (
             FIXTURE_MANIFEST_V1,
@@ -444,7 +444,7 @@ async fn old_or_incomplete_manifests_fail_with_their_own_reason() -> TestResult 
 
 #[tokio::test]
 async fn tampered_or_unsigned_manifest_is_rejected() -> TestResult {
-    let http = crate::providers::build_http_client()?;
+    let http = CoreOtaHttp(crate::providers::build_http_client()?);
     let tampered: &'static str =
         r#"{"format":2,"semver":"9.9.9","track":"track_b","release_notes":"","targets":{}}"#;
     let (addr, server) = serve_feed(tampered, Some(FIXTURE_SIG), 2).await?;
@@ -501,7 +501,7 @@ fn stable_channel_skips_prerelease_updates_while_beta_accepts_them() {
 async fn reinstall_allows_same_version_writes_signed_receipt() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let dir = tempfile::tempdir()?;
-    let http = crate::providers::build_http_client()?;
+    let http = CoreOtaHttp(crate::providers::build_http_client()?);
     let payload = b"bistre-reinstall-payload";
     let mut h = Sha256Stream::new();
     h.update(payload);
@@ -581,7 +581,7 @@ async fn staging_emits_monotonic_progress_failed_on_mismatch() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let dir = tempfile::tempdir()?;
-    let http = crate::providers::build_http_client()?;
+    let http = CoreOtaHttp(crate::providers::build_http_client()?);
     let payload = vec![0xAB_u8; 4096];
     let mut hasher = Sha256Stream::new();
     hasher.update(&payload);
@@ -656,7 +656,7 @@ async fn staging_aborts_when_stream_exceeds_declared_size_cleans_partial() -> Te
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let dir = tempfile::tempdir()?;
-    let http = crate::providers::build_http_client()?;
+    let http = CoreOtaHttp(crate::providers::build_http_client()?);
     let oversized = vec![0xCD_u8; 8192];
     let declared_size = 2048_u64;
 
@@ -713,7 +713,7 @@ async fn staging_rejects_empty_payload_cleans_partial() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let dir = tempfile::tempdir()?;
-    let http = crate::providers::build_http_client()?;
+    let http = CoreOtaHttp(crate::providers::build_http_client()?);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let server = crate::task_spawn::spawn_erased(async move {

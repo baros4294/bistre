@@ -1,15 +1,15 @@
 //! Unified desktop audio API facade for `bistre-ffi`.
 //!
-//! Mounts the single source of truth from `crates/bistre-core/src/platform/audio/`
-//! without adding a Cargo dependency on `bistre-core` in default IPC-only desktop
+//! Mounts the single source of truth from `crates/bistre-platform/src/audio/`
+//! without adding a Cargo dependency on `bistre-platform` in default IPC-only desktop
 //! builds, preserving `ffi-isolation` and zero-delta Android builds.
 
 #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
-#[path = "../../../bistre-core/src/platform/audio/mod.rs"]
+#[path = "../../../bistre-platform/src/audio/mod.rs"]
 pub mod desktop_audio;
 
 #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
-pub use bistre_core::audio as desktop_audio;
+pub use bistre_platform::audio as desktop_audio;
 
 #[cfg(any(windows, target_os = "linux"))]
 use bistre_ipc_client::task_spawn::spawn_blocking_erased;

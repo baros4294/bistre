@@ -10,9 +10,9 @@ use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
-use crate::http_clients::{HttpClient, HttpResponse};
-use crate::platform::mini_zip::MiniZipArchive;
 use crate::tools::secret_paths::is_windows_reserved_device_name;
+use bistre_platform::http_clients::{HttpClient, HttpResponse};
+use bistre_platform::mini_zip::MiniZipArchive;
 
 use super::LocalSttError;
 use super::catalog::{

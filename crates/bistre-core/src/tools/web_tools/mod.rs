@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NetworkHostScope, ToolRiskTier};
 
-use crate::http_types::{ACCEPT, HeaderMap, HeaderValue};
 use crate::providers::AtomicStopSignal;
 use crate::tools::ToolExecutionOutput;
+use bistre_platform::http_types::{ACCEPT, HeaderMap, HeaderValue};
 
 #[cfg(any(feature = "desktop-host", test))]
 pub(crate) use body::truncate_head_tail;
@@ -69,7 +69,7 @@ impl ValidatedFetchUrl {
                 "Web fetch rejected: URL contains control characters. Remove newlines or control bytes and retry.",
             ));
         }
-        let parsed = crate::ssrf::validate_public_url_for_scope(trimmed, host_scope)?;
+        let parsed = bistre_platform::ssrf::validate_public_url_for_scope(trimmed, host_scope)?;
         Ok(Self {
             normalized: parsed.to_string(),
         })
@@ -130,7 +130,7 @@ fn build_fetch_headers() -> HeaderMap {
 
 fn build_fetch_output(
     started: Instant,
-    fetched: &crate::ssrf::PublicFetch,
+    fetched: &bistre_platform::ssrf::PublicFetch,
     max_text_bytes: usize,
 ) -> ToolExecutionOutput {
     let rendered = body::format_fetched_body_with_cap(
@@ -154,7 +154,7 @@ fn build_fetch_output(
 /// Fetches a public HTTP(S) URL through `PublicWebTransport` (public-IP pinning, validated
 /// redirects, streamed body cap, bounded timeout) and returns clean Markdown or text.
 pub(crate) async fn tool_web_fetch(
-    web: &crate::ssrf::PublicWebTransport,
+    web: &bistre_platform::ssrf::PublicWebTransport,
     url: &str,
     host_scope: &NetworkHostScope,
 ) -> BistreResult<ToolExecutionOutput> {
@@ -163,7 +163,7 @@ pub(crate) async fn tool_web_fetch(
 
 /// Fetches a public HTTP(S) URL with explicit limits and optional mid-fetch cancellation.
 pub(crate) async fn fetch_with_limits(
-    web: &crate::ssrf::PublicWebTransport,
+    web: &bistre_platform::ssrf::PublicWebTransport,
     url: &str,
     host_scope: &NetworkHostScope,
     limits: FetchLimits,
@@ -204,8 +204,8 @@ pub(crate) async fn fetch_with_limits(
 }
 
 fn map_timeout_result(
-    res: Result<BistreResult<crate::ssrf::PublicFetch>, tokio::time::error::Elapsed>,
-) -> BistreResult<crate::ssrf::PublicFetch> {
+    res: Result<BistreResult<bistre_platform::ssrf::PublicFetch>, tokio::time::error::Elapsed>,
+) -> BistreResult<bistre_platform::ssrf::PublicFetch> {
     res.map_err(|_| {
         BistreError::with_detail(
             DiagnosticKey::ProviderRequestFailed,
@@ -217,7 +217,7 @@ fn map_timeout_result(
 /// Searches the public web (or a user-configured loopback `SearXNG`/custom endpoint) via
 /// `web_search::tool_web_search`.
 pub(crate) async fn tool_web_search_with_endpoint(
-    web: &crate::ssrf::PublicWebTransport,
+    web: &bistre_platform::ssrf::PublicWebTransport,
     query: &str,
     max_results: usize,
     endpoint: &str,

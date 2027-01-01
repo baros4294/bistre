@@ -330,8 +330,10 @@ fn live_voice_gemini_barge_in_clears_buffered_audio() -> TestResult {
 #[tokio::test]
 async fn live_voice_billing_settles_drop_after_connect_releases_before() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let prof = crate::test_support::provider(ProviderDialect::OpenAi, "https://paid.test/v1");
     let rates = ModelRates {
         input_per_mtok: 1_000_000,

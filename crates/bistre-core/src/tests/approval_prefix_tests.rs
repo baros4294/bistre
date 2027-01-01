@@ -42,8 +42,10 @@ async fn open_harness(
     let dir = tempfile::tempdir()?;
     let ws = dir.path().join("workspace");
     std::fs::create_dir_all(&ws)?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     engine
         .set_kv_meta(
             "agent.workspace_root".to_owned(),

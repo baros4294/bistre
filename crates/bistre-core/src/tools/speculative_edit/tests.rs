@@ -7,9 +7,9 @@ use serde_json::json;
 
 use super::{has_forbidden_speculative_args, run_speculative_edit};
 use crate::mcp::mcp_cancel::CancellationToken;
-use crate::process_util::{ShellKind, preferred_shell};
 use crate::tools::secret_paths::shell_command_targets_secret_path;
 use crate::tools::{OutputTrustPolicy, ReadLedger, bytes_blake3, classify_tool_risk};
+use bistre_platform::process_util::{ShellKind, preferred_shell};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -145,7 +145,7 @@ fn shell_check_helpers_match_each_shell_kind() {
 async fn multi_file_speculative_edit_commits_retains_checkpoints() -> TestResult {
     let env = setup_env()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
-    let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
+    let (cancel, _guard) = crate::mcp::mcp_cancel::cancellation_token_from_flag(&cancel_flag);
     let args = json!({
         "operations": [
             { "op": "edit", "path": "src/a.txt", "target": "beta", "replacement": "GAMMA" },
@@ -196,7 +196,7 @@ async fn multi_file_speculative_edit_commits_retains_checkpoints() -> TestResult
 async fn multi_file_speculative_edit_rolls_back_prunes_checkpoints() -> TestResult {
     let env = setup_env()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
-    let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
+    let (cancel, _guard) = crate::mcp::mcp_cancel::cancellation_token_from_flag(&cancel_flag);
     let args = json!({
         "operations": [
             { "op": "edit", "path": "src/a.txt", "target": "beta", "replacement": "BROKEN" },
@@ -267,7 +267,7 @@ async fn multi_file_speculative_edit_rolls_back_prunes_checkpoints() -> TestResu
 async fn mid_batch_apply_failure_rolls_back_without_partial_edits_or() -> TestResult {
     let env = setup_env()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
-    let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
+    let (cancel, _guard) = crate::mcp::mcp_cancel::cancellation_token_from_flag(&cancel_flag);
     let args = json!({
         "operations": [
             { "op": "edit", "path": "src/a.txt", "target": "alpha", "replacement": "CHANGED" },
@@ -370,7 +370,7 @@ async fn cancellation_during_verification_rolls_back_cleanly() -> TestResult {
 async fn confinement_blocks_traversal_secret_paths_secret_verify_commands() -> TestResult {
     let env = setup_env()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
-    let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
+    let (cancel, _guard) = crate::mcp::mcp_cancel::cancellation_token_from_flag(&cancel_flag);
 
     let traversal = json!({
         "operations": [
@@ -442,7 +442,7 @@ async fn repeated_same_file_edits_recorded_ledger_commit_rollback_cleanly() -> T
         .ledger
         .record(&env_pass.thread_id, "src/a.txt", &initial_digest);
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
-    let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
+    let (cancel, _guard) = crate::mcp::mcp_cancel::cancellation_token_from_flag(&cancel_flag);
     let pass_args = json!({
         "operations": [
             { "op": "edit", "path": "src/a.txt", "target": "alpha", "replacement": "ALPHA" },

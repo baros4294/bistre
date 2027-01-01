@@ -15,7 +15,7 @@ use serde::Serialize;
 
 use crate::mcp::McpServerConfig;
 use crate::mcp::mcp_registry_wire::{self, RawInputField, RawRegistryPage, RawServer};
-use crate::ssrf::{PublicWebTransport, validate_public_url};
+use bistre_platform::ssrf::{PublicWebTransport, validate_public_url};
 
 pub(crate) use crate::mcp::mcp_registry_wire::{is_safe_npm_package, is_safe_pypi_package};
 
@@ -55,7 +55,7 @@ pub(crate) async fn search_registry(
     query: &str,
     cursor: Option<&str>,
 ) -> BistreResult<McpRegistryPage> {
-    let mut url = crate::url_parse::Url::parse(REGISTRY_SERVERS_URL)
+    let mut url = bistre_protocol::url_parse::Url::parse(REGISTRY_SERVERS_URL)
         .map_err(|_| crate::tool_spill::err_invalid("registry_url"))?;
     {
         let mut q = url.query_pairs_mut();

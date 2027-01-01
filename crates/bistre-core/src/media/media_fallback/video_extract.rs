@@ -10,7 +10,7 @@ use tokio::sync::Semaphore;
 
 use crate::attachments::resolve_blob_path;
 #[cfg(feature = "desktop-host")]
-use crate::process_util::{no_window_command, run_bounded};
+use bistre_platform::process_util::{no_window_command, run_bounded};
 
 const MAX_VIDEO_KEYFRAMES: usize = 6;
 const MAX_TOTAL_KEYFRAME_BYTES: u64 = 2 * 1024 * 1024;

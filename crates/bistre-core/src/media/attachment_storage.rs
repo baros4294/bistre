@@ -16,10 +16,10 @@ use crate::attachments::{
     MAX_INLINE_BYTES, infer_mime_type, inline_byte_limit_for_attachment, is_office_document,
     is_pdf_document, is_text_like, safe_extension,
 };
-use crate::net::is_windows_unc_path;
 use crate::office_text::{extract_office_text, extract_pdf_text};
 use crate::tokenizer::count_tokens_for_model;
 use crate::tool_spill::err_internal;
+use bistre_platform::net::is_windows_unc_path;
 
 /// Copies a user-selected local file into `<data_dir>/attachments/<blake3>.<ext>` atomically.
 pub fn ingest_attachment(

@@ -45,7 +45,7 @@ fn chats_their_files_round_trip_through_a_zip() -> TestResult {
     assert_eq!(files.len(), 1);
 
     let bad = src_dir.path().join("bad.zip");
-    let mut zip = crate::platform::mini_zip::MiniZipWriter::new(std::fs::File::create(&bad)?);
+    let mut zip = bistre_platform::mini_zip::MiniZipWriter::new(std::fs::File::create(&bad)?);
     zip.start_file(CHATS_FILE, true)?;
     zip.write_all(crate::storage_files::export_all_threads_json(&src)?.as_bytes())?;
     zip.start_file(att.blob_rel_path.clone(), true)?;
@@ -90,7 +90,7 @@ fn the_draft_prompt_follows_the_prompt_rules() {
 }
 
 fn write_test_zip(path: &Path, chats_json: &str, blobs: &[(&str, &[u8])]) -> TestResult {
-    let mut zip = crate::platform::mini_zip::MiniZipWriter::new(std::fs::File::create(path)?);
+    let mut zip = bistre_platform::mini_zip::MiniZipWriter::new(std::fs::File::create(path)?);
     zip.start_file(CHATS_FILE, true)?;
     zip.write_all(chats_json.as_bytes())?;
     for (rel, bytes) in blobs {

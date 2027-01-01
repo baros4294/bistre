@@ -15,13 +15,13 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NetworkHostScope
 
 use crate::AtomicStopSignal;
 
-use crate::http_clients::loopback_client;
-use crate::http_types::HeaderMap;
-use crate::net::is_loopback_url;
-use crate::ssrf::PublicWebTransport;
 use crate::tools::ToolExecutionOutput;
 use crate::tools::untrusted::wrap_untrusted;
-use crate::url_parse::Url;
+use bistre_platform::http_clients::loopback_client;
+use bistre_platform::http_types::HeaderMap;
+use bistre_platform::net::is_loopback_url;
+use bistre_platform::ssrf::PublicWebTransport;
+use bistre_protocol::url_parse::Url;
 
 const DDG_HTML_URL: &str = "https://html.duckduckgo.com/html/";
 const SEARCH_MAX_BYTES: usize = 512 * 1024;
@@ -161,7 +161,7 @@ impl WebSearchBackend {
 }
 
 fn validate_search_url(raw: &str) -> BistreResult<Url> {
-    crate::net::parse_http_url_without_credentials(
+    bistre_platform::net::parse_http_url_without_credentials(
         raw,
         "invalid_search_endpoint",
         DiagnosticKey::InvalidInput,
@@ -313,7 +313,7 @@ fn validate_outbound_url(
     expected_host: Option<&str>,
     host_scope: &NetworkHostScope,
 ) -> BistreResult<Url> {
-    let parsed = crate::net::parse_http_url_without_credentials(
+    let parsed = bistre_platform::net::parse_http_url_without_credentials(
         url,
         "invalid_url",
         DiagnosticKey::NetworkDestinationBlocked,
@@ -407,7 +407,8 @@ async fn fetch_validated_url(
             })?;
         check_search_status(resp.status().as_u16())?;
         let fetched =
-            crate::ssrf::read_capped_mode(resp, parsed.as_str(), max_bytes, false).await?;
+            bistre_platform::ssrf::read_capped_mode(resp, parsed.as_str(), max_bytes, false)
+                .await?;
         return Ok(String::from_utf8_lossy(&fetched.body).into_owned());
     }
     let headers = HeaderMap::new();

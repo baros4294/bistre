@@ -24,9 +24,9 @@ use crate::assistant_tools::AssistantToolOverrides;
 use crate::catalog::settings_import_guard::bundle_requires_confirmation;
 use crate::chat_extras::GREETING_KEY_PREFIX;
 use crate::mcp::McpServerConfig;
-use crate::net::is_windows_unc_path;
 use crate::storage_files::MAX_IMPORT_JSON_BYTES;
 use crate::tool_spill::{err_internal, err_invalid};
+use bistre_platform::net::is_windows_unc_path;
 
 #[path = "settings_bundle_wire.rs"]
 mod wire;

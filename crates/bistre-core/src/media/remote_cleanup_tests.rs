@@ -63,7 +63,7 @@ fn current_thread_drain_pending_remote_deletions_offloads_io() -> TestResult {
         let drained = assert_future_runs_on_blocking_pool(drain_pending_remote_deletions(
             &storage,
             &vault,
-            Some(crate::http_clients::provider_client()?),
+            Some(bistre_platform::http_clients::provider_client()?),
             now_ms + 20,
         ))
         .await??;
@@ -95,7 +95,7 @@ fn spawn_bounded_delete_retry_enqueues_once_offloads_db_writes() -> TestResult {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("retry.sqlite"))?;
         let server = MockServer::start(vec![Scripted::status(500)]).await?;
-        let client = crate::http_clients::provider_client()?;
+        let client = bistre_platform::http_clients::provider_client()?;
 
         let gate = BlockingPoolGate::acquire()?;
         spawn_bounded_delete_retry(DetachedDeleteTask {
@@ -143,7 +143,7 @@ fn spawn_bounded_delete_retry_enqueues_once_offloads_db_writes() -> TestResult {
 fn spawn_bounded_delete_retry_persists_once_outside_tokio_runtime() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("sync_retry.sqlite"))?;
-    let client = crate::http_clients::provider_client()?;
+    let client = bistre_platform::http_clients::provider_client()?;
 
     spawn_bounded_delete_retry(DetachedDeleteTask {
         client,

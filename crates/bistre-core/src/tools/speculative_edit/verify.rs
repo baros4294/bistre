@@ -53,9 +53,13 @@ async fn run_verification_check(
     let timeout = Duration::from_secs(check.effective_timeout_secs());
     let (cmd, shell_kind) =
         crate::agent::shell_exec::build_shell_or_direct_command(&check.command, workspace_root);
-    let exec_res =
-        crate::process_util::run_bounded_cancellable_progress(cmd, timeout, None, Some(cancel))
-            .await;
+    let exec_res = bistre_platform::process_util::run_bounded_cancellable_progress(
+        cmd,
+        timeout,
+        None,
+        Some(cancel),
+    )
+    .await;
     let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
 
     let (status, raw_output) = match exec_res {
@@ -88,7 +92,7 @@ async fn run_verification_check(
 
 fn combine_verification_output(
     output: &std::process::Output,
-    shell_kind: Option<crate::process_util::ShellKind>,
+    shell_kind: Option<bistre_platform::process_util::ShellKind>,
 ) -> String {
     let mut combined = String::with_capacity(
         output
@@ -100,11 +104,12 @@ fn combine_verification_output(
     let raw_stdout = String::from_utf8_lossy(&output.stdout);
     crate::shell_progress::sanitize_terminal_into(&raw_stdout, &mut combined);
     let raw_stderr = String::from_utf8_lossy(&output.stderr);
-    let decoded_stderr = if shell_kind.is_some_and(crate::process_util::ShellKind::is_powershell) {
-        std::borrow::Cow::Owned(crate::process_util::decode_clixml(&raw_stderr))
-    } else {
-        raw_stderr
-    };
+    let decoded_stderr =
+        if shell_kind.is_some_and(bistre_platform::process_util::ShellKind::is_powershell) {
+            std::borrow::Cow::Owned(bistre_platform::process_util::decode_clixml(&raw_stderr))
+        } else {
+            raw_stderr
+        };
     if !decoded_stderr.is_empty() {
         let before_len = combined.len();
         let prefix = if before_len == 0 {

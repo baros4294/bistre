@@ -5,6 +5,7 @@ members = [
   "crates/bistre-protocol",
   "crates/bistre-runtime",
   "crates/bistre-crypto",
+  "crates/bistre-platform",
   "crates/bistre-catalog",
   "crates/bistre-ota",
   "crates/bistre-ipc-client",
@@ -26,6 +27,7 @@ bistre-protocol-macros = { path = "crates/bistre-protocol-macros" }
 bistre-protocol = { path = "crates/bistre-protocol" }
 bistre-runtime = { path = "crates/bistre-runtime" }
 bistre-crypto = { path = "crates/bistre-crypto" }
+bistre-platform = { path = "crates/bistre-platform" }
 bistre-catalog = { path = "crates/bistre-catalog" }
 bistre-ota = { path = "crates/bistre-ota" }
 bistre-ipc-client = { path = "crates/bistre-ipc-client" }

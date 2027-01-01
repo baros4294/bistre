@@ -179,8 +179,10 @@ fn canonical_tool_cycle_detector_catches_two_step_cycles_key() {
 #[tokio::test]
 async fn retry_run_now_returns_false_while_waiting_for_tasks() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let thread = engine
         .create_thread(None, "wait".to_owned(), ThreadMode::Act, None, None)
         .await?;

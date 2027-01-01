@@ -40,8 +40,10 @@ fn primary_run_params(
 #[tokio::test]
 async fn persisted_backoff_reconciles_wait_until() -> TestRes {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let wake = Arc::new(Notify::new());
     let services = engine.stream_services(&wake)?;
     let thread = engine
@@ -172,8 +174,10 @@ fn seed_resumable_branch(
 #[tokio::test]
 async fn auto_resume_hydrates_latest_branch() -> TestRes {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let server = MockServer::start(vec![Scripted::sse(
         "data: {\"choices\":[{\"delta\":{\"content\":\"resumed cleanly\"}}]}\n\ndata: [DONE]\n\n",
     )])
@@ -230,8 +234,10 @@ async fn auto_resume_hydrates_latest_branch() -> TestRes {
 #[test]
 fn boot_recovery_keeps_intents_uncompleted() -> TestRes {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let st = &engine.storage;
     let thread = st.create_thread(None, "Boot recovery", ThreadMode::Act, None, None)?;
     let root = st.append_node(
@@ -365,8 +371,10 @@ async fn setup_replay_engine(
 #[test]
 fn waiting_for_tasks_reconciles_on_wake() -> TestRes {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let st = &engine.storage;
     let thread = st.create_thread(None, "Wake wait", ThreadMode::Act, None, None)?;
     let root = st.append_node(
@@ -429,15 +437,15 @@ async fn reply_commit_waits_for_background_task_before_finalizing() -> TestRes {
         Some(Box::new(move || {
             Box::pin(async move {
                 let cancel = Arc::new(crate::providers::AtomicStopSignal::new());
-                let cmd = match crate::process_util::preferred_shell() {
-                    crate::process_util::ShellKind::Pwsh
-                    | crate::process_util::ShellKind::PowerShell => {
+                let cmd = match bistre_platform::process_util::preferred_shell() {
+                    bistre_platform::process_util::ShellKind::Pwsh
+                    | bistre_platform::process_util::ShellKind::PowerShell => {
                         "Start-Sleep -Milliseconds 350; Write-Output bg-done"
                     }
-                    crate::process_util::ShellKind::Cmd => {
+                    bistre_platform::process_util::ShellKind::Cmd => {
                         "ping -n 2 127.0.0.1 > nul & echo bg-done"
                     }
-                    crate::process_util::ShellKind::Sh => "sleep 0.35 && echo bg-done",
+                    bistre_platform::process_util::ShellKind::Sh => "sleep 0.35 && echo bg-done",
                 };
                 let spawned = bg_tasks
                     .run_or_background_shell(
@@ -499,8 +507,10 @@ async fn reply_commit_waits_for_background_task_before_finalizing() -> TestRes {
 #[tokio::test]
 async fn sleep_pause_allows_live_completion_without_did_resume_respawn() -> TestRes {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let st = engine.storage();
     let thread = st.create_thread(None, "sleep-finish", ThreadMode::Act, None, None)?;
     let run = st.create_agent_run(primary_run_params(&thread.id, None, 4))?;
@@ -554,8 +564,10 @@ async fn sleep_pause_allows_live_completion_without_did_resume_respawn() -> Test
 #[tokio::test]
 async fn backoff_wait_cooldown_survives_will_suspend_did_resume() -> TestRes {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let st = engine.storage();
     let thread = st.create_thread(None, "backoff-sleep", ThreadMode::Act, None, None)?;
     let run = st.create_agent_run(primary_run_params(&thread.id, None, 4))?;
@@ -610,8 +622,10 @@ async fn backoff_wait_cooldown_survives_will_suspend_did_resume() -> TestRes {
 #[tokio::test]
 async fn live_wake_network_restore_preserve_waiting_for_tasks() -> TestRes {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let st = engine.storage();
     let thread = st.create_thread(None, "wait-live", ThreadMode::Act, None, None)?;
     let run = st.create_agent_run(primary_run_params(&thread.id, None, 4))?;
@@ -729,8 +743,10 @@ async fn run_effect_loop_intercepts_cancel_before_queued_work_effect() -> TestRe
 #[tokio::test]
 async fn resolve_latest_branch_node_returns_none_when_root_was_rewound() -> TestRes {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let st = engine.storage();
     let thread = st.create_thread(None, "rewind-root", ThreadMode::Act, None, None)?;
     let root = st.append_node(
@@ -762,8 +778,10 @@ async fn resolve_latest_branch_node_returns_none_when_root_was_rewound() -> Test
 #[tokio::test]
 async fn cancel_parked_run_clears_retry_after_ms_is_idempotent() -> TestRes {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let st = engine.storage();
     let thread = st.create_thread(None, "cancel-parked", ThreadMode::Act, None, None)?;
     let run = st.create_agent_run(primary_run_params(&thread.id, None, 4))?;

@@ -69,7 +69,7 @@ pub struct UploadedAttachmentRefs {
 
 /// Uploads a file via the Google Gemini Files API, polls until `ACTIVE`, and caches `file.uri`.
 pub async fn gemini_upload_file(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     base: &str,
     api_key: &str,
     data_dir: &Path,
@@ -170,7 +170,7 @@ async fn finalize_gemini_upload(
 
 /// Uploads an oversized attachment to `OpenAI` or Anthropic `/v1/files`, returning its `file_id`.
 pub async fn upload_provider_file_api(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     dialect: ProviderDialect,
     base: &str,
     api_key: &str,
@@ -212,7 +212,7 @@ async fn upload_provider_file_api_with_policy(
 
 /// Best-effort deletion of an ephemeral remote file uploaded under `store: false`.
 pub async fn delete_remote_file(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     dialect: ProviderDialect,
     base: &str,
     api_key: &str,
@@ -230,7 +230,7 @@ pub async fn delete_remote_file(
 
 /// Resolves an Anthropic image attachment under Anthropic's `5 MiB` base64 inline ceiling.
 pub async fn prepare_anthropic_image_delivery(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     base: &str,
     api_key: &str,
     data_dir: &Path,
@@ -270,7 +270,7 @@ pub async fn prepare_anthropic_image_delivery(
 
 /// Pre-uploads attachments for the active dialect concurrently under a bounded semaphore.
 pub async fn preupload_attachments_for_dialect(
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     dialect: ProviderDialect,
     base: &str,
     api_key: &str,

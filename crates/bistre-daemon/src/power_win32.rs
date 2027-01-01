@@ -9,7 +9,7 @@ mod win32_ffi {
     use std::sync::{Arc, mpsc};
     use std::thread::{self, JoinHandle};
 
-    use bistre_core::power::PowerCoordinator;
+    use bistre_platform::power::PowerCoordinator;
     use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
     use tokio::sync::watch;
     use windows_sys::Win32::{

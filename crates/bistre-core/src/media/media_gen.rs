@@ -408,7 +408,7 @@ async fn reserve(
     turn: &MediaTurn<'_>,
     estimate: Option<MoneyMicros>,
 ) -> BistreResult<Option<crate::wallet::SpendReservation>> {
-    if crate::net::is_loopback_url(&turn.provider.base_url) {
+    if bistre_platform::net::is_loopback_url(&turn.provider.base_url) {
         return Ok(None);
     }
     let estimate = estimate.or_else(|| turn.services.unpriced_allowed.then_some(MoneyMicros::ZERO));

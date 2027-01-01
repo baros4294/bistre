@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::launch_support::{DesktopEngine, open_desktop_engine};
-use bistre_core::process_util::{
+use bistre_ipc_client::client::{daemon_ipc_endpoint, probe_daemon_alive};
+use bistre_platform::process_util::{
     ContainedStdioConfig, desktop_host_command, run_bounded, spawn_contained,
     spawn_contained_with_stdio,
 };
-use bistre_ipc_client::client::{daemon_ipc_endpoint, probe_daemon_alive};
 use bistre_protocol::ThreadMode;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -148,7 +148,7 @@ async fn unix_sigterm_drains_checkpoints_wal() -> TestResult {
     let (mut child, _daemon_guard) = spawn_contained(&mut daemon_cmd)?;
     assert!(wait_for(true, &endpoint).await);
     let pid = child.id().ok_or("missing daemon pid")?.to_string();
-    let mut kill_cmd = bistre_core::process_util::no_window_command("kill");
+    let mut kill_cmd = bistre_platform::process_util::no_window_command("kill");
     kill_cmd.args(["-TERM", &pid]);
     let (mut kill_child, _kill_guard) = spawn_contained(&mut kill_cmd)?;
     let sent = kill_child.wait().await?;

@@ -22,7 +22,8 @@ use crate::provider_prefs::{
 };
 use crate::registry::ModelRates;
 use crate::utility::UtilitySlot;
-use crate::{InProcessEngine, compaction, events, net, providers, wallet};
+use crate::{InProcessEngine, compaction, events, providers, wallet};
+use bistre_platform::net;
 
 pub(crate) struct PreparedUtilityTarget {
     pub(crate) provider: ProviderProfile,

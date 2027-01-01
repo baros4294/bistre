@@ -61,8 +61,8 @@ pub(crate) fn is_auto_retryable(err: &BistreError) -> bool {
 /// Shared network and tool-execution services for one streaming run.
 #[derive(Clone)]
 pub(crate) struct StreamServices {
-    pub(crate) http: crate::http_clients::HttpClient,
-    pub(crate) web: crate::ssrf::PublicWebTransport,
+    pub(crate) http: bistre_platform::http_clients::HttpClient,
+    pub(crate) web: bistre_platform::ssrf::PublicWebTransport,
     pub(crate) mcp_http: crate::mcp::McpHttpTransport,
     pub(crate) vault: Arc<bistre_crypto::LocalSecretVault>,
     pub(crate) pricing: Arc<crate::registry::PricingRegistry>,
@@ -77,7 +77,7 @@ pub(crate) struct StreamServices {
     pub(crate) pending_approvals: crate::agent_tools::PendingApprovalMap,
     pub(crate) thread_auto_approvals: crate::agent_tools::ThreadAutoApprovals,
     /// Released while the run waits for the user (`PowerCoordinator::pause_for_user`).
-    pub(crate) power: Arc<crate::power::PowerCoordinator>,
+    pub(crate) power: Arc<bistre_platform::power::PowerCoordinator>,
     /// Whether this run consumed an `allow_unpriced_once` grant when it started.
     pub(crate) unpriced_allowed: bool,
     /// Host-bridge action coordinator and ephemeral screenshot buffer (`computer_use`).

@@ -405,7 +405,7 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
         thread_id,
         run_id,
         subagent_id: &subagent_id,
-        is_local: crate::net::is_loopback_url(&helper.provider.base_url),
+        is_local: bistre_platform::net::is_loopback_url(&helper.provider.base_url),
     };
     let initial_history = vec![synthetic_node(
         thread_id,

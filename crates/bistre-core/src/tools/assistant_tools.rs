@@ -46,7 +46,7 @@ impl AssistantToolOverrides {
 /// Rejects empty paths, Windows UNC paths, and NT device prefixes.
 pub(crate) fn sanitize_workspace_root(raw: Option<&str>) -> Option<PathBuf> {
     let clean = raw?.trim();
-    if clean.is_empty() || crate::net::is_windows_unc_path(clean) {
+    if clean.is_empty() || bistre_platform::net::is_windows_unc_path(clean) {
         return None;
     }
     Some(PathBuf::from(clean))

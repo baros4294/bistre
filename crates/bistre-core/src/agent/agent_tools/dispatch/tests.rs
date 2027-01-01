@@ -19,7 +19,7 @@ async fn dispatch_single_tool_shell_honors_cancellation_tears_down_child()
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;
 
-    let client = crate::http_clients::provider_client()?;
+    let client = bistre_platform::http_clients::provider_client()?;
     let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
     let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
 
@@ -101,7 +101,7 @@ async fn background_shell_rejects_secret_path_commands_fail_closed()
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;
 
-    let client = crate::http_clients::provider_client()?;
+    let client = bistre_platform::http_clients::provider_client()?;
     let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
     let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
     let stop = Arc::new(crate::AtomicStopSignal::new());

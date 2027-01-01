@@ -17,7 +17,7 @@ use crate::catalog::settings_bundle::{
 };
 use crate::chat_extras::GREETING_KEY_PREFIX;
 use crate::mcp::McpServerConfig;
-use crate::process_util::is_blocked_overlay_env_key;
+use bistre_platform::process_util::is_blocked_overlay_env_key;
 
 const fn trust_looseness(preset: TrustPreset) -> u8 {
     match preset {
@@ -328,7 +328,7 @@ fn schedules_changed(storage: &StorageHandle, incoming: &[CronJobRecord]) -> boo
 
 /// Scrubs credentials from exported MCP server URLs, CLI flags, and `env` overlay maps.
 pub(crate) fn scrub_exported_mcp_server(mut srv: McpServerConfig) -> McpServerConfig {
-    if let Ok(mut parsed) = crate::url_parse::Url::parse(srv.url.trim()) {
+    if let Ok(mut parsed) = bistre_protocol::url_parse::Url::parse(srv.url.trim()) {
         if (!parsed.username().is_empty() || parsed.password().is_some())
             && (parsed.set_username("redacted").is_err() || parsed.set_password(None).is_err())
         {

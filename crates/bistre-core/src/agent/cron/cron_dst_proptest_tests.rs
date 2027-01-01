@@ -9,7 +9,7 @@ use super::schedule::{
     evaluate_misfire,
 };
 use super::tz::{CronTimezone, LocalResolution};
-use crate::platform::civil_date::days_from_civil;
+use bistre_protocol::civil_date::days_from_civil;
 
 fn utc_ms(y: i64, mo: u32, d: u32, h: i64, mi: i64) -> i64 {
     (days_from_civil(y, mo, d) * 1440 + h * 60 + mi) * 60_000

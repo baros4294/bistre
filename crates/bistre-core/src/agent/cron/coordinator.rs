@@ -14,10 +14,6 @@ use tokio::sync::Notify;
 
 use super::schedule::{MisfireDecision, MisfirePolicy, evaluate_misfire};
 
-/// Shared notification woken immediately on cron job upserts and OS power-resume events (`D4-7`).
-static CRON_WAKE_NOTIFY: LazyLock<Arc<Notify>> = LazyLock::new(|| Arc::new(Notify::new()));
-static CRON_WAKE_EPOCH: AtomicU64 = AtomicU64::new(0);
-
 type CronClaimKey = (PathBuf, String);
 
 /// RAII ownership guard for an in-memory `(db_path, job_id, claim_token)` cron claim.
@@ -322,19 +318,18 @@ pub(super) static CRON_CLAIMS: LazyLock<CronClaimCoordinator> =
 
 /// Returns the shared wake `Notify` observed by the daemon cron scheduler loop (`D4-7`).
 pub fn cron_wake_notify() -> Arc<Notify> {
-    Arc::clone(&CRON_WAKE_NOTIFY)
+    bistre_platform::power::system_wake_notify()
 }
 
 /// Monotonic wake counter incremented on every [`notify_cron_scheduler`] call so loops never lose
 /// a wake notification sent while running due jobs.
 pub fn cron_wake_epoch() -> u64 {
-    CRON_WAKE_EPOCH.load(Ordering::Acquire)
+    bistre_platform::power::system_wake_epoch()
 }
 
 /// Immediately wakes any waiting cron scheduler loop (call on job upsert/delete and OS resume).
 pub fn notify_cron_scheduler() {
-    CRON_WAKE_EPOCH.fetch_add(1, Ordering::AcqRel);
-    cron_wake_notify().notify_waiters();
+    bistre_platform::power::notify_system_wake();
 }
 
 /// Polls and atomically claims due cron jobs under [`MisfirePolicy::CoalesceOne`], returning

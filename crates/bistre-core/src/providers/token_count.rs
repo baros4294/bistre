@@ -17,9 +17,9 @@ use bistre_protocol::token_count_wire::{
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ProviderProfile};
 
 use crate::credentials::{KeyRing, is_key_failover_status};
-use crate::http_clients::{HttpClient, HttpResponse};
-use crate::http_types::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue, Method};
 use crate::providers::{StreamRequestOptions, WireRequest, build_attempt_request, request_body};
+use bistre_platform::http_clients::{HttpClient, HttpResponse};
+use bistre_platform::http_types::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue, Method};
 
 /// Maximum wall-clock wait for an exact pre-send token count request before falling back.
 pub(crate) const TOKEN_COUNT_TIMEOUT: Duration = Duration::from_secs(3);

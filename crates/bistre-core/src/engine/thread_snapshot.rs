@@ -16,8 +16,8 @@ use crate::chat_files;
 use crate::engine_grounding::aggregate_grounding_nodes_with_counter;
 use crate::goal;
 use crate::off_worker::off_worker;
-use crate::platform::diag_log;
 use crate::{BoxFuture, InProcessEngine};
+use bistre_platform::diag_log;
 
 fn build_thread_snapshot(
     storage: &bistre_storage::StorageHandle,

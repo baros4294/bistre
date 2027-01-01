@@ -62,7 +62,7 @@ impl Workspace {
         std::fs::create_dir_all(&root)?;
         let engine = crate::InProcessEngine::open_for_test(
             dir.path(),
-            crate::http_clients::provider_client()?,
+            bistre_platform::http_clients::provider_client()?,
         )?;
         Ok(Self {
             _dir: dir,
@@ -413,7 +413,7 @@ async fn an_approval_waits_without_a_time_limit_ends_on_cancel() {
 fn waiting_for_the_user_releases_keep_awake() {
     use std::sync::Arc;
 
-    use crate::power::{NoopPowerGuardBackend, PowerCoordinator};
+    use bistre_platform::power::{NoopPowerGuardBackend, PowerCoordinator};
 
     let power = PowerCoordinator::new(Arc::new(NoopPowerGuardBackend));
     let lease = power.acquire_run_lease("run");

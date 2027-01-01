@@ -13,7 +13,7 @@ use bistre_protocol::BistreResult;
 
 use crate::invalid_input;
 use crate::mcp::McpServerConfig;
-use crate::process_util::is_blocked_overlay_env_key;
+use bistre_platform::process_util::is_blocked_overlay_env_key;
 
 /// Maximum environment variable key length accepted for stdio overlays.
 const MAX_ENV_KEY_BYTES: usize = 128;

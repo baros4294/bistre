@@ -29,7 +29,7 @@ fn canonical_workspace_subpath(
     workspace_root: &Path,
     subpath: Option<&str>,
 ) -> BistreResult<PathBuf> {
-    let canon_root = crate::platform::path_policy::canonicalize_norm(workspace_root)
+    let canon_root = bistre_platform::path_policy::canonicalize_norm(workspace_root)
         .ok_or_else(|| err_tier("workspace_root_invalid"))?;
     let Some(sub) = subpath else {
         return Ok(canon_root);

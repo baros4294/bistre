@@ -193,7 +193,7 @@ impl ParentBatchAdapter<'_, '_> {
         committed_text: String,
     ) {
         let duration_ms = self.current_duration_ms;
-        crate::diag_log::record(
+        bistre_platform::diag_log::record(
             if out.ok { "info" } else { "warn" },
             "tool",
             &format!("name={} ok={} duration_ms={duration_ms}", call.name, out.ok),
@@ -291,7 +291,7 @@ impl ParentBatchAdapter<'_, '_> {
             ToolIntentState::Failed
         };
         let err_detail = err.detail_code.as_deref().unwrap_or("");
-        crate::diag_log::record(
+        bistre_platform::diag_log::record(
             "warn",
             "tool",
             &format!(

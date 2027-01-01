@@ -34,7 +34,7 @@ pub(crate) fn finish_stream(dialect: ProviderDialect, state: &mut StreamState) -
         if state.can_safely_retry() {
             let mut detail = format!(
                 "stream_error:{}",
-                crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(&code))
+                crate::finish::sanitize_reason(&bistre_platform::diag_log::redact_secrets(&code))
             );
             if let Some(reason) = state.out.error_reason.as_deref() {
                 detail.push_str(";reason=");

@@ -16,8 +16,8 @@ use crate::mcp::{MAX_MCP_TOKEN_BYTES, McpHttpTransport, McpServerConfig, bearer_
 use crate::mcp_era::{
     HttpEra, bump_auth_epoch, forget_http_eras_except, forget_http_eras_for_server, http_era_key,
 };
-use crate::process_util::is_blocked_overlay_env_key;
 use crate::tool_spill::err_internal;
+use bistre_platform::process_util::is_blocked_overlay_env_key;
 
 /// Long CLI flags (case-insensitive) whose value argument must be redacted on export.
 const SECRET_LONG_FLAGS: &str = "--token --api-key --apikey --password --passwd --passphrase --secret --client-secret --access-token --refresh-token --auth --auth-token --authorization --bearer --header --env --key --private-key --pat --cookie";
@@ -48,7 +48,7 @@ fn scrub_url_arg(raw: &str) -> Option<String> {
     if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
         return None;
     }
-    let Ok(mut parsed) = crate::url_parse::Url::parse(trimmed) else {
+    let Ok(mut parsed) = bistre_protocol::url_parse::Url::parse(trimmed) else {
         return None;
     };
     let mut changed = false;
@@ -211,7 +211,7 @@ pub(crate) fn rotate_mcp_token(
 }
 
 fn url_origin(url: &str) -> Option<(String, String, Option<u16>)> {
-    let Ok(parsed) = crate::url_parse::Url::parse(url.trim()) else {
+    let Ok(parsed) = bistre_protocol::url_parse::Url::parse(url.trim()) else {
         return None;
     };
     let host = parsed.host_str()?.to_ascii_lowercase();

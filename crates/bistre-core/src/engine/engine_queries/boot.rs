@@ -13,8 +13,8 @@ use bistre_storage::StorageHandle;
 use crate::CORE_VERSION;
 #[cfg(feature = "desktop-host")]
 use crate::ota_install;
-use crate::power::{PowerCoordinator, PowerLeasePolicy};
 use crate::{InProcessEngine, http_clients, media_jobs, providers, turn_context};
+use bistre_platform::power::{PowerCoordinator, PowerLeasePolicy};
 
 /// Idle delay before running the deferred read-only integrity check after a clean boot.
 const DEFERRED_INTEGRITY_IDLE_DELAY: std::time::Duration = std::time::Duration::from_millis(200);

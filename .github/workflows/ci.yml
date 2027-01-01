@@ -746,7 +746,7 @@ jobs:
           CC_aarch64_linux_android="${tc}/aarch64-linux-android29-clang" \
           AR_aarch64_linux_android="${tc}/llvm-ar" \
           CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${tc}/aarch64-linux-android29-clang" \
-            cargo clippy --locked --target aarch64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi \
+            cargo clippy --locked --target aarch64-linux-android -p bistre-crypto -p bistre-platform -p bistre-core -p bistre-ffi \
               --features bistre-ffi/in-process-engine -- -D warnings
       - name: Setup pruned Android Flutter SDK
         if: needs.plan.outputs.android_apk == 'true'

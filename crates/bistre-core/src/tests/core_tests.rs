@@ -983,7 +983,7 @@ fn contains_forbidden_json_dom(line: &str) -> bool {
 fn prod_hardened_core_modules_have_zero_serde_json_value_dom() -> TestResult {
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let guarded_files = [
-        "src/platform/archive_validate.rs",
+        "../bistre-platform/src/archive_validate.rs",
         "src/platform/forensic_cleanup.rs",
         "src/agent/shell_prefix_allowlist.rs",
         "src/agent/shell_launch.rs",

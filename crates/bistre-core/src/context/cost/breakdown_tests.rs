@@ -103,8 +103,10 @@ fn publish_test_model(engine: &crate::InProcessEngine, input_per_mtok: i64, cont
 #[tokio::test]
 async fn cached_breakdowns_match_uncached_drafts() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let provider = engine.storage.create_provider(
         "TestProvider",
         ProviderDialect::OpenAi,
@@ -207,8 +209,10 @@ fn seed_test_thread(
 #[tokio::test]
 async fn cache_invalidates_mutations_not_drafts() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let (tid, uid) = seed_test_thread(&engine.storage, "Invalidation", None, "initial turn")?;
 
     let first = engine
@@ -292,8 +296,10 @@ async fn cache_invalidates_mutations_not_drafts() -> Result<(), Box<dyn std::err
 #[tokio::test]
 async fn repeated_draft_breakdowns_beat_full_rebuilds() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;
     bistre_protocol::atomic_write_bytes(

@@ -278,7 +278,7 @@ fn canonical_fast_path_rejects_edge_cases_matches_url_parse() {
             "fast path should reject edge case: {raw}"
         );
         let actual = parse_grounding_source(raw, "t", None).map(|s| s.url().to_owned());
-        let expected = match crate::url_parse::Url::parse(raw) {
+        let expected = match bistre_protocol::url_parse::Url::parse(raw) {
             Ok(parsed)
                 if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() =>
             {

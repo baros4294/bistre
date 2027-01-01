@@ -14,15 +14,15 @@ use bistre_protocol::{
 use bistre_storage::StorageHandle;
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
+use bistre_platform::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
 
 use super::media_gen::{MEDIA_REQUEST_TIMEOUT, MediaTurn};
 use crate::credentials::{KeyRing, apply_auth_header, is_key_failover_status};
 use crate::custom_headers::CustomHeader;
-use crate::http_clients::HttpResponse;
 use crate::media_wire::{GeneratedMedia, MAX_MEDIA_BYTES, MediaRef, extension_for};
 use crate::providers::AuthMode;
-use crate::url_parse::Url;
+use bistre_platform::http_clients::HttpResponse;
+use bistre_protocol::url_parse::Url;
 
 /// Validated transport preferences loaded from `ProviderAdvancedPrefs` and custom overrides.
 #[derive(Debug, Clone)]
@@ -93,7 +93,7 @@ pub(crate) fn key_attempt_slots<'a>(
 ) -> BistreResult<Vec<Option<&'a str>>> {
     let order = keys.rotation();
     if order.is_empty() {
-        if crate::net::is_loopback_url(base_url) {
+        if bistre_platform::net::is_loopback_url(base_url) {
             return Ok(vec![None]);
         }
         return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
@@ -109,7 +109,7 @@ async fn parse_json_response<Resp: DeserializeOwned>(
     let bytes = read_bounded(resp, timeout).await?;
     if !(200..300).contains(&status) {
         let words = crate::finish::provider_reason(&String::from_utf8_lossy(&bytes))
-            .map(|r| crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(&r)))
+            .map(|r| crate::finish::sanitize_reason(&bistre_platform::diag_log::redact_secrets(&r)))
             .filter(|r| !r.is_empty());
         let detail = if matches!(status, 404 | 405) {
             format!("media_http_{status}")
@@ -244,7 +244,7 @@ pub(super) async fn send_get_json<Resp: DeserializeOwned>(
 async fn read_bounded(resp: HttpResponse, timeout: Duration) -> BistreResult<Vec<u8>> {
     tokio::time::timeout(
         timeout,
-        crate::http_clients::read_body_capped(
+        bistre_platform::http_clients::read_body_capped(
             resp,
             MAX_MEDIA_BYTES,
             fail(DiagnosticKey::ProviderStreamInterrupted, "media_read"),

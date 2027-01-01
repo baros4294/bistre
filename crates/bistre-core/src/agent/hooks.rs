@@ -12,7 +12,7 @@ use bistre_protocol::ThinDeserialize;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "desktop-host")]
-use crate::process_util::{decode_clixml, preferred_shell, run_bounded, shell_command};
+use bistre_platform::process_util::{decode_clixml, preferred_shell, run_bounded, shell_command};
 
 /// Supported workspace lifecycle hook events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

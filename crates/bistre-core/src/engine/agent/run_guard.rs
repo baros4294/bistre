@@ -83,7 +83,7 @@ impl InProcessEngine {
         services: crate::engine_runs::StreamServices,
         stop_signal: Arc<AtomicStopSignal>,
         maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
-        power_lease: crate::power::PowerRunLease,
+        power_lease: bistre_platform::power::PowerRunLease,
         done_tx: Arc<tokio::sync::watch::Sender<bool>>,
     ) -> Box<ActiveRunGuard> {
         Box::new(ActiveRunGuard {
@@ -119,7 +119,7 @@ pub(super) struct ActiveRunState {
     pub(super) run_id: String,
     pub(super) stream_node_id: String,
     maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
-    power_lease: crate::power::PowerRunLease,
+    power_lease: bistre_platform::power::PowerRunLease,
     done_tx: Arc<tokio::sync::watch::Sender<bool>>,
 }
 

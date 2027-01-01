@@ -13,9 +13,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::capability_cache::CachedCapability;
-use crate::http_types::Method;
 use crate::privacy_policy::WireBody;
 use crate::providers::{StreamRequestOptions, WireRequest};
+use bistre_platform::http_types::Method;
 
 pub(crate) use anthropic::anthropic_messages_body;
 pub(crate) use gemini::{gemini_generate_content_body, gemini_interactions_body};
@@ -25,11 +25,11 @@ pub(crate) use headers::{
 pub(crate) use openai::{OpenRouterProviderPref, openai_compat_chat_body, openai_responses_body};
 
 #[cfg(test)]
-use crate::http_types::HeaderMap;
-#[cfg(test)]
 use anthropic::MAX_PROVIDER_FETCHES;
 #[cfg(test)]
 pub(crate) use anthropic::{ANTHROPIC_CODE_EXECUTION, ANTHROPIC_WEB_FETCH};
+#[cfg(test)]
+use bistre_platform::http_types::HeaderMap;
 #[cfg(test)]
 pub(crate) use headers::{is_verified_protocol_date, resolved_gemini_api_revision};
 

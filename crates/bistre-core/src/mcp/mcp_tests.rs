@@ -164,11 +164,19 @@ async fn mcp_dual_negotiation_supports_2026_discover_2025_fallback() -> TestResu
 
 #[test]
 fn loopback_detection_public_routing() {
-    assert!(crate::net::is_loopback_url("http://127.0.0.1:3000/mcp"));
-    assert!(crate::net::is_loopback_url("http://localhost:8931/mcp"));
-    assert!(crate::net::is_loopback_url("http://[::1]:9000/"));
-    assert!(!crate::net::is_loopback_url("http://192.168.1.10/mcp"));
-    assert!(!crate::net::is_loopback_url("https://mcp.example.com/mcp"));
+    assert!(bistre_platform::net::is_loopback_url(
+        "http://127.0.0.1:3000/mcp"
+    ));
+    assert!(bistre_platform::net::is_loopback_url(
+        "http://localhost:8931/mcp"
+    ));
+    assert!(bistre_platform::net::is_loopback_url("http://[::1]:9000/"));
+    assert!(!bistre_platform::net::is_loopback_url(
+        "http://192.168.1.10/mcp"
+    ));
+    assert!(!bistre_platform::net::is_loopback_url(
+        "https://mcp.example.com/mcp"
+    ));
 }
 
 #[tokio::test]

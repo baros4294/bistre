@@ -15,13 +15,13 @@ use crate::agent::shell_exec::{
     validate_bare_exe_name,
 };
 use crate::agent_tools::ToolPermission;
+use crate::tool_spill::err_not_found;
 #[cfg(feature = "desktop-host")]
-use crate::platform::path_policy::canonicalize_or_normalize as normalize_dir;
+use bistre_platform::path_policy::canonicalize_or_normalize as normalize_dir;
 #[cfg(feature = "desktop-host")]
-use crate::process_util::{
+use bistre_platform::process_util::{
     ShellKind, is_windows_app_exec_alias, no_window_command, preferred_shell, shell_command,
 };
-use crate::tool_spill::err_not_found;
 
 #[cfg(feature = "desktop-host")]
 fn path_is_inside_any(candidate: &Path, excluded_norm: &[PathBuf], windows: bool) -> bool {
@@ -383,7 +383,7 @@ pub(super) async fn dispatch_shell_tool(
         risk,
     };
     let (cancel, _cancel_guard) =
-        crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
+        crate::mcp::mcp_cancel::cancellation_token_from_flag(helper.cancel_flag);
     let (out, ()) = tokio::join!(
         crate::shell_progress::tool_shell_with_progress_and_env(
             ws,

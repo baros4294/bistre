@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use bistre_protocol::ProviderDialect;
 use zeroize::Zeroizing;
 
-use crate::http_types::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
+use bistre_platform::http_types::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
 
 /// Maximum keys accepted per provider.
 pub const MAX_KEYS_PER_PROVIDER: usize = 16;

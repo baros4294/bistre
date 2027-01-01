@@ -13,9 +13,9 @@ use super::{
 };
 use crate::{
     events::{emit, note_write},
-    process_util::{ChildContainment, ContainedChild},
     turn_context::utc_now_unix_ms,
 };
+use bistre_platform::process_util::{ChildContainment, ContainedChild};
 
 /// Kill-on-drop guard for synchronous shell waits; disarms on normal completion or promotion.
 pub(super) struct SyncTaskKillGuard<'a> {

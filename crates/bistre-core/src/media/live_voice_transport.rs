@@ -60,12 +60,39 @@ impl LiveFrameTransport for Rfc6455Transport {
     }
 }
 
+#[cfg(windows)]
+impl LiveFrameTransport for bistre_platform::http_clients::WinHttpWsSession {
+    fn spawn_reader(&mut self, tx: mpsc::Sender<WsReaderMsg>) -> Option<tokio::task::AbortHandle> {
+        Some(Self::spawn_reader(self, tx, crate::voice::MAX_WS_FRAME_BYTES).abort_handle())
+    }
+
+    fn send_text(&mut self, text: String) -> TransportFut<'_> {
+        Box::pin(Self::send_text(self, text))
+    }
+
+    /// `WinHTTP` answers WebSocket Ping frames natively inside `WinHttpWebSocketReceive`.
+    fn send_pong(&mut self, _payload: Vec<u8>) -> TransportFut<'_> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn send_close(&mut self) -> TransportFut<'_> {
+        Box::pin(Self::send_close(self))
+    }
+}
+
 #[cfg(all(windows, not(feature = "desktop-host")))]
 pub(super) async fn connect_transport(
     target: &LiveTarget,
 ) -> BistreResult<Box<dyn LiveFrameTransport>> {
     if target.is_tls {
-        let ws = crate::http_clients::connect_winhttp_ws(target, LIVE_CONNECT_TIMEOUT).await?;
+        let ws = bistre_platform::http_clients::connect_winhttp_ws(
+            &target.host,
+            target.port,
+            &target.path_and_query,
+            &target.headers,
+            LIVE_CONNECT_TIMEOUT,
+        )
+        .await?;
         return Ok(Box::new(ws));
     }
     Err(crate::tool_spill::err_invalid(
@@ -80,18 +107,30 @@ pub(super) async fn connect_transport(
     let mut stream: LiveByteStream = if target.is_tls {
         #[cfg(windows)]
         {
-            let ws = crate::http_clients::connect_winhttp_ws(target, LIVE_CONNECT_TIMEOUT).await?;
+            let ws = bistre_platform::http_clients::connect_winhttp_ws(
+                &target.host,
+                target.port,
+                &target.path_and_query,
+                &target.headers,
+                LIVE_CONNECT_TIMEOUT,
+            )
+            .await?;
             return Ok(Box::new(ws));
         }
         #[cfg(target_os = "android")]
         {
-            crate::http_clients::connect_tls_stream(&target.host, target.port, LIVE_CONNECT_TIMEOUT)
-                .await?
+            let (in_rx, out_tx) = bistre_platform::http_clients::connect_tls_channels(
+                &target.host,
+                target.port,
+                LIVE_CONNECT_TIMEOUT,
+            )
+            .await?;
+            LiveByteStream::from_channels(in_rx, out_tx)
         }
         #[cfg(all(not(windows), not(target_os = "android")))]
         {
             LiveByteStream::from_async_io(
-                crate::http_clients::connect_tls_stream(
+                bistre_platform::http_clients::connect_tls_stream(
                     &target.host,
                     target.port,
                     LIVE_CONNECT_TIMEOUT,

@@ -53,8 +53,10 @@ async fn gemini_engine_with_thread(
     server: &MockServer,
 ) -> Result<(tempfile::TempDir, Arc<InProcessEngine>, String), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let prov = engine
         .create_provider(
             "Mock Gemini".to_owned(),

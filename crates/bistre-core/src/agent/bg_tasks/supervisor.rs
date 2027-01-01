@@ -20,8 +20,10 @@ use super::{
 use crate::{
     agent::bg_task_io::{OutputAccumulator, pump_pipe, spill_overflow_log},
     events::{emit, note_write},
-    process_util::{ChildContainment, ContainedChild, ContainedStderr, ContainedStdout},
     turn_context::utc_now_unix_ms,
+};
+use bistre_platform::process_util::{
+    ChildContainment, ContainedChild, ContainedStderr, ContainedStdout,
 };
 
 #[cfg(test)]

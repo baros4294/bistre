@@ -9,8 +9,8 @@ use crate::attachments::{
     MAX_EXTRACTED_TEXT_BYTES, MAX_OFFICE_ZIP_BYTES, MAX_OFFICE_ZIP_ENTRIES,
     finalize_extracted_text, push_bounded,
 };
-use crate::platform::mini_zip::MiniZipArchive;
 use crate::web_tools::decode_html_entities;
+use bistre_platform::mini_zip::MiniZipArchive;
 
 const MAX_OFFICE_PART_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SHARED_STRINGS_COUNT: usize = 65_536;

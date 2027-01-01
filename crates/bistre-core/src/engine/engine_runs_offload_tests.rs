@@ -50,8 +50,10 @@ struct OffloadHarness {
 impl OffloadHarness {
     fn new() -> Result<Self, Box<dyn std::error::Error>> {
         let dir = tempdir()?;
-        let engine =
-            InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+        let engine = InProcessEngine::open_for_test(
+            dir.path(),
+            bistre_platform::http_clients::provider_client()?,
+        )?;
         let storage = engine.storage();
         storage.save_settings(AppSettings {
             trust_preset: TrustPreset::Strict,

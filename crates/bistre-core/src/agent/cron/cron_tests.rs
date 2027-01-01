@@ -9,8 +9,8 @@ use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use tempfile::tempdir;
 
 use super::*;
-use crate::platform::civil_date::days_from_civil;
 use crate::test_support::{MockServer, Scripted};
+use bistre_protocol::civil_date::days_from_civil;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -284,8 +284,10 @@ async fn positive_cron_worktree_pruning_never_touches_manual_or_active() -> Test
 async fn cron_worktree_creation_fails_closed_transitions_async_failure() -> TestResult {
     let dir = tempdir()?;
     // 1. Fail-closed worktree creation when no workspace root is configured.
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let storage = engine.storage();
     let mut job = sample_job("Isolated fail", "every 5m", "Do work", 0);
     job.use_worktree = true;
@@ -885,8 +887,10 @@ async fn wait_for_cron_settled(
 #[tokio::test]
 async fn concurrent_manual_start_rejects_overlap_without_mutating_state() -> TestResult {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let (entered, release, server) = configure_gated_provider(&engine).await?;
     let storage = engine.storage();
     let saved = storage.upsert_cron_job(sample_job("Manual overlap", "every 5m", "Ping", 0))?;
@@ -931,8 +935,10 @@ async fn concurrent_manual_start_rejects_overlap_without_mutating_state() -> Tes
 #[tokio::test]
 async fn manual_start_rejected_while_scheduled_poll_holds_claim() -> TestResult {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let (entered, release, server) = configure_gated_provider(&engine).await?;
     let storage = engine.storage();
     let t0 = utc(2026, 6, 2, 9, 0);
@@ -1013,8 +1019,10 @@ fn poll_during_manual_startup_window_avoids_run_missing() -> TestResult {
 #[tokio::test]
 async fn manual_run_of_disabled_job_retains_claim_across_polls_until_settled() -> TestResult {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let (entered, release, server) = configure_gated_provider(&engine).await?;
     let storage = engine.storage();
     let t0 = utc(2026, 6, 2, 11, 0);
@@ -1059,8 +1067,10 @@ async fn manual_run_of_disabled_job_retains_claim_across_polls_until_settled() -
 #[tokio::test(flavor = "current_thread")]
 async fn guard_drop_cancelled_future_releases_claim_preserves_later_token() -> TestResult {
     let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let storage = engine.storage();
     let t0 = utc(2026, 6, 2, 12, 0);
     let saved = storage.upsert_cron_job(sample_job("Guard drop", "every 1m", "Ping", t0))?;

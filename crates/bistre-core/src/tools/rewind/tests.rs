@@ -265,8 +265,10 @@ fn detects_external_conflicts_honors_skip_or_explicit_overwrite() -> TestResult 
 #[tokio::test]
 async fn engine_execute_rewind_blocks_active_run_invalidates_ledger() -> TestResult {
     let tmp = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(tmp.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        tmp.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let ws = tmp.path().join("ws");
     std::fs::create_dir_all(&ws)?;
     bistre_protocol::atomic_write_bytes(&ws.join("f.txt"), b"before\n")?;
@@ -338,8 +340,10 @@ async fn engine_execute_rewind_blocks_active_run_invalidates_ledger() -> TestRes
 #[tokio::test]
 async fn checkpoint_diff_returns_forward_patch_readonly() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;
     bistre_protocol::atomic_write_bytes(&ws.join("note.txt"), b"alpha\nbeta\n")?;
@@ -586,8 +590,10 @@ fn turn_rewind_excludes_earlier_turn_safety_checkpoints() -> TestResult {
 #[tokio::test]
 async fn engine_rewind_failure_invalidates_read_ledger() -> TestResult {
     let tmp = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(tmp.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        tmp.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let ws = tmp.path().join("ws");
     std::fs::create_dir_all(ws.join("src"))?;
     bistre_protocol::atomic_write_bytes(&ws.join("src/engine_rb_fail.txt"), b"a0\n")?;
@@ -856,8 +862,10 @@ fn multi_root_same_filename_edits_one_turn_plan_restore() -> TestResult {
 #[tokio::test]
 async fn engine_multi_root_rewind_invalidates_secondary_read_ledger_diffs() -> TestResult {
     let tmp = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(tmp.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        tmp.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let app = tmp.path().join("app");
     let lib = tmp.path().join("lib");
     std::fs::create_dir_all(&app)?;

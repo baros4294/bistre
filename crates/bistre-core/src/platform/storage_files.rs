@@ -15,11 +15,11 @@ use bistre_protocol::{BistreResult, StorageFileCategory, StorageFileEntry};
 pub(crate) use super::chat_archive::export_all_threads_json;
 pub(crate) use super::chat_archive::{MAX_IMPORT_JSON_BYTES, import_threads_json};
 pub(crate) use super::storage_gc::clean_unused_storage_files;
-use crate::net::is_windows_unc_path;
 pub(crate) use crate::settings_bundle::{
     export_settings_json, import_settings_json, reset_user_settings,
 };
 use crate::{internal_err, invalid_input};
+use bistre_platform::net::is_windows_unc_path;
 
 /// Maximum files listed in the Storage File Manager to keep UI snappy.
 const MAX_LISTED_FILES: usize = 512;

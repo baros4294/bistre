@@ -25,8 +25,8 @@ mod tests;
 
 use bistre_protocol::{BistreResult, MoneyMicros, ProviderProfile, UsageMetrics};
 
-use crate::http_clients::HttpClient;
 use crate::registry::ModelRates;
+use bistre_platform::http_clients::HttpClient;
 
 pub(crate) use crate::privacy_policy::{AuthMode, StreamRequestOptions, WireRequest};
 pub(crate) use crate::request_body::build_stream_request_full;
@@ -59,7 +59,7 @@ pub(crate) fn estimate_cost_micros(
     rates: Option<ModelRates>,
     usage: &UsageMetrics,
 ) -> Option<MoneyMicros> {
-    if crate::net::is_loopback_url(&provider.base_url) || usage.is_zero() {
+    if bistre_platform::net::is_loopback_url(&provider.base_url) || usage.is_zero() {
         return Some(MoneyMicros::ZERO);
     }
     rates.and_then(|r| r.cost_for_dialect(provider.dialect, usage))
@@ -67,10 +67,5 @@ pub(crate) fn estimate_cost_micros(
 
 /// Builds or returns the shared wake-aware provider [`HttpClient`] (`D5-4`).
 pub(crate) fn build_http_client() -> BistreResult<HttpClient> {
-    crate::http_clients::shared_provider_client()
-}
-
-/// Evicts stale pre-sleep TCP/HTTP2 keepalive pools on OS wake or network change (`D5-4`).
-pub(crate) fn evict_provider_http_pools() -> u64 {
-    crate::http_clients::evict_idle_http_pools()
+    bistre_platform::http_clients::shared_provider_client()
 }

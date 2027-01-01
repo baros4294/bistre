@@ -1170,7 +1170,7 @@ async fn high_effort_stream_survives_300s() -> TestResult {
     let (base, srv) =
         spawn_delayed_http_server(Duration::from_secs(350), body, Duration::ZERO, "").await?;
     let profile = provider(ProviderDialect::OpenAi, &format!("{base}/v1"));
-    let http = crate::http_clients::provider_client()?;
+    let http = bistre_platform::http_clients::provider_client()?;
     let params = GenerationParams {
         reasoning_effort: bistre_protocol::ReasoningEffort::High,
         ..GenerationParams::default()
@@ -1242,7 +1242,7 @@ async fn assert_server_tool_stall_timeout(
         spawn_delayed_http_server(Duration::ZERO, first_chunk, Duration::from_secs(650), "")
             .await?;
     let profile = provider(dialect, &format!("{base}{path_suffix}"));
-    let http = crate::http_clients::provider_client()?;
+    let http = bistre_platform::http_clients::provider_client()?;
     let history = user_turn("search");
     let cancel = AtomicStopSignal::new();
     let start = tokio::time::Instant::now();
@@ -1308,7 +1308,7 @@ async fn anthropic_server_tool_survives_post_stop() -> TestResult {
     let (base, srv) =
         spawn_delayed_http_server(Duration::ZERO, first, Duration::from_secs(200), second).await?;
     let profile = provider(ProviderDialect::Anthropic, &format!("{base}/v1"));
-    let http = crate::http_clients::provider_client()?;
+    let http = bistre_platform::http_clients::provider_client()?;
     let history = user_turn("search");
     let cancel = AtomicStopSignal::new();
     let opts = StreamRequestOptions {
@@ -1354,7 +1354,7 @@ async fn fetch_models_bounds_stalled_control_plane() -> TestResult {
     let (base, srv) =
         spawn_delayed_http_server(Duration::from_secs(120), "", Duration::ZERO, "").await?;
     let profile = provider(ProviderDialect::OpenAi, &format!("{base}/v1"));
-    let http = crate::http_clients::provider_client()?;
+    let http = bistre_platform::http_clients::provider_client()?;
     let start = tokio::time::Instant::now();
     let err = fetch_models_with_auth(&http, &profile, &keys(&["k"]), AuthMode::Native, false)
         .await

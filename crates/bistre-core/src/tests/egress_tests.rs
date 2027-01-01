@@ -44,8 +44,10 @@ pub(crate) async fn local_chat(
     server: &MockServer,
 ) -> Result<LocalChat, Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let provider = engine
         .create_provider(
             "Local".to_owned(),
@@ -428,8 +430,10 @@ async fn anthropic_chat(
     Box<dyn std::error::Error>,
 > {
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let provider = engine
         .create_provider(
             "Local Anthropic".to_owned(),
@@ -1087,8 +1091,10 @@ async fn local_dialect_chat(
     model: &str,
 ) -> Result<LocalChat, Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        dir.path(),
+        bistre_platform::http_clients::provider_client()?,
+    )?;
     let provider = engine
         .create_provider(
             "Local Dialect".to_owned(),

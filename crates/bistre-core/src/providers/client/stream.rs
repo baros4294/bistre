@@ -17,13 +17,13 @@ use super::transport::{StreamCallbacks, read_sse_stream};
 use super::wire_prep::{LazyFallbackBuilder, build_and_record_wire, prepare_attachment_metadata};
 use crate::attachment_upload::{DurablePreuploadCtx, UploadedAttachmentRefs};
 use crate::credentials::KeyRing;
-use crate::http_clients::{HttpClient, HttpResponse};
 use crate::privacy_policy::{StreamRequestOptions, WireRequest};
 use crate::providers::idle_timeout::StreamIdleTracker;
 #[cfg(any(test, feature = "replay-harness"))]
 use crate::run_machine::wire_tap::{WireExchangeTap, WireTapInit};
 use crate::tool_spill::err_stream;
 use crate::wire_stream::{StreamDisposition, StreamOutcome, StreamState};
+use bistre_platform::http_clients::{HttpClient, HttpResponse};
 
 /// Explicit immutable parameters for a single provider streaming completion call.
 pub(crate) struct StreamCompletionRequest<'a, 'o> {

@@ -6,8 +6,8 @@ use std::time::Duration;
 
 #[cfg(unix)]
 use super::launch_support::{DesktopEngine, open_desktop_engine};
-use bistre_core::process_util::{desktop_host_command, spawn_contained};
 use bistre_ipc_client::client::{daemon_ipc_endpoint, probe_daemon_alive};
+use bistre_platform::process_util::{desktop_host_command, spawn_contained};
 #[cfg(unix)]
 use bistre_protocol::{NodeRole, ThreadMode};
 
@@ -62,7 +62,7 @@ async fn unix_sigkill_recovers_stale_socket_persists_wal_data() -> TestResult {
     drop(app);
 
     let pid = child.id().ok_or("missing daemon pid")?.to_string();
-    let mut kill_cmd = bistre_core::process_util::no_window_command("kill");
+    let mut kill_cmd = bistre_platform::process_util::no_window_command("kill");
     kill_cmd.args(["-KILL", &pid]);
     let (mut kill_child, _kill_guard) = spawn_contained(&mut kill_cmd)?;
     assert!(kill_child.wait().await?.success());

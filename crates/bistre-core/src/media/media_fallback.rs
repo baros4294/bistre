@@ -93,7 +93,7 @@ impl FallbackPlanCfg {
 /// (ephemeral outbound copy only) for attachments unsupported natively by `(dialect, reads)`.
 pub(crate) async fn prepare_history_media_fallbacks(
     storage: &Arc<StorageHandle>,
-    client: &crate::http_clients::HttpClient,
+    client: &bistre_platform::http_clients::HttpClient,
     data_dir: &Path,
     dialect: ProviderDialect,
     base_url: &str,

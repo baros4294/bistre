@@ -1,6 +1,6 @@
 use super::*;
 use crate::mcp::McpServerConfig;
-use crate::process_util::{no_window_command, run_bounded};
+use bistre_platform::process_util::{no_window_command, run_bounded};
 use bistre_protocol::{NodeRole, ThreadMode};
 use std::future::Future;
 use std::pin::Pin;
