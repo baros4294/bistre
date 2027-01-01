@@ -84,6 +84,12 @@ runs:
         set -euo pipefail
         bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold
         printf 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold\n' >> "$GITHUB_ENV"
+    - name: Save cached mold linker packages
+      if: runner.os == 'Linux' && inputs.linux-linker == 'mold' && inputs.cache-save-if == 'true' && steps.mold-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/bistre-mold-debs
+        key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
     - name: Prefer native Windows bsdtar for cache restore
       if: runner.os == 'Windows'
       shell: bash

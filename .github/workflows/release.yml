@@ -181,7 +181,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-          cache-key: "flutter-v3-linux-:os:-:channel:-:version:-:arch:-:hash:"
+          cache-key: "flutter-v4-linux-:os:-:channel:-:version:-:arch:-:hash:"
           cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64-linux
           pub-cache: true
           pub-cache-path: /home/runner/.pub-cache
@@ -315,7 +315,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-          cache-key: "flutter-v3-windows-:os:-:channel:-:version:-:arch:-:hash:"
+          cache-key: "flutter-v4-windows-:os:-:channel:-:version:-:arch:-:hash:"
           pub-cache: true
       - name: Pin archive and package timestamps (SOURCE_DATE_EPOCH)
         shell: bash
@@ -455,7 +455,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-          cache-key: "flutter-v3-android-:os:-:channel:-:version:-:arch:-:hash:"
+          cache-key: "flutter-v4-android-:os:-:channel:-:version:-:arch:-:hash:"
           cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64-android
           pub-cache: true
       - name: Build Android arm64-v8a direct release APK
@@ -942,15 +942,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          caches_json="$(bash .github/scripts/with-download-retry.sh gh api "repos/${REPO}/actions/caches?per_page=100" --paginate --jq '.actions_caches')"
-          plan_json="$(printf '%s' "$caches_json" | python3 .github/scripts/prune_caches.py)"
-          deleted=0
-          while IFS= read -r cid; do
-            [ -n "$cid" ] || continue
-            if gh api -X DELETE "repos/${REPO}/actions/caches/${cid}" >/dev/null 2>&1; then
-              deleted=$((deleted + 1))
-            fi
-          done < <(jq -r '.delete_ids[]' <<<"$plan_json")
-          echo "Pruned ${deleted} cache entries: ${plan_json}"
+        run: python3 .github/scripts/prune_caches.py --apply
