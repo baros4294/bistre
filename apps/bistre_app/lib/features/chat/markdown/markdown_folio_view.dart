@@ -214,21 +214,29 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       onOpenLink: _openLink,
       dir: block.dir,
     );
+    final showRule = block.level == 1 && !widget.compact;
     final topPad = isFirst
         ? 0.0
         : (widget.compact
               ? (block.level <= 2 ? 6.0 : 3.0)
               : switch (block.level) {
-                  1 => 20.0,
-                  2 => 14.0,
-                  3 => 10.0,
+                  1 => 16.0,
+                  2 => 12.0,
+                  3 => 8.0,
                   _ => 4.0,
                 });
     return Semantics(
       header: true,
       child: Padding(
         padding: EdgeInsetsDirectional.only(top: topPad),
-        child: headingText,
+        child: showRule
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [headingText, const FolioDivider()],
+              )
+            : headingText,
       ),
     );
   }
@@ -390,16 +398,14 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     int level, {
     required bool isRtl,
   }) => switch (level) {
-    1 => BistreTypography.editorialTitle(
+    1 => BistreTypography.titleLarge(
       theme.inkPrimary,
       config: theme.typography,
-      sizeOverride: (theme.typography.baseFontSizePx * 1.62).clamp(20.0, 36.0),
       isRtl: isRtl,
     ),
-    2 => BistreTypography.editorialTitle(
+    2 => BistreTypography.titleMedium(
       theme.inkPrimary,
       config: theme.typography,
-      sizeOverride: (theme.typography.baseFontSizePx * 1.28).clamp(17.0, 28.0),
       isRtl: isRtl,
     ),
     3 => BistreTypography.bodyProse(

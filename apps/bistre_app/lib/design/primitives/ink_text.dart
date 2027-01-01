@@ -85,22 +85,6 @@ class InkText extends StatelessWidget {
        overflow = null,
        softWrap = null;
 
-  const InkText.editorial(
-    this.data, {
-    super.key,
-    this.role = InkTextRole.editorialDisplay,
-    this.color,
-    this.fontWeight,
-    this.maxLines,
-    this.overflow,
-    this.singleLine = false,
-    this.softWrap,
-    this.textAlign,
-    this.textDirection,
-    this.isHeader = true,
-    this.tabularFigures = false,
-  });
-
   final String data;
   final InkTextRole role;
   final Color? color;

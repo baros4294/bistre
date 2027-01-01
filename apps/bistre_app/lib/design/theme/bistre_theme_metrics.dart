@@ -60,9 +60,7 @@ class BistreTypographyConfig {
 class BistreTypography {
   const BistreTypography._();
 
-  static const String fontProse = 'Inter',
-      fontEditorial = 'Newsreader',
-      fontMono = 'JetBrainsMono';
+  static const String fontProse = 'Inter', fontMono = 'JetBrainsMono';
   static const List<String> _proseTail = <String>[
     'Segoe UI',
     'Noto Sans Arabic',
@@ -74,17 +72,6 @@ class BistreTypography {
     ..._proseTail,
   ];
   static const List<String> _proseFallbackArabic = <String>[
-    'Inter',
-    'BistreArabicFallback',
-    ..._proseTail,
-  ];
-  static const List<String> _editorialFallbackBase = <String>[
-    'Newsreader',
-    'Inter',
-    ..._proseTail,
-  ];
-  static const List<String> _editorialFallbackArabic = <String>[
-    'Newsreader',
     'Inter',
     'BistreArabicFallback',
     ..._proseTail,
@@ -111,14 +98,8 @@ class BistreTypography {
     'BistreArabicFallback',
   ];
 
-  static List<String> _resolveFallback({
-    required bool mono,
-    required bool editorial,
-  }) {
+  static List<String> _resolveFallback({required bool mono}) {
     final arabicReady = LazyFontGate.arabic.isLoaded;
-    if (editorial) {
-      return arabicReady ? _editorialFallbackArabic : _editorialFallbackBase;
-    }
     if (!mono) {
       return arabicReady ? _proseFallbackArabic : _proseFallbackBase;
     }
@@ -138,7 +119,6 @@ class BistreTypography {
       double,
       FontWeight,
       bool,
-      bool,
       double?,
       bool,
       bool,
@@ -156,7 +136,6 @@ class BistreTypography {
           double,
           FontWeight,
           bool,
-          bool,
           double?,
           bool,
           bool,
@@ -164,7 +143,7 @@ class BistreTypography {
           bool,
         ),
         TextStyle
-      >(name: 'typography_style', maxEntries: 96, maxBytes: 24 * 1024);
+      >(name: 'typography_style', maxEntries: 64, maxBytes: 16 * 1024);
 
   static void clearCache() => _styleCache.clear();
 
@@ -175,7 +154,6 @@ class BistreTypography {
     double height, {
     FontWeight weight = FontWeight.w400,
     bool mono = false,
-    bool editorial = false,
     double? letterSpacing,
     bool tabularFigures = false,
     bool isRtl = false,
@@ -189,7 +167,6 @@ class BistreTypography {
       height,
       weight,
       mono,
-      editorial,
       letterSpacing,
       tabularFigures,
       isRtl,
@@ -198,15 +175,15 @@ class BistreTypography {
     );
     if (_styleCache.get(key) case final cached?) return cached;
     final configured = (mono ? c.monoFontFamily : c.proseFontFamily).trim();
-    final requested = editorial
-        ? fontEditorial
-        : (configured.isEmpty ? (mono ? fontMono : fontProse) : configured);
+    final requested = configured.isEmpty
+        ? (mono ? fontMono : fontProse)
+        : configured;
     final family = mono && requested == fontMono && !monoReady
         ? null
         : requested;
     final style = TextStyle(
       fontFamily: family,
-      fontFamilyFallback: _resolveFallback(mono: mono, editorial: editorial),
+      fontFamilyFallback: _resolveFallback(mono: mono),
       fontSize: size,
       height: height,
       leadingDistribution: TextLeadingDistribution.even,
@@ -214,48 +191,10 @@ class BistreTypography {
       color: color,
       letterSpacing: isRtl && !mono ? 0.0 : letterSpacing,
       fontFeatures: tabularFigures ? _tabular : null,
-      fontVariations: editorial
-          ? <FontVariation>[FontVariation('opsz', size.clamp(12.0, 72.0))]
-          : null,
     );
     _styleCache.put(key, style, bytes: 192);
     return style;
   }
-
-  static TextStyle editorialDisplay(
-    Color color, {
-    BistreTypographyConfig config = _d,
-    bool tabularFigures = false,
-    bool isRtl = false,
-  }) => _style(
-    color,
-    config,
-    (config.baseFontSizePx * 2.25).clamp(28.0, 44.0),
-    1.24,
-    weight: FontWeight.w500,
-    editorial: true,
-    letterSpacing: -0.55,
-    tabularFigures: tabularFigures,
-    isRtl: isRtl,
-  );
-
-  static TextStyle editorialTitle(
-    Color color, {
-    BistreTypographyConfig config = _d,
-    double? sizeOverride,
-    bool tabularFigures = false,
-    bool isRtl = false,
-  }) => _style(
-    color,
-    config,
-    sizeOverride ?? (config.baseFontSizePx * 1.48).clamp(19.0, 34.0),
-    1.28,
-    weight: FontWeight.w500,
-    editorial: true,
-    letterSpacing: -0.32,
-    tabularFigures: tabularFigures,
-    isRtl: isRtl,
-  );
 
   static TextStyle displayHero(
     Color color, {
@@ -265,11 +204,10 @@ class BistreTypography {
   }) => _style(
     color,
     config,
-    (config.baseFontSizePx * 1.92).clamp(24.0, 38.0),
+    (config.baseFontSizePx * 1.92).clamp(24.0, 36.0),
     1.28,
-    weight: FontWeight.w500,
-    editorial: true,
-    letterSpacing: -0.45,
+    weight: FontWeight.w600,
+    letterSpacing: -0.65,
     tabularFigures: tabularFigures,
     isRtl: isRtl,
   );
@@ -284,9 +222,8 @@ class BistreTypography {
     config,
     (config.baseFontSizePx * 1.56).clamp(19.0, 36.0),
     1.28,
-    weight: FontWeight.w500,
-    editorial: true,
-    letterSpacing: -0.34,
+    weight: FontWeight.w600,
+    letterSpacing: -0.48,
     tabularFigures: tabularFigures,
     isRtl: isRtl,
   );

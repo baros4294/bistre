@@ -102,11 +102,11 @@ void main() {
     expect(BistreAccentOption.byId('plum').nightBrass, const Color(0xFFD7AFDD));
     expect(
       BistreThemePreset.tryById('sepia')!.theme.bgCanvas,
-      const Color(0xFFF5ECE0),
+      const Color(0xFFF3E8DA),
     );
     expect(
       BistreThemePreset.tryById('pure_black')!.theme.codeBg,
-      const Color(0xFF100F0E),
+      const Color(0xFF121110),
     );
     expect(BistreSyntaxPalette.slateDark.keyword, const Color(0xFFE0B078));
     const a = BistreCustomThemeOverrides(bgCanvas: '#112233');

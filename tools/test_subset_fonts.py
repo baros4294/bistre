@@ -17,7 +17,7 @@ class SubsetFontsTest(unittest.TestCase):
             for line in sums_path.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
-        self.assertGreaterEqual(len(entries), 6)
+        self.assertGreaterEqual(len(entries), 5)
         for expected_hash, filename in entries:
             font_path = FONTS_DIR / filename
             self.assertTrue(font_path.is_file(), f"missing font {filename}")
@@ -28,11 +28,6 @@ class SubsetFontsTest(unittest.TestCase):
             (FONTS_DIR / "inter-variable.ttf").stat().st_size,
             100 * 1024,
             "inter-variable.ttf should stay subsetted below 100 KiB",
-        )
-        self.assertLessEqual(
-            (FONTS_DIR / "newsreader-variable.ttf").stat().st_size,
-            300 * 1024,
-            "newsreader-variable.ttf should stay subsetted below 300 KiB",
         )
         for name in ("jetbrains-mono-regular.ttf", "jetbrains-mono-medium.ttf"):
             self.assertLessEqual(

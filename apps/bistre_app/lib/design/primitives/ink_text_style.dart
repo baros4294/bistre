@@ -4,8 +4,6 @@ import '../theme/bistre_theme.dart';
 import '../theme/lazy_font_gate.dart';
 
 enum InkTextRole {
-  editorialDisplay,
-  editorialTitle,
   displayHero,
   titleLarge,
   titleMedium,
@@ -49,8 +47,6 @@ TextStyle resolveInkTextStyle(
       switch (role) {
         InkTextRole.captionMeta || InkTextRole.sectionEyebrow => theme.inkMuted,
         InkTextRole.labelStrong => theme.inkSecondary,
-        InkTextRole.editorialDisplay ||
-        InkTextRole.editorialTitle ||
         InkTextRole.displayHero ||
         InkTextRole.titleLarge ||
         InkTextRole.titleMedium ||
@@ -73,18 +69,6 @@ TextStyle resolveInkTextStyle(
   if (_inkTextStyleCache[cacheKey] case final cached?) return cached;
   if (_inkTextStyleCache.length >= 64) _inkTextStyleCache.clear();
   final style = switch (role) {
-    InkTextRole.editorialDisplay => BistreTypography.editorialDisplay(
-      baseColor,
-      config: theme.typography,
-      tabularFigures: tabularFigures,
-      isRtl: isRtl,
-    ),
-    InkTextRole.editorialTitle => BistreTypography.editorialTitle(
-      baseColor,
-      config: theme.typography,
-      tabularFigures: tabularFigures,
-      isRtl: isRtl,
-    ),
     InkTextRole.displayHero => BistreTypography.displayHero(
       baseColor,
       config: theme.typography,

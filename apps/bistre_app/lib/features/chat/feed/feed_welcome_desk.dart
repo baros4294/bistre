@@ -1,10 +1,5 @@
-import 'dart:async' show unawaited;
-
 import 'package:flutter/widgets.dart';
 
-import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/layout/content_direction.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -124,20 +119,6 @@ class _FolioWelcomeCanvas extends StatelessWidget {
     return parts.isEmpty ? root : parts.last;
   }
 
-  List<EngineThread> _recentFolios() {
-    final activeId = controller.activeThread?.id;
-    final candidates = <EngineThread>[
-      for (final t in controller.threads)
-        if (t.id != activeId && t.title.trim().isNotEmpty) t,
-    ]..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
-    return candidates.length > 3 ? candidates.sublist(0, 3) : candidates;
-  }
-
-  void _openAssistants() {
-    controller.setSidebarTab(SidebarTab.assistant);
-    if (!controller.sidebarOpen) controller.toggleSidebar();
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -154,29 +135,24 @@ class _FolioWelcomeCanvas extends StatelessWidget {
     final headline = isDefaultAssistant ? l10n.t(L10nKey.appTitle) : rawName;
     final roleSubtitle = isDefaultAssistant
         ? ''
-        : assistant.roleSubtitle.trim();
+        : (assistant.roleSubtitle.trim());
     final workspace = _workspaceLabel();
-    final recentFolios = _recentFolios();
     final reduce = BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: controller.reduceMotionOverride,
     );
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
     final colophonAccent = BistreAccentOption.readableInk(
       theme.accentWax,
-      <Color>[theme.bgSurface, theme.bgCanvas],
-      theme.inkPrimary,
-      minRatio: theme.reducedEffects ? 7.0 : 4.5,
-    );
-    final giltAccent = BistreAccentOption.readableInk(
-      theme.accentBrass,
-      <Color>[theme.bgCanvas, theme.bgSurface],
+      <Color>[theme.bgCanvas],
       theme.inkPrimary,
       minRatio: theme.reducedEffects ? 7.0 : 4.5,
     );
     final colophonLabel = roleSubtitle.isNotEmpty
         ? roleSubtitle
         : assistantLabel;
-    final voice = controller.voiceController;
 
     return FocusTraversalGroup(
       child: Column(
@@ -188,48 +164,43 @@ class _FolioWelcomeCanvas extends StatelessWidget {
             fade: true,
             duration: BistreMotion.arriving,
             reduceMotionOverride: reduce,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgSurface,
-                borderRadius: BistreRadius.surface,
-                border: theme.reducedEffects
-                    ? Border.all(color: theme.borderControl)
-                    : null,
+            child: bistreRow([
+              ColoredBox(
+                color: hairline,
+                child: const SizedBox(width: 36, height: 1),
               ),
-              child: SizedBox.square(
-                dimension: compact ? 42 : 48,
-                child: Center(
-                  child: buildAssistantIconGlyph(
-                    context,
-                    assistant?.iconSlug,
-                    size: compact ? 20 : 22,
-                    color: colophonAccent,
-                  ),
-                ),
+              buildAssistantIconGlyph(
+                context,
+                assistant?.iconSlug,
+                size: 22,
+                color: colophonAccent,
               ),
-            ),
+              ColoredBox(
+                color: hairline,
+                child: const SizedBox(width: 36, height: 1),
+              ),
+            ], spacing: 14),
           ),
-          SizedBox(height: compact ? BistreSpacing.s12 : BistreSpacing.s16),
+          const SizedBox(height: BistreSpacing.s12),
           FolioFadeSlide(
             beginOffset: const Offset(0, 0.04),
             fade: true,
             duration: BistreMotion.arriving,
-            delay: const Duration(milliseconds: 25),
+            delay: const Duration(milliseconds: 30),
             reduceMotionOverride: reduce,
-            child: InkText.editorial(
+            child: InkText(
               headline,
-              role: compact
-                  ? InkTextRole.editorialTitle
-                  : InkTextRole.editorialDisplay,
+              role: compact ? InkTextRole.titleLarge : InkTextRole.displayHero,
               textAlign: TextAlign.center,
+              isHeader: true,
             ),
           ),
-          const SizedBox(height: BistreSpacing.s8),
+          const SizedBox(height: BistreSpacing.s12),
           FolioFadeSlide(
             beginOffset: const Offset(0, 0.04),
             fade: true,
             duration: BistreMotion.arriving,
-            delay: const Duration(milliseconds: 45),
+            delay: const Duration(milliseconds: 55),
             reduceMotionOverride: reduce,
             child: bistreWrap(
               [
@@ -240,12 +211,9 @@ class _FolioWelcomeCanvas extends StatelessWidget {
                   singleLine: true,
                 ),
                 if (workspace.isNotEmpty) ...[
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: giltAccent,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const SizedBox.square(dimension: 4),
+                  ColoredBox(
+                    color: hairline,
+                    child: const SizedBox(width: 1, height: 11),
                   ),
                   bistreRow([
                     BistreUiIcon.folder.glyph(12, theme.inkMuted),
@@ -264,172 +232,8 @@ class _FolioWelcomeCanvas extends StatelessWidget {
               center: true,
             ),
           ),
-          const SizedBox(height: BistreSpacing.s24),
-          FolioFadeSlide(
-            beginOffset: const Offset(0, 0.04),
-            fade: true,
-            duration: BistreMotion.arriving,
-            delay: const Duration(milliseconds: 65),
-            reduceMotionOverride: reduce,
-            child: bistreWrap(
-              [
-                EngravedButton(
-                  key: const Key('welcome_entry_assistant'),
-                  label: l10n.t(L10nKey.sidebarTabAssistant),
-                  leading: buildAssistantIconGlyph(
-                    context,
-                    assistant?.iconSlug,
-                    size: 14,
-                    color: colophonAccent,
-                  ),
-                  tonal: true,
-                  borderless: !theme.reducedEffects,
-                  compact: true,
-                  onPressed: _openAssistants,
-                ),
-                ValueListenableBuilder<int>(
-                  valueListenable: controller.voiceControlsState,
-                  builder: (_, _, _) {
-                    final active = voice.liveVoiceActive;
-                    return EngravedButton(
-                      key: const Key('welcome_entry_voice'),
-                      label: l10n.t(L10nKey.composerLiveVoicePill),
-                      icon: BistreUiIcon.audioLines,
-                      iconSize: 14,
-                      iconColor: active ? colophonAccent : giltAccent,
-                      tonal: true,
-                      borderless: !theme.reducedEffects,
-                      compact: true,
-                      selected: active,
-                      onPressed: () =>
-                          unawaited(voice.toggleLiveVoiceSession()),
-                    );
-                  },
-                ),
-              ],
-              spacing: BistreSpacing.s8,
-              runSpacing: BistreSpacing.s8,
-              alignment: WrapAlignment.center,
-              center: true,
-            ),
-          ),
-          if (recentFolios.isNotEmpty) ...[
-            const SizedBox(height: BistreSpacing.s24),
-            FolioFadeSlide(
-              beginOffset: const Offset(0, 0.04),
-              fade: true,
-              duration: BistreMotion.arriving,
-              delay: const Duration(milliseconds: 85),
-              reduceMotionOverride: reduce,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Column(
-                  key: const Key('welcome_recent_folios'),
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(
-                        start: BistreSpacing.s12,
-                        bottom: BistreSpacing.s8,
-                      ),
-                      child: InkText(
-                        l10n.t(L10nKey.chatModelSectionRecent),
-                        role: InkTextRole.sectionEyebrow,
-                        color: theme.inkMuted,
-                        singleLine: true,
-                      ),
-                    ),
-                    for (var i = 0; i < recentFolios.length; i++) ...[
-                      if (i > 0) const SizedBox(height: BistreSpacing.s4),
-                      _RecentFolioRow(
-                        thread: recentFolios[i],
-                        compact: compact,
-                        onOpen: () => unawaited(
-                          controller.selectThread(recentFolios[i].id),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ],
         ],
       ),
-    );
-  }
-}
-
-class _RecentFolioRow extends StatelessWidget {
-  const _RecentFolioRow({
-    required this.thread,
-    required this.compact,
-    required this.onOpen,
-  });
-
-  final EngineThread thread;
-  final bool compact;
-  final VoidCallback onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final title = thread.title.trim();
-    final timeLabel = thread.updatedAtMs > 0
-        ? l10n.formatClockTime(
-            DateTime.fromMillisecondsSinceEpoch(thread.updatedAtMs),
-          )
-        : '';
-    return BistreInteractive(
-      onTap: onOpen,
-      semanticsLabel: title,
-      focusBorderRadius: BistreRadius.r10,
-      builder: (context, hovered, focused) {
-        final fill = (hovered || focused)
-            ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
-            : theme.bgSurface;
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BistreRadius.card,
-            border: theme.reducedEffects
-                ? Border.all(color: theme.borderControl)
-                : null,
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: compact ? 44 : 38),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: BistreSpacing.s12,
-                vertical: BistreSpacing.s8,
-              ),
-              child: bistreRow(
-                [
-                  BistreUiIcon.document.glyph(14, theme.accentBrass),
-                  InkText.compact(
-                    title,
-                    color: theme.inkPrimary,
-                    singleLine: true,
-                    textDirection: contentDirection(title),
-                  ).exp,
-                  if (timeLabel.isNotEmpty)
-                    InkText.caption(
-                      timeLabel,
-                      color: theme.inkMuted,
-                      singleLine: true,
-                      tabularFigures: true,
-                      textDirection: TextDirection.ltr,
-                    ),
-                ],
-                spacing: BistreSpacing.s8,
-                max: true,
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }

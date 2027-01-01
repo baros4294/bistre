@@ -158,7 +158,7 @@ extension _PassageSections on _PassageItemState {
                   ? usage!.providerName
                   : item.activeProvider?.name,
               modelId: usage?.modelId,
-              size: 14,
+              size: 16,
             )
           else if (item.prefs.showUserAvatar && item.userAvatarPath.isNotEmpty)
             UserAvatarThumb(
@@ -185,7 +185,7 @@ extension _PassageSections on _PassageItemState {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: BistreTypography.labelStrong(
-                    theme.inkSecondary,
+                    isAssistant ? theme.inkPrimary : theme.inkSecondary,
                     config: theme.typography,
                     isRtl: isRtl,
                   ),

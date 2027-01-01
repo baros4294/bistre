@@ -4,7 +4,6 @@ Bistre is licensed under the MIT License (`LICENSE`). It bundles the following o
 
 ## Bundled Fonts (SIL Open Font License 1.1)
 - Inter: Copyright © The Inter Project Authors (OFL-1.1)
-- Newsreader: Copyright © 2020 The Newsreader Project Authors (OFL-1.1)
 - JetBrains Mono: Copyright © JetBrains s.r.o. (OFL-1.1)
 - Noto Sans Arabic: Copyright © 2022 The Noto Project Authors (OFL-1.1)
 - Noto Sans Math: Copyright © Google LLC (OFL-1.1)

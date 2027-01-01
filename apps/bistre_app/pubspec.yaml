@@ -39,6 +39,3 @@ flutter:
     - family: Inter
       fonts:
         - asset: assets/fonts/inter-variable.ttf
-    - family: Newsreader
-      fonts:
-        - asset: assets/fonts/newsreader-variable.ttf
