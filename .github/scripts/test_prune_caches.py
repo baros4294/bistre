@@ -55,7 +55,7 @@ class PruneCachesTests(unittest.TestCase):
                 encoding="utf-8",
             )
             syn = prune_caches.load_active_prefixes(wf_dir)
-            self.assertEqual(syn, ("demo-tool-v1-", "flutter-pub-", "flutter-v4-", "v0-rust-demo-rust-v2"))
+            self.assertEqual(syn, ("demo-tool-v1-", "flutter-pub-", "flutter-v5-", "v0-rust-demo-rust-v2"))
             self.assertTrue(prune_caches.is_active_key("demo-tool-v1-Linux-abcdef", syn))
             self.assertTrue(prune_caches.is_active_key("v0-rust-demo-rust-v2-1.99.0-abc", syn))
             self.assertFalse(prune_caches.is_active_key("commented-out-prefix-abc", syn))
@@ -105,7 +105,7 @@ class PruneCachesTests(unittest.TestCase):
                     f"{wf_path.relative_to(prune_caches.DEFAULT_WORKFLOWS_DIR.parent)} {field}={raw!r} not covered by load_active_prefixes()",
                 )
 
-        self.assertTrue(prune_caches.is_protected_cache("flutter-v4-linux-linux-stable-3.50.1"))
+        self.assertTrue(prune_caches.is_protected_cache("flutter-v5-linux-linux-stable-3.50.1"))
         self.assertTrue(prune_caches.is_protected_cache("gradle-v4-Linux-x64-abc"))
         self.assertTrue(prune_caches.is_protected_cache("bistre-lints-bin-v1-Linux-3.50.1"))
         self.assertTrue(prune_caches.is_protected_cache("bistre-ffi-bin-linux-v1-1.100.1-abc"))
@@ -114,22 +114,22 @@ class PruneCachesTests(unittest.TestCase):
         self.assertTrue(prune_caches.is_protected_cache("release-linux-glibc231-debs-v1-Linux-ubuntu-20.04"))
 
     def test_evicts_non_main_retired_superseded_caches(self) -> None:
-        active = ("v0-rust-lint-v1", "flutter-v4-")
+        active = ("v0-rust-lint-v1", "flutter-v5-")
         caches = [
             _entry(1, "v0-rust-lint-v1-" + "a" * 16, ref="refs/pull/42/merge"),
-            _entry(2, "flutter-v3-linux-linux-stable-3.50.1-" + "b" * 16),
+            _entry(2, "flutter-v4-linux-linux-stable-3.50.1-" + "b" * 16),
             _entry(3, "v0-rust-lint-v1-1.99.0-" + "c" * 16, ts="2026-01-01T00:00:00Z"),
             _entry(4, "v0-rust-lint-v1-1.100.0-" + "d" * 16, ts="2026-01-02T00:00:00Z"),
-            _entry(5, "flutter-v4-linux-linux-stable-3.50.1-" + "e" * 16, ts="2026-01-02T00:00:00Z"),
+            _entry(5, "flutter-v5-linux-linux-stable-3.50.1-" + "e" * 16, ts="2026-01-02T00:00:00Z"),
         ]
         plan = prune_caches.plan_prune(caches, active_prefixes=active)
         self.assertEqual(plan["delete_ids"], [1, 2, 3])
         self.assertEqual(plan["deleted_count"], 3)
 
     def test_trim_target_preserves_sdk_until_hard_cap(self) -> None:
-        active = ("flutter-v4-", "android-sdk-v3-", "v0-rust-a", "v0-rust-b")
+        active = ("flutter-v5-", "android-sdk-v3-", "v0-rust-a", "v0-rust-b")
         caches = [
-            _entry(10, "flutter-v4-linux-x64-" + "a" * 16, size=3 * GIB, ts="2026-01-01T00:00:00Z"),
+            _entry(10, "flutter-v5-linux-x64-" + "a" * 16, size=3 * GIB, ts="2026-01-01T00:00:00Z"),
             _entry(11, "android-sdk-v3-api36", size=3 * GIB, ts="2026-01-01T01:00:00Z"),
             _entry(12, "v0-rust-a-" + "b" * 16, size=2 * GIB, ts="2026-01-01T02:00:00Z"),
             _entry(13, "v0-rust-b-" + "c" * 16, size=2 * GIB, ts="2026-01-01T03:00:00Z"),
@@ -144,8 +144,8 @@ class PruneCachesTests(unittest.TestCase):
 
     def test_cli_stdin_entrypoint(self) -> None:
         payload = json.dumps([
-            _entry(99, "flutter-v4-linux-" + "a" * 16, ref="refs/pull/9/merge"),
-            _entry(100, "flutter-v4-linux-" + "b" * 16, ref="refs/heads/main"),
+            _entry(99, "flutter-v5-linux-" + "a" * 16, ref="refs/pull/9/merge"),
+            _entry(100, "flutter-v5-linux-" + "b" * 16, ref="refs/heads/main"),
         ])
         proc = subprocess.run(
             [sys.executable, str(SCRIPTS_DIR / "prune_caches.py")],
@@ -160,9 +160,9 @@ class PruneCachesTests(unittest.TestCase):
         calls: list[list[str]] = []
         orig_retry = prune_caches.gh_api.gh_retry
         payload = json.dumps([
-            _entry(7, "flutter-v4-linux-" + "a" * 16, ref="refs/pull/1/merge"),
-            _entry(8, "flutter-v4-linux-" + "b" * 16, ref="refs/heads/main"),
-            _entry(9, "flutter-v3-linux-" + "c" * 16, ref="refs/heads/main"),
+            _entry(7, "flutter-v5-linux-" + "a" * 16, ref="refs/pull/1/merge"),
+            _entry(8, "flutter-v5-linux-" + "b" * 16, ref="refs/heads/main"),
+            _entry(9, "flutter-v4-linux-" + "c" * 16, ref="refs/heads/main"),
         ])
 
         def fake_retry(args: list[str], **kwargs: object) -> tuple[int, str, str]:
