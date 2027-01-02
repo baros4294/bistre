@@ -8,6 +8,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/target_platform.dart' show kExcludeDesktopHost;
 import '../../shell/controller/folio_controller.dart';
 import '../shared/schema_settings_sheet.dart';
 import '../shared/settings_helpers.dart'
@@ -445,7 +446,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           patch: (d, {pid, mid}) =>
               d.copyWith(sttProviderId: pid, sttModelId: mid),
         ),
-        LocalSttSettingsSection(controller: ctrl),
+        if (!kExcludeDesktopHost) LocalSttSettingsSection(controller: ctrl),
       ], spacing: BistreSpacing.s24),
     );
   }

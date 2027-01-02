@@ -401,20 +401,6 @@ Color folioRecessedFill(BistreThemeData theme, {Color? host}) {
       : BistreHsv.blendOver(theme.bgSurface.withValues(alpha: 0.62), base);
 }
 
-/// Soft downward bar shadow cast by the top workspace header over scrolling sheets.
-List<BoxShadow> folioHeaderCastShadows(BistreThemeData theme) =>
-    _cachedElevation(
-      theme,
-      5,
-      (dark, tint) => <BoxShadow>[
-        BoxShadow(
-          color: tint.withValues(alpha: dark ? 0.32 : 0.055),
-          blurRadius: 8,
-          offset: const Offset(0, 2),
-        ),
-      ],
-    );
-
 /// Continuous scroll-coupled cast shadow for top headers (`depthFraction` in `0..1`):
 /// flush (`empty`) at scroll `0`, scaling smoothly into a grounded drop shadow as
 /// content scrolls underneath the header.

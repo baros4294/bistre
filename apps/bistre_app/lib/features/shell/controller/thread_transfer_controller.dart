@@ -177,7 +177,7 @@ class ThreadTransferController {
       : null;
 
   bool canOpenFolderOf(ComposerAttachment attachment) =>
-      attachment.path.isNotEmpty && (Platform.isWindows || Platform.isLinux);
+      attachment.path.isNotEmpty && kTargetIsDesktop;
 
   Future<void> openFolderOf(ComposerAttachment attachment) =>
       BistreHostBridge.openFolder(File(attachment.path).parent.path);
@@ -231,7 +231,7 @@ class ThreadTransferController {
   }
 
   bool canPlayOf(ComposerAttachment attachment) =>
-      (Platform.isWindows || Platform.isAndroid || Platform.isLinux) &&
+      (kTargetIsDesktop || kTargetIsAndroid) &&
       attachment.path.isNotEmpty &&
       (attachment.mimeType.startsWith('audio/') ||
           attachment.mimeType.startsWith('video/'));

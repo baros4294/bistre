@@ -374,10 +374,14 @@ fn verify_apk_archive_accepts_valid_rejects_oversized_unstripped() -> Result<(),
         )?,
     )?;
     let big_report = crate::verify_apk::verify_apk_archive_only(&big_apk)?;
+    let ci_fast_report = crate::verify_apk::verify_apk_archive_only_with_mode(&big_apk, true)?;
     let _cleanup = std::fs::remove_dir_all(&dir);
     assert!(big_report.errors.iter().any(|e| e.contains("25.0 MiB")));
     assert!(big_report.errors.iter().any(|e| e.contains("4.0 MiB")));
     assert!(big_report.errors.iter().any(|e| e.contains("7.2 MiB")));
+    assert!(!ci_fast_report.errors.iter().any(|e| e.contains("25.0 MiB")));
+    assert!(!ci_fast_report.errors.iter().any(|e| e.contains("4.0 MiB")));
+    assert!(ci_fast_report.errors.iter().any(|e| e.contains("7.2 MiB")));
     Ok(())
 }
 

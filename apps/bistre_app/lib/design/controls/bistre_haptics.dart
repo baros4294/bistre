@@ -4,9 +4,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../../platform/target_platform.dart' show kTargetIsAndroid;
+
 /// Four-profile platform-aware tactile feedback vocabulary (no-op on desktop/tests).
 abstract final class BistreHaptics {
-  static bool get _enabled => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+  static bool get _enabled => !kIsWeb && (kTargetIsAndroid || Platform.isIOS);
 
   /// Light selection tick: switches, segments, slider step snap, diff toggle.
   static void selection() {

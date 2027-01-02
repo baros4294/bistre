@@ -4,6 +4,8 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../platform/target_platform.dart';
+
 part 'api_audio.dart';
 part 'api_entrypoints.dart';
 part 'api_ffi_types.dart';
@@ -572,12 +574,12 @@ class BistreNativeBridge {
     required String action,
     required String argsJson,
   }) {
-    if (!Platform.isLinux) throw UnsupportedError('bistre_linux_host_call');
+    if (!kTargetIsLinux) throw UnsupportedError('bistre_linux_host_call');
     return _callAsync2Str('bistre_linux_host_call', action, argsJson);
   }
 
   Future<ClipboardAttachments> linuxClipboardAttachments() async {
-    if (!Platform.isLinux) {
+    if (!kTargetIsLinux) {
       throw UnsupportedError('bistre_linux_clipboard_attachments');
     }
     final bytes = await _expectBytes(

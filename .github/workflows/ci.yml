@@ -886,21 +886,7 @@ jobs:
           if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
             ./target/release/bistre-tool verify-apk "$apk"
           else
-            ./target/release/bistre-tool verify-elf "$apk"
-            "${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/zipalign" -c -P 16 4 "$apk"
-            "${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/aapt2" dump permissions "$apk" | grep -q REQUEST_INSTALL_PACKAGES
-            python3 - "$apk" <<'PY'
-          import sys, zipfile
-          forbidden = {"assets/flutter_assets/NOTICES.Z", "assets/flutter_assets/shaders/ink_sparkle.frag", "assets/flutter_assets/shaders/stretch_effect.frag"}
-          with zipfile.ZipFile(sys.argv[1]) as zf:
-              names = set(zf.namelist())
-              if "lib/arm64-v8a/libbistre_ffi.so" not in names:
-                  raise SystemExit("ERROR: release APK missing lib/arm64-v8a/libbistre_ffi.so")
-              bad = sorted(forbidden.intersection(names))
-              if bad:
-                  raise SystemExit(f"ERROR: release APK must strip {bad}")
-          print("OK: Android CI-fast APK libbistre_ffi.so, 16 KiB ELF, zipalign, permissions, and stripped assets passed.")
-          PY
+            ./target/release/bistre-tool verify-apk --ci-fast "$apk"
           fi
       - name: Upload Android Dart debug symbols
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

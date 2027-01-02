@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 
+import '../../platform/target_platform.dart' show kExcludeDesktopHost;
 import 'bistre_theme.dart';
 
 /// Material Design 3 window width classes (`docs/UI_DESIGN.md` §3).
@@ -360,6 +361,7 @@ double textScaledWidth(BuildContext context, double base) =>
 
 /// Whether this is a touch-first platform (phone or tablet), where keyboard hints are noise.
 bool get isTouchPlatform =>
+    kExcludeDesktopHost ||
     defaultTargetPlatform == TargetPlatform.android ||
     defaultTargetPlatform == TargetPlatform.iOS;
 

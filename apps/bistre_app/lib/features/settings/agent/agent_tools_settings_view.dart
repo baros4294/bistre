@@ -12,6 +12,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
+import '../../../platform/target_platform.dart' show kTargetIsLinux;
 import '../../shell/controller/folio_controller.dart';
 import '../shared/schema_settings_sheet.dart';
 import '../shared/settings_helpers.dart';
@@ -303,7 +304,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     final ctrl = widget.controller, tr = l10n.t;
     final isAndroid = BistrePowerGuardHost.isAndroid;
     final hideComputerUse =
-        Platform.isLinux &&
+        kTargetIsLinux &&
         (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty;
     Widget phoneUseRow() => settingsToggleRow(
       key: const ValueKey('agent_phone_use_row'),

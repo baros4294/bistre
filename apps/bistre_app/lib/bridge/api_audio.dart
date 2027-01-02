@@ -2,8 +2,7 @@ part of 'api.dart';
 
 /// Unified desktop audio FFI bindings (Windows WASAPI + Linux PulseAudio/PipeWire/ALSA).
 extension BistreNativeAudioBridge on BistreNativeBridge {
-  static bool get _isDesktopAudioSupported =>
-      Platform.isWindows || Platform.isLinux;
+  static bool get _isDesktopAudioSupported => kTargetIsDesktop;
 
   _Async0Dart _desktopAudioAsync0(String sym) {
     if (!_isDesktopAudioSupported) throw UnsupportedError(sym);
