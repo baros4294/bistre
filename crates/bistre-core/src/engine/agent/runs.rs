@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::resume_hydration::{
-    cancel_parked_runs_for_thread_async, fail_auto_resume_async, fail_auto_resume_with,
+    cancel_parked_runs_thread_async, fail_auto_resume_async, fail_auto_resume_with,
     prepare_auto_resume_blocking,
 };
 use super::run_guard::{
@@ -37,7 +37,7 @@ impl InProcessEngine {
         if let Some(local_stt) = self.local_stt.get() {
             local_stt.unload().await;
         }
-        self.run_registry.cancel_and_wake_all();
+        self.run_registry.cancel_wake_all();
         let mut runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
         #[cfg(feature = "desktop-host")]
         let (runs_clean, bg_clean, stdio_clean) = {
@@ -138,7 +138,7 @@ impl InProcessEngine {
             thread_id: thread_id.clone(),
             armed: true,
         };
-        match self.spawn_hydrated_run_worker_with_permit(
+        match self.spawn_hydrated_run_worker_permit(
             turn,
             durable_run,
             parent_user_node_id,
@@ -194,7 +194,7 @@ impl InProcessEngine {
             &durable_run,
         )
         .and_then(|hydration| {
-            self.spawn_hydrated_run_worker_with_permit(
+            self.spawn_hydrated_run_worker_permit(
                 turn,
                 durable_run,
                 parent_user_node_id,
@@ -271,11 +271,11 @@ impl InProcessEngine {
         if let Some(bg) = self.bg_tasks_if_init() {
             bg.kill_thread_tasks(thread_id);
         }
-        if self.run_registry.cancel_and_wake(thread_id) {
+        if self.run_registry.cancel_wake(thread_id) {
             return Ok(true);
         }
         let now_ms = self.engine_now_unix_ms();
-        cancel_parked_runs_for_thread_async(&self.storage, &self.events_tx, thread_id, now_ms).await
+        cancel_parked_runs_thread_async(&self.storage, &self.events_tx, thread_id, now_ms).await
     }
 
     /// Cancels a run still going in `thread_id` and waits, at most
@@ -288,7 +288,7 @@ impl InProcessEngine {
         if let Some(bg) = self.bg_tasks_if_init() {
             bg.kill_thread_tasks(thread_id);
         }
-        if let Some(mut done) = self.run_registry.cancel_wake_and_waiter(thread_id)
+        if let Some(mut done) = self.run_registry.cancel_wake_waiter(thread_id)
             && tokio::time::timeout(crate::PREVIOUS_RUN_STOP_TIMEOUT, done.wait_for(|d| *d))
                 .await
                 .is_err()
@@ -299,8 +299,7 @@ impl InProcessEngine {
             );
         }
         let now_ms = self.engine_now_unix_ms();
-        cancel_parked_runs_for_thread_async(&self.storage, &self.events_tx, thread_id, now_ms)
-            .await?;
+        cancel_parked_runs_thread_async(&self.storage, &self.events_tx, thread_id, now_ms).await?;
         Ok(())
     }
 
@@ -314,7 +313,7 @@ impl InProcessEngine {
         let permit = self.try_acquire_maintenance_read("run_store_swap_in_progress")?;
         let pending_id = Uuid::now_v7().to_string();
         let max_steps = durable_run.max_steps;
-        let Some(guard) = self.try_acquire_active_run_guard_if_vacant(
+        let Some(guard) = self.try_acquire_act_run_guard_if(
             (&turn.thread.id, &turn.thread.title),
             durable_run,
             pending_id.clone(),
@@ -338,7 +337,7 @@ impl InProcessEngine {
         Ok(Some(pending_id))
     }
 
-    fn spawn_hydrated_run_worker_with_permit(
+    fn spawn_hydrated_run_worker_permit(
         &self,
         turn: crate::engine::engine_queries::PreparedTurn,
         durable_run: AgentRunRecord,

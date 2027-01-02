@@ -34,7 +34,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun playWavBytesCancellationGuardStopsStalePlaybackAndCleansTempFiles() {
+    fun playWavBytesCancelGuardStopsOld() {
         val pendingIo = ArrayDeque<Runnable>()
         val manualExecutor = Executor { runnable -> pendingIo.addLast(runnable) }
         val created = mutableListOf<FakePlayerHandle>()
@@ -76,7 +76,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun playWavBytesAfterDestroyRefusesPlayback() {
+    fun playWavBytesDestroyRefusesPlay() {
         val manualExecutor = Executor { it.run() }
         val created = mutableListOf<FakePlayerHandle>()
         val player = AndroidAudioPlayer(
@@ -98,7 +98,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun speechDictationForwardsActiveAppLocaleTag() {
+    fun speechSttFwdActiveAppLocaleTag() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val dictation = AndroidSpeechDictation(activity, requestAudioPermission = {})
         dictation.start(RecordingResult(), localeTag = "vi")
@@ -108,7 +108,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun speechDictationRoutesPermissionCallbackAndDenial() {
+    fun speechSttRoutesPermCallback() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         var requestCount = 0
         val dictation = AndroidSpeechDictation(
@@ -138,7 +138,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun speechDictationEmitsLivePartialsAndFastCommitsOnStop() {
+    fun speechSttEmitLivePartialsFast() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
@@ -198,7 +198,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun speechDictationFallsBackOnceToOnDeviceOnNetworkErrorsAndPreservesPartialPrefix() {
+    fun speechSttFallsBackOnceDevice() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
 
@@ -292,7 +292,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun speechDictationGuardsAgainstInfiniteRetryAndStartsOfflineWhenDisconnected() {
+    fun speechSttGuardsInfiniteRetry() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
 
@@ -362,7 +362,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun micCaptureRoutesPermissionCallbackAndSupersedesPendingRequest() {
+    fun micCaptureRoutesPermCallback() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         var requestCount = 0
         val capture = AndroidMicCapture(
@@ -387,7 +387,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun audioPlayerSetsSpeechAttributesAndDetectsContainerExtensions() {
+    fun audioPlayerSetsSpeechAttributes() {
         val attrs = AndroidAudioPlayer.speechAudioAttributes()
         assertEquals(AudioAttributes.USAGE_MEDIA, attrs.usage)
         assertEquals(AudioAttributes.CONTENT_TYPE_SPEECH, attrs.contentType)
@@ -427,7 +427,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun micCaptureStopJoinsCaptureThreadBeforeReturning() {
+    fun micCaptureStopJoinsCaptureTh() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val capture = AndroidMicCapture(
             activity = activity,
@@ -457,7 +457,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun streamingPlayWavBytesQueuesChunksSequentiallyAndClearsOnStop() {
+    fun strmPlayWavBytesQueuesChunks() {
         val pendingIo = ArrayDeque<Runnable>()
         val manualExecutor = Executor { runnable -> pendingIo.addLast(runnable) }
         val created = mutableListOf<FakePlayerHandle>()
@@ -509,7 +509,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun playWavBytesSurfacesMediaPlayerErrorCodesAndMicBufferHonorsMinBuf() {
+    fun playWavBytesSurfacesMediaPlayer() {
         val created = mutableListOf<FakePlayerHandle>()
         var failCount = 0
         val player = AndroidAudioPlayer(
@@ -534,7 +534,7 @@ class AudioMediaTest {
     }
 
     @Test
-    fun playSoundSupportsPauseResumeSeekRateWithoutAutoStartWhilePaused() {
+    fun playSoundHasPauseResumeSeekRate() {
         val created = mutableListOf<FakePlayerHandle>()
         val progressEvents = mutableListOf<Triple<Long, Long, Boolean>>()
         var completedCount = 0
@@ -688,13 +688,13 @@ class AudioMediaTest {
         override fun play() {
             playCount++
         }
-        override fun stopAndRelease() {
+        override fun releasePlayer() {
             releaseCount++
         }
     }
 
     @Test
-    fun notificationSoundPlayerParsesPcmWavPlaysInMemoryAndRespectsQuietMode() {
+    fun notifSoundPlayerParsesPcmWav() {
         val tracks = mutableListOf<FakeNotificationTrack>()
         var quiet = false
         val player = AndroidNotificationSoundPlayer(

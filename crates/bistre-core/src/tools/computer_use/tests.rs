@@ -20,7 +20,7 @@ use crate::providers::AtomicStopSignal;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn parse_action_enforces_strict_bounds() -> TestResult {
+fn parse_action_keeps_strict_bounds() -> TestResult {
     assert_eq!(
         parse_action(&json!({"action": "screenshot"}))?,
         ComputerUseAction::Screenshot
@@ -64,7 +64,7 @@ fn parse_action_enforces_strict_bounds() -> TestResult {
 }
 
 #[test]
-fn display_bounds_validate_dimensions_scale_deterministic() -> TestResult {
+fn display_bounds_validate() -> TestResult {
     assert!(DisplayBounds::try_new(0, 1080, 1000).is_err());
     assert!(DisplayBounds::try_new(1920, 0, 1000).is_err());
     let over = u32::try_from(MAX_COORD)? + 1;
@@ -90,7 +90,7 @@ fn display_bounds_validate_dimensions_scale_deterministic() -> TestResult {
 }
 
 #[test]
-fn computer_use_is_off_by_default_fails_closed() -> TestResult {
+fn computer_use_off_def_fails() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("cu.sqlite"))?;
     assert!(!is_computer_use_enabled(&storage));
@@ -113,7 +113,7 @@ fn computer_use_is_off_by_default_fails_closed() -> TestResult {
 }
 
 #[tokio::test]
-async fn host_action_broker_delivers_response_keeps_screenshots_transient() -> TestResult {
+async fn host_action_broker_delivers_resp() -> TestResult {
     let broker = Arc::new(HostActionBroker::new());
     let (tx, mut rx) = broadcast::channel::<crate::BroadcastEvent>(16);
     let cancel = Arc::new(AtomicStopSignal::new());
@@ -161,7 +161,7 @@ async fn host_action_broker_delivers_response_keeps_screenshots_transient() -> T
 }
 
 #[tokio::test]
-async fn host_action_broker_rejects_oversized_invalid_screenshots_fail() -> TestResult {
+async fn host_action_broker_rej_oversized() -> TestResult {
     let broker = Arc::new(HostActionBroker::new());
     let (tx, mut rx) = broadcast::channel::<crate::BroadcastEvent>(16);
     let cancel = Arc::new(AtomicStopSignal::new());
@@ -240,7 +240,7 @@ async fn host_action_broker_rejects_oversized_invalid_screenshots_fail() -> Test
 }
 
 #[tokio::test]
-async fn send_host_action_rejects_pre_cancelled_timeout_overflow() -> TestResult {
+async fn send_host_action_rej_pre() -> TestResult {
     let broker = HostActionBroker::new();
     let (events_tx, mut rx) = broadcast::channel::<crate::BroadcastEvent>(16);
 
@@ -295,7 +295,7 @@ async fn send_host_action_rejects_pre_cancelled_timeout_overflow() -> TestResult
 }
 
 #[tokio::test]
-async fn send_host_action_drop_cleans_pending_slots_after_repeated() -> TestResult {
+async fn send_host_action_drop_cleans() -> TestResult {
     let broker = Arc::new(HostActionBroker::new());
     let (events_tx, _) = broadcast::channel::<crate::BroadcastEvent>(32);
     let mut last_cancelled_id = String::new();
@@ -385,7 +385,7 @@ async fn send_host_action_drop_cleans_pending_slots_after_repeated() -> TestResu
 }
 
 #[tokio::test]
-async fn send_host_action_prunes_closed_senders_before_limit_check() -> TestResult {
+async fn send_host_action_prunes_closed() -> TestResult {
     let broker = Arc::new(HostActionBroker::new());
     {
         let mut map = lock_or_recover(&broker.pending, "host_actions");
@@ -433,7 +433,7 @@ async fn send_host_action_prunes_closed_senders_before_limit_check() -> TestResu
 }
 
 #[test]
-fn termux_shell_action_serializes_exact_wire_shape() -> TestResult {
+fn termux_shell_action_serializes() -> TestResult {
     let with_dir = serde_json::to_string(&TermuxShellAction {
         action: "termux_shell",
         command: "ls -la",

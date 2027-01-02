@@ -10,6 +10,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile, StoredAttachment,
     UsageMetrics,
 };
+use bytes::Bytes;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use super::media_gen_http::{MediaHttpConfig, build_media_request, fail, key_attempt_slots};
@@ -40,7 +41,19 @@ struct SttPayload<'a> {
     url: &'a str,
     base_url: &'a str,
     content_type: &'a HeaderValue,
-    body: &'a [u8],
+    body: Bytes,
+}
+
+fn has_header_ctl(s: &str) -> bool {
+    s.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0)
+}
+
+fn validate_stt_mime(mime: &str) -> BistreResult<&str> {
+    let trimmed = mime.trim();
+    if trimmed.is_empty() || has_header_ctl(trimmed) || HeaderValue::from_str(trimmed).is_err() {
+        return Err(fail(DiagnosticKey::InvalidInput, "stt_mime_invalid"));
+    }
+    Ok(trimmed)
 }
 
 enum SttSeconds {
@@ -188,7 +201,7 @@ async fn read_stt_json_response<Resp: DeserializeOwned>(
         .map_err(|_| fail(DiagnosticKey::ProviderRequestFailed, "stt_reply_unreadable"))
 }
 
-async fn send_stt_with_rotation_and_retry<Resp: DeserializeOwned>(
+async fn send_stt_with_rotation_retry<Resp: DeserializeOwned>(
     client: &bistre_platform::http_clients::HttpClient,
     keys: &KeyRing,
     cfg: &MediaHttpConfig,
@@ -209,7 +222,7 @@ async fn send_stt_with_rotation_and_retry<Resp: DeserializeOwned>(
             let resp = match client
                 .post(target)
                 .headers(headers)
-                .body(payload.body.to_vec())
+                .body(payload.body.clone())
                 .timeout(STT_REQUEST_TIMEOUT)
                 .send()
                 .await
@@ -304,6 +317,10 @@ pub(super) async fn transcribe_openai_audio(
     if clean_model.is_empty() {
         return Err(BistreError::new(DiagnosticKey::ProviderModelRequired));
     }
+    if has_header_ctl(clean_model) {
+        return Err(fail(DiagnosticKey::InvalidInput, "stt_model_invalid"));
+    }
+    let clean_mime = validate_stt_mime(&att.mime_type)?;
     let base = crate::credentials::resolve_base_url(cfg.dialect, &provider.base_url);
     let url = format!("{}/audio/transcriptions", base.trim_end_matches('/'));
     let boundary = format!("bistre_stt_{}", uuid::Uuid::now_v7().simple());
@@ -330,12 +347,12 @@ pub(super) async fn transcribe_openai_audio(
         format!("Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n")
             .as_bytes(),
     );
-    body.extend_from_slice(format!("Content-Type: {}\r\n\r\n", att.mime_type).as_bytes());
+    body.extend_from_slice(format!("Content-Type: {clean_mime}\r\n\r\n").as_bytes());
     body.extend_from_slice(bytes);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     let ct = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}"))
         .map_err(|_| fail(DiagnosticKey::InvalidInput, "stt_content_type_invalid"))?;
-    let resp: OpenAiSttResponse = send_stt_with_rotation_and_retry(
+    let resp: OpenAiSttResponse = send_stt_with_rotation_retry(
         client,
         keys,
         cfg,
@@ -343,7 +360,7 @@ pub(super) async fn transcribe_openai_audio(
             url: &url,
             base_url: &provider.base_url,
             content_type: &ct,
-            body: &body,
+            body: Bytes::from(body),
         },
     )
     .await?;
@@ -390,7 +407,7 @@ async fn send_gemini_stt(
     let body = serde_json::to_vec(&payload)
         .map_err(|_| fail(DiagnosticKey::InternalError, "stt_encode"))?;
     let ct = HeaderValue::from_static("application/json");
-    send_stt_with_rotation_and_retry(
+    send_stt_with_rotation_retry(
         client,
         keys,
         cfg,
@@ -398,7 +415,7 @@ async fn send_gemini_stt(
             url,
             base_url: &provider.base_url,
             content_type: &ct,
-            body: &body,
+            body: Bytes::from(body),
         },
     )
     .await
@@ -418,43 +435,39 @@ pub(super) async fn transcribe_gemini_audio(
     if clean_model.is_empty() {
         return Err(BistreError::new(DiagnosticKey::ProviderModelRequired));
     }
+    if has_header_ctl(clean_model)
+        || clean_model
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || matches!(b, b'/' | b'\\' | b'?' | b'#'))
+    {
+        return Err(fail(DiagnosticKey::InvalidInput, "stt_model_invalid"));
+    }
+    let clean_mime = validate_stt_mime(&att.mime_type)?;
     let resolved =
         crate::credentials::resolve_base_url(ProviderDialect::GoogleGemini, &provider.base_url);
     let base = ProviderDialect::GoogleGemini.api_root(&resolved);
     let url = format!("{base}/v1beta/models/{clean_model}:generateContent");
-    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-    let resp = match send_gemini_stt(
-        client,
-        provider,
-        keys,
-        cfg,
-        &url,
-        &att.mime_type,
-        &b64,
-        true,
-    )
-    .await
-    {
-        Ok(r) => r,
-        Err(err) if err.detail_code.as_deref() == Some("stt_http_400") => {
-            tracing::debug!(
-                model = clean_model,
-                "gemini stt rejected thinkingBudget=0; retrying without thinkingConfig"
-            );
-            send_gemini_stt(
-                client,
-                provider,
-                keys,
-                cfg,
-                &url,
-                &att.mime_type,
-                &b64,
-                false,
-            )
-            .await?
-        }
-        Err(err) => return Err(err),
+    let b64 = if bytes.len() > 16 * 1024 {
+        let owned = bytes.to_vec();
+        crate::off_worker::blocking(move || {
+            Ok(base64::engine::general_purpose::STANDARD.encode(owned))
+        })
+        .await?
+    } else {
+        base64::engine::general_purpose::STANDARD.encode(bytes)
     };
+    let resp =
+        match send_gemini_stt(client, provider, keys, cfg, &url, clean_mime, &b64, true).await {
+            Ok(r) => r,
+            Err(err) if err.detail_code.as_deref() == Some("stt_http_400") => {
+                tracing::debug!(
+                    model = clean_model,
+                    "gemini stt rejected thinkingBudget=0; retrying without thinkingConfig"
+                );
+                send_gemini_stt(client, provider, keys, cfg, &url, clean_mime, &b64, false).await?
+            }
+            Err(err) => return Err(err),
+        };
     let text = extract_gemini_stt_text(&resp)
         .ok_or_else(|| fail(DiagnosticKey::ProviderRequestFailed, "stt_empty_text"))?;
     let mut usage = UsageMetrics::default();

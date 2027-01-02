@@ -17,7 +17,7 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 use crate::linux_pkg::reconcile_rollback_on_boot;
 use crate::ota_manifest::OtaTarget;
-use crate::semver_util::remove_dir_all_with_sharing_retry_sync;
+use crate::semver_util::remove_dir_sharing_retry_sync;
 use crate::{OFFICIAL_RELEASE_PUBKEY_B64, detect_ownership_mode};
 
 #[cfg(not(target_os = "android"))]
@@ -31,7 +31,7 @@ use crate::OtaProcessHost;
 #[cfg(any(not(windows), test))]
 use crate::ota_stage::write_staged_receipt_record;
 #[cfg(not(target_os = "android"))]
-use crate::semver_util::remove_file_with_sharing_retry_sync;
+use crate::semver_util::remove_file_sharing_retry_sync;
 #[cfg(any(windows, target_os = "android", test))]
 use crate::semver_util::rename_with_sharing_retry_sync;
 
@@ -42,7 +42,7 @@ use crate::linux_pkg::{
 };
 #[cfg(not(any(windows, target_os = "android")))]
 use bistre_protocol::ota_handover::{
-    build_appimage_handover_args, build_package_install_handover_args,
+    build_appimage_handover_args, build_pkg_install_handover_args,
 };
 #[cfg(not(any(windows, target_os = "android")))]
 use std::path::PathBuf;
@@ -71,7 +71,7 @@ pub fn clear_finished_updates(data_dir: &Path, running: &str) -> BistreResult<()
     if pending_staged_update(data_dir, running)?.is_some() {
         return Ok(());
     }
-    remove_dir_all_with_sharing_retry_sync(&dir).map_err(|_| io_error("ota_staging_clear"))
+    remove_dir_sharing_retry_sync(&dir).map_err(|_| io_error("ota_staging_clear"))
 }
 
 /// Checks the staged payload again (Ed25519 + expiry + FD-pinned SHA-256) and hands it to the
@@ -173,7 +173,7 @@ fn finish_windows_install(
             Err(_) => Err(io_error("ota_installer_restore")),
         };
     }
-    remove_file_with_sharing_retry_sync(&staging_dir(data_dir).join(RECEIPT_FILE))
+    remove_file_sharing_retry_sync(&staging_dir(data_dir).join(RECEIPT_FILE))
         .map_err(|_| io_error("ota_receipt_remove"))?;
     Ok(StagedInstall {
         version: verified.receipt.version,
@@ -240,7 +240,7 @@ fn copy_verified_fd_to_new(
     if matches!(is_path_reparse_or_symlink(dst_path), Ok(true)) {
         return Err(integrity("ota_target_symlink"));
     }
-    if let Err(err) = remove_file_with_sharing_retry_sync(dst_path) {
+    if let Err(err) = remove_file_sharing_retry_sync(dst_path) {
         tracing::debug!(error = %err, "could not clear previous staging target");
     }
     let mut dst = std::fs::OpenOptions::new()
@@ -263,9 +263,9 @@ fn copy_verified_fd_to_new(
             }
         }
         dst.sync_all().map_err(|_| io_error("ota_copy_sync"))?;
-        drop(dst);
-        std::fs::set_permissions(dst_path, std::fs::Permissions::from_mode(mode))
+        dst.set_permissions(std::fs::Permissions::from_mode(mode))
             .map_err(|_| io_error("ota_copy_mode"))?;
+        drop(dst);
         let mut check_fd = bistre_crypto::fs_confinement::open_file_nofollow(dst_path, false)
             .map_err(|_| integrity("ota_copy_reopen"))?;
         match bistre_crypto::fs_confinement::file_link_count(&check_fd) {
@@ -279,7 +279,7 @@ fn copy_verified_fd_to_new(
         Ok(())
     })();
     if res.is_err()
-        && let Err(rm_err) = remove_file_with_sharing_retry_sync(dst_path)
+        && let Err(rm_err) = remove_file_sharing_retry_sync(dst_path)
     {
         tracing::debug!(error = %rm_err, "could not remove failed OTA copy target");
     }
@@ -378,7 +378,7 @@ fn handover_linux_package(
     let fail = |d| BistreError::with_detail(DiagnosticKey::OtaInstallFailed, d);
     let has_tool = |name: &str| host.find_on_path(name).is_some();
     let pkexec = host
-        .find_on_path("pkexec")
+        .resolve_trusted_system_exe("pkexec")
         .ok_or_else(|| fail("pkexec_missing"))?;
     let dnf_flavor = (target == OtaTarget::LinuxX64Rpm)
         .then(|| probe_host_dnf_flavor(host, has_tool))
@@ -408,7 +408,7 @@ fn handover_linux_package(
     let pids = collect_handover_pids(data_dir);
     let receipt_path = staging_dir(data_dir).join(RECEIPT_FILE);
     let relaunch_exe = Path::new(crate::ota_manifest::LINUX_PACKAGE_DIR).join("bistre_app");
-    let owned_args = build_package_install_handover_args(
+    let owned_args = build_pkg_install_handover_args(
         &pids,
         staged.dir_path(),
         &receipt_path,

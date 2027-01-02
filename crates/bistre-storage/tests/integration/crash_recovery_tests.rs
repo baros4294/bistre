@@ -15,7 +15,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn unclean_drop_recovers_wal_preserves_fts_pgsz_hydrates_chunks() -> TestResult {
+fn unclean_drop_fix_wal_keeps_fts() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("crash_recovery.sqlite");
 
@@ -102,7 +102,7 @@ fn unclean_drop_recovers_wal_preserves_fts_pgsz_hydrates_chunks() -> TestResult 
 }
 
 #[test]
-fn tampered_clean_sentinel_forces_full_integrity_check() -> TestResult {
+fn tampered_ok_sentinel_forces_full() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("sentinel_tamper.sqlite");
 
@@ -135,7 +135,7 @@ fn tampered_clean_sentinel_forces_full_integrity_check() -> TestResult {
 }
 
 #[test]
-fn dag_delete_truncate_leave_zero_orphans() -> TestResult {
+fn dag_del_truncate_leave_zero() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("dag_orphans.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -223,7 +223,7 @@ fn dag_delete_truncate_leave_zero_orphans() -> TestResult {
 }
 
 #[test]
-fn wal_checkpoint_truncates_under_concurrent_readers() -> TestResult {
+fn wal_ckpt_truncates_parallel() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("concurrent_wal.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -239,13 +239,16 @@ fn wal_checkpoint_truncates_under_concurrent_readers() -> TestResult {
     }
 
     let stop = Arc::new(AtomicBool::new(false));
+    let barrier = Arc::new(std::sync::Barrier::new(4));
     let mut readers = Vec::new();
     for _ in 0..3 {
         let handle = Arc::clone(&storage);
         let flag = Arc::clone(&stop);
+        let gate = Arc::clone(&barrier);
         let tid = t.id.clone();
         readers.push(std::thread::spawn(move || -> usize {
-            let mut reads = 0_usize;
+            let mut reads = usize::from(handle.list_nodes(&tid).is_ok());
+            gate.wait();
             while !flag.load(Ordering::Acquire) {
                 if handle.list_nodes(&tid).is_ok() {
                     reads += 1;
@@ -255,6 +258,7 @@ fn wal_checkpoint_truncates_under_concurrent_readers() -> TestResult {
         }));
     }
 
+    barrier.wait();
     let ckpt = storage.checkpoint_wal_lightweight()?;
     assert_eq!(ckpt.busy, 0);
     let reclaim = storage.reclaim_storage()?;

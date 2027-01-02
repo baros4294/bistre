@@ -15,7 +15,7 @@ fn assert_within_wheel_tick(actual: Duration, expected: Duration, label: &str) {
 }
 
 #[test]
-fn single_instance_lock_isolates_dirs() -> TestResult {
+fn one_instance_lock_isolates_dirs() -> TestResult {
     let dir_a = tempfile::tempdir()?;
     let dir_b = tempfile::tempdir()?;
     assert_ne!(
@@ -56,7 +56,7 @@ fn single_instance_lock_isolates_dirs() -> TestResult {
 }
 
 #[tokio::test]
-async fn startup_lock_try_acquire_timeout_handle_contention() -> TestResult {
+async fn boot_lock_try_acquire_tmo_handle() -> TestResult {
     let dir = tempfile::tempdir()?;
     let held = StartupLock::try_acquire(dir.path())?;
     assert!(held.is_some(), "initial StartupLock::try_acquire succeeds");
@@ -87,7 +87,7 @@ async fn startup_lock_try_acquire_timeout_handle_contention() -> TestResult {
 }
 
 #[test]
-fn lock_files_reject_directory_at_lock_path() -> TestResult {
+fn lock_files_reject_dir_lock_path() -> TestResult {
     let dir = tempfile::tempdir()?;
     std::fs::create_dir(dir.path().join("daemon.lock"))?;
     std::fs::create_dir(dir.path().join("daemon.start.lock"))?;
@@ -106,7 +106,7 @@ fn lock_files_reject_directory_at_lock_path() -> TestResult {
 
 #[cfg(unix)]
 #[test]
-fn lock_files_reject_symlink_blocked_endpoint_fails_closed() -> TestResult {
+fn lock_files_reject_symlink() -> TestResult {
     use std::os::unix::fs::symlink;
 
     let dir = tempfile::tempdir()?;
@@ -128,7 +128,7 @@ fn lock_files_reject_symlink_blocked_endpoint_fails_closed() -> TestResult {
 }
 
 #[tokio::test]
-async fn poll_until_some_doubles_caps_clamps_to_deadline() {
+async fn poll_until_some_doubles_caps() {
     tokio::time::pause();
     let start = tokio::time::Instant::now();
     let mut probe_times = Vec::new();
@@ -167,7 +167,7 @@ async fn poll_until_some_doubles_caps_clamps_to_deadline() {
 }
 
 #[tokio::test]
-async fn poll_until_some_runs_final_probe_at_clamped_deadline() {
+async fn poll_until_some_runs_final_probe() {
     tokio::time::pause();
     let start = tokio::time::Instant::now();
     let mut attempts = 0_u32;
@@ -188,7 +188,7 @@ async fn poll_until_some_runs_final_probe_at_clamped_deadline() {
 }
 
 #[tokio::test]
-async fn poll_until_some_zero_limit_probes_once_without_sleeping() {
+async fn poll_until_some_zero_limit() {
     tokio::time::pause();
     let start = tokio::time::Instant::now();
     let mut attempts = 0_u32;
@@ -205,7 +205,7 @@ async fn poll_until_some_zero_limit_probes_once_without_sleeping() {
 }
 
 #[tokio::test]
-async fn wait_until_respects_want_exact_deadline() {
+async fn wait_until_obey_want_exact() {
     tokio::time::pause();
     let start = tokio::time::Instant::now();
     let mut calls = 0_u32;
@@ -241,7 +241,7 @@ async fn wait_until_respects_want_exact_deadline() {
 }
 
 #[tokio::test]
-async fn wait_daemon_stop_waits_writer_lock_release_respects_limit() -> TestResult {
+async fn wait_daemon_stop_waits_writer() -> TestResult {
     tokio::time::pause();
     let dir = tempfile::tempdir()?;
     let endpoint = daemon_ipc_endpoint(dir.path());

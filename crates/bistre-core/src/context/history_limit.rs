@@ -104,7 +104,7 @@ mod tests {
 
     /// The latest user message stays even when the replies after it pass the limit.
     #[test]
-    fn the_latest_user_message_always_stays() {
+    fn the_latest_user_msg_always_stays() {
         let history = vec![
             node("u1", NodeRole::User),
             node("a1", NodeRole::Assistant),
@@ -115,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn leading_branch_fold_summary_is_preserved() {
+    fn leading_branch_fold_summary_kept() {
         let mut fold = node("fold0", NodeRole::System);
         fold.provider_meta_json = Some(r#"{"branch_fold":true}"#.to_owned());
         let history = vec![

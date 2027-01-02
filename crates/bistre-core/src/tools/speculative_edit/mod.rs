@@ -19,7 +19,7 @@ use crate::mcp::mcp_cancel::CancellationToken;
 use crate::tool_spill::{err_invalid, err_not_found, err_tier};
 use crate::tools::secret_paths::{
     is_forbidden_secret_path, normalize_rel_display, optional_str_field,
-    shell_command_targets_secret_path, verify_no_reparse_ancestors,
+    shell_cmd_targets_secret_path, verify_no_reparse_ancestors,
 };
 use crate::tools::{ReadLedger, ToolExecutionOutput};
 
@@ -75,7 +75,7 @@ pub(crate) fn has_forbidden_speculative_args(args: &Value) -> bool {
             return true;
         };
         match optional_str_field(entry, "command") {
-            Ok(Some(cmd)) if shell_command_targets_secret_path(cmd) => return true,
+            Ok(Some(cmd)) if shell_cmd_targets_secret_path(cmd) => return true,
             Ok(_) => {}
             Err(()) => return true,
         }
@@ -111,7 +111,7 @@ pub(crate) async fn run_speculative_edit(
     validate_speculative_request(&req)?;
 
     let verify_checks = req.verify.clone();
-    let staged = stage_and_apply_blocking(
+    let staged = stage_apply_blocking(
         Arc::clone(storage),
         Arc::clone(read_ledger),
         roots.to_vec(),
@@ -155,7 +155,7 @@ pub(crate) async fn run_speculative_edit(
     }
 }
 
-async fn stage_and_apply_blocking(
+async fn stage_apply_blocking(
     storage: Arc<StorageHandle>,
     read_ledger: Arc<ReadLedger>,
     roots: Vec<PathBuf>,
@@ -204,7 +204,7 @@ fn preflight_confinement<'a>(
         resolved.push((root, rel));
     }
     for check in &req.verify {
-        if shell_command_targets_secret_path(&check.command) {
+        if shell_cmd_targets_secret_path(&check.command) {
             return Err(err_tier("tier3_shell_blocked"));
         }
     }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bistre_crypto::containment::{
-    DaemonReadiness, DaemonReadinessOutcome, spawn_detached_daemon_with_readiness,
+    DaemonReadiness, DaemonReadinessOutcome, spawn_detached_with_readiness,
 };
 #[cfg(all(test, unix))]
 use bistre_protocol::AppHealthSnapshot;
@@ -23,8 +23,7 @@ use crate::client::{
 };
 use crate::locks::{
     DAEMON_DOWNGRADE_BLOCKED, DAEMON_START_WAIT, DAEMON_VERSION_UNPARSEABLE, StartupLock,
-    detached_daemon_relauncher, probe_daemon_health, stop_outdated_daemon,
-    wait_until_writer_lock_free,
+    detached_daemon_relauncher, stop_outdated_daemon, wait_until_writer_lock_free,
 };
 #[cfg(all(test, unix))]
 use crate::locks::{inspect_spawn_preflight, wait_until_daemon_ready};
@@ -48,8 +47,6 @@ pub(crate) enum MuxBootOutcome {
         protocol_version: u32,
         core_version: String,
     },
-    /// Older daemon did not recognize `ipc_mux_boot`; caller should settle via `probe_daemon_health`.
-    NeedsVersionProbe,
 }
 
 pub(super) fn parse_mux_boot_mismatch(
@@ -62,9 +59,6 @@ pub(super) fn parse_mux_boot_mismatch(
             protocol_version: response.protocol_version,
             core_version: server_core.to_owned(),
         });
-    }
-    if detail == "unknown_rpc_method" {
-        return Some(MuxBootOutcome::NeedsVersionProbe);
     }
     if is_protocol_mismatch_error(err) {
         let server_core = detail
@@ -182,7 +176,6 @@ async fn settle_incompatible_daemon(
 async fn settle_mux_boot_outcome(
     endpoint: &str,
     dir: &Path,
-    node_window_limit: usize,
     outcome: MuxBootOutcome,
 ) -> BistreResult<Option<(DaemonStream, Vec<u8>)>> {
     match outcome {
@@ -195,17 +188,6 @@ async fn settle_mux_boot_outcome(
             core_version,
         } => {
             settle_incompatible_daemon(endpoint, dir, protocol_version, &core_version).await?;
-            Ok(None)
-        }
-        MuxBootOutcome::NeedsVersionProbe => {
-            if probe_daemon_health(endpoint, dir).await?.is_some()
-                && let MuxBootOutcome::Ready {
-                    stream,
-                    boot_snapshot_bytes,
-                } = try_mux_boot(endpoint, node_window_limit).await?
-            {
-                return Ok(Some((stream, boot_snapshot_bytes)));
-            }
             Ok(None)
         }
         MuxBootOutcome::Unavailable => Ok(None),
@@ -243,7 +225,7 @@ pub(crate) async fn ensure_desktop_daemon_mux_boot(
     };
     let settled_outdated = !matches!(locked_outcome, MuxBootOutcome::Unavailable);
     if let Some((stream, boot_snapshot_bytes)) =
-        settle_mux_boot_outcome(endpoint, dir, node_window_limit, locked_outcome).await?
+        settle_mux_boot_outcome(endpoint, dir, locked_outcome).await?
     {
         drop(preflight.lock);
         return Ok((stream, boot_snapshot_bytes, relaunch));
@@ -262,7 +244,7 @@ pub(crate) async fn ensure_desktop_daemon_mux_boot(
         writer_lock_free,
         dir,
         DAEMON_LOCK_RETRY_WAIT,
-        || spawn_detached_daemon_with_readiness(&exe, dir),
+        || spawn_detached_with_readiness(&exe, dir),
         |readiness| {
             connect_after_readiness(endpoint, node_window_limit, readiness, DAEMON_START_WAIT)
         },

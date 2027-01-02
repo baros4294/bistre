@@ -227,8 +227,7 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn seal_moves_stdio_env_into_vault_digest_never_exposes_plaintext()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn seal_moves_stdio_env_vault() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempdir()?;
         let vault = LocalSecretVault::open(dir.path(), Some(VaultKey::generate()?))?;
         let mut servers = vec![McpServerConfig {

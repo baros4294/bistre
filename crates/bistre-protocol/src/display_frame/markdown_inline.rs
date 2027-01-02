@@ -285,6 +285,18 @@ impl InlineAccumulator {
             });
             return;
         }
+        let mut frame = frame;
+        if frame.runs.len() == 1 {
+            if let Some(mut single) = frame.runs.pop() {
+                single.kind = DisplayRunKind::Link;
+                single.url = Some(frame.url);
+                if single.title.is_none() {
+                    single.title = frame.title;
+                }
+                runs.push(single);
+            }
+            return;
+        }
         for mut run in frame.runs {
             run.kind = DisplayRunKind::Link;
             run.url = Some(frame.url.clone());
@@ -329,17 +341,18 @@ fn non_empty_title(s: &str) -> Option<String> {
 }
 
 /// Returns `true` when `url` uses an allowed link scheme (`http`, `https`, `mailto`, or relative).
+/// Rejects ASCII control characters (including tabs/newlines that browsers strip before parsing
+/// schemes such as `java\tscript:`) and any non-allowlisted scheme before the first `/`, `?`, or `#`.
 pub(super) fn is_allowed_link_scheme(url: &str) -> bool {
     let trimmed = url.trim();
-    let Some((scheme, _)) = trimmed.split_once(':') else {
+    if trimmed.bytes().any(|b| b < 0x20 || b == 0x7F) {
+        return false;
+    }
+    let prefix_end = trimmed.find(['/', '?', '#']).unwrap_or(trimmed.len());
+    let head = trimmed.get(..prefix_end).unwrap_or(trimmed);
+    let Some((scheme, _)) = head.split_once(':') else {
         return true;
     };
-    if !scheme
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
-    {
-        return true;
-    }
     scheme.eq_ignore_ascii_case("http")
         || scheme.eq_ignore_ascii_case("https")
         || scheme.eq_ignore_ascii_case("mailto")

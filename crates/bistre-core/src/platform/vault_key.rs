@@ -128,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn oversized_local_key_file_fails_closed() -> Result<(), Box<dyn std::error::Error>> {
+    fn oversized_loc_key_file_fails() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let bloated = vec![0x42_u8; MAX_LOCAL_KEY_FILE_BYTES + 16];
         bistre_protocol::atomic_write_bytes(&dir.path().join(LOCAL_KEY_FILE), &bloated)?;

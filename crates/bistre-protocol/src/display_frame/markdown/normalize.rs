@@ -416,7 +416,7 @@ pub(in super::super) fn stabilize_streaming_tail(source: &str) -> Cow<'_, str> {
 }
 
 /// Appends closing inline markers in-place on an owned buffer during streaming.
-pub(super) fn stabilize_streaming_tail_in_place(buf: &mut String) {
+pub(super) fn stabilize_streaming_tail_place(buf: &mut String) {
     let suffix = streaming_tail_suffix(buf);
     if !suffix.is_empty() {
         buf.push_str(suffix);

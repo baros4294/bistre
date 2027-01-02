@@ -229,7 +229,7 @@ List<AssistantCapabilityItem> buildAssistantCapabilityItems(
 }
 
 /// Trailing created-at timestamp and unsaved indicator for [AssistantEditorDialog].
-Widget? buildAssistantEditorHeaderTrailing(
+Widget? buildAssistantHeaderTrailing(
   BuildContext context,
   BistreThemeData theme,
   BistreLocalizationController l10n, {

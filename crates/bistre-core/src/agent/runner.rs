@@ -7,7 +7,7 @@ mod policy;
 
 use std::collections::HashSet;
 
-use crate::engine::run_machine::transitions::transition_non_terminal_run_emitting;
+use crate::engine::run_machine::transitions::transition_non_terminal_run;
 use crate::events::emit_logged;
 use bistre_protocol::run_machine::{
     IntentSettlementPolicy, collect_replayable_intents, decide_run_recovery,
@@ -156,7 +156,7 @@ fn apply_reconcile_transition(
         ..AgentRunUpdate::default()
     };
     let tid = Some(run.thread_id.clone());
-    transition_non_terminal_run_emitting(storage, events_tx, tid, &run.id, patch, true)
+    transition_non_terminal_run(storage, events_tx, tid, &run.id, patch, true)
         .map(|updated| updated.is_some())
 }
 

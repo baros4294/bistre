@@ -40,7 +40,7 @@ async fn reply_attachments(
 }
 
 #[test]
-fn a_model_that_writes_no_text_takes_its_media_route() {
+fn a_mdl_writes_no_text_takes_media() {
     let rates = |out: &[Modality]| ModelRates {
         output_modalities: Some(writes(out)),
         ..ModelRates::default()
@@ -79,7 +79,7 @@ fn a_model_that_writes_no_text_takes_its_media_route() {
 }
 
 #[test]
-fn a_speaking_openai_model_goes_through_chat_completions() {
+fn a_speaking_openai_mdl_goes_chat() {
     let provider = crate::test_support::provider(ProviderDialect::OpenAi, "");
     let speaks = ModelRates {
         output_modalities: Some(writes(&[Modality::Text, Modality::Audio])),
@@ -95,7 +95,7 @@ fn a_speaking_openai_model_goes_through_chat_completions() {
 }
 
 #[tokio::test]
-async fn image_model_reply_stored_picture_billed_catalog_price() -> TestResult {
+async fn image_mdl_reply_stored_picture() -> TestResult {
     let reply =
         json!({"data": [{"b64_json": base64::engine::general_purpose::STANDARD.encode(PNG)}]});
     let server = MockServer::start(vec![Scripted::json(200, &reply)]).await?;
@@ -110,7 +110,7 @@ async fn image_model_reply_stored_picture_billed_catalog_price() -> TestResult {
     ));
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "a red fox".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "a red fox".to_owned())
         .await?;
     let diags = run_diagnostics(&mut rx, &chat.thread_id).await?;
     assert!(diags.is_empty(), "{diags:?}");
@@ -140,7 +140,7 @@ async fn image_model_reply_stored_picture_billed_catalog_price() -> TestResult {
 /// An `OpenAI`-shaped provider without `/videos` is asked on the task API; the job is polled
 /// until done, its file downloaded with the key, and the provider's own cost booked.
 #[tokio::test]
-async fn a_video_job_is_polled_downloaded_billed() -> TestResult {
+async fn a_video_job_polled_downloaded() -> TestResult {
     // The finished job names a file on the provider's own host (`paid.test`).
     let server = MockServer::start_with(|port| {
         let video_url = format!("http://paid.test:{port}/v1/files/v.mp4");
@@ -168,7 +168,7 @@ async fn a_video_job_is_polled_downloaded_billed() -> TestResult {
     set_daily_ceiling(&chat.engine, 5_000_000).await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "waves at dusk".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "waves at dusk".to_owned())
         .await?;
     let diags = run_diagnostics(&mut rx, &chat.thread_id).await?;
     assert!(diags.is_empty(), "{diags:?}");
@@ -219,7 +219,7 @@ async fn a_video_job_is_polled_downloaded_billed() -> TestResult {
 /// A video job whose wait broke is kept, booked once: Try again on the same message polls
 /// that job instead of paying for a new one, and the day's spend counts it once.
 #[tokio::test]
-async fn try_again_fetches_a_broken_video_job_instead_of_paying_again() -> TestResult {
+async fn try_again_fetches_broken_video() -> TestResult {
     let server = MockServer::start_with(|port| {
         let video_url = format!("http://paid.test:{port}/v1/files/v.mp4");
         vec![
@@ -247,7 +247,7 @@ async fn try_again_fetches_a_broken_video_job_instead_of_paying_again() -> TestR
     let mut rx = chat.engine.subscribe_events();
     let user = chat
         .engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "waves at dusk".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "waves at dusk".to_owned())
         .await?;
     let diags = run_diagnostics(&mut rx, &chat.thread_id).await?;
     assert!(
@@ -296,7 +296,7 @@ async fn try_again_fetches_a_broken_video_job_instead_of_paying_again() -> TestR
 }
 
 #[tokio::test]
-async fn an_unpriced_media_model_is_not_sent_under_a_cap() -> TestResult {
+async fn an_unpriced_media_mdl_not_sent() -> TestResult {
     let server = MockServer::start(vec![Scripted::status(500)]).await?;
     let chat = paid_chat(&server, "painter").await?;
     chat.engine.pricing().publish(catalog(
@@ -309,7 +309,7 @@ async fn an_unpriced_media_model_is_not_sent_under_a_cap() -> TestResult {
     set_daily_ceiling(&chat.engine, 5_000_000).await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "a fox".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "a fox".to_owned())
         .await?;
     let diags = run_diagnostics(&mut rx, &chat.thread_id).await?;
     assert!(
@@ -325,7 +325,7 @@ async fn an_unpriced_media_model_is_not_sent_under_a_cap() -> TestResult {
 /// A chat model that also draws: the request asks for images, and the streamed picture is
 /// stored on the reply beside its text.
 #[tokio::test]
-async fn a_chat_reply_keeps_the_pictures_it_streamed() -> TestResult {
+async fn a_chat_reply_keeps_pictures_it() -> TestResult {
     let url = format!(
         "data:image/png;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(PNG)
@@ -348,7 +348,7 @@ async fn a_chat_reply_keeps_the_pictures_it_streamed() -> TestResult {
     ));
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "draw a fox".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "draw a fox".to_owned())
         .await?;
     run_diagnostics(&mut rx, &chat.thread_id).await?;
     let body = server
@@ -369,7 +369,7 @@ async fn a_chat_reply_keeps_the_pictures_it_streamed() -> TestResult {
 /// OpenAI-compatible image providers receive full `ImagePick` fields (`size`, `aspect_ratio`, `n`),
 /// and Wallet Shield multiplies `per_image_micros` by the requested image count.
 #[tokio::test]
-async fn compat_image_model_applies_image_pick_scales_wallet() -> TestResult {
+async fn compat_image_mdl_applies_image() -> TestResult {
     let b64_png = base64::engine::general_purpose::STANDARD.encode(PNG);
     let reply =
         json!({"data": [{"b64_json": b64_png}, {"b64_json": b64_png}, {"b64_json": b64_png}]});
@@ -399,7 +399,7 @@ async fn compat_image_model_applies_image_pick_scales_wallet() -> TestResult {
         .await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "three foxes".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "three foxes".to_owned())
         .await?;
     let diags = run_diagnostics(&mut rx, &chat.thread_id).await?;
     assert!(diags.is_empty(), "{diags:?}");
@@ -424,7 +424,7 @@ async fn compat_image_model_applies_image_pick_scales_wallet() -> TestResult {
 /// An uncataloged custom model with `outputKind: "image"` routes through `/images/generations`
 /// and still fails closed under a daily cap when unpriced.
 #[tokio::test]
-async fn model_override_output_kind_routes_uncataloged_image_model() -> TestResult {
+async fn mdl_override_out_kind_routes() -> TestResult {
     let server = MockServer::start(vec![Scripted::status(500)]).await?;
     let chat = paid_chat(&server, "custom-painter").await?;
     chat.engine
@@ -450,7 +450,7 @@ async fn model_override_output_kind_routes_uncataloged_image_model() -> TestResu
     set_daily_ceiling(&chat.engine, 5_000_000).await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "a fox".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "a fox".to_owned())
         .await?;
     let diags = run_diagnostics(&mut rx, &chat.thread_id).await?;
     assert!(
@@ -466,7 +466,7 @@ async fn model_override_output_kind_routes_uncataloged_image_model() -> TestResu
 /// STT model discovery uses configured `DefaultModelsPrefs.stt_model_id` first, then catalog
 /// audio-to-text metadata, then cached capability keywords, and finally `provider.default_model`.
 #[tokio::test]
-async fn stt_model_resolution_uses_prefs_then_catalog_metadata_never() -> TestResult {
+async fn stt_mdl_resolution_uses_prefs() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open_for_test(
         dir.path(),
@@ -509,7 +509,7 @@ async fn stt_model_resolution_uses_prefs_then_catalog_metadata_never() -> TestRe
 /// headers, and Wallet Shield audio-duration billing (settles on success, releases at `$0` on
 /// HTTP 500, and fails closed when unpriced under a daily ceiling).
 #[tokio::test]
-async fn transcribe_ephemeral_wav_bills_duration_rotates_keys_releases() -> TestResult {
+async fn transcribe_temp_wav_bills() -> TestResult {
     let server = MockServer::start(vec![
         Scripted::status(401),
         Scripted::json(
@@ -613,7 +613,7 @@ async fn transcribe_ephemeral_wav_bills_duration_rotates_keys_releases() -> Test
 /// Gemini STT disables thinking tokens (`thinkingBudget: 0`) by default and retries cleanly
 /// without `generationConfig` when a model rejects `thinkingBudget: 0` with HTTP 400.
 #[tokio::test]
-async fn transcribe_gemini_audio_disables_thinking_falls_back_on_http_400() -> TestResult {
+async fn transcribe_gemini_audio_disables() -> TestResult {
     let server = MockServer::start(vec![
         Scripted::json(
             200,
@@ -687,7 +687,7 @@ async fn transcribe_gemini_audio_disables_thinking_falls_back_on_http_400() -> T
 /// On a single-threaded Tokio runtime, image attachment reads in `build_request` and generated
 /// attachment writes in `produce` run on the blocking pool without panicking on `block_in_place`.
 #[tokio::test(flavor = "current_thread")]
-async fn current_thread_media_gen_reads_stores_attachments_off_worker() -> TestResult {
+async fn cur_th_media_gen_reads_stores() -> TestResult {
     let input_png = b"\x89PNG\r\n\x1a\ninput-sketch";
     let reply =
         json!({"data": [{"b64_json": base64::engine::general_purpose::STANDARD.encode(PNG)}]});
@@ -746,7 +746,7 @@ async fn current_thread_media_gen_reads_stores_attachments_off_worker() -> TestR
 /// If `commit_reply` fails after generated blobs are written, only newly created blobs are
 /// removed; pre-existing deduplicated blobs remain intact on disk.
 #[tokio::test(flavor = "current_thread")]
-async fn failed_commit_removes_newly_created_blobs_preserves() -> TestResult {
+async fn failed_commit_removes_newly_mk() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open_for_test(
         dir.path(),
@@ -801,7 +801,7 @@ async fn failed_commit_removes_newly_created_blobs_preserves() -> TestResult {
         },
     ];
 
-    let res = persist_and_commit_reply(&turn, media, MoneyMicros::from_micros(40_000), true).await;
+    let res = persist_commit_reply(&turn, media, MoneyMicros::from_micros(40_000), true).await;
     assert!(res.is_err(), "commit_reply must fail for missing thread");
     assert_eq!(
         bistre_protocol::read_bounded_bytes(&existing_path, 16 * 1024 * 1024)?,
@@ -815,7 +815,7 @@ async fn failed_commit_removes_newly_created_blobs_preserves() -> TestResult {
 }
 
 #[test]
-fn store_attachment_bytes_hashed_tracks_creation_matches_store() -> TestResult {
+fn store_file_bytes_hashed_trk() -> TestResult {
     let dir = tempfile::tempdir()?;
     let hash = blake3::hash(PNG).to_hex().to_string();
     let first = crate::attachments::store_attachment_bytes_hashed(
@@ -865,9 +865,9 @@ fn store_attachment_bytes_hashed_tracks_creation_matches_store() -> TestResult {
 /// with no image attachments) and `media_gen::run` offload all SQLite work to the blocking pool
 /// without starving the current-thread async worker.
 #[test]
-fn current_thread_build_request_run_offload_storage_without() -> TestResult {
+fn cur_th_build_req_run_offload_db() -> TestResult {
     use crate::off_worker::test_util::{
-        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+        assert_future_runs_blocking_pool, run_with_single_blocking_thread,
     };
 
     run_with_single_blocking_thread(|| async {
@@ -914,11 +914,11 @@ fn current_thread_build_request_run_offload_storage_without() -> TestResult {
             },
         };
 
-        let req = assert_future_runs_on_blocking_pool(build_request(&turn)).await??;
+        let req = assert_future_runs_blocking_pool(build_request(&turn)).await??;
         assert_eq!(req.prompt, "draw a pine tree");
 
         let (cancelled, failed, cost) =
-            assert_future_runs_on_blocking_pool(run(&turn, MediaRoute::Image)).await?;
+            assert_future_runs_blocking_pool(run(&turn, MediaRoute::Image)).await?;
 
         assert!(!cancelled);
         assert!(failed.is_none(), "{failed:?}");
@@ -929,7 +929,7 @@ fn current_thread_build_request_run_offload_storage_without() -> TestResult {
 }
 
 #[tokio::test]
-async fn pre_cancelled_media_turn_returns_stopped_with_zero_cost() -> TestResult {
+async fn pre_canceled_media_turn_ret() -> TestResult {
     let server = MockServer::start(Vec::new()).await?;
     let chat = paid_chat(&server, "painter-cancelled").await?;
     let user = chat

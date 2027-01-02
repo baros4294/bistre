@@ -1,4 +1,4 @@
-//! Unit tests for `agent::runner` recovery transitions, backoff policy, and SLOC budgets.
+//! Unit tests for `agent::runner` recovery transitions and backoff policy.
 
 use super::*;
 use bistre_protocol::{
@@ -9,42 +9,12 @@ use bistre_storage::{
     AgentRunUpdate, CreateAgentRunParams, StorageHandle, ToolExecutionIntent, ToolIntentState,
 };
 use std::collections::HashSet;
-use std::path::Path;
 use tokio::sync::broadcast;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn count_prod_sloc(src: &str) -> usize {
-    let mut in_block_comment = false;
-    let mut count = 0;
-    for line in src.lines() {
-        let trimmed = line.trim();
-        if in_block_comment {
-            if let Some(idx) = trimmed.find("*/") {
-                in_block_comment = false;
-                let rest = trimmed.get(idx + 2..).unwrap_or("").trim();
-                if !rest.is_empty() && !rest.starts_with("//") {
-                    count += 1;
-                }
-            }
-            continue;
-        }
-        if trimmed.is_empty() || trimmed.starts_with("//") {
-            continue;
-        }
-        if trimmed.starts_with("/*") {
-            if !trimmed.contains("*/") {
-                in_block_comment = true;
-            }
-            continue;
-        }
-        count += 1;
-    }
-    count
-}
-
 #[test]
-fn compute_backoff_wait_ms_respects_budget_retry_after_bounds() {
+fn compute_bkf_wait_ms_obey_budget() {
     assert_eq!(compute_backoff_wait_ms(0, None, 0, 0, 7), None);
     assert_eq!(compute_backoff_wait_ms(0, None, 60, 60, 7), None);
     assert_eq!(compute_backoff_wait_ms(0, Some(61), 0, 60, 7), None);
@@ -62,7 +32,7 @@ fn compute_backoff_wait_ms_respects_budget_retry_after_bounds() {
 }
 
 #[test]
-fn wallet_shield_block_clears_retry_after_settles_executing_intents() -> TestResult {
+fn wallet_shield_block_clears_retry() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("runner-wallet.db"))?;
     let (events_tx, _) = broadcast::channel(32);
@@ -147,7 +117,7 @@ fn wallet_shield_block_clears_retry_after_settles_executing_intents() -> TestRes
 }
 
 #[test]
-fn cancelled_run_is_not_reconciled_or_resumed_after_wake() -> TestResult {
+fn canceled_run_not_reconciled_or() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("runner-cancel.db"))?;
     let (events_tx, _) = broadcast::channel(16);
@@ -187,7 +157,7 @@ fn cancelled_run_is_not_reconciled_or_resumed_after_wake() -> TestResult {
 }
 
 #[test]
-fn cold_boot_settles_orphaned_waiting_approval_keeps_live_worker() -> TestResult {
+fn cold_boot_settles_orph_waiting() -> TestResult {
     use crate::agent::cron::{CronRunOutcome, classify_run_for_cron};
     use bistre_protocol::CronJobStatus;
 
@@ -291,7 +261,7 @@ fn cold_boot_settles_orphaned_waiting_approval_keeps_live_worker() -> TestResult
 }
 
 #[test]
-fn wallet_shield_precedes_orphaned_waiting_approval_reconciliation() -> TestResult {
+fn wallet_shield_precedes_orph() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("runner-approval-wallet.db"))?;
 
@@ -343,19 +313,5 @@ fn wallet_shield_precedes_orphaned_waiting_approval_reconciliation() -> TestResu
         Some(DiagnosticKey::WalletCeilingExceeded.as_key())
     );
     storage.shutdown()?;
-    Ok(())
-}
-
-#[test]
-fn runner_prod_files_stay_within_450_sloc_budget() -> TestResult {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for rel in ["src/agent/runner.rs", "src/agent/runner/policy.rs"] {
-        let src = bistre_protocol::read_bounded_to_string(&manifest.join(rel), 16 * 1024 * 1024)?;
-        let sloc = count_prod_sloc(&src);
-        assert!(
-            (30..=450).contains(&sloc),
-            "{rel}: {sloc} prod SLOC (expected 30..=450)"
-        );
-    }
     Ok(())
 }

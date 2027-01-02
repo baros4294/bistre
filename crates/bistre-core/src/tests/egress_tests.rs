@@ -83,7 +83,7 @@ pub(crate) async fn local_chat(
 /// A stored custom header that is not a valid header stops the request with a
 /// diagnostic instead of being dropped silently.
 #[tokio::test]
-async fn invalid_stored_header_stops_request_instead_being_dropped() -> TestResult {
+async fn bad_stored_hdr_stops_req_dropped() -> TestResult {
     let server = MockServer::start(vec![chat_reply("hi")]).await?;
     let chat = local_chat(&server).await?;
     let headers = serde_json::json!({ "X-Team": "a\u{200b}b\nX-Injected: 1" }).to_string();
@@ -95,7 +95,7 @@ async fn invalid_stored_header_stops_request_instead_being_dropped() -> TestResu
         .await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
         .await?;
     let diags = diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     assert!(
@@ -110,7 +110,7 @@ async fn invalid_stored_header_stops_request_instead_being_dropped() -> TestResu
 
 /// Headers are validated when saved, and a new provider origin clears them.
 #[tokio::test]
-async fn headers_are_validated_on_save_cleared_when_the_origin_changes() -> TestResult {
+async fn hdrs_validated_save_cleared() -> TestResult {
     let server = MockServer::start(Vec::new()).await?;
     let chat = local_chat(&server).await?;
     let refused = chat
@@ -159,7 +159,7 @@ async fn headers_are_validated_on_save_cleared_when_the_origin_changes() -> Test
 /// A chat pinned to a provider that is turned off fails with a clear notice; it never
 /// falls back to another (possibly paid) provider.
 #[tokio::test]
-async fn a_pinned_provider_that_is_off_never_falls_back_to_another() -> TestResult {
+async fn a_pinned_prov_off_never_falls() -> TestResult {
     let pinned = MockServer::start(Vec::new()).await?;
     let other = MockServer::start(vec![chat_reply("from the fallback")]).await?;
     let chat = local_chat(&pinned).await?;
@@ -185,7 +185,7 @@ async fn a_pinned_provider_that_is_off_never_falls_back_to_another() -> TestResu
         .await?;
     let sent = chat
         .engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
         .await;
     assert_eq!(
         sent.err().map(|e| e.key),
@@ -202,7 +202,7 @@ async fn a_pinned_provider_that_is_off_never_falls_back_to_another() -> TestResu
 /// Shutdown wakes a run waiting in backoff, so it records its final state before
 /// storage closes instead of being aborted mid-wait.
 #[tokio::test]
-async fn shutdown_wakes_a_run_waiting_in_backoff() -> TestResult {
+async fn stop_wakes_run_waiting_backoff() -> TestResult {
     let server = MockServer::start(vec![
         Scripted::json(429, &serde_json::json!({ "error": "slow down" }))
             .with_header("retry-after", "60"),
@@ -212,7 +212,7 @@ async fn shutdown_wakes_a_run_waiting_in_backoff() -> TestResult {
     let db = chat.dir.path().join("bistre.sqlite");
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
         .await?;
     // Wait until the run is in its backoff wait.
     let deadline = tokio::time::Instant::now() + EVENT_WAIT;
@@ -244,7 +244,7 @@ async fn shutdown_wakes_a_run_waiting_in_backoff() -> TestResult {
 /// Regenerate during a stream stops the old run completely before the new one starts,
 /// so the old run can never commit after (or over) the new reply.
 #[tokio::test]
-async fn regenerate_mid_stream_finishes_old_run_before_starting_new() -> TestResult {
+async fn regenerate_mid_strm_finishes_old() -> TestResult {
     let sent = std::sync::Arc::new(tokio::sync::Notify::new());
     let first = Scripted::sse("data: {\"choices\":[{\"delta\":{\"content\":\"old \"}}]}\n\n")
         .then_hang()
@@ -255,7 +255,7 @@ async fn regenerate_mid_stream_finishes_old_run_before_starting_new() -> TestRes
     let tid = chat.thread_id.clone();
     let user = chat
         .engine
-        .send_and_stream_reply(tid.clone(), None, "hi".into())
+        .stream_reply(tid.clone(), None, "hi".into())
         .await?;
     let deadline = tokio::time::Instant::now() + EVENT_WAIT;
     let mut order: Vec<String> = Vec::new();
@@ -305,7 +305,7 @@ async fn regenerate_mid_stream_finishes_old_run_before_starting_new() -> TestRes
 /// Web sources in a reply are stored with it, listed for the chat, and never sent back to
 /// a model when the history is replayed.
 #[tokio::test]
-async fn reply_sources_are_kept_for_the_chat_never_replayed() -> TestResult {
+async fn reply_sources_kept_chat_never() -> TestResult {
     let cited = serde_json::json!({
         "choices": [{
             "delta": {
@@ -327,7 +327,7 @@ async fn reply_sources_are_kept_for_the_chat_never_replayed() -> TestResult {
     let chat = local_chat(&server).await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "weather?".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "weather?".to_owned())
         .await?;
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     let listed = chat
@@ -349,7 +349,7 @@ async fn reply_sources_are_kept_for_the_chat_never_replayed() -> TestResult {
         .last()
         .map(|n| n.id.clone());
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), head, "and tomorrow?".to_owned())
+        .stream_reply(chat.thread_id.clone(), head, "and tomorrow?".to_owned())
         .await?;
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     let seen = server.finish().await;
@@ -367,7 +367,7 @@ async fn reply_sources_are_kept_for_the_chat_never_replayed() -> TestResult {
 
 /// A reply cut by the output limit is kept and says so (the app offers Continue).
 #[tokio::test]
-async fn a_truncated_reply_raises_the_truncated_notice() -> TestResult {
+async fn a_trunc_reply_raises_trunc() -> TestResult {
     let chunk = serde_json::json!({
         "choices": [{ "delta": { "content": "half" }, "finish_reason": "length" }],
         "usage": { "prompt_tokens": 3, "completion_tokens": 1 }
@@ -383,7 +383,7 @@ async fn a_truncated_reply_raises_the_truncated_notice() -> TestResult {
     let chat = local_chat(&server).await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
         .await?;
     let diags = diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     assert!(
@@ -464,7 +464,7 @@ async fn anthropic_chat(
 /// Anthropic `pause_turn` resumes by itself: the paused reply goes back as the last
 /// assistant turn and the model continues it.
 #[tokio::test]
-async fn a_paused_anthropic_turn_resumes_by_itself() -> TestResult {
+async fn a_paused_anthropic_turn_resumes() -> TestResult {
     let server = MockServer::start(vec![
         Scripted::sse(anthropic_frames("Searching...", "pause_turn")),
         Scripted::sse(anthropic_frames(" found it.", "end_turn")),
@@ -473,7 +473,7 @@ async fn a_paused_anthropic_turn_resumes_by_itself() -> TestResult {
     let (_dir, engine, thread_id) = anthropic_chat(&server).await?;
     let mut rx = engine.subscribe_events();
     engine
-        .send_and_stream_reply(thread_id.clone(), None, "find it".to_owned())
+        .stream_reply(thread_id.clone(), None, "find it".to_owned())
         .await?;
     // Two runs' worth of streams end in one RunFinished once the turn completes.
     diagnostics_until_finished(&mut rx, &thread_id).await?;
@@ -507,7 +507,7 @@ fn anthropic_last_message(req_body: &[u8]) -> Result<(String, String), Box<dyn s
 /// A paused Anthropic continuation that hits a retryable 5xx keeps the paused assistant turn
 /// at the tail of outbound history on retry, and a subsequent non-paused turn runs normally.
 #[tokio::test]
-async fn a_paused_anthropic_turn_preserves_paused_reply_across_retry() -> TestResult {
+async fn a_paused_anthropic_turn_keeps() -> TestResult {
     let server = MockServer::start(vec![
         Scripted::sse(anthropic_frames("Searching...", "pause_turn")),
         Scripted::json(
@@ -522,7 +522,7 @@ async fn a_paused_anthropic_turn_preserves_paused_reply_across_retry() -> TestRe
     let (_dir, engine, thread_id) = anthropic_chat(&server).await?;
     let mut rx = engine.subscribe_events();
     engine
-        .send_and_stream_reply(thread_id.clone(), None, "find it".to_owned())
+        .stream_reply(thread_id.clone(), None, "find it".to_owned())
         .await?;
     let diags = diagnostics_until_finished(&mut rx, &thread_id).await?;
     assert!(
@@ -534,7 +534,7 @@ async fn a_paused_anthropic_turn_preserves_paused_reply_across_retry() -> TestRe
     let nodes = engine.list_nodes(thread_id.clone()).await?;
     let tail_id = nodes.last().map(|n| n.id.clone());
     engine
-        .send_and_stream_reply(thread_id.clone(), tail_id, "next question".to_owned())
+        .stream_reply(thread_id.clone(), tail_id, "next question".to_owned())
         .await?;
     diagnostics_until_finished(&mut rx, &thread_id).await?;
     let seen = server.finish().await;
@@ -555,7 +555,7 @@ async fn a_paused_anthropic_turn_preserves_paused_reply_across_retry() -> TestRe
 /// A paused Anthropic continuation that hits `ProviderContextOverflow` compacts the branch via
 /// `force_fold_active_branch` and still preserves the paused assistant turn on retry.
 #[tokio::test]
-async fn paused_anthropic_turn_preserves_paused_reply_across_overflow() -> TestResult {
+async fn paused_anthropic_turn_keeps() -> TestResult {
     let server = MockServer::start(vec![
         Scripted::sse(anthropic_frames("Paused work...", "pause_turn")),
         Scripted::json(
@@ -601,7 +601,7 @@ async fn paused_anthropic_turn_preserves_paused_reply_across_overflow() -> TestR
     )?;
     let mut rx = engine.subscribe_events();
     engine
-        .send_and_stream_reply(thread_id.clone(), Some(a2.id), "finish task".to_owned())
+        .stream_reply(thread_id.clone(), Some(a2.id), "finish task".to_owned())
         .await?;
     diagnostics_until_finished(&mut rx, &thread_id).await?;
     let seen = server.finish().await;
@@ -634,7 +634,7 @@ async fn paused_anthropic_turn_preserves_paused_reply_across_overflow() -> TestR
 
 /// Default runs have no artificial 24-step cap and finish cleanly past 25 rounds.
 #[tokio::test]
-async fn a_default_run_continues_past_25_rounds_without_step_limit() -> TestResult {
+async fn a_def_run_continues_past_25() -> TestResult {
     let mut script: Vec<Scripted> = (0..25)
         .map(|_| Scripted::sse(anthropic_frames("more ", "pause_turn")))
         .collect();
@@ -643,7 +643,7 @@ async fn a_default_run_continues_past_25_rounds_without_step_limit() -> TestResu
     let (_dir, engine, thread_id) = anthropic_chat(&server).await?;
     let mut rx = engine.subscribe_events();
     engine
-        .send_and_stream_reply(thread_id.clone(), None, "go".to_owned())
+        .stream_reply(thread_id.clone(), None, "go".to_owned())
         .await?;
     let diags = diagnostics_until_finished(&mut rx, &thread_id).await?;
     assert!(
@@ -659,7 +659,7 @@ async fn a_default_run_continues_past_25_rounds_without_step_limit() -> TestResu
 
 /// A run created with an explicit nonzero `max_steps` stops at that limit and says so.
 #[tokio::test]
-async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
+async fn a_run_stopped_step_limit_says_so() -> TestResult {
     let max_steps: u32 = 3;
     let script = (0..=usize::try_from(max_steps)?)
         .map(|_| Scripted::sse(anthropic_frames("more", "pause_turn")))
@@ -735,7 +735,7 @@ async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
 /// The last text of a burst is shown within a frame even when the provider then pauses;
 /// it never waits for the next chunk (or the 90 s idle timeout).
 #[tokio::test]
-async fn the_last_text_before_a_pause_is_shown_at_once() -> TestResult {
+async fn the_last_text_pause_shown_once() -> TestResult {
     let frame = |t: &str| {
         format!(
             "data: {}\n\n",
@@ -749,7 +749,7 @@ async fn the_last_text_before_a_pause_is_shown_at_once() -> TestResult {
     let chat = local_chat(&server).await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
         .await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     let mut shown = String::new();
@@ -773,7 +773,7 @@ async fn the_last_text_before_a_pause_is_shown_at_once() -> TestResult {
 
 /// A due scheduled job starts a real run: a chat named after the job, sent its prompt.
 #[tokio::test]
-async fn a_due_scheduled_job_starts_a_run_with_its_prompt() -> TestResult {
+async fn a_due_sched_job_starts_run_prm() -> TestResult {
     let server = MockServer::start(vec![chat_reply("digest ready")]).await?;
     let chat = local_chat(&server).await?;
     let job = bistre_protocol::CronJobRecord {
@@ -809,7 +809,7 @@ async fn a_due_scheduled_job_starts_a_run_with_its_prompt() -> TestResult {
 /// for a chat whose own settings and assistant name no model, the
 /// model under Settings > Default models wins over the model last picked in the picker.
 #[tokio::test]
-async fn the_default_model_setting_wins_over_the_last_pick() -> TestResult {
+async fn the_def_model_cfg_wins_last_pick() -> TestResult {
     let picked = MockServer::start(vec![chat_reply("from the last pick")]).await?;
     let default = MockServer::start(vec![chat_reply("from the default")]).await?;
     let chat = local_chat(&picked).await?;
@@ -842,7 +842,7 @@ async fn the_default_model_setting_wins_over_the_last_pick() -> TestResult {
         .await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(thread.id.clone(), None, "hello".to_owned())
+        .stream_reply(thread.id.clone(), None, "hello".to_owned())
         .await?;
     diagnostics_until_finished(&mut rx, &thread.id).await?;
     let seen = default.finish().await;
@@ -855,7 +855,7 @@ async fn the_default_model_setting_wins_over_the_last_pick() -> TestResult {
 
 /// Per-model overrides feed the context breakdown limit and the wire reply limit.
 #[tokio::test]
-async fn provider_advanced_model_overrides_feed_limits() -> TestResult {
+async fn prov_advanced_mdl_overrides_feed() -> TestResult {
     let server = MockServer::start(vec![chat_reply("ok")]).await?;
     let chat = local_chat(&server).await?;
     chat.engine
@@ -877,7 +877,7 @@ async fn provider_advanced_model_overrides_feed_limits() -> TestResult {
     let mut rx = chat.engine.subscribe_events();
     let user_node = chat
         .engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
         .await?;
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     let seen = server.finish().await;
@@ -897,7 +897,7 @@ async fn provider_advanced_model_overrides_feed_limits() -> TestResult {
 
 /// A level the catalog says the model lacks is sent as its nearest listed level below.
 #[tokio::test]
-async fn a_thinking_level_the_model_lacks_steps_down_to_one_it_has() -> TestResult {
+async fn a_thinking_level_mdl_lacks_steps() -> TestResult {
     use bistre_catalog::EffortSet;
     use bistre_protocol::ReasoningEffort::{High, Low, Medium};
     let server = MockServer::start(vec![chat_reply("ok")]).await?;
@@ -920,7 +920,7 @@ async fn a_thinking_level_the_model_lacks_steps_down_to_one_it_has() -> TestResu
         .await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "think".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "think".to_owned())
         .await?;
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     let seen = server.finish().await;
@@ -936,7 +936,7 @@ async fn a_thinking_level_the_model_lacks_steps_down_to_one_it_has() -> TestResu
 
 /// A provider's default thinking effort applies when the global effort is left at Adaptive.
 #[tokio::test]
-async fn provider_advanced_default_thinking_effort_reaches_the_wire() -> TestResult {
+async fn prov_advanced_def_thinking() -> TestResult {
     let server = MockServer::start(vec![chat_reply("ok")]).await?;
     let chat = local_chat(&server).await?;
     let key = format!("provider.adv:{}", chat.provider_id);
@@ -945,7 +945,7 @@ async fn provider_advanced_default_thinking_effort_reaches_the_wire() -> TestRes
         .await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "think".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "think".to_owned())
         .await?;
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     let seen = server.finish().await;
@@ -960,7 +960,7 @@ async fn provider_advanced_default_thinking_effort_reaches_the_wire() -> TestRes
 
 /// Fetching models honors Advanced > Authentication (and a Custom provider's API format).
 #[tokio::test]
-async fn provider_advanced_fetch_models_uses_auth_mode_custom_dialect() -> TestResult {
+async fn prov_advanced_fetch_mdls_uses() -> TestResult {
     let server = MockServer::start(vec![Scripted::json(
         200,
         &serde_json::json!({ "data": [{ "id": "m1", "display_name": "Model One" }] }),
@@ -1006,7 +1006,7 @@ fn last_asst(ns: &[bistre_protocol::NodeRecord]) -> Option<&bistre_protocol::Nod
 }
 
 #[tokio::test]
-async fn incomplete_turn_persistent_off_marks_incomplete_continue_turn() -> TestResult {
+async fn incomplete_turn_persistent_off() -> TestResult {
     let long_thought = format!(
         "{} Working through step 1 carefully.",
         "Detailed reasoning trace. ".repeat(70)
@@ -1023,7 +1023,7 @@ async fn incomplete_turn_persistent_off_marks_incomplete_continue_turn() -> Test
 
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "Explain".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "Explain".to_owned())
         .await?;
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
 
@@ -1058,13 +1058,13 @@ async fn incomplete_turn_persistent_off_marks_incomplete_continue_turn() -> Test
 }
 
 #[tokio::test]
-async fn persistent_mode_single_turn_qa_incurs_zero_extra_llm_calls() -> TestResult {
+async fn persistent_mode_one_turn_qa() -> TestResult {
     let server = MockServer::start(vec![chat_reply("4")]).await?;
     let chat = local_chat(&server).await?;
     assert!(chat.engine.load_settings().await?.persistent_mode);
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "2+2?".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "2+2?".to_owned())
         .await?;
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     let seen = server.finish().await;
@@ -1073,7 +1073,7 @@ async fn persistent_mode_single_turn_qa_incurs_zero_extra_llm_calls() -> TestRes
 }
 
 #[test]
-fn thread_mode_parses_universal_act_plan_with_legacy_aliases() {
+fn th_mode_parses_universal_act() {
     assert_eq!(ThreadMode::try_parse("act"), Some(ThreadMode::Act));
     assert_eq!(ThreadMode::try_parse("chat"), Some(ThreadMode::Act));
     assert_eq!(ThreadMode::try_parse("code"), Some(ThreadMode::Act));
@@ -1128,7 +1128,7 @@ async fn local_dialect_chat(
 }
 
 #[tokio::test]
-async fn openai_in_progress_early_eof_retries_automatically_to_completion() -> TestResult {
+async fn openai_progress_early_eof() -> TestResult {
     let dropped = "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_drop\",\"status\":\"in_progress\"}}\n\n";
     let completed = concat!(
         "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_ok\",\"status\":\"in_progress\"}}\n\n",
@@ -1145,7 +1145,7 @@ async fn openai_in_progress_early_eof_retries_automatically_to_completion() -> T
     .await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hi".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hi".to_owned())
         .await?;
     let diags = diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     assert!(
@@ -1167,7 +1167,7 @@ async fn openai_in_progress_early_eof_retries_automatically_to_completion() -> T
 }
 
 #[tokio::test]
-async fn gemini_progress_disconnect_retries_automatically_completion() -> TestResult {
+async fn gemini_progress_disconnect() -> TestResult {
     let dropped = "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int_drop\",\"status\":\"in_progress\"}}\n\n";
     let completed = concat!(
         "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int_ok\",\"status\":\"in_progress\"}}\n\n",
@@ -1188,7 +1188,7 @@ async fn gemini_progress_disconnect_retries_automatically_completion() -> TestRe
     .await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hi".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hi".to_owned())
         .await?;
     let diags = diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     assert!(

@@ -75,13 +75,22 @@ impl LocalSecretVault {
     /// Lists all non-reserved vault keys matching any prefix in `prefixes`.
     pub fn list_keys_with_prefixes(&self, prefixes: &[&str]) -> BistreResult<Vec<String>> {
         let guard = self.lock_state();
-        if let VaultProtection::KeyMismatch { reason } | VaultProtection::Corrupt { reason } =
-            &*guard
-        {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::CryptoVaultUnavailable,
-                reason.as_deref().unwrap_or("vault_unavailable"),
-            ));
+        match &*guard {
+            VaultProtection::Locked { reason } => {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::CryptoVaultUnavailable,
+                    reason.as_deref().unwrap_or("no_vault_key"),
+                ));
+            }
+            VaultProtection::KeyMismatch { reason } | VaultProtection::Corrupt { reason } => {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::CryptoVaultUnavailable,
+                    reason.as_deref().unwrap_or("vault_unavailable"),
+                ));
+            }
+            #[cfg(windows)]
+            VaultProtection::Dpapi => {}
+            VaultProtection::Unlocked(_) => {}
         }
         let map = self.read_map()?;
         Ok(map

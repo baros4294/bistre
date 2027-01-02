@@ -36,7 +36,7 @@ pub(crate) use wire::{
     parse_perm_string_map, parse_raw_json, raw_string_maps_differ, scan_ui_prefs_risk,
 };
 
-const BUNDLE_VERSION: u32 = 2;
+const BUNDLE_VERSION: u32 = 1;
 const MAX_ASSISTANTS: usize = 200;
 const MAX_MEMORIES: usize = 1_000;
 const MAX_SCHEDULES: usize = 200;
@@ -192,7 +192,7 @@ fn import_v2_bundle(
         kv_sets.push(("settings.history_message_limit".to_owned(), limit));
     }
     collect_agent_kv(storage, bundle.agent, &mut kv_sets)?;
-    let assistants = collect_assistants_and_kv(bundle.assistants, &mut kv_sets, &mut kv_deletes)?;
+    let assistants = collect_assistants_kv(bundle.assistants, &mut kv_sets, &mut kv_deletes)?;
 
     // Commit every SQLite mutation in one atomic `BEGIN IMMEDIATE` transaction (`D3-05`).
     let saved = storage.import_settings_bundle_atomic(SettingsBundleTxInput {
@@ -237,7 +237,7 @@ fn collect_agent_kv(
     Ok(())
 }
 
-fn collect_assistants_and_kv(
+fn collect_assistants_kv(
     assistants: Vec<ExportedAssistant>,
     kv_sets: &mut Vec<(String, String)>,
     kv_deletes: &mut Vec<String>,

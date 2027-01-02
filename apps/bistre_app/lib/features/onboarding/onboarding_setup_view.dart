@@ -215,7 +215,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       l10n,
       verify: verify,
       action: () => verify
-          ? catalog.verifyAndSaveProviderApiKey(selected.id, key)
+          ? catalog.saveVerifiedProviderKey(selected.id, key)
           : catalog.saveProviderApiKey(selected.id, key),
     );
   }
@@ -248,7 +248,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       action: () async {
         if (selected != null) {
           if (verify) {
-            return catalog.verifyAndSaveProviderConfig(
+            return catalog.saveVerifiedProviderConfig(
               provider: selected,
               baseUrl: url,
               defaultModel: model,
@@ -268,7 +268,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           );
         }
         final create = verify
-            ? catalog.verifyAndCreateCustomProvider
+            ? catalog.createVerifiedCustomProvider
             : catalog.createProvider;
         return (await create(
               name: name,

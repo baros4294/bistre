@@ -14,7 +14,7 @@ use bistre_protocol::{
 use super::dispatch::{DispatchContext, DispatchFailure, dispatch_with_context};
 use super::lifecycle::{AtomicStopSignal, until_cancelled};
 use super::transport::{StreamCallbacks, read_sse_stream};
-use super::wire_prep::{LazyFallbackBuilder, build_and_record_wire, prepare_attachment_metadata};
+use super::wire_prep::{LazyFallbackBuilder, build_record_wire, prepare_attachment_metadata};
 use crate::attachment_upload::{DurablePreuploadCtx, UploadedAttachmentRefs};
 use crate::credentials::KeyRing;
 use crate::privacy_policy::{StreamRequestOptions, WireRequest};
@@ -262,7 +262,7 @@ async fn execute_stream_session(
         &req.gen_params.reasoning_effort,
         tokio::time::Instant::now(),
     );
-    let Some((resp, baseline_wire)) = dispatch_stream_with_chain_fallback(
+    let Some((resp, baseline_wire)) = dispatch_stream_chain_fallback(
         req,
         prepared,
         request_keys,
@@ -294,7 +294,7 @@ async fn execute_stream_session(
     .await
 }
 
-async fn dispatch_stream_with_chain_fallback(
+async fn dispatch_stream_chain_fallback(
     req: &StreamCompletionRequest<'_, '_>,
     prepared: &PreparedStream<'_>,
     request_keys: &KeyRing,
@@ -306,7 +306,7 @@ async fn dispatch_stream_with_chain_fallback(
     let is_chained = prepared.store_server_state && effective_opts.previous_server_id.is_some();
     // When chained, attempt once WITHOUT blind heals or dialect downgrade; if rejected with
     // 400/404/410/422, rebuild the full unchained request on the same dialect first.
-    let mut wire_to_send = build_and_record_wire(req, prepared, effective_opts).await?;
+    let mut wire_to_send = build_record_wire(req, prepared, effective_opts).await?;
     let mut allow_heal = !is_chained;
     let dispatched = loop {
         let fallback_builder = allow_heal
@@ -345,7 +345,7 @@ async fn dispatch_stream_with_chain_fallback(
                 DiagnosticKey::ProviderRequestHealed,
                 "heal_drop_server_chain".to_owned(),
             ));
-            wire_to_send = build_and_record_wire(req, prepared, effective_opts).await?;
+            wire_to_send = build_record_wire(req, prepared, effective_opts).await?;
             allow_heal = true;
         } else {
             break attempt;

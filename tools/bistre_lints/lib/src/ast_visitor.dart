@@ -1,19 +1,23 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
+import 'package:bistre_lints/src/fn_name_concise.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
+import 'package:bistre_lints/src/forbid_expensive_skia_ops.dart';
 import 'package:bistre_lints/src/forbid_feature_sync_io.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_presets.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_critical_red.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
+import 'package:bistre_lints/src/forbid_test_wire_encoders.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
 import 'package:bistre_lints/src/lint_rule.dart';
 import 'package:bistre_lints/src/notifier_decls.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
 import 'package:bistre_lints/src/require_mounted_notifier_write.dart';
+import 'package:bistre_lints/src/require_test_assertions.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
 /// Runs all path-scoped rules in a single AST pass over [unit].
@@ -42,11 +46,19 @@ List<LintViolation> lintCompilationUnit(
         }
       : const <String>{};
 
+  final inAppTest =
+      relPath.startsWith('apps/bistre_app/test/') &&
+      !relPath.startsWith('apps/bistre_app/test/support/');
+  final checkTestAssertions =
+      inAppTest && !RequireTestAssertionsRule.isExemptCaptureUnit(unit);
+
   final visitor = _SinglePassLintVisitor(
     unit: unit,
     relPath: relPath,
     inAppFile: inAppFile,
     inAppLib: inAppLib,
+    inAppTest: inAppTest,
+    checkTestAssertions: checkTestAssertions,
     inDesignLib: isBistreDesignLibPath(relPath),
     inCatchEnforced: inCatchEnforced,
     allowSyncIo: ForbidSyncIoInFeaturesRule.isAllowlistedPath(relPath),
@@ -63,6 +75,8 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
     required this.relPath,
     required this.inAppFile,
     required this.inAppLib,
+    required this.inAppTest,
+    required this.checkTestAssertions,
     required this.inDesignLib,
     required this.inCatchEnforced,
     required this.allowSyncIo,
@@ -74,6 +88,8 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
   final String relPath;
   final bool inAppFile;
   final bool inAppLib;
+  final bool inAppTest;
+  final bool checkTestAssertions;
   final bool inDesignLib;
   final bool inCatchEnforced;
   final bool allowSyncIo;
@@ -103,6 +119,15 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
       inAppFile && ForbidUiKitsRule.isForbiddenUri(node.uri.stringValue),
       node,
       ForbidUiKitsRule.code,
+    );
+    _reportIf(
+      inAppTest &&
+          ForbidTestWireEncodersRule.isForbiddenImport(
+            node.uri.stringValue,
+            relPath,
+          ),
+      node,
+      ForbidTestWireEncodersRule.code,
     );
     super.visitImportDirective(node);
   }
@@ -144,12 +169,42 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
       node,
       ForbidLayoutAnimationsRule.code,
     );
+    _reportIf(
+      inAppLib && ForbidExpensiveSkiaOpsRule.isForbiddenMethodCall(node),
+      node,
+      ForbidExpensiveSkiaOpsRule.code,
+    );
+    _reportIf(
+      checkTestAssertions && RequireTestAssertionsRule.isViolation(node),
+      node,
+      RequireTestAssertionsRule.code,
+    );
+    if (inAppTest) {
+      final t = extractCallTarget(node, prefixes);
+      if (t != null) {
+        _reportIf(
+          ForbidTestWireEncodersRule.isForbiddenCreation(t.typeName, relPath),
+          node,
+          ForbidTestWireEncodersRule.code,
+        );
+      }
+    }
     if (inAppLib) _checkAppLibCall(node, node.argumentList);
     super.visitMethodInvocation(node);
   }
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    if (inAppTest) {
+      final t = extractCallTarget(node, prefixes);
+      if (t != null) {
+        _reportIf(
+          ForbidTestWireEncodersRule.isForbiddenCreation(t.typeName, relPath),
+          node,
+          ForbidTestWireEncodersRule.code,
+        );
+      }
+    }
     if (inAppLib) _checkAppLibCall(node, node.argumentList);
     super.visitInstanceCreationExpression(node);
   }
@@ -180,6 +235,36 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
   }
 
   @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    _reportIf(
+      FnNameConciseRule.isFunctionLengthViolation(node),
+      node,
+      FnNameConciseRule.code,
+    );
+    _reportIf(
+      FnNameConciseRule.isFunctionBundlingViolation(node),
+      node,
+      FnNameConciseRule.noBundlingCode,
+    );
+    super.visitFunctionDeclaration(node);
+  }
+
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    _reportIf(
+      FnNameConciseRule.isMethodLengthViolation(node),
+      node,
+      FnNameConciseRule.code,
+    );
+    _reportIf(
+      FnNameConciseRule.isMethodBundlingViolation(node),
+      node,
+      FnNameConciseRule.noBundlingCode,
+    );
+    super.visitMethodDeclaration(node);
+  }
+
+  @override
   void visitClassDeclaration(ClassDeclaration node) {
     if (inAppLib) {
       final badPaint = RequireFiniteCustomPainterRule.findViolation(node);
@@ -187,6 +272,12 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
         _report(badPaint, RequireFiniteCustomPainterRule.code);
       }
     }
+    _reportIf(
+      inAppTest &&
+          ForbidTestWireEncodersRule.isForbiddenClassDecl(node, relPath),
+      node,
+      ForbidTestWireEncodersRule.code,
+    );
     super.visitClassDeclaration(node);
   }
 
@@ -263,6 +354,11 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
       ),
       node,
       ForbidNonCriticalRedRule.code,
+    );
+    _reportIf(
+      ForbidExpensiveSkiaOpsRule.isForbiddenCall(t.typeName, t.ctorName),
+      node,
+      ForbidExpensiveSkiaOpsRule.code,
     );
   }
 

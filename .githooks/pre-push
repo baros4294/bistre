@@ -21,12 +21,15 @@ if printf '%s\n' "$changed" | grep -qE '^(crates/|tools/bistre-tool/|Cargo\.(tom
 fi
 
 if printf '%s\n' "$changed" | grep -qE '^(apps/bistre_app/|tools/bistre_lints/|pubspec\.(yaml|lock)$|analysis_options\.yaml$)'; then
+  if [ ! -f tools/bistre_lints/.dart_tool/package_config.json ] || [ tools/bistre_lints/pubspec.lock -nt tools/bistre_lints/.dart_tool/package_config.json ]; then
+    (cd tools/bistre_lints && (dart pub get --enforce-lockfile --offline || dart pub get --enforce-lockfile))
+  fi
   dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints
   dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints
   ext=""
   case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ext=".exe" ;; esac
   lints_bin="tools/bistre_lints/.dart_tool/bistre_lints${ext}"
-  if [ ! -x "$lints_bin" ] || [ -n "$(find tools/bistre_lints/bin tools/bistre_lints/lib tools/bistre_lints/pubspec.yaml pubspec.lock -newer "$lints_bin" -print -quit 2>/dev/null)" ]; then
+  if [ ! -x "$lints_bin" ] || [ -n "$(find tools/bistre_lints/bin tools/bistre_lints/lib tools/bistre_lints/pubspec.yaml tools/bistre_lints/pubspec.lock -newer "$lints_bin" -print -quit 2>/dev/null)" ]; then
     mkdir -p tools/bistre_lints/.dart_tool
     dart compile exe tools/bistre_lints/bin/bistre_lints.dart -o "$lints_bin"
   fi

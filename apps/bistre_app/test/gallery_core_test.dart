@@ -73,7 +73,7 @@ Future<void> _shootPairwiseCore(GalleryShooter g) async {
     seed: false,
   );
   await g.shoot(
-    'responsive-phone-landscape-keyboard',
+    'responsive-phone-landscape-kbd',
     size: GallerySize.phoneLandscape,
     viewInsetBottom: 140,
     theme: 'day',
@@ -94,14 +94,14 @@ Future<void> _shootPairwiseCore(GalleryShooter g) async {
 Future<void> _shootShellStates(GalleryShooter g, int now) async {
   await g.shoot('shell-first-run', connected: false, theme: 'day');
   await g.shoot(
-    'shell-chat-rich-table-math-mermaid',
+    'shell-chat-rich-artifacts',
     theme: 'day',
     prepare: (s) => s.ctrl.threadController.selectThread('t-rich'),
   );
   await g.shoot(
-    'shell-chat-sources-and-attachments',
+    'shell-chat-sources-files',
     theme: 'day',
-    prepare: (s) => _prepareSourcesAndAttachments(s, now),
+    prepare: (s) => _prepareSourcesFiles(s, now),
   );
   await g.shoot(
     'shell-streaming-with-queue',
@@ -147,7 +147,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
 const String _kTracePngBase64 =
     'iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAABRElEQVR42u3asRXCIBSGUcZwOUdxBSfIfPY2tjpAmsQAjwe3+Bb4LyeeSMrn/foqrmIEAAAEAIAAABAAAAIAQAAACAAAAQAgAAAEAIAAABAAAAIAYLa2+20XgMDxe0IU458LQDBAbYhi/P2oPUEAHBiwJUQx/vHhWkAAuPD4ABA4fq33iOLR40142fGXBvBfkNO/LoB/Q53+NQBGH39qgAzjLwXgRszpXxfAnbDTvwZAtvHDAFoNlW387gAtr/Yyjt8VoOXld8ZHT1eAK18f/HNn68u4k1d2V0Ayn/6mALUfKVEfTqUEqDUQgKDhR/2OMyWAF64OALOdyjQAhh8UwLCNAZz8QADDBwIYf0AAIwYBGM+NGAABACAAAAQAgBoDbM+HTgZgJgD5DQAgAAAEAIAAABAAAAIAQAAACAAAAQAgAOn6AddIg3yCRFhCAAAAAElFTkSuQmCC';
 
-Future<void> _prepareSourcesAndAttachments(GalleryScene s, int now) async {
+Future<void> _prepareSourcesFiles(GalleryScene s, int now) async {
   final blobRoot = Directory.systemTemp.createTempSync('bistre_gallery_blobs_');
   addTearDown(() {
     if (blobRoot.existsSync()) blobRoot.deleteSync(recursive: true);

@@ -96,7 +96,7 @@ impl WorkspaceIndex {
         Ok(idx)
     }
 
-    fn from_files_only(
+    pub(crate) fn from_files_only(
         repo_root: &Path,
         tracked_paths: Vec<String>,
         files: BTreeMap<String, String>,
@@ -136,7 +136,7 @@ impl WorkspaceIndex {
                 .is_some_and(|s| orphan_checks::is_crate_root(s, rel));
             let decls = extract_external_mod_decls(rel, is_root, &ast);
             if src_rel.is_some() {
-                let refs = orphan_checks::collect_referenced_files_with_mods(rel, &decls, &ast);
+                let refs = orphan_checks::collect_referenced_files_mods(rel, &decls, &ast);
                 orphan_refs.insert(rel.clone(), refs);
             }
             if rel.starts_with("crates/") {
@@ -209,6 +209,18 @@ impl WorkspaceIndex {
                     x.eq_ignore_ascii_case("yml") || x.eq_ignore_ascii_case("yaml")
                 });
             is_yaml.then_some((rel.as_str(), src.as_str()))
+        })
+    }
+
+    /// Iterates sorted `(rel, text)` for composite action YAML files under `.github/actions/*/`.
+    pub(crate) fn action_files(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.files.iter().filter_map(|(rel, src)| {
+            let rest = rel.strip_prefix(".github/actions/")?;
+            let (_, file) = rest.split_once('/')?;
+            let is_action = !file.contains('/')
+                && (file.eq_ignore_ascii_case("action.yml")
+                    || file.eq_ignore_ascii_case("action.yaml"));
+            is_action.then_some((rel.as_str(), src.as_str()))
         })
     }
 }

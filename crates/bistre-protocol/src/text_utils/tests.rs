@@ -22,7 +22,7 @@ fn parse_rust_log_level_directives() {
 }
 
 #[test]
-fn data_dir_relocation_roundtrips_internal_paths_rejects_traversal() {
+fn data_dir_relocation_roundtrips() {
     let base_a = Path::new("/tmp/bistre_reloc_a");
     let base_b = Path::new("/tmp/bistre_reloc_b");
     let internal = base_a.join("workspaces").join("notes");
@@ -54,7 +54,7 @@ fn data_dir_relocation_roundtrips_internal_paths_rejects_traversal() {
 }
 
 #[test]
-fn strip_markdown_snippet_strips_syntax_preserves_prose_snake() {
+fn strip_md_snip_strips_syntax() {
     let raw = concat!(
         "## Clean Single-Writer WAL Pattern\n\n",
         "Isolating **writes** with `PRAGMA wal_checkpoint` and ",
@@ -99,7 +99,7 @@ fn utf16_slice(s: &str, range: SearchHighlightRange) -> String {
 }
 
 #[test]
-fn strip_markdown_snippet_normalizes_latex_preserves_currency() {
+fn strip_md_snip_norm_latex_keeps() {
     let math = concat!(
         "Throughput $\\tau$ and $\\Delta t = 16\\text{ms}$:\n\n",
         "$$\nT_{\\text{frame}} = \\frac{C_{\\text{layout}} + C_{\\text{paint}}}{\\sqrt{N_{\\text{slivers}}}}\n$$\n\n",
@@ -122,7 +122,7 @@ fn strip_markdown_snippet_normalizes_latex_preserves_currency() {
 }
 
 #[test]
-fn build_search_snippet_centers_multi_term_emits_utf16_ranges() {
+fn bld_srch_snip_centers_multi_term() {
     let md = "## Clean **WAL** Pattern\n\nUse `wal_checkpoint`.";
     let s1 = build_search_snippet(md, &["wal"]);
     assert_eq!(s1.text, "Clean WAL Pattern \u{00B7} Use wal_checkpoint.");
@@ -188,7 +188,7 @@ fn build_search_snippet_centers_multi_term_emits_utf16_ranges() {
 }
 
 #[test]
-fn strip_markdown_snippet_strips_gfm_tables_thematic_breaks() {
+fn strip_md_snip_strips_gfm_tables() {
     let report = concat!(
         "## Benchmarks\n\n",
         "| Layer | Engine | Target |\n",
@@ -250,7 +250,7 @@ fn strip_markdown_snippet_strips_gfm_tables_thematic_breaks() {
 }
 
 #[test]
-fn id_ref_rewriter_incremental_mixed_uuid_hex64_and_fallback() {
+fn id_ref_rewriter_inc_mixed_uuid() {
     let old_uuid = "01955555-aaaa-7bbb-8ccc-111111111111";
     let new_uuid = "01955555-aaaa-7bbb-8ccc-222222222222";
     let old_hex_a = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -287,7 +287,7 @@ fn id_ref_rewriter_incremental_mixed_uuid_hex64_and_fallback() {
 }
 
 #[test]
-fn id_ref_rewriter_zero_alloc_on_miss_and_non_hex_boundary() {
+fn id_ref_rewriter_zero_alloc_miss() {
     let old_uuid = "01955555-aaaa-7bbb-8ccc-333333333333";
     let new_uuid = "01955555-aaaa-7bbb-8ccc-444444444444";
     let old_hex = "1111111111111111111111111111111111111111111111111111111111111111";

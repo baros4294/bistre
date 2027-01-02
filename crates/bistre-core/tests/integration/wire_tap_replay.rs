@@ -74,7 +74,7 @@ async fn run_prompt(
         .await?;
     let mut rx = engine.subscribe_events();
     engine
-        .send_and_stream_reply(thread.id.clone(), None, prompt.to_owned())
+        .stream_reply(thread.id.clone(), None, prompt.to_owned())
         .await?;
     let (cancelled, failed) = wait_run_finished(&mut rx, &thread.id).await?;
     Ok((thread.id, cancelled, failed))
@@ -178,7 +178,7 @@ async fn setup_replay_engine(
 }
 
 #[tokio::test]
-async fn recorded_bundle_redacts_secrets_in_frames_headers_tool_outputs() -> TestResult {
+async fn recorded_bundle_redacts_secrets() -> TestResult {
     let hdr_key = ["sk-", "proj-", "HeaderSecret1234567890"].concat();
     let frame_key = ["sk-", "proj-", "FrameSecret1234567890"].concat();
     let tool_key = ["sk-", "ant-", "ToolSecret1234567890"].concat();
@@ -247,7 +247,7 @@ async fn recorded_bundle_redacts_secrets_in_frames_headers_tool_outputs() -> Tes
 }
 
 #[tokio::test]
-async fn private_requests_records_zero_exchanges_zero_tool_outcomes() -> TestResult {
+async fn priv_reqs_recs_zero_exchanges() -> TestResult {
     let turn1 = sse_http_response(
         "",
         concat!(
@@ -297,7 +297,7 @@ async fn private_requests_records_zero_exchanges_zero_tool_outcomes() -> TestRes
 }
 
 #[tokio::test]
-async fn multi_frame_replay_delivers_incremental_callbacks_advances() -> TestResult {
+async fn multi_frame_replay_delivers_inc() -> TestResult {
     let frames = vec![
         RecordedWireFrame {
             index: 0,
@@ -435,7 +435,7 @@ async fn multi_frame_replay_delivers_incremental_callbacks_advances() -> TestRes
 }
 
 #[tokio::test]
-async fn replay_enforces_allowed_tool_names_on_xml_tool_calls() -> TestResult {
+async fn replay_keeps_allowed_tool_names() -> TestResult {
     let frames = vec![
         RecordedWireFrame {
             index: 0,
@@ -504,7 +504,7 @@ async fn replay_enforces_allowed_tool_names_on_xml_tool_calls() -> TestResult {
 }
 
 #[tokio::test]
-async fn parallel_tool_prefetch_records_canonically_replays() -> TestResult {
+async fn parallel_tool_prefetch_recs() -> TestResult {
     let turn1 = sse_http_response(
         "",
         concat!(

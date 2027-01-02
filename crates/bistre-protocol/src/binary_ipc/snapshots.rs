@@ -26,8 +26,8 @@ use super::snapshot_fields::{
 };
 use super::{BinReader, BinWriter, WireErr, WireResult, decode_err, frame_len_err};
 
-/// Binary wire format version for `encode_boot_snapshot_ui` and `encode_thread_snapshot_ui`.
-pub const SNAPSHOT_BIN_VERSION: u8 = 4;
+/// Permanent binary wire format version for `encode_boot_snapshot_ui` and `encode_thread_snapshot_ui` (locked at v1).
+pub const SNAPSHOT_BIN_VERSION: u8 = 1;
 
 /// UI-projected `BootSnapshot` decoded from [`encode_boot_snapshot_ui`].
 #[derive(Debug, Clone, PartialEq, Eq)]

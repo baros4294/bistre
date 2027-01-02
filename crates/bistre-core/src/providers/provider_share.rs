@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn share_code_roundtrip_redacted_debug() -> TestResult {
+    fn share_code_roundtrip_masked() -> TestResult {
         let profile = sample_profile();
         let adv = ProviderAdvancedPrefs {
             custom_dialect: Some(ProviderDialect::OpenAi),
@@ -222,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn share_code_rejects_invalid_inputs() {
+    fn share_code_rej_invalid_inputs() {
         assert!(import_provider_share_code("not-a-code").is_err());
         assert!(import_provider_share_code("ai-provider:v1:!!!").is_err());
         let huge = format!(

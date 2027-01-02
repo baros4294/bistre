@@ -30,7 +30,7 @@ fn sample_node(idx: i64) -> NodeRecord {
 }
 
 #[test]
-fn rpc_request_response_variants_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+fn rpc_req_resp_variants_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let req = DaemonRpcRequest {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: 42,
@@ -157,7 +157,7 @@ fn rpc_request_response_variants_roundtrip() -> Result<(), Box<dyn std::error::E
 }
 
 #[test]
-fn hot_cold_event_frames_roundtrip_beat_json_wire_size() -> Result<(), Box<dyn std::error::Error>> {
+fn hot_cold_ev_frames_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let cases = vec![
         None,
         Some(EngineEvent::DeltaBatch {
@@ -250,8 +250,7 @@ fn hot_cold_event_frames_roundtrip_beat_json_wire_size() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn history_dtos_roundtrip_reject_trailing_or_truncated_bytes()
--> Result<(), Box<dyn std::error::Error>> {
+fn hist_dtos_roundtrip_reject() -> Result<(), Box<dyn std::error::Error>> {
     let nodes = vec![sample_node(0), sample_node(1)];
     let mut buf = Vec::new();
     encode_node_records(&nodes, &mut buf)?;
@@ -297,8 +296,7 @@ fn history_dtos_roundtrip_reject_trailing_or_truncated_bytes()
 }
 
 #[test]
-fn forward_compat_unknown_event_opcode_corrupt_rejection() -> Result<(), Box<dyn std::error::Error>>
-{
+fn forward_compat_unknown_ev_opcode() -> Result<(), Box<dyn std::error::Error>> {
     let mut unknown_ev = Vec::new();
     unknown_ev.push(0x55);
     unknown_ev.extend_from_slice(&IPC_PROTOCOL_VERSION.to_le_bytes());
@@ -332,8 +330,7 @@ fn forward_compat_unknown_event_opcode_corrupt_rejection() -> Result<(), Box<dyn
 }
 
 #[test]
-fn projection_binary_rpc_payloads_roundtrip_convert_to_json()
--> Result<(), Box<dyn std::error::Error>> {
+fn proj_bin_rpc_pays_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::BTreeMap;
 
     use crate::{
@@ -449,7 +446,7 @@ fn projection_binary_rpc_payloads_roundtrip_convert_to_json()
 }
 
 #[test]
-fn projected_nodes_roundtrip_reject_malformed_bytes() -> Result<(), Box<dyn std::error::Error>> {
+fn projected_nodes_roundtrip_reject() -> Result<(), Box<dyn std::error::Error>> {
     use crate::{
         ContextAttachmentChip, ContextMentionKind, ProjectedNodeAttachment, ProjectedNodeRecord,
         decode_projected_nodes, encode_projected_nodes,
@@ -578,7 +575,7 @@ fn projected_nodes_roundtrip_reject_malformed_bytes() -> Result<(), Box<dyn std:
 }
 
 #[test]
-fn rpc_request_bin_raw_blob_payloads_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+fn rpc_req_bin_raw_blob_pays() -> Result<(), Box<dyn std::error::Error>> {
     let raw_wav = vec![0x52, 0x49, 0x46, 0x46, 0x00, 0xFF, 0x80, 0x01];
     let req = DaemonRpcRequest {
         protocol_version: IPC_PROTOCOL_VERSION,

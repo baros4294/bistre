@@ -99,7 +99,7 @@ mod tests {
     use bistre_storage::StorageHandle;
 
     #[test]
-    fn corrupt_override_json_fails_closed() -> Result<(), Box<dyn std::error::Error>> {
+    fn corrupt_override_json_fails() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bistre.sqlite3"))?;
         storage.set_kv_meta(
@@ -129,8 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn assistant_overrides_supersede_global_trust_web_search()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn asst_overrides_supersede_glb() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bistre.sqlite3"))?;
         let mut settings = storage.load_settings()?;

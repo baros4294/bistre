@@ -46,10 +46,10 @@ impl FtsSecureDeleteStatus {
     }
 }
 
-/// Configures FTS5 `pgsz = 4096` (non-secure-delete) on `nodes_fts` and `nodes_fts_cjk`, and
+/// Configures FTS5 `pgsz = 4096` and `secure-delete = 1` on `nodes_fts` and `nodes_fts_cjk`, and
 /// `secure-delete = 1` on `memory_entries_fts` and `memory_entries_fts_cjk`.
 pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSecureDeleteStatus> {
-    const SPECS: [(&str, &str, i64, &str, u8); 4] = [
+    const SPECS: [(&str, &str, i64, &str, u8); 6] = [
         (
             "nodes_fts",
             "SELECT v FROM nodes_fts_config WHERE k = 'pgsz'",
@@ -58,10 +58,24 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSe
             1,
         ),
         (
+            "nodes_fts",
+            "SELECT v FROM nodes_fts_config WHERE k = 'secure-delete'",
+            1,
+            "INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 1)",
+            1,
+        ),
+        (
             "nodes_fts_cjk",
             "SELECT v FROM nodes_fts_cjk_config WHERE k = 'pgsz'",
             4096,
             "INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('pgsz', 4096)",
+            4,
+        ),
+        (
+            "nodes_fts_cjk",
+            "SELECT v FROM nodes_fts_cjk_config WHERE k = 'secure-delete'",
+            1,
+            "INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('secure-delete', 1)",
             4,
         ),
         (
@@ -102,7 +116,7 @@ pub(crate) fn fts_table_exists(conn: &Connection, table: &str) -> BistreResult<b
 
 /// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and verifies `busy == 0`. When `busy != 0` and a
 /// [`ReadPool`] is provided, falls back to draining idle readers before retrying.
-pub(crate) fn checkpoint_truncate_checked_with_pool(
+pub(crate) fn checkpoint_truncate_checked_pool(
     conn: &Connection,
     max_retries: u32,
     read_pool: Option<&ReadPool>,
@@ -160,7 +174,7 @@ pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()
 
 /// Interruptible variant of [`verify_db_integrity`] for post-boot background verification on a
 /// pooled read-only connection. Treats `SQLITE_INTERRUPT` as [`BackgroundIntegrityOutcome::Cancelled`].
-pub(crate) fn verify_db_integrity_interruptible(
+pub(crate) fn verify_db_intg_interruptible(
     conn: &Connection,
     db_path: &Path,
 ) -> BistreResult<BackgroundIntegrityOutcome> {

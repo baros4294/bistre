@@ -193,7 +193,7 @@ mod tests {
     use super::*;
 
     #[tokio::test(start_paused = true)]
-    async fn effort_selects_initial_budget_transitions_bidirectionally() {
+    async fn effort_selects_initial_budget() {
         let t0 = Instant::now();
         let high = StreamIdleTracker::for_effort(&ReasoningEffort::High, t0);
         let xhigh = StreamIdleTracker::for_effort(&ReasoningEffort::ExtraHigh, t0);

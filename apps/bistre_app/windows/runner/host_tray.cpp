@@ -21,6 +21,18 @@ void SetError(HostError* out_error, HostError err) {
 
 }  // namespace
 
+HostTray::~HostTray() {
+  ReleaseIcon();
+}
+
+void HostTray::ReleaseIcon() {
+  if (owns_tray_icon_ && tray_icon_ != nullptr) {
+    DestroyIcon(tray_icon_);
+  }
+  tray_icon_ = nullptr;
+  owns_tray_icon_ = false;
+}
+
 bool HostTray::EnsureIcon(HWND hwnd, bool enable, HostError* out_error) {
   if (hwnd == nullptr) {
     SetError(out_error,
@@ -33,14 +45,26 @@ bool HostTray::EnsureIcon(HWND hwnd, bool enable, HostError* out_error) {
     for_balloon_only_ = false;
   }
   if (enable && !icon_added_) {
+    if (tray_icon_ == nullptr) {
+      HINSTANCE instance = GetModuleHandle(nullptr);
+      tray_icon_ = static_cast<HICON>(LoadImageW(
+          instance, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
+          GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+          LR_DEFAULTCOLOR));
+      if (tray_icon_ != nullptr) {
+        owns_tray_icon_ = true;
+      } else {
+        tray_icon_ = LoadIconW(instance, MAKEINTRESOURCEW(IDI_APP_ICON));
+        owns_tray_icon_ = false;
+      }
+    }
     NOTIFYICONDATAW nid{};
     nid.cbSize = sizeof(nid);
     nid.hWnd = hwnd;
     nid.uID = kTrayIconId;
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = kTrayCallbackMsg;
-    nid.hIcon =
-        LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
+    nid.hIcon = tray_icon_;
     wcsncpy_s(nid.szTip, L"Bistre", _TRUNCATE);
     if (!Shell_NotifyIconW(NIM_ADD, &nid)) {
       SetError(out_error,
@@ -59,6 +83,7 @@ bool HostTray::EnsureIcon(HWND hwnd, bool enable, HostError* out_error) {
     nid.uID = kTrayIconId;
     const BOOL deleted = Shell_NotifyIconW(NIM_DELETE, &nid);
     icon_added_ = false;
+    ReleaseIcon();
     if (!deleted) {
       SetError(out_error,
                MakeWin32Error("TRAY_DELETE_FAILED", "System tray update failed",
@@ -210,7 +235,7 @@ void HostTray::RecordPlacement(int x, int y, int w, int h, bool maximized) {
   }
 }
 
-void HostTray::CaptureAndHide(HWND hwnd) {
+void HostTray::HideWithPlacement(HWND hwnd) {
   if (hwnd == nullptr) return;
   WINDOWPLACEMENT wp{};
   wp.length = sizeof(WINDOWPLACEMENT);

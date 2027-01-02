@@ -168,6 +168,7 @@ void main() {
     final host = _FakeAudioHostAdapter();
     final session = AudioPlaybackSession(host: host);
     addTearDown(session.dispose);
+    addTearDown(session.settleProbes);
 
     final trackA = AudioTrackDescriptor(
       id: 'blobs/clip_a.wav',

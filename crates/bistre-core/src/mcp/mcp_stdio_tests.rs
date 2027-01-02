@@ -358,7 +358,7 @@ async fn discovery_reads_every_tools_page() -> Result<(), Box<dyn std::error::Er
 }
 
 #[tokio::test]
-async fn calls_share_one_session_per_server() -> Result<(), Box<dyn std::error::Error>> {
+async fn calls_share_one_sess_per_server() -> Result<(), Box<dyn std::error::Error>> {
     let server = mock_server("r15-session", None)?;
     let _session = SessionGuard::new(server.id.clone());
     let first = pid_of(&server).await?;
@@ -371,7 +371,7 @@ async fn calls_share_one_session_per_server() -> Result<(), Box<dyn std::error::
 /// Requests from the server are answered by method (ping -> `{}`, anything not
 /// negotiated -> -32601), and one reusing our id is never taken as our response.
 #[tokio::test]
-async fn server_requests_are_answered_not_taken_as_responses() -> TestResult {
+async fn srv_reqs_answered_not_taken_as() -> TestResult {
     let server = mock_server("r43-requests", None)?;
     let _session = SessionGuard::new(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "server_requests", &json!({}), None).await?;
@@ -401,7 +401,7 @@ async fn server_requests_are_answered_not_taken_as_responses() -> TestResult {
 /// quickly instead of growing memory, the broken child is killed (its heartbeat stops), and
 /// the next call starts a fresh process.
 #[tokio::test]
-async fn a_broken_session_is_killed_replaced() -> TestResult {
+async fn a_broken_session_killed_replaced() -> TestResult {
     let dir = tempfile::tempdir()?;
     let beat = dir.path().join("beat.txt");
     let server = mock_server("r16-reconnect", Some(&beat))?;
@@ -428,7 +428,7 @@ async fn a_broken_session_is_killed_replaced() -> TestResult {
 
 /// A server that exits mid-call fails that call (never resent) and the next call reconnects.
 #[tokio::test]
-async fn a_crashed_server_is_restarted_for_the_next_call() -> TestResult {
+async fn a_crashed_srv_restarted_next() -> TestResult {
     let server = mock_server("crash-restart", None)?;
     let _session = SessionGuard::new(server.id.clone());
     let before = pid_of(&server).await?;
@@ -455,7 +455,7 @@ async fn wait_for_note(path: &Path, prefix: &str) -> Option<String> {
 /// A `2026-07-28` server has no `initialize` (this one rejects it): the client probes with
 /// `server/discover` and then sends the version in every request's `_meta`.
 #[tokio::test]
-async fn a_modern_server_gets_meta_on_every_request_no_handshake() -> TestResult {
+async fn a_modern_srv_gets_meta_req_no() -> TestResult {
     let server = mock_server_era("modern-meta", None, true)?;
     let _session = SessionGuard::new(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "meta", &json!({}), None).await?;
@@ -466,7 +466,7 @@ async fn a_modern_server_gets_meta_on_every_request_no_handshake() -> TestResult
 /// A modern session opens `subscriptions/listen`, and a tool list change notice that arrives
 /// among the answers marks the server's list for relisting.
 #[tokio::test]
-async fn a_modern_session_listens_for_tool_list_changes() -> TestResult {
+async fn a_modern_sess_listens_tool_list() -> TestResult {
     let server = mock_server_era("modern-listen", None, true)?;
     let _session = SessionGuard::new(server.id.clone());
     call_stdio_mcp_tool(&server, "pid", &json!({}), None).await?;
@@ -476,7 +476,7 @@ async fn a_modern_session_listens_for_tool_list_changes() -> TestResult {
 
 /// A legacy server answers the probe with an error and gets `initialize`, then plain requests.
 #[tokio::test]
-async fn a_legacy_server_falls_back_to_initialize() -> TestResult {
+async fn a_legacy_srv_falls_back() -> TestResult {
     let server = mock_server("legacy-meta", None)?;
     let _session = SessionGuard::new(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "meta", &json!({}), None).await?;
@@ -487,7 +487,7 @@ async fn a_legacy_server_falls_back_to_initialize() -> TestResult {
 /// A modern server may answer a long call with a task: Bistre declares the tasks extension,
 /// polls `tasks/get`, and reads the finished task's result as the tool's answer.
 #[tokio::test]
-async fn a_task_handle_is_polled_until_the_tool_finishes() -> TestResult {
+async fn a_task_handle_polled_until_tool() -> TestResult {
     let server = mock_server_era("tasks", None, true)?;
     let _session = SessionGuard::new(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "long", &json!({}), None).await?;
@@ -497,7 +497,7 @@ async fn a_task_handle_is_polled_until_the_tool_finishes() -> TestResult {
 
 /// A `2025-03-26` server negotiates its own older version and still serves tools.
 #[tokio::test]
-async fn a_2025_03_26_server_is_used_at_its_own_version() -> TestResult {
+async fn a_2025_03_26_server_used_own_ver() -> TestResult {
     let mut server = mock_server("march-2025", None)?;
     server.args.push("v2025-03-26".to_owned());
     let _session = SessionGuard::new(server.id.clone());
@@ -510,7 +510,7 @@ async fn a_2025_03_26_server_is_used_at_its_own_version() -> TestResult {
 
 /// An interim `input_required` result fails closed: it is never read as the tool's answer.
 #[tokio::test]
-async fn an_input_required_result_fails_closed() -> TestResult {
+async fn an_input_req_result_fails_closed() -> TestResult {
     let server = mock_server_era("needs-input", None, true)?;
     let _session = SessionGuard::new(server.id.clone());
     let res = call_stdio_mcp_tool(&server, "needs_input", &json!({}), None).await;
@@ -521,7 +521,7 @@ async fn an_input_required_result_fails_closed() -> TestResult {
 
 /// A caller that stops waiting tells the server with `notifications/cancelled`.
 #[tokio::test]
-async fn a_dropped_call_sends_cancelled_to_the_server() -> TestResult {
+async fn a_dropped_call_sends_canceled() -> TestResult {
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("notes.txt");
     let server = mock_server("cancel-on-drop", Some(&notes))?;
@@ -536,7 +536,7 @@ async fn a_dropped_call_sends_cancelled_to_the_server() -> TestResult {
 
 /// Closing a session closes the server's stdin and lets it exit on its own before any kill.
 #[tokio::test]
-async fn closing_a_session_lets_the_server_exit_on_its_own() -> TestResult {
+async fn closing_sess_lets_srv_exit_own() -> TestResult {
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("notes.txt");
     let server = mock_server("graceful-close", Some(&notes))?;
@@ -548,7 +548,7 @@ async fn closing_a_session_lets_the_server_exit_on_its_own() -> TestResult {
 }
 
 #[tokio::test]
-async fn concurrent_calls_demux_without_blocking_cancel_preserves_framing() -> TestResult {
+async fn parallel_calls_demux_blk_cancel() -> TestResult {
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("notes.txt");
     let server = mock_server("demux-cancel", Some(&notes))?;
@@ -582,7 +582,7 @@ async fn concurrent_calls_demux_without_blocking_cancel_preserves_framing() -> T
 }
 
 #[tokio::test]
-async fn close_all_stdio_sessions_closes_busy_session_cleanly() -> TestResult {
+async fn close_stdio_sessions_closes_busy() -> TestResult {
     let _close_all_lock = super::lock_close_all_test().await;
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("busy_eof.txt");
@@ -609,7 +609,7 @@ async fn close_all_stdio_sessions_closes_busy_session_cleanly() -> TestResult {
 }
 
 #[tokio::test]
-async fn vault_env_overlay_passes_secrets_blocks_ld_preload_hashes() -> TestResult {
+async fn vault_env_overlay_passes_secrets() -> TestResult {
     let dir = tempfile::tempdir()?;
     let vault = bistre_crypto::LocalSecretVault::open(
         dir.path(),
@@ -645,7 +645,7 @@ async fn vault_env_overlay_passes_secrets_blocks_ld_preload_hashes() -> TestResu
 }
 
 #[tokio::test]
-async fn ping_timeout_recycles_stalled_stdio_session() -> TestResult {
+async fn ping_tmo_recycles_stalled_stdio() -> TestResult {
     let mut server = mock_server("ping-stall", None)?;
     server.args.push("hang_ping".to_owned());
     let _session = SessionGuard::new(server.id.clone());
@@ -662,7 +662,7 @@ async fn ping_timeout_recycles_stalled_stdio_session() -> TestResult {
 }
 
 #[tokio::test]
-async fn close_all_stdio_sessions_within_timeout_aborts_kills() -> TestResult {
+async fn close_stdio_sessions_within_tmo() -> TestResult {
     let _close_all_lock = super::lock_close_all_test().await;
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("ignore_eof.txt");
@@ -683,7 +683,7 @@ async fn close_all_stdio_sessions_within_timeout_aborts_kills() -> TestResult {
 }
 
 #[tokio::test]
-async fn reused_stdio_tools_call_never_retries_after_process_death() -> TestResult {
+async fn reused_stdio_tools_call_never() -> TestResult {
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("die_once.txt");
     let server = mock_server("die-once-no-retry", Some(&notes))?;
@@ -706,7 +706,7 @@ async fn reused_stdio_tools_call_never_retries_after_process_death() -> TestResu
 }
 
 #[test]
-fn stdio_restart_budget_caps_at_three_starts_per_ten_minutes() {
+fn stdio_restart_budget_caps_three() {
     let id = "budget-test-srv";
     reset_stdio_restart_budget(id);
     let t0 = std::time::Instant::now();
@@ -721,7 +721,7 @@ fn stdio_restart_budget_caps_at_three_starts_per_ten_minutes() {
 }
 
 #[test]
-fn rich_content_persists_image_attachment() -> TestResult {
+fn rich_content_persists_image_file() -> TestResult {
     use base64::Engine as _;
     let dir = tempfile::tempdir()?;
     let png_b64 =
@@ -749,7 +749,7 @@ fn rich_content_persists_image_attachment() -> TestResult {
 }
 
 #[tokio::test]
-async fn closed_stdio_slot_rejects_spawn_before_launching_child() -> TestResult {
+async fn closed_stdio_slot_rej_spawn() -> TestResult {
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("should_not_spawn.txt");
     let server = mock_server("closed-slot-race", Some(&notes))?;

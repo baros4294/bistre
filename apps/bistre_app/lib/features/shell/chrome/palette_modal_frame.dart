@@ -206,7 +206,7 @@ mixin PaletteModalStateMixin<T extends StatefulWidget> on State<T> {
     super.dispose();
   }
 
-  void selectAndRevealIndex(int index, {required int totalCount}) {
+  void selectRevealIndex(int index, {required int totalCount}) {
     setState(() => selectedIndex = index);
     if (totalCount <= 0) return;
     BistreListboxScroll.revealScrollIndex(

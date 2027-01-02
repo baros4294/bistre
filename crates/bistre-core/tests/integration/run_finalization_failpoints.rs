@@ -45,7 +45,7 @@ impl ProviderStreamTransport for ScriptedTransport {
 }
 
 #[tokio::test]
-async fn commit_failure_settles_wallet_records_cost_delta() -> TestResult {
+async fn commit_failure_settles_wallet() -> TestResult {
     let dir = tempdir()?;
     let mut turn = StreamOutcome::default();
     turn.full_text = "Billed reply whose commit fails.".to_owned();
@@ -96,7 +96,7 @@ async fn commit_failure_settles_wallet_records_cost_delta() -> TestResult {
         let mut fp = FailpointScope::new();
         fp.arm_once("turn_commit_before_commit", FailAction::Error, 0);
         let _user = engine
-            .send_and_stream_reply(thread.id.clone(), None, "Bill me".to_owned())
+            .stream_reply(thread.id.clone(), None, "Bill me".to_owned())
             .await?;
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {

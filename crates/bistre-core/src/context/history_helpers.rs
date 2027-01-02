@@ -28,10 +28,7 @@ pub(crate) fn estimate_node_tokens_for_model(node: &NodeRecord, model_id: Option
     count_node_tokens_for_model(node, model_id).saturating_add(replayed_meta_tokens(node, model_id))
 }
 
-pub(crate) fn estimate_history_tokens_for_model(
-    history: &[NodeRecord],
-    model_id: Option<&str>,
-) -> u64 {
+pub(crate) fn estimate_history_tokens_model(history: &[NodeRecord], model_id: Option<&str>) -> u64 {
     history.iter().fold(0_u64, |acc, n| {
         acc.saturating_add(estimate_node_tokens_for_model(n, model_id))
     })
@@ -45,7 +42,7 @@ pub(crate) fn estimate_branch_tokens_for_model(
     #[cfg(test)]
     crate::engine::engine_runs_step_tests::note_full_branch_token_estimate();
     count_tokens_for_model(system_prompt, model_id)
-        .saturating_add(estimate_history_tokens_for_model(history, model_id))
+        .saturating_add(estimate_history_tokens_model(history, model_id))
 }
 
 fn replayed_meta_tokens(node: &NodeRecord, model_id: Option<&str>) -> u64 {
@@ -86,7 +83,7 @@ pub(crate) fn parse_meta_json(raw: Option<&str>) -> Option<Value> {
 }
 
 #[must_use]
-pub(crate) fn format_cross_provider_reasoning_handoff(raw: &str) -> String {
+pub(crate) fn format_cross_prov_think_handoff(raw: &str) -> String {
     const MAX_CHARS: usize = 8_000;
     let trimmed = raw.trim();
     if trimmed.is_empty() {

@@ -136,7 +136,7 @@ pub(crate) fn build_attempt_request(
     key: Option<&str>,
 ) -> BistreResult<HttpRequestBuilder> {
     crate::privacy_policy::require_secure_provider_url(&wire.url, wire.allow_insecure_http)?;
-    crate::request_body::validate_protocol_version_headers(&wire.headers)?;
+    crate::request_body::validate_protocol_ver_headers(&wire.headers)?;
     let mut headers = wire.headers.clone();
     match (wire.auth, key) {
         (AuthMode::Native, Some(key)) => {

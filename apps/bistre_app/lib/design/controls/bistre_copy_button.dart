@@ -120,6 +120,7 @@ class BistreCopyIconButton extends StatefulWidget {
     this.icon = BistreUiIcon.copy,
     this.size = 13,
     this.dimension = 28,
+    this.minTapSize,
     this.color,
     this.copiedColor,
     this.deferChrome = false,
@@ -131,6 +132,7 @@ class BistreCopyIconButton extends StatefulWidget {
   final ValueChanged<bool>? onCopiedChanged;
   final BistreUiIcon icon;
   final double size, dimension;
+  final double? minTapSize;
   final Color? color, copiedColor;
   final bool deferChrome;
 
@@ -246,6 +248,7 @@ class _BistreCopyIconButtonState extends State<BistreCopyIconButton>
       iconBuilder: _copied || animating ? buildGlyph : null,
       size: widget.size,
       dimension: widget.dimension,
+      minTapSize: widget.minTapSize,
       color: _copied ? okColor : widget.color,
       semanticsLabel: _copied
           ? (widget.copiedSemanticsLabel ?? widget.semanticsLabel)

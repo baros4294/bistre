@@ -3,16 +3,19 @@
 
 mod config_checks;
 mod ffi_isolation;
+mod filename_checks;
+pub(crate) mod fn_name_checks;
 
 use std::path::Path;
 
 use crate::Finding;
 use crate::scan_util::{is_binary_ext, is_prod_dart_file, is_prod_rust_crate_file};
 
-pub use config_checks::check_version_sync;
+pub use config_checks::{check_internal_version_locks, check_version_sync};
 #[cfg(test)]
 pub(crate) use ffi_isolation::check_android_ffi_tree;
 pub use ffi_isolation::check_ffi_isolation;
+pub use filename_checks::check_filename;
 
 const SELF_FILES: &[&str] = &["tools/bistre-tool/src/text_checks/mod.rs"];
 
@@ -60,6 +63,9 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
         return;
     }
     crate::host_guards::scan_working_set_purge(rel, text, findings);
+    crate::host_guards::scan_win_comctl_ordinals(rel, text, findings);
+    crate::test_signal_checks::check_dart_test_hardcoded_models(rel, text, findings);
+    fn_name_checks::check_script_fn_names(rel, text, findings);
 
     let ext = Path::new(rel).extension();
     let is_l10n_json =

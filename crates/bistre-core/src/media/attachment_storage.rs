@@ -159,11 +159,11 @@ pub fn parse_node_attachments(provider_meta_json: Option<&str>) -> Vec<StoredAtt
 
 /// Estimates prompt tokens contributed by a stored attachment for the 7-category context gauge.
 pub fn estimate_attachment_tokens(data_dir: &Path, att: &StoredAttachment) -> u64 {
-    estimate_attachment_tokens_for_model(data_dir, att, None)
+    estimate_attachment_tokens_model(data_dir, att, None)
 }
 
 /// Estimates prompt tokens contributed by a stored attachment calibrated for `model_id`.
-pub fn estimate_attachment_tokens_for_model(
+pub fn estimate_attachment_tokens_model(
     data_dir: &Path,
     att: &StoredAttachment,
     model_id: Option<&str>,
@@ -197,7 +197,7 @@ pub fn read_attachment_base64(data_dir: &Path, att: &StoredAttachment) -> Option
 
 /// Encodes a stored attachment as standard base64 enforcing dialect-specific inline ceilings
 /// (failing closed when an Anthropic image exceeds `5 MiB` raw or base64).
-pub fn read_attachment_base64_for_dialect(
+pub fn read_attachment_base64_dialect(
     data_dir: &Path,
     att: &StoredAttachment,
     dialect: ProviderDialect,

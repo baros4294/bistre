@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
@@ -121,27 +122,35 @@ class BistreFontManager {
     return familyKey;
   }
 
-  /// Scans OS system font directories cleanly off the frame path, returning deduplicated
-  /// readable `.ttf`/`.otf` entries sorted alphabetically.
+  /// Scans OS system font directories on a background Dart isolate so the UI
+  /// thread never blocks on Windows/Linux font folder enumeration or SFNT header reads.
   static Future<List<LocalFontEntry>> discoverSystemFonts() async {
     if (debugSystemFontsOverride != null) return debugSystemFontsOverride!;
     if (_cachedSystemFonts != null) return _cachedSystemFonts!;
 
     final env = Platform.environment;
-    final dirs = <Directory>[
+    final dirPaths = <String>[
       if (kTargetIsWindows) ...[
-        Directory('${env['WINDIR'] ?? r'C:\Windows'}\\Fonts'),
+        '${env['WINDIR'] ?? r'C:\Windows'}\\Fonts',
         if ((env['LOCALAPPDATA'] ?? '').isNotEmpty)
-          Directory('${env['LOCALAPPDATA']}\\Microsoft\\Windows\\Fonts'),
+          '${env['LOCALAPPDATA']}\\Microsoft\\Windows\\Fonts',
       ] else if (kTargetIsLinux) ...[
-        Directory('/usr/share/fonts'),
-        if ((env['HOME'] ?? '').isNotEmpty)
-          Directory('${env['HOME']}/.local/share/fonts'),
+        '/usr/share/fonts',
+        if ((env['HOME'] ?? '').isNotEmpty) '${env['HOME']}/.local/share/fonts',
       ],
     ];
+    final list = await Isolate.run(() => _scanSystemFontsAsync(dirPaths));
+    _cachedSystemFonts = list;
+    _ensureIdleHookRegistered();
+    return list;
+  }
 
+  static Future<List<LocalFontEntry>> _scanSystemFontsAsync(
+    List<String> dirPaths,
+  ) async {
     final seen = <String, LocalFontEntry>{};
-    for (final dir in dirs) {
+    for (final path in dirPaths) {
+      final dir = Directory(path);
       if ((await FileStat.stat(dir.path)).type !=
           FileSystemEntityType.directory) {
         continue;
@@ -152,7 +161,6 @@ class BistreFontManager {
           followLinks: false,
         )) {
           if (entity is! File || !_isFontFile(entity.path)) continue;
-          // Prefer Regular / base weight variants to keep the picker clean and scannable.
           final lowerBase = entity.uri.pathSegments.last.toLowerCase();
           if (_styledBaseHints.any(lowerBase.contains) ||
               lowerBase.endsWith('bd.ttf') ||
@@ -160,7 +168,7 @@ class BistreFontManager {
               lowerBase.endsWith('z.ttf')) {
             continue;
           }
-          final info = await _readSfntInfo(entity);
+          final info = await _readSfntInfoAsync(entity);
           if (info?.isStyled ?? false) continue;
           final pretty = info?.familyName ?? _prettyNameFromPath(entity.path);
           if (pretty.isEmpty) continue;
@@ -177,36 +185,31 @@ class BistreFontManager {
         // Ignore restricted directories gracefully.
       }
     }
-
-    final list = seen.values.toList()
-      ..sort(
-        (a, b) =>
-            a.familyName.toLowerCase().compareTo(b.familyName.toLowerCase()),
-      );
-    _cachedSystemFonts = list;
-    _ensureIdleHookRegistered();
-    return list;
+    return seen.values.toList()..sort(
+      (a, b) =>
+          a.familyName.toLowerCase().compareTo(b.familyName.toLowerCase()),
+    );
   }
 
-  /// Parses OpenType/TrueType `name` (NameID 16/1) plus `head`/`OS/2` style flags so regular
-  /// faces like `segoeui.ttf`, `calibri.ttf`, and `amiri.ttf` are kept while true bold/italic
-  /// faces are filtered out without fragile filename suffix heuristics.
-  static Future<({String? familyName, bool isStyled})?> _readSfntInfo(
+  /// Parses OpenType/TrueType `name` (NameID 16/1) plus `head`/`OS/2`
+  /// style flags inside the background font-discovery isolate.
+  static Future<({String? familyName, bool isStyled})?> _readSfntInfoAsync(
     File file,
   ) async {
     RandomAccessFile? raf;
     try {
-      raf = await file.open();
-      final fileLen = await raf.length();
+      final fileRaf = await file.open();
+      raf = fileRaf;
+      final fileLen = await fileRaf.length();
       if (fileLen < 12) return null;
-      final headerBytes = await raf.read(12);
+      final headerBytes = await fileRaf.read(12);
       if (headerBytes.length < 12) return null;
       final hdr = ByteData.sublistView(headerBytes);
       final numTables = hdr.getUint16(4);
       if (numTables == 0 || numTables > 128) return null;
 
       final dirLen = numTables * 16;
-      final dirBytes = await raf.read(dirLen);
+      final dirBytes = await fileRaf.read(dirLen);
       if (dirBytes.length < dirLen) return null;
       final dir = ByteData.sublistView(dirBytes);
 
@@ -230,8 +233,8 @@ class BistreFontManager {
             base + delta + 2 > fileLen) {
           return null;
         }
-        await raf!.setPosition(base + delta);
-        final b = await raf!.read(2);
+        await fileRaf.setPosition(base + delta);
+        final b = await fileRaf.read(2);
         return b.length == 2 ? ByteData.sublistView(b).getUint16(0) : null;
       }
 
@@ -247,8 +250,8 @@ class BistreFontManager {
       if (nameOffset + clampedLen > fileLen) {
         return (familyName: null, isStyled: isStyled);
       }
-      await raf.setPosition(nameOffset);
-      final tblBytes = await raf.read(clampedLen);
+      await fileRaf.setPosition(nameOffset);
+      final tblBytes = await fileRaf.read(clampedLen);
       if (tblBytes.length < 6) return (familyName: null, isStyled: isStyled);
       final tbl = ByteData.sublistView(tblBytes);
       final count = tbl.getUint16(2), strBase = tbl.getUint16(4);

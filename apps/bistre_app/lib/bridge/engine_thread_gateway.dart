@@ -79,18 +79,18 @@ abstract interface class EngineThreadGateway {
   Future<List<EngineTreeOutlineNode>> listTreeOutline(String threadId);
   Future<int> getThreadSpendMicros(String threadId);
   Future<int> threadHistoryRev(String threadId);
-  Future<EngineNode> sendAndStreamReply({
+  Future<EngineNode> streamReply({
     required String threadId,
     String? parentId,
     required String userContent,
   });
-  Future<EngineNode> sendAndStreamReplyWithAttachments({
+  Future<EngineNode> streamReplyWithFiles({
     required String threadId,
     String? parentId,
     required String userContent,
     required List<EngineAttachmentInput> attachments,
   });
-  Future<EngineNode> sendAndStreamReplyWithContext({
+  Future<EngineNode> streamReplyWithContext({
     required String threadId,
     String? parentId,
     required String userContent,
@@ -112,7 +112,7 @@ abstract interface class EngineThreadGateway {
     String? providerId,
     String? modelId,
   });
-  Future<EngineNode> editUserNodeAndStream({
+  Future<EngineNode> streamEditedUserNode({
     required String threadId,
     required String nodeId,
     required String newContent,

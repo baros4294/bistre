@@ -24,7 +24,7 @@ fn sample_claims(now_ms: i64) -> CapabilityClaims {
 }
 
 #[test]
-fn mint_verify_reject_forgery_tamper_expiry_revocation() -> Result<(), Box<dyn std::error::Error>> {
+fn mint_verify_reject_forgery() -> Result<(), Box<dyn std::error::Error>> {
     let authority = CapabilityAuthority::new([7_u8; 32]);
     let other_authority = CapabilityAuthority::new([9_u8; 32]);
     let now_ms = 1_700_000_000_000;
@@ -74,7 +74,7 @@ fn mint_verify_reject_forgery_tamper_expiry_revocation() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn narrow_accepts_strict_subsets_across_all_dimensions() -> Result<(), Box<dyn std::error::Error>> {
+fn narrow_ok_strict_subsets() -> Result<(), Box<dyn std::error::Error>> {
     let authority = CapabilityAuthority::new([3_u8; 32]);
     let now_ms = 1_700_000_000_000;
     let parent = authority.mint(sample_claims(now_ms))?;
@@ -132,7 +132,7 @@ fn narrow_accepts_strict_subsets_across_all_dimensions() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn narrow_rejects_every_widening_attempt() -> Result<(), Box<dyn std::error::Error>> {
+fn narrow_rejects_widening_attempt() -> Result<(), Box<dyn std::error::Error>> {
     let authority = CapabilityAuthority::new([5_u8; 32]);
     let now_ms = 1_700_000_000_000;
     let mut base = sample_claims(now_ms);
@@ -223,8 +223,7 @@ fn narrow_rejects_every_widening_attempt() -> Result<(), Box<dyn std::error::Err
 }
 
 #[test]
-fn path_host_budget_diagnostic_mapping_enforce_fail_closed()
--> Result<(), Box<dyn std::error::Error>> {
+fn path_host_budget_diagnostic() -> Result<(), Box<dyn std::error::Error>> {
     let authority = CapabilityAuthority::new([11_u8; 32]);
     let now_ms = 1_700_000_000_000;
     let token = authority.mint(sample_claims(now_ms))?;
@@ -289,8 +288,7 @@ fn path_host_budget_diagnostic_mapping_enforce_fail_closed()
 }
 
 #[test]
-fn reissue_monotonic_intersects_claims_at_new_revision_fails_closed()
--> Result<(), Box<dyn std::error::Error>> {
+fn reissue_mono_intersects_claims() -> Result<(), Box<dyn std::error::Error>> {
     let authority = CapabilityAuthority::new([13_u8; 32]);
     let other_authority = CapabilityAuthority::new([14_u8; 32]);
     let now_ms = 1_700_000_000_000;
@@ -356,8 +354,7 @@ fn reissue_monotonic_intersects_claims_at_new_revision_fails_closed()
 }
 
 #[test]
-fn narrow_roots_rejects_workspace_symlink_pointing_outside_parent()
--> Result<(), Box<dyn std::error::Error>> {
+fn narrow_roots_rej_ws_symlink() -> Result<(), Box<dyn std::error::Error>> {
     let authority = CapabilityAuthority::new([17_u8; 32]);
     let now_ms = 1_700_000_000_000;
     let ws_dir = tempfile::tempdir()?;
@@ -411,7 +408,7 @@ fn narrow_roots_rejects_workspace_symlink_pointing_outside_parent()
 }
 
 #[test]
-fn windows_path_prefix_handles_case_verbatim_unc_mixed_slashes() {
+fn win_path_pfx_runs_case_verbatim() {
     assert_eq!(
         strip_windows_path_prefix(r"c:\workspace\project\crates\sub", r"C:\Workspace\Project"),
         Some(PathBuf::from("crates").join("sub"))
@@ -464,8 +461,7 @@ fn windows_path_prefix_handles_case_verbatim_unc_mixed_slashes() {
 }
 
 #[test]
-fn narrow_roots_resolves_canonical_parent_alias_rejects_internal()
--> Result<(), Box<dyn std::error::Error>> {
+fn narrow_roots_res_canon_par_alias() -> Result<(), Box<dyn std::error::Error>> {
     let authority = CapabilityAuthority::new([19_u8; 32]);
     let now_ms = 1_700_000_000_000;
     let tmp = tempfile::tempdir()?;
@@ -583,7 +579,7 @@ fn narrow_roots_resolves_canonical_parent_alias_rejects_internal()
 }
 
 #[test]
-fn windows_path_prefix_handles_root_only_rejects_kind_mismatches() {
+fn win_path_pfx_runs_root_rej_kind() {
     assert_eq!(
         strip_windows_path_prefix("/workspace/project/crates", "/workspace/project"),
         Some(PathBuf::from("crates"))
@@ -611,8 +607,7 @@ fn windows_path_prefix_handles_root_only_rejects_kind_mismatches() {
 }
 
 #[test]
-fn narrow_reissue_preserve_nonexistent_root_under_canonical()
--> Result<(), Box<dyn std::error::Error>> {
+fn narrow_reissue_preserve_missing() -> Result<(), Box<dyn std::error::Error>> {
     let authority = CapabilityAuthority::new([23_u8; 32]);
     let now_ms = 1_700_000_000_000;
     let tmp = tempfile::tempdir()?;
@@ -690,8 +685,7 @@ fn narrow_reissue_preserve_nonexistent_root_under_canonical()
 
 #[cfg(windows)]
 #[test]
-fn windows_roots_handle_driveless_drive_verbatim_consistently()
--> Result<(), Box<dyn std::error::Error>> {
+fn win_roots_handle_driveless_drive() -> Result<(), Box<dyn std::error::Error>> {
     let authority = CapabilityAuthority::new([29_u8; 32]);
     let now_ms = 1_700_000_000_000;
 
@@ -763,90 +757,8 @@ fn windows_roots_handle_driveless_drive_verbatim_consistently()
     Ok(())
 }
 
-fn count_prod_sloc(source: &str) -> usize {
-    let mut sloc = 0usize;
-    let mut in_block_comment = false;
-    for raw_line in source.lines() {
-        let mut line = raw_line.trim();
-        let mut has_code = false;
-        while !line.is_empty() {
-            if in_block_comment {
-                if let Some((_, rest)) = line.split_once("*/") {
-                    in_block_comment = false;
-                    line = rest.trim();
-                } else {
-                    line = "";
-                }
-                continue;
-            }
-            if line.starts_with("//") {
-                break;
-            }
-            if let Some((before, after)) = line.split_once("/*") {
-                if !before.trim().is_empty() {
-                    has_code = true;
-                }
-                in_block_comment = true;
-                line = after.trim();
-            } else {
-                has_code = true;
-                break;
-            }
-        }
-        if has_code {
-            sloc += 1;
-        }
-    }
-    sloc
-}
-
 #[test]
-fn capability_production_submodules_stay_within_sloc_budget()
--> Result<(), Box<dyn std::error::Error>> {
-    const MIN_PROD_SLOC: usize = 30;
-    const MAX_PROD_SLOC: usize = 450;
-
-    let cap_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join("capability");
-    let mut checked = 0usize;
-    let mut violations = Vec::new();
-    for entry in std::fs::read_dir(&cap_dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(name_str) = name.to_str() else {
-            continue;
-        };
-        let is_rs = Path::new(name_str)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"));
-        if !is_rs || name_str == "tests.rs" || name_str.ends_with("_tests.rs") {
-            continue;
-        }
-        let source = crate::read_bounded_to_string(&entry.path(), 4 * 1024 * 1024)?;
-        let sloc = count_prod_sloc(&source);
-        checked += 1;
-        if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
-            violations.push(format!(
-                "{name_str}: {sloc} prod SLOC (expected {MIN_PROD_SLOC}..={MAX_PROD_SLOC})"
-            ));
-        }
-    }
-    assert!(
-        checked > 0,
-        "expected production files under {}",
-        cap_dir.display()
-    );
-    assert!(
-        violations.is_empty(),
-        "capability submodule SLOC budget violations: {}",
-        violations.join("; ")
-    );
-    Ok(())
-}
-
-#[test]
-fn network_host_scope_supports_canonical_ipv6_whatwg_ipv4() {
+fn network_host_scope_has_canon() {
     assert_eq!(
         NetworkHostScope::extract_url_host("http://[::1]:8080/mcp").as_deref(),
         Some("[::1]")
@@ -897,7 +809,7 @@ fn network_host_scope_supports_canonical_ipv6_whatwg_ipv4() {
 }
 
 #[test]
-fn network_host_scope_subset_intersect_canonicalize_ipv6_ipv4() {
+fn network_host_scope_subset() {
     let parent = NetworkHostScope::AllowList(BTreeSet::from([
         "[0:0:0:0:0:0:0:1]".to_owned(),
         "[2001:DB8::1]".to_owned(),

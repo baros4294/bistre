@@ -24,7 +24,7 @@ proptest! {
     /// Splitting newline-delimited payloads at arbitrary positions yields the exact lines
     /// without panicking or losing bytes.
     #[test]
-    fn read_bounded_line_recovers_all_lines_without_panic(
+    fn read_bnd_line_fix_lines_panic(
         lines in prop::collection::vec(prop::collection::vec(any::<u8>().prop_filter("no newline", |&b| b != b'\n'), 0..128), 0..12),
     ) {
         let mut wire = Vec::new();
@@ -55,7 +55,7 @@ proptest! {
 
     /// Arbitrary stdout lines never panic `handle_stdout_line` and strictly bound quarantine growth.
     #[test]
-    fn handle_stdout_line_bounds_quarantine_and_never_panics(
+    fn handle_stdout_line_bounds(
         lines in prop::collection::vec(".{0,160}", 1..80),
     ) {
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -76,8 +76,7 @@ proptest! {
 }
 
 #[tokio::test]
-async fn read_bounded_line_rejects_oversized_eof_without_newline()
--> Result<(), Box<dyn std::error::Error>> {
+async fn read_bnd_line_rej_oversized_eof() -> Result<(), Box<dyn std::error::Error>> {
     let payload = vec![b'a'; super::MAX_STDIO_LINE_BYTES + 1];
     let mut reader = BufReader::new(std::io::Cursor::new(payload));
     let mut out = Vec::new();
@@ -90,8 +89,7 @@ async fn read_bounded_line_rejects_oversized_eof_without_newline()
 }
 
 #[tokio::test]
-async fn handle_stdout_line_quarantines_malformed_method_invalid()
--> Result<(), Box<dyn std::error::Error>> {
+async fn handle_stdout_line_quarantines() -> Result<(), Box<dyn std::error::Error>> {
     let shared = test_shared_transport();
     let (tx, mut rx) = mpsc::channel(8);
 
@@ -110,8 +108,7 @@ async fn handle_stdout_line_quarantines_malformed_method_invalid()
 }
 
 #[tokio::test]
-async fn handle_stdout_line_propagates_jsonrpc_error_to_pending_waiter()
--> Result<(), Box<dyn std::error::Error>> {
+async fn handle_stdout_line_prop_jsonrpc() -> Result<(), Box<dyn std::error::Error>> {
     let shared = test_shared_transport();
     let (writer_tx, _writer_rx) = mpsc::channel(8);
     let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();

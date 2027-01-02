@@ -381,7 +381,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn run_finished_failed_round_trips_default() -> Result<(), serde_json::Error> {
+    fn run_done_failed_round_trips_def() -> Result<(), serde_json::Error> {
         let failed = EngineEvent::RunFinished {
             thread_id: "t1".into(),
             node_id: "n1".into(),

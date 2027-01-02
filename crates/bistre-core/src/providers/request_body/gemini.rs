@@ -12,9 +12,8 @@ use crate::capability_cache::CachedCapability;
 use crate::context::parsed_history::WireHistoryPrep;
 use crate::context::wire_history_gemini::{
     GeminiContent, GeminiGcTool, GeminiInteractionStep, GeminiInteractionTurn,
-    append_gemini_gc_transient_images, append_gemini_interactions_transient_images,
-    build_gemini_generate_contents, build_gemini_interactions_input, gemini_generate_content_tools,
-    steps_to_turns,
+    append_gemini_gc_transient, append_gemini_interactions, build_gemini_generate_contents,
+    build_gemini_interactions_input, gemini_generate_content_tools, steps_to_turns,
 };
 use crate::media_wire::PickWire;
 use crate::paid_tools::{PaidToolWire, is_replaced_by_paid_search, paid_tool_wires};
@@ -181,7 +180,7 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
     );
     let mut turns =
         build_gemini_interactions_input(&prep, data_dir, gemini_uris, keep_wire_tools, options);
-    append_gemini_interactions_transient_images(&mut turns, options.transient_images_b64);
+    append_gemini_interactions(&mut turns, options.transient_images_b64);
     let tools = has_tools
         .then(|| {
             let mut all = Vec::with_capacity(base_tools.len().saturating_add(4));
@@ -310,7 +309,7 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
         options.reads,
         keep_wire_tools,
     );
-    append_gemini_gc_transient_images(&mut contents, options.transient_images_b64);
+    append_gemini_gc_transient(&mut contents, options.transient_images_b64);
     let cached_content = (!options.disable_prompt_cache)
         .then(|| {
             options

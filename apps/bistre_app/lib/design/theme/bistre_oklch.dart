@@ -45,6 +45,13 @@ class BistreOklch {
   BistreOklch withLightness(double nextL) =>
       BistreOklch(nextL.clamp(0.0, 1.0), c, h);
 
+  /// Shifts perceptual lightness of an opaque sRGB ARGB integer by [deltaL]
+  /// (`-1.0..1.0`) with automatic sRGB gamut chroma clamping.
+  static int shiftArgbLightness(int argb, double deltaL) {
+    final ok = BistreOklch.fromArgb(argb);
+    return ok.withLightness(ok.l + deltaL).toArgb();
+  }
+
   /// Clamps chroma into the sRGB gamut at fixed `(l, h)` via binary search.
   BistreOklch clampToSrgbGamut() {
     final clampedL = l.clamp(0.0, 1.0);

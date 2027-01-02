@@ -260,7 +260,7 @@ pub(super) fn is_expired_session_error(err: &BistreError) -> bool {
     })
 }
 
-pub(super) fn is_transient_or_single_call_error(err: &BistreError) -> bool {
+pub(super) fn is_transient_or_one_call_error(err: &BistreError) -> bool {
     !is_expired_session_error(err)
         && matches!(
             err.detail_code.as_deref(),

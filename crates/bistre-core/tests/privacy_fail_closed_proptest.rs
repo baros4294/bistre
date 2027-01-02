@@ -16,8 +16,8 @@ use bistre_core::credentials::KeyRing;
 use bistre_core::privacy_policy::{
     CachedCapability, active_capabilities, apply_next_heal_with_extracted,
     apply_openrouter_media_privacy, clear_raw_exchange, endpoint_hash, enforce_privacy_invariants,
-    filter_cross_origin_redirect_headers, get_raw_exchange, import_settings_json, is_public_ip,
-    is_raw_exchange_capture_enabled, live_ws_target, merge_extra_body_preserving_privacy,
+    filter_cross_origin_redir_hdrs, get_raw_exchange, import_settings_json, is_public_ip,
+    is_raw_exchange_capture_enabled, live_ws_target, merge_extra_body_preserving,
     record_request_if_allowed, redact_secrets, require_secure_provider_url,
     set_raw_exchange_capture_enabled,
 };
@@ -98,7 +98,7 @@ proptest! {
     })]
 
     #[test]
-    fn private_requests_never_lose_zdr_or_store_false_under_adversarial_inputs(
+    fn priv_reqs_never_lose_zdr_or(
         dialect_idx in 0_u8..4,
         override_variant in 0_u8..4,
         noise in "[a-z0-9]{1,12}",
@@ -133,7 +133,7 @@ proptest! {
         // Merge adversarial nested overrides while Private requests is ON.
         let mut body = json!({ "model": model, "stream": true, "store": false });
         let extra = adversarial_extra_body(override_variant, &noise);
-        merge_extra_body_preserving_privacy(&mut body, &extra, dialect, base_url, true);
+        merge_extra_body_preserving(&mut body, &extra, dialect, base_url, true);
         enforce_privacy_invariants(&mut body, dialect, base_url, true);
 
         // Exhaust every HTTP 400/422 auto-heal step against ZDR / store / data_collection errors.
@@ -185,7 +185,7 @@ proptest! {
 /// Verifies HTTPS-by-default: non-loopback `http://` fails closed unless opted in,
 /// while `https://` and loopback `http://` hosts are permitted.
 #[test]
-fn https_default_blocks_remote_allows_loopback() {
+fn https_def_blk_rem_alw_loopback() {
     let blocked = require_secure_provider_url("http://api.example.com/v1", false).err();
     assert_eq!(
         blocked.as_ref().map(|e| e.key),
@@ -237,7 +237,7 @@ fn https_default_blocks_remote_allows_loopback() {
 /// Verifies `raw_exchange` fails closed under `Private requests` and both `raw_exchange`
 /// and `diag_log` scrub `ai-provider:v1:` credential-bearing share codes.
 #[test]
-fn raw_exchange_fails_closed_scrubs_codes() {
+fn raw_exchange_fails_closed_scrubs() {
     struct CaptureReset;
     impl Drop for CaptureReset {
         fn drop(&mut self) {
@@ -298,7 +298,7 @@ fn raw_exchange_fails_closed_scrubs_codes() {
 /// Verifies manual redacting `Debug` impls leak zero secrets, SSRF unmaps IPv4-mapped
 /// IPv6 addresses, and cross-origin redirect forwarding applies a strict safe allowlist.
 #[test]
-fn secret_redaction_ssrf_v6_redirect_headers() -> TestResult {
+fn secret_redaction_ssrf_v6_redir() -> TestResult {
     let canary = "BISTRE_CANARY_TOKEN_98765";
     let ring = KeyRing::from_vault_text(canary);
     let live_gemini = live_ws_target(
@@ -347,7 +347,7 @@ fn secret_redaction_ssrf_v6_redirect_headers() -> TestResult {
     headers.insert("x-api-key", HeaderValue::from_static("secret"));
     headers.insert("x-custom-session", HeaderValue::from_static("secret"));
 
-    let filtered = filter_cross_origin_redirect_headers(&headers);
+    let filtered = filter_cross_origin_redir_hdrs(&headers);
     let accept_val = filtered.get(ACCEPT).and_then(|v| match v.to_str() {
         Ok(s) => Some(s),
         Err(_) => None,
@@ -364,7 +364,7 @@ fn secret_redaction_ssrf_v6_redirect_headers() -> TestResult {
 /// Verifies `v17` startup drain executes remote `DELETE` for due rows, removes confirmed 2xx
 /// deletions from SQLite, and applies exponential retry backoff on HTTP 500 failures (`D4-03`).
 #[tokio::test]
-async fn startup_drain_deletes_due_remote_files() -> TestResult {
+async fn boot_drain_deletes_due_rem_files() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let seen_paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -436,11 +436,8 @@ async fn startup_drain_deletes_due_remote_files() -> TestResult {
             .any(|l| l.starts_with("DELETE /v1/files/file_fail"))
     );
 
-    let remaining = storage.list_due_pending_remote_deletions(
-        now_ms + INITIAL_RETRY_BACKOFF_MS + 100,
-        5,
-        10,
-    )?;
+    let remaining =
+        storage.list_due_pending_remote_dels(now_ms + INITIAL_RETRY_BACKOFF_MS + 100, 5, 10)?;
     assert_eq!(remaining.len(), 1);
     let kept = remaining.first().ok_or("missing failed row")?;
     assert_eq!(kept.id, fail_row);
@@ -462,7 +459,7 @@ proptest! {
     })]
 
     #[test]
-    fn shell_secret_path_detection_fails_closed_across_revisions_redirects_and_dot_globs(
+    fn shell_secret_path_detection(
         rev in "[A-Za-z0-9_~^-]{0,8}",
         fd in 0_u8..=9,
         secret in prop::sample::select(vec![
@@ -479,22 +476,22 @@ proptest! {
     ) {
         let rev_cmd = format!("git show {rev}:{secret}");
         prop_assert!(
-            bistre_core::secret_paths::shell_command_targets_secret_path(&rev_cmd),
+            bistre_core::secret_paths::shell_cmd_targets_secret_path(&rev_cmd),
             "missed colon revision: {rev_cmd}"
         );
         let fd_cmd = format!("cat {fd}<{secret}");
         prop_assert!(
-            bistre_core::secret_paths::shell_command_targets_secret_path(&fd_cmd),
+            bistre_core::secret_paths::shell_cmd_targets_secret_path(&fd_cmd),
             "missed fd redirection: {fd_cmd}"
         );
         let glob_cmd = format!("ls {dot_glob}");
         prop_assert!(
-            bistre_core::secret_paths::shell_command_targets_secret_path(&glob_cmd),
+            bistre_core::secret_paths::shell_cmd_targets_secret_path(&glob_cmd),
             "missed dotfile glob: {glob_cmd}"
         );
         let safe_cmd = format!("ls src/*.{safe_ext}");
         prop_assert!(
-            !bistre_core::secret_paths::shell_command_targets_secret_path(&safe_cmd),
+            !bistre_core::secret_paths::shell_cmd_targets_secret_path(&safe_cmd),
             "false positive on safe glob: {safe_cmd}"
         );
     }

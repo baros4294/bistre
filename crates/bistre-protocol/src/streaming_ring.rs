@@ -260,14 +260,18 @@ impl StreamingEventRing {
             self.buffered_bytes = self.buffered_bytes.saturating_sub(removed.approx_bytes);
             self.dropped_streamed = self.dropped_streamed.saturating_add(1);
         }
-        for shift in offset..self.len.saturating_sub(1) {
-            let (Some(dst), Some(src)) = (self.slot_index(shift), self.slot_index(shift + 1))
-            else {
-                break;
-            };
-            let next_val = self.slots.get_mut(src).and_then(Option::take);
-            if let Some(slot) = self.slots.get_mut(dst) {
-                *slot = next_val;
+        if offset == 0 {
+            self.head = (self.head + 1) % self.slots.len();
+        } else {
+            for shift in offset..self.len.saturating_sub(1) {
+                let (Some(dst), Some(src)) = (self.slot_index(shift), self.slot_index(shift + 1))
+                else {
+                    break;
+                };
+                let next_val = self.slots.get_mut(src).and_then(Option::take);
+                if let Some(slot) = self.slots.get_mut(dst) {
+                    *slot = next_val;
+                }
             }
         }
         self.len -= 1;
@@ -348,6 +352,12 @@ fn approx_event_bytes(event: &EngineEvent) -> usize {
             .saturating_add(node.thread_id.len())
             .saturating_add(node.content.len())
             .saturating_add(node.provider_meta_json.as_ref().map_or(0, String::len)),
+        EngineEvent::RunStateChanged { run } => run
+            .partial_text_buffer
+            .len()
+            .saturating_add(run.partial_thinking_buffer.len())
+            .saturating_add(run.conflict_diff.as_ref().map_or(0, String::len))
+            .saturating_add(256),
         EngineEvent::ToolExecutionUpdated {
             output_text,
             diff_text,

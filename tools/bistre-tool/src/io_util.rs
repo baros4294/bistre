@@ -294,6 +294,10 @@ pub(crate) fn list_workspace_paths(repo_root: &Path) -> Result<Vec<String>, Stri
     Ok(files)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "bistre-tool is a standalone developer CLI reading staged git blobs in one batch."
+)]
 pub(crate) fn list_staged_blobs(repo_root: &Path) -> Result<BTreeMap<String, String>, String> {
     let out = run_cmd(
         "git",
@@ -306,21 +310,91 @@ pub(crate) fn list_staged_blobs(repo_root: &Path) -> Result<BTreeMap<String, Str
             String::from_utf8_lossy(&out.stderr)
         ));
     }
+    let rels: Vec<String> = out
+        .stdout
+        .split(|&b| b == 0)
+        .filter(|raw| !raw.is_empty())
+        .filter_map(|raw| std::str::from_utf8(raw).ok().map(str::to_owned))
+        .collect();
+    if rels.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+
+    let mut child = Command::new("git")
+        .args(["cat-file", "--batch"])
+        .current_dir(repo_root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("failed to spawn `git cat-file --batch`: {err}"))?;
+    let mut req = String::new();
+    for rel in &rels {
+        req.push(':');
+        req.push_str(rel);
+        req.push('\n');
+    }
+    let mut stdin_opt = child.stdin.take();
+    let (write_res, batch_res) = std::thread::scope(|scope| {
+        let writer = scope.spawn(move || -> Result<(), String> {
+            if let Some(mut stdin) = stdin_opt.take() {
+                stdin
+                    .write_all(req.as_bytes())
+                    .map_err(|err| format!("failed writing to `git cat-file --batch`: {err}"))?;
+            }
+            Ok(())
+        });
+        let output = child
+            .wait_with_output()
+            .map_err(|err| format!("failed awaiting `git cat-file --batch`: {err}"));
+        let written = writer
+            .join()
+            .unwrap_or_else(|_| Err("`git cat-file --batch` stdin writer panicked".to_owned()));
+        (written, output)
+    });
+    write_res?;
+    let batch_out = batch_res?;
+    if !batch_out.status.success() {
+        return Err(format!(
+            "git cat-file --batch failed: {}",
+            String::from_utf8_lossy(&batch_out.stderr)
+        ));
+    }
+
     let mut blobs = BTreeMap::new();
-    for raw in out.stdout.split(|&b| b == 0) {
-        if raw.is_empty() {
-            continue;
-        }
-        let Ok(rel) = std::str::from_utf8(raw) else {
-            continue;
+    let buf = &batch_out.stdout;
+    let mut pos = 0_usize;
+    for rel in rels {
+        let Some(nl_rel) = buf
+            .get(pos..)
+            .and_then(|slice| slice.iter().position(|&b| b == b'\n'))
+        else {
+            break;
         };
-        let spec = format!(":{rel}");
-        let show = run_cmd("git", &["show", &spec], repo_root)?;
-        if show.status.success()
-            && let Ok(text) = String::from_utf8(show.stdout)
-        {
-            blobs.insert(rel.to_owned(), text);
+        let header_end = pos + nl_rel;
+        let header = std::str::from_utf8(buf.get(pos..header_end).unwrap_or(&[])).unwrap_or("");
+        pos = header_end + 1;
+        let mut parts = header.split_whitespace();
+        let _oid = parts.next();
+        let kind = parts.next().unwrap_or("");
+        if kind == "missing" || kind.is_empty() {
+            continue;
         }
+        let Ok(size) = parts.next().unwrap_or("").parse::<usize>() else {
+            break;
+        };
+        let Some(end) = pos.checked_add(size) else {
+            break;
+        };
+        let Some(content) = buf.get(pos..end) else {
+            break;
+        };
+        if kind == "blob"
+            && let Ok(text) = std::str::from_utf8(content)
+        {
+            blobs.insert(rel, text.to_owned());
+        }
+        pos = end.saturating_add(1); // skip trailing '\n'
     }
     Ok(blobs)
 }

@@ -166,8 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn linux_host_args_borrow_unescaped_fields_default_missing_or_null()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn linux_host_args_borrow_unescaped() -> Result<(), Box<dyn std::error::Error>> {
         let notify_raw = raw(
             r#"["notify",{"title":"Done","body":"Line 1\nLine 2","play_sound":true,"urgency":"normal","extra":1}]"#,
         )?;
@@ -203,8 +202,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dispatch_linux_host_call_handles_stop_unknown_invalid_params()
-    -> Result<(), Box<dyn std::error::Error>> {
+    async fn dispatch_linux_host_call_runs() -> Result<(), Box<dyn std::error::Error>> {
         let stop_ok = dispatch_linux_host_call(&raw(r#"["stop_speaking",{}]"#)?).await?;
         assert_eq!(stop_ok.get(), "null");
 

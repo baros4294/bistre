@@ -146,13 +146,9 @@ pub(crate) fn build_gemini_interactions_input<'a, S: std::hash::BuildHasher>(
                     content: parts,
                 });
             }
-            NodeRole::Assistant => push_gemini_interactions_assistant_steps(
-                &mut out,
-                prep,
-                idx,
-                options.replay_ctx,
-                has_tools,
-            ),
+            NodeRole::Assistant => {
+                push_gemini_interactions_asst(&mut out, prep, idx, options.replay_ctx, has_tools);
+            }
             NodeRole::Tool => {
                 if let Some(res) = meta.tool_result.as_ref() {
                     if !has_tools {
@@ -215,7 +211,7 @@ fn push_gemini_thought_step<'a>(
     });
 }
 
-fn push_gemini_interactions_assistant_steps<'a>(
+fn push_gemini_interactions_asst<'a>(
     out: &mut Vec<GeminiInteractionStep<'a>>,
     prep: &'a WireHistoryPrep<'a>,
     idx: usize,
@@ -283,7 +279,7 @@ fn push_gemini_interactions_assistant_steps<'a>(
     }
 }
 
-pub(crate) fn append_gemini_interactions_transient_images<'a>(
+pub(crate) fn append_gemini_interactions<'a>(
     items: &mut Vec<GeminiInteractionStep<'a>>,
     shots: &'a [String],
 ) {
@@ -370,7 +366,7 @@ fn encode_gemini_interactions_atts<'a, S: std::hash::BuildHasher>(
 }
 
 #[cfg(test)]
-pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHasher>(
+pub(crate) fn bld_gemini_interactions_inp_opts<S: std::hash::BuildHasher>(
     history: &[bistre_protocol::NodeRecord],
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,

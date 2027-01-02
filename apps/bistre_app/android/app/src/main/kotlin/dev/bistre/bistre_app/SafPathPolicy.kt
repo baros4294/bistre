@@ -88,7 +88,7 @@ internal object SafPathPolicy {
     }
 
     /** Exact Kotlin parity mirror of `crates/bistre-core/src/tools/secret_paths.rs::is_forbidden_secret_path`. */
-    fun isForbiddenSecretPathKotlinParity(raw: String): Boolean {
+    fun isForbiddenSecretPathFallback(raw: String): Boolean {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return false
         if (trimmed.indexOf('\u0000') >= 0 ||

@@ -24,7 +24,7 @@ use super::run_machine::{RunEffect, RunKind, RunMachineConfig, RunMachineState};
 use crate::agent::RunApprovalPolicy;
 use crate::credentials::KeyRing;
 use crate::off_worker::test_util::{
-    BlockingPoolGate, assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+    BlockingPoolGate, assert_future_runs_blocking_pool, run_with_single_blocking_thread,
 };
 use crate::providers::AtomicStopSignal;
 use crate::registry::{CatalogScope, ModalitySet};
@@ -147,6 +147,7 @@ impl OffloadHarness {
             frozen_prefix: super::prefix::FrozenPrefixState::default(),
             wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
             last_wal_backpressure_warn: Mutex::new(None),
+            wal_fallback_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             pending_tool_ctx: None,
             #[cfg(feature = "desktop-host")]
             pending_speculative_prefetch: None,
@@ -158,7 +159,7 @@ impl OffloadHarness {
 
 /// Proves `fut` executes in exactly one `off_worker::blocking` hop with zero inline SQLite
 /// read-pool checkouts on the async worker before or after that hop.
-async fn assert_single_blocking_hop_no_inline_sqlite<T, Fut>(
+async fn assert_one_blk_hop_no_inl_sqlite<T, Fut>(
     storage: &bistre_storage::StorageHandle,
     fut: Fut,
 ) -> Result<T, Box<dyn std::error::Error>>
@@ -200,23 +201,19 @@ where
 }
 
 #[test]
-fn prepare_step_runs_in_single_blocking_hop_with_zero_inline_sqlite() -> TestResult {
+fn prepare_step_runs_one_blk_hop() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let harness = OffloadHarness::new()?;
         let mut run = harness.durable_run();
 
-        let cold =
-            assert_single_blocking_hop_no_inline_sqlite(&harness.storage, run.prepare_step())
-                .await?;
+        let cold = assert_one_blk_hop_no_inl_sqlite(&harness.storage, run.prepare_step()).await?;
         let super::engine_runs::StepPrep::Ready(cold_step) = cold else {
             return Err("expected Ready on cold prepare_step".into());
         };
         assert_eq!(cold_step.ctx_window, Some(64_000));
         assert!(cold_step.tool_catalog.capability_token.is_some());
 
-        let warm =
-            assert_single_blocking_hop_no_inline_sqlite(&harness.storage, run.prepare_step())
-                .await?;
+        let warm = assert_one_blk_hop_no_inl_sqlite(&harness.storage, run.prepare_step()).await?;
         let super::engine_runs::StepPrep::Ready(warm_step) = warm else {
             return Err("expected Ready on warm prepare_step".into());
         };
@@ -230,12 +227,12 @@ fn prepare_step_runs_in_single_blocking_hop_with_zero_inline_sqlite() -> TestRes
 }
 
 #[test]
-fn prepare_hydrated_tool_catalog_runs_in_single_blocking_hop() -> TestResult {
+fn prepare_hydrated_tool_catalog_2() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let harness = OffloadHarness::new()?;
         let mut run = harness.durable_run();
 
-        let (catalog, branch_tokens, ctx_window) = assert_single_blocking_hop_no_inline_sqlite(
+        let (catalog, branch_tokens, ctx_window) = assert_one_blk_hop_no_inl_sqlite(
             &harness.storage,
             run.prepare_hydrated_tool_catalog(1),
         )
@@ -249,7 +246,7 @@ fn prepare_hydrated_tool_catalog_runs_in_single_blocking_hop() -> TestResult {
 }
 
 #[test]
-fn handle_effect_sync_ui_step_offload_persistence_on_current_thread() -> TestResult {
+fn handle_effect_sync_ui_step() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let harness = OffloadHarness::new()?;
         let mut run = harness.durable_run();
@@ -262,7 +259,7 @@ fn handle_effect_sync_ui_step_offload_persistence_on_current_thread() -> TestRes
             max_consecutive_tool_failures: 3,
         });
 
-        let prepared = assert_single_blocking_hop_no_inline_sqlite(
+        let prepared = assert_one_blk_hop_no_inl_sqlite(
             &harness.storage,
             run.prepare_llm_step(1, 0, "req-coalesced".to_owned()),
         )
@@ -274,7 +271,7 @@ fn handle_effect_sync_ui_step_offload_persistence_on_current_thread() -> TestRes
         let steps = harness.storage.list_run_steps(&harness.run_id)?;
         assert_eq!(steps.len(), 1);
 
-        let tr_res = assert_future_runs_on_blocking_pool(Box::pin(run.handle_effect(
+        let tr_res = assert_future_runs_blocking_pool(Box::pin(run.handle_effect(
             &mut state,
             RunEffect::TransitionStatus {
                 from: RunStatus::Running,
@@ -290,7 +287,7 @@ fn handle_effect_sync_ui_step_offload_persistence_on_current_thread() -> TestRes
             .ok_or("missing persisted agent run")?;
         assert_eq!(mid.status, RunStatus::WaitingForTasks);
 
-        let resume_res = assert_future_runs_on_blocking_pool(Box::pin(run.handle_effect(
+        let resume_res = assert_future_runs_blocking_pool(Box::pin(run.handle_effect(
             &mut state,
             RunEffect::TransitionStatus {
                 from: RunStatus::WaitingForTasks,
@@ -301,7 +298,7 @@ fn handle_effect_sync_ui_step_offload_persistence_on_current_thread() -> TestRes
         .await??;
         assert!(resume_res.is_none());
 
-        let diag_res = assert_future_runs_on_blocking_pool(Box::pin(run.handle_effect(
+        let diag_res = assert_future_runs_blocking_pool(Box::pin(run.handle_effect(
             &mut state,
             RunEffect::EmitDiagnostic {
                 key: DiagnosticKey::ProviderStreamInterrupted,
@@ -311,7 +308,7 @@ fn handle_effect_sync_ui_step_offload_persistence_on_current_thread() -> TestRes
         .await??;
         assert!(diag_res.is_none());
 
-        let fin_res = assert_future_runs_on_blocking_pool(Box::pin(run.handle_effect(
+        let fin_res = assert_future_runs_blocking_pool(Box::pin(run.handle_effect(
             &mut state,
             RunEffect::FinalizeRun {
                 final_status: RunStatus::Completed,
@@ -333,12 +330,12 @@ fn handle_effect_sync_ui_step_offload_persistence_on_current_thread() -> TestRes
 }
 
 #[test]
-fn execute_durable_stream_loop_startup_offloads_on_current_thread() -> TestResult {
+fn execute_durable_strm_loop_boot() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let harness = OffloadHarness::new()?;
         harness.stop_signal.request_user_cancel();
 
-        let exit = assert_future_runs_on_blocking_pool(Box::pin(execute_durable_stream_loop(
+        let exit = assert_future_runs_blocking_pool(Box::pin(execute_durable_stream_loop(
             &harness.storage,
             &harness.services,
             &harness.events_tx,
@@ -370,7 +367,7 @@ fn execute_durable_stream_loop_startup_offloads_on_current_thread() -> TestResul
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn build_stream_options_uses_precomputed_prefs_zero_sqlite_reads() -> TestResult {
+async fn bld_strm_opts_uses_precomputed() -> TestResult {
     let harness = OffloadHarness::new()?;
     harness.storage.set_kv_meta(
         format!("thread_reply_prefill:{}", harness.thread_id),
@@ -412,7 +409,7 @@ async fn build_stream_options_uses_precomputed_prefs_zero_sqlite_reads() -> Test
 }
 
 #[test]
-fn post_stream_ok_and_err_run_in_single_blocking_hop_with_zero_inline_sqlite() -> TestResult {
+fn post_strm_ok_err_run_one_blk_hop() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let harness = OffloadHarness::new()?;
         let mut run = harness.durable_run();
@@ -425,12 +422,11 @@ fn post_stream_ok_and_err_run_in_single_blocking_hop_with_zero_inline_sqlite() -
             max_consecutive_tool_failures: 3,
         });
 
-        let super::engine_runs::StepPrep::Ready(mut step) =
-            assert_single_blocking_hop_no_inline_sqlite(
-                &harness.storage,
-                run.prepare_llm_step(1, 0, "req-ok".to_owned()),
-            )
-            .await?
+        let super::engine_runs::StepPrep::Ready(mut step) = assert_one_blk_hop_no_inl_sqlite(
+            &harness.storage,
+            run.prepare_llm_step(1, 0, "req-ok".to_owned()),
+        )
+        .await?
         else {
             return Err("expected Ready from prepare_llm_step".into());
         };
@@ -440,7 +436,7 @@ fn post_stream_ok_and_err_run_in_single_blocking_hop_with_zero_inline_sqlite() -
             finish: Some(bistre_protocol::finish::FinishKind::Stop),
             ..crate::providers::StreamOutcome::default()
         };
-        let ev = assert_single_blocking_hop_no_inline_sqlite(
+        let ev = assert_one_blk_hop_no_inl_sqlite(
             &harness.storage,
             run.handle_stream_ok(
                 &state,
@@ -457,7 +453,7 @@ fn post_stream_ok_and_err_run_in_single_blocking_hop_with_zero_inline_sqlite() -
         assert!(hop.commit_failed_key.is_none());
 
         let err = bistre_protocol::BistreError::new(DiagnosticKey::ProviderAuthFailed);
-        let err_ev = assert_single_blocking_hop_no_inline_sqlite(
+        let err_ev = assert_one_blk_hop_no_inl_sqlite(
             &harness.storage,
             run.handle_stream_err(&state, &mut step, ("req-err", step_id.as_deref(), 5), err),
         )
@@ -471,7 +467,7 @@ fn post_stream_ok_and_err_run_in_single_blocking_hop_with_zero_inline_sqlite() -
 }
 
 #[test]
-fn resolve_tool_steer_runs_in_single_blocking_hop_with_zero_inline_sqlite() -> TestResult {
+fn res_tool_steer_runs_one_blk_hop() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let harness = OffloadHarness::new()?;
         harness.storage.enqueue_steering_message(
@@ -492,7 +488,7 @@ fn resolve_tool_steer_runs_in_single_blocking_hop_with_zero_inline_sqlite() -> T
             max_consecutive_tool_failures: 3,
         });
 
-        let ev = assert_single_blocking_hop_no_inline_sqlite(
+        let ev = assert_one_blk_hop_no_inl_sqlite(
             &harness.storage,
             Box::pin(run.handle_effect(&mut state, RunEffect::ResolveSteering)),
         )

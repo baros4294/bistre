@@ -142,7 +142,7 @@ pub(crate) fn append_transient_images(
 
 /// Appends ephemeral `computer_use` PNG screenshots to a Gemini `generateContent` `contents` array.
 #[cfg(test)]
-pub(crate) fn append_transient_images_gemini_gc(contents: &mut Vec<Value>, shots: &[String]) {
+pub(crate) fn append_transient_images_gemini(contents: &mut Vec<Value>, shots: &[String]) {
     if shots.is_empty() {
         return;
     }

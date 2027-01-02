@@ -316,6 +316,9 @@ mod win32_ffi {
             }
             hwnd_slot.store(0, Ordering::Release);
             wui::SetWindowLongPtrW(hwnd, wui::GWLP_USERDATA, 0);
+            if wui::IsWindow(hwnd) != 0 && wui::DestroyWindow(hwnd) == 0 {
+                tracing::debug!("hidden shutdown window destroy returned 0");
+            }
             drop(Box::from_raw(ctx_raw));
         }
     }

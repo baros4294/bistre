@@ -27,7 +27,7 @@ use bistre_platform::process_util::{
 };
 
 #[cfg(test)]
-pub(super) fn persist_and_emit(
+pub(super) fn persist_emit(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     tag: &'static str,
@@ -38,7 +38,7 @@ pub(super) fn persist_and_emit(
     }
 }
 
-pub(super) async fn persist_and_emit_async(
+pub(super) async fn persist_emit_async(
     storage: &Arc<StorageHandle>,
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     tag: &'static str,
@@ -101,7 +101,7 @@ impl DelayedSupervisorHandle {
             None,
         );
         if finalized.was_promoted {
-            persist_and_emit(
+            persist_emit(
                 &self.ctx.storage,
                 &self.ctx.events_tx,
                 "bg_task_upsert_done",
@@ -242,7 +242,7 @@ async fn handle_promotion_request(ctx: &SupervisorContext, live_output_tail: &st
         snap.output_tail.push_str(live_output_tail);
         snap.clone()
     };
-    persist_and_emit_async(&ctx.storage, &ctx.events_tx, "bg_task_promote", live_rec).await;
+    persist_emit_async(&ctx.storage, &ctx.events_tx, "bg_task_promote", live_rec).await;
     true
 }
 
@@ -264,15 +264,16 @@ async fn supervise_child(
     let mut exit_code: Option<i32> = None;
     let mut child_done = false;
     let mut pipes_done = false;
+    // Pin `child.wait()` ONCE outside the loop so streaming stdout/stderr chunks never drop and
+    // respawn `spawn_blocking` OS wait threads on every pipe chunk.
+    let child_wait = child.wait();
+    tokio::pin!(child_wait);
 
     while !(child_done && pipes_done) {
         tokio::select! {
             _ = &mut kill_rx, if !killed => {
                 killed = true;
                 drop_guard.kill_tree();
-                if let Err(err) = child.kill().await {
-                    tracing::debug!(%err, "background child already exited on kill");
-                }
             }
             promote_req = recv_promote(&mut promote_rx), if promote_rx.is_some() => {
                 promote_rx = None;
@@ -283,7 +284,7 @@ async fn supervise_child(
                     }
                 }
             }
-            wait_res = child.wait(), if !child_done => {
+            wait_res = &mut child_wait, if !child_done => {
                 child_done = true;
                 match wait_res {
                     Ok(status) => exit_code = status.code(),
@@ -295,7 +296,7 @@ async fn supervise_child(
                 match maybe_chunk {
                     Some(bytes) => {
                         if let Some(updated) = output.ingest(&bytes, &ctx.snapshot, &ctx.promoted) {
-                            persist_and_emit_async(
+                            persist_emit_async(
                                 &ctx.storage,
                                 &ctx.events_tx,
                                 "bg_task_progress",
@@ -311,13 +312,13 @@ async fn supervise_child(
     }
     drop(promote_rx);
 
-    finish_pipes_and_build_result(
+    finish_pipes_build_result(
         ctx, drop_guard, out_task, err_task, output, killed, exit_code,
     )
     .await
 }
 
-async fn finish_pipes_and_build_result(
+async fn finish_pipes_build_result(
     ctx: &SupervisorContext,
     drop_guard: &mut SupervisorDropGuard,
     out_task: tokio::task::JoinHandle<()>,
@@ -457,7 +458,7 @@ async fn finalize_supervised_task(
 ) {
     let finalized = prepare_finalized_task(ctx, result, drop_guard);
     if finalized.was_promoted {
-        persist_and_emit_async(
+        persist_emit_async(
             &ctx.storage,
             &ctx.events_tx,
             "bg_task_upsert_done",

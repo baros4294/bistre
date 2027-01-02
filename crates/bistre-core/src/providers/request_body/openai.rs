@@ -14,9 +14,8 @@ use crate::agent_tools::WireTool;
 use crate::capability_cache::CachedCapability;
 use crate::context::parsed_history::WireHistoryPrep;
 use crate::context::wire_history::{
-    OpenAiCompatMessage, OpenAiResponsesItem, append_openai_compat_transient_images,
-    append_openai_responses_transient_images, build_openai_compat_messages,
-    build_openai_responses_input,
+    OpenAiCompatMessage, OpenAiResponsesItem, append_openai_compat_transient,
+    append_openai_resps_transient, build_openai_compat_messages, build_openai_responses_input,
 };
 use crate::media_wire::{ChatAudioOutputConfig, PickWire};
 use crate::paid_tools::{PaidToolWire, is_replaced_by_paid_search, paid_tool_wires};
@@ -118,7 +117,7 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
         options.reads,
         keep_wire_tools,
     );
-    append_openai_responses_transient_images(&mut input, options.transient_images_b64);
+    append_openai_resps_transient(&mut input, options.transient_images_b64);
     // Newer models append top-level `instructions` after `input`; a `developer` message first
     // in `input` keeps the system prompt inside the cached prefix.
     // A chained request already has it in the stored conversation (prompt-caching guide).
@@ -286,7 +285,7 @@ pub(crate) fn openai_compat_chat_body(
         options.reads,
         keep_wire_tools,
     ));
-    append_openai_compat_transient_images(&mut messages, options.transient_images_b64);
+    append_openai_compat_transient(&mut messages, options.transient_images_b64);
     if let Some(prefill) = trimmed_reply_prefill(options.reply_prefill.as_deref()) {
         messages.push(OpenAiCompatMessage::Simple {
             role: "assistant",

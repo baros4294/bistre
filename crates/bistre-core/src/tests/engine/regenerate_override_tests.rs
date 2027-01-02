@@ -96,7 +96,7 @@ async fn wait_for_run_finish(rx: &mut crate::EngineEventReceiver, tid: &str) -> 
 }
 
 #[tokio::test]
-async fn regen_override_preserves_thread_summary() -> TestResult {
+async fn regen_override_keeps_thread_sum() -> TestResult {
     let server = MockServer::start(vec![sse_reply("override reply")]).await?;
     let chat = paid_chat(&server, "test-chat-model").await?;
     let alt_id = add_provider(
@@ -162,7 +162,7 @@ async fn regen_override_preserves_thread_summary() -> TestResult {
 }
 
 #[tokio::test]
-async fn regen_unavailable_override_fails_closed() -> TestResult {
+async fn regen_unavailable_override_fails() -> TestResult {
     let server = MockServer::start(vec![]).await?;
     let chat = paid_chat(&server, "test-chat-model").await?;
     let disabled_id = add_provider(
@@ -215,7 +215,7 @@ async fn regen_unavailable_override_fails_closed() -> TestResult {
 }
 
 #[tokio::test]
-async fn regen_paid_override_enforces_wallet_shield() -> TestResult {
+async fn regen_paid_override_keeps_wallet() -> TestResult {
     let server = MockServer::start(vec![]).await?;
     let chat = paid_chat(&server, "test-chat-model").await?;
     let local_id = add_provider(

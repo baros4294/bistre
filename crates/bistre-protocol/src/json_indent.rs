@@ -90,7 +90,7 @@ mod tests {
     use super::indent_compact_json;
 
     #[test]
-    fn indents_nested_objects_arrays_escaped_strings() {
+    fn indents_nest_objects_arrays() {
         let compact = br#"{"a":1,"empty_obj":{},"empty_arr":[],"msg":"hi \"[x]\" \\ {y}","nested":{"list":[true,false,null]}}"#;
         let indented = indent_compact_json(compact);
         let expected = concat!(
@@ -112,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn preserves_utf8_empty_containers_with_whitespace() {
+    fn keeps_utf8_empty_containers_ws() {
         let raw = " { \"k\" : [  ] , \"text\" : \"caf\u{00e9}\" } ";
         let indented = indent_compact_json(raw.as_bytes());
         assert_eq!(indented, "{\n  \"k\": [],\n  \"text\": \"caf\u{00e9}\"\n}");

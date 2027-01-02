@@ -13,7 +13,6 @@ const Set<String> kNetworkRpcMethods = <String>{
   'continue_turn',
   'discover_mcp_server',
   'draft_next_message',
-  'edit_user_node_and_stream',
   'fetch_provider_models',
   'generate_thread_title',
   'notify_power_event',
@@ -25,12 +24,13 @@ const Set<String> kNetworkRpcMethods = <String>{
   'respond_tool_approval_scoped',
   'retry_run_now',
   'search_mcp_registry',
-  'send_and_stream_reply',
-  'send_and_stream_reply_with_attachments',
-  'send_and_stream_reply_with_context',
   'stage_update',
   'start_live_voice_session',
   'start_scheduled_run',
+  'stream_edited_user_node',
+  'stream_reply',
+  'stream_reply_with_context',
+  'stream_reply_with_files',
   'translate_node',
 };
 
@@ -46,7 +46,7 @@ const Set<String> kVaultWriteRpcMethods = <String>{
   'set_provider_api_key',
 };
 
-Future<void> ensureDeferredAndroidVaultUnlocked() =>
+Future<void> ensureAndroidVaultUnlocked() =>
     VaultKeyHooks.ensureVaultUnlockedIfDeferred(
       (b64) =>
           frb.rpcCall(method: 'unlock_vault', paramsJson: jsonEncode([b64])),
@@ -57,7 +57,7 @@ Future<Object?> frbRpcJson(String m, [List<Object?> p = const []]) async {
     await VaultKeyHooks.ensureTlsVerifierInitialized();
   }
   if (kVaultWriteRpcMethods.contains(m)) {
-    await ensureDeferredAndroidVaultUnlocked();
+    await ensureAndroidVaultUnlocked();
   }
   return jsonDecode(
     await frb.rpcCall(

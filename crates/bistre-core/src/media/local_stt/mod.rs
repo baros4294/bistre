@@ -266,7 +266,7 @@ impl LocalSttManager {
         Err(LocalSttError::UnsupportedPlatform)
     }
 
-    pub(crate) fn installed_selected_or_any_model_id(&self) -> Option<String> {
+    pub(crate) fn installed_selected_or_any_mdl_id(&self) -> Option<String> {
         None
     }
 

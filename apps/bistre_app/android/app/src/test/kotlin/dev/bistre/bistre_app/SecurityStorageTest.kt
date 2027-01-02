@@ -46,7 +46,7 @@ class SecurityStorageTest {
     }
 
     @Test
-    fun viewerFilesConfinesOpenInAppToAttachmentsAndSharedExportsOnly() {
+    fun viewerFilesConfinesOpenAppFiles() {
         val attachmentsDir = File(app.filesDir, "bistre_data/attachments").apply { mkdirs() }
         val sharedExportsDir = File(app.cacheDir, SharedFiles.SHARED_EXPORTS_DIR).apply { mkdirs() }
         val safExportsDir = File(app.cacheDir, SharedFiles.SAF_EXPORTS_DIR).apply { mkdirs() }
@@ -77,7 +77,7 @@ class SecurityStorageTest {
     }
 
     @Test
-    fun viewerFilesInstallUpdatePromptsUnknownSourcesWhenPermissionDenied() {
+    fun viewerFilesInstUpdPrmsUnknown() {
         val otaDir = File(app.filesDir, "bistre_data/ota_staging").apply { mkdirs() }
         val apk = File(otaDir, "bistre.apk").apply { writeText("fake-apk") }
 
@@ -89,7 +89,7 @@ class SecurityStorageTest {
     }
 
     @Test
-    fun vaultKeyStorePreservesWrappedKeyOnTransientErrorAndDistinguishesPermanentInvalidation() {
+    fun vaultKeyStoreKeepsWrappedKey() {
         val backend = FakeAesKeyBackend()
         VaultKeyStore.backendOverride = backend
 
@@ -135,7 +135,7 @@ class SecurityStorageTest {
     }
 
     @Test
-    fun vaultKeyStoreSkipsKeystoreIpcOnCleanInstallAndCreatesOnExplicitWrite() {
+    fun vaultKeyStoreSkipKsIpcOkInst() {
         var kekCalls = 0
         val delegate = FakeAesKeyBackend()
         VaultKeyStore.backendOverride = object : VaultKeyStore.KeyBackend {
@@ -168,7 +168,7 @@ class SecurityStorageTest {
     }
 
     @Test
-    fun tlsVerifierInitFailsClosedOnFalseOrException() {
+    fun tlsVerifierInitFailsClosedFalse() {
         assertFalse("TLS verifier must start uninitialized", MainActivity.isTlsVerifierInitializedForTest)
         MainActivity.tlsVerifierInitHook = { false }
         try {
@@ -202,7 +202,7 @@ class SecurityStorageTest {
     }
 
     @Test
-    fun viewerFilesBlocksDangerousExtensionsBeforeFileProviderHandoff() {
+    fun viewerFilesBlkDangerous() {
         val attachmentsDir = File(app.filesDir, "bistre_data/attachments").apply { mkdirs() }
         for (name in listOf("payload.apk", "script.sh", "page.html", "vector.svg", "macro.xlsm", "trick.EXE")) {
             val file = File(attachmentsDir, name).apply { writeText("test") }

@@ -61,6 +61,7 @@ Widget buildArtifactCopyButton({
   key: key,
   icon: icon,
   dimension: artifactActionDimension(phone),
+  minTapSize: phone ? 44.0 : artifactActionDimension(false),
   color: ink,
   copiedColor: theme.statusOk,
   semanticsLabel: semanticsLabel,
@@ -227,7 +228,7 @@ Widget buildArtifactHeaderStrip(
                   top: BistreRadius.concentric(BistreRadius.r10, 1.0).topLeft,
                 ),
         ),
-        child: const EdgeInsetsDirectional.fromSTEB(14, 6, 8, 6).pad(
+        child: const EdgeInsetsDirectional.fromSTEB(12, 4, 6, 4).pad(
           bistreRow([
             BistreIcon.accent(icon, size: 13),
             const SizedBox(width: 7),
@@ -387,6 +388,7 @@ List<Widget> buildCodeHeaderActions({
 }) {
   String label(L10nKey k, String fb) => l10n?.t(k) ?? fb;
   final dim = artifactActionDimension(isPhone);
+  final minTap = isPhone ? 44.0 : dim;
   final headerSurface = resolveArtifactHeaderSurface(theme, sheetSurface);
   final ink = resolveArtifactActionInk(
     theme,
@@ -417,6 +419,7 @@ List<Widget> buildCodeHeaderActions({
         icon: BistreUiIcon.wrap,
         size: 13,
         dimension: dim,
+        minTapSize: minTap,
         active: wrap,
         activeBackgroundColor: theme.reducedEffects
             ? null
@@ -445,6 +448,7 @@ List<Widget> buildCodeHeaderActions({
         reduceMotionOverride: reduceMotion,
       ),
       dimension: dim,
+      minTapSize: minTap,
       color: ink,
       expanded: !folded,
       semanticsLabel: folded
@@ -457,6 +461,7 @@ List<Widget> buildCodeHeaderActions({
         icon: BistreUiIcon.download,
         size: 13,
         dimension: dim,
+        minTapSize: minTap,
         color: ink,
         semanticsLabel: label(L10nKey.chatCodeSave, 'Save'),
         onPressed: onSave,

@@ -18,14 +18,14 @@ class MessageMutationController {
   SessionStore get _ses => _folio.session;
   CatalogStore get _cat => _folio.catalog;
 
-  Future<bool> editUserMessageAndResend(String nodeId, String newText) async {
+  Future<bool> resendEditedUserMessage(String nodeId, String newText) async {
     final active = _ts.activeThread;
     final clean = newText.trim();
     if (active == null || clean.isEmpty) return false;
     final tid = active.id;
     final branch = _folio.branchToken;
     return _startThreadRun<bool>(tid, false, () async {
-      final committed = await _gw.editUserNodeAndStream(
+      final committed = await _gw.streamEditedUserNode(
         threadId: tid,
         nodeId: nodeId,
         newContent: clean,
@@ -214,7 +214,7 @@ class MessageMutationController {
     );
   }
 
-  Future<void> allowUnpricedOnceAndRetry() async {
+  Future<void> retryAllowingUnpricedOnce() async {
     final tid = _ts.activeThread?.id;
     final lastUser = _folio.lastVisibleByRole('user');
     if (tid == null || lastUser == null) return;

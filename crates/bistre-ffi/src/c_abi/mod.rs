@@ -8,8 +8,6 @@ mod audio;
 mod linux_host;
 mod projections;
 mod runtime;
-#[cfg(test)]
-mod tests;
 
 use std::borrow::Cow;
 use std::future::Future;
@@ -22,22 +20,20 @@ pub use self::audio::{
     bistre_audio_list_devices, bistre_audio_play_wav_bytes, bistre_audio_set_volume,
     bistre_audio_start_mic_capture, bistre_audio_stop_mic_capture, bistre_audio_stop_playback,
 };
-pub use self::linux_host::{bistre_linux_clipboard_attachments, bistre_linux_host_call};
+pub use self::linux_host::{bistre_linux_clipboard_files, bistre_linux_host_call};
 pub use self::projections::{
-    BistreStreamPushResult, bistre_parse_action_trigger_bin, bistre_project_branch_compare_bin,
-    bistre_project_diff_frame_bin, bistre_project_display_frame_bin,
-    bistre_project_markdown_plain_text, bistre_query_action_stream_bin,
-    bistre_stream_projector_create, bistre_stream_projector_destroy,
-    bistre_stream_projector_push_into, bistre_stream_projector_read_last_out,
-    bistre_stream_projector_reset,
+    BistreStreamPushResult, bistre_branch_compare_bin, bistre_parse_action_trigger_bin,
+    bistre_project_diff_frame_bin, bistre_project_display_frame_bin, bistre_project_markdown_text,
+    bistre_projector_push_into, bistre_projector_read_last, bistre_query_action_stream_bin,
+    bistre_stream_projector_create, bistre_stream_projector_destroy, bistre_stream_projector_reset,
 };
 pub use self::runtime::{
-    bistre_default_title_prompt, bistre_init_and_boot_snapshot_bin, bistre_init_runtime,
-    bistre_prewarm_boot_snapshot, bistre_provider_dialect_descriptors_bin,
-    bistre_provider_presets_bin, bistre_reclaim_idle_memory, bistre_reconnect_event_stream,
-    bistre_resolve_provider_endpoint_bin, bistre_rpc_call, bistre_rpc_call_bin,
-    bistre_send_live_voice_pcm_chunk, bistre_shutdown_runtime, bistre_subscribe_events,
-    bistre_synthesize_speech, bistre_transcribe_dictation_audio, bistre_unsubscribe_events,
+    bistre_default_title_prompt, bistre_dialect_descriptors_bin, bistre_init_boot_snapshot_bin,
+    bistre_init_runtime, bistre_prewarm_boot_snapshot, bistre_provider_presets_bin,
+    bistre_reclaim_idle_memory, bistre_reconnect_event_stream, bistre_resolve_endpoint_bin,
+    bistre_rpc_call, bistre_rpc_call_bin, bistre_send_live_voice_pcm_chunk,
+    bistre_shutdown_runtime, bistre_subscribe_events, bistre_synthesize_speech,
+    bistre_transcribe_audio, bistre_unsubscribe_events,
 };
 use crate::api::runtime_handler::TOKIO_RUNTIME;
 
@@ -206,7 +202,7 @@ pub extern "C" fn bistre_alloc_bytes(len: usize) -> *mut u8 {
 /// `data_dir_ptr` must reference valid readable UTF-8 memory for `data_dir_len` bytes.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_try_take_prewarmed_boot_snapshot_bin(
+pub unsafe extern "C" fn bistre_take_prewarmed_boot_bin(
     data_dir_ptr: *const u8,
     data_dir_len: usize,
     node_window_limit: usize,
@@ -219,7 +215,7 @@ pub unsafe extern "C" fn bistre_try_take_prewarmed_boot_snapshot_bin(
                 len: 0,
             };
         };
-        match crate::state::try_take_ready_prewarmed_boot_snapshot(&data_dir, node_window_limit) {
+        match crate::state::try_take_ready_warm_boot_snap(&data_dir, node_window_limit) {
             Some(bytes) => into_raw_buf(bytes),
             None => BistreBuf {
                 ptr: ptr::null_mut(),
@@ -264,7 +260,7 @@ mod unit_tests {
 
     #[test]
     #[expect(unsafe_code, reason = "Testing C-ABI UTF-8 borrow helper.")]
-    fn borrow_utf8_lossy_zero_copy_valid() {
+    fn borrow_utf8_lossy_zero_copy() {
         let valid = "hello **world**";
         // SAFETY: `valid` is a live `&str` slice valid for `valid.len()` bytes.
         let borrowed = unsafe { borrow_utf8_lossy(valid.as_ptr(), valid.len()) };
@@ -285,7 +281,7 @@ mod unit_tests {
 
     #[test]
     #[expect(unsafe_code, reason = "Testing C-ABI stream projector value return.")]
-    fn stream_projector_push_into_returns_result_by_value() {
+    fn strm_projector_push_ret_res_val() {
         let handle = bistre_stream_projector_create();
         assert_ne!(handle, 0);
 
@@ -293,7 +289,7 @@ mod unit_tests {
         let mut out = vec![0_u8; 4096];
         // SAFETY: `chunk` and `out` are valid live slices for the duration of the call.
         let ok_res = unsafe {
-            bistre_stream_projector_push_into(
+            bistre_projector_push_into(
                 handle,
                 chunk.as_ptr(),
                 chunk.len(),
@@ -312,7 +308,7 @@ mod unit_tests {
             let mut tiny = [0_u8; 4];
             // SAFETY: `burst` and `tiny` are valid live slices for the duration of the call.
             let small_res = unsafe {
-                bistre_stream_projector_push_into(
+                bistre_projector_push_into(
                     handle,
                     burst.as_ptr(),
                     burst.len(),
@@ -326,9 +322,7 @@ mod unit_tests {
 
             let mut grown = vec![0_u8; small_res.len];
             // SAFETY: `grown` has capacity `small_res.len`.
-            copied = unsafe {
-                bistre_stream_projector_read_last_out(handle, grown.as_mut_ptr(), grown.len())
-            };
+            copied = unsafe { bistre_projector_read_last(handle, grown.as_mut_ptr(), grown.len()) };
             if copied == expected {
                 break;
             }

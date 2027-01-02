@@ -53,9 +53,9 @@ double snapLogicalToPhysicalPixel(double logicalPx, double dpr) {
 }
 
 /// Wraps a [Simulation] so a heavy first-mount frame stall (`> 45 ms`) never consumes the
-/// simulation's elapsed clock and pops the disclosure open in a single jump.
-class _ClampedStartSimulation extends Simulation {
-  _ClampedStartSimulation(
+/// simulation's elapsed clock and pops a spring open in a single jump.
+class ClampedStartSimulation extends Simulation {
+  ClampedStartSimulation(
     this._inner, {
     required double firstStepSec,
     double stallThresholdSec = 0.045,
@@ -109,7 +109,7 @@ abstract class _DisclosureWidget extends StatefulWidget {
 /// Zero-`saveLayer` disclosure reveal (DESIGN §6): grows and shrinks on a critically damped
 /// spring with GPU-composited clip-and-glide (no full-width `Opacity` offscreen layer).
 ///
-/// Uses [_ClampedStartSimulation] so a heavy first-mount layout spike never eats the spring's
+/// Uses [ClampedStartSimulation] so a heavy first-mount layout spike never eats the spring's
 /// elapsed clock or causes a single-frame pop. Toggling mid-flight reverses smoothly from
 /// current position and velocity. Reduce motion (including mid-flight changes) snaps immediately.
 class DisclosureReveal extends _DisclosureWidget {
@@ -171,7 +171,7 @@ mixin _DisclosureSpringStateMixin<T extends _DisclosureWidget>
       return;
     }
     final desc = BistreMotion.disclosureSpring;
-    final sim = _ClampedStartSimulation(
+    final sim = ClampedStartSimulation(
       CriticallyDampedSpringSimulation(
         stiffness: desc.stiffness,
         mass: desc.mass,

@@ -129,6 +129,37 @@ void paintGood(Canvas canvas, Path path, Paint paint) {
     );
     expect(good.byRule('bistre_forbid_layout_animations'), isEmpty);
   });
+
+  test('bans RSuperellipse, MaskFilter.blur, and Path.combine in lib/', () {
+    final bad = analyzeLintSource('''
+import 'dart:ui' as ui;
+import 'package:flutter/widgets.dart' as w;
+
+w.Widget buildBad(ui.Canvas canvas, ui.Path a, ui.Path b, ui.Paint paint) {
+  final blur = ui.MaskFilter.blur(ui.BlurStyle.normal, 4.0);
+  final joined = ui.Path.combine(ui.PathOperation.difference, a, b);
+  canvas.drawRSuperellipse(null, paint);
+  canvas.clipRSuperellipse(null);
+  joined.addRSuperellipse(null);
+  final shape = w.RoundedSuperellipseBorder();
+  return w.ClipRSuperellipse(child: w.SizedBox());
+}
+''', filePath: '/repo/apps/bistre_app/lib/design/primitives/bad_skia.dart');
+    expect(resCount(bad, 'bistre_forbid_expensive_skia_ops'), 7);
+
+    final good = analyzeLintSource('''
+import 'dart:ui' as ui;
+import 'package:flutter/widgets.dart' as w;
+
+w.Widget buildGood(ui.Canvas canvas, ui.RRect rrect, ui.Paint paint) {
+  canvas.drawRRect(rrect, paint);
+  final path = ui.Path()..fillType = ui.PathFillType.evenOdd;
+  canvas.drawPath(path, paint);
+  return w.ClipRRect(child: w.SizedBox());
+}
+''', filePath: '/repo/apps/bistre_app/lib/design/primitives/good_skia.dart');
+    expect(good.byRule('bistre_forbid_expensive_skia_ops'), isEmpty);
+  });
 }
 
 int resCount(LintResult res, String rule) => res.byRule(rule).length;

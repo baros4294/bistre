@@ -9,7 +9,7 @@ namespace bistre_linux {
 // Handles window-scoped synchronous host channel methods (`presentWindow`, `quitWindow`,
 // `setWindowTitle`, `setWindowTheme`, `isWindowFocused`, `setWindowUrgent`,
 // `getWindowBounds`, `setWindowBounds`). Returns nullptr when `method` is not a window method.
-FlMethodResponse* desktop_host_handle_window_method(GtkWindow* window,
+FlMethodResponse* desktop_host_window_method(GtkWindow* window,
                                                     const gchar* method,
                                                     FlValue* args,
                                                     gboolean has_map);

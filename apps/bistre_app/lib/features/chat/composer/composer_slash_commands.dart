@@ -125,8 +125,8 @@ bool? _parseSlashBool(String raw) => switch (raw.trim().toLowerCase()) {
 String _normalizeSlashChoiceAlias(String settingId, String lower) =>
     switch (settingId) {
       'theme' => switch (lower) {
-        'light' || 'sepia' || 'warm_sepia' => 'day',
-        'dark' || 'pure_black' || 'warm_dark' => 'night',
+        'light' => 'day',
+        'dark' => 'night',
         _ => lower,
       },
       'trust_preset' => switch (lower) {

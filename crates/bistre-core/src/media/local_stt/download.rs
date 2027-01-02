@@ -188,8 +188,7 @@ where
         state: ModelInstallState::Downloading,
     });
 
-    let written = match stream_and_verify_part(&mut resp, part, spec, cancel_rx, on_progress).await
-    {
+    let written = match stream_verify_part(&mut resp, part, spec, cancel_rx, on_progress).await {
         Ok(bytes) => bytes,
         Err(err) => {
             if !is_retryable_download_error(&err)
@@ -241,7 +240,7 @@ where
     Ok(final_path)
 }
 
-async fn stream_and_verify_part<F>(
+async fn stream_verify_part<F>(
     resp: &mut HttpResponse,
     part: OpenPart,
     spec: &LocalSttModelSpec,
@@ -423,7 +422,7 @@ async fn open_part_for_response(
     }
     let path_owned = part_path.to_path_buf();
     let (file, hasher, start_offset) = crate::task_spawn::spawn_blocking_erased(move || {
-        open_and_hash_part(&path_owned, is_partial, resume_offset)
+        open_hash_part(&path_owned, is_partial, resume_offset)
     })
     .await
     .map_err(|_| LocalSttError::Io("open_part_aborted".to_owned()))??;
@@ -452,7 +451,7 @@ fn content_range_starts_at(resp: &HttpResponse, expected_start: u64) -> bool {
     start_str.trim().parse::<u64>() == Ok(expected_start)
 }
 
-fn open_and_hash_part(
+fn open_hash_part(
     part_path: &Path,
     resume: bool,
     expected_offset: u64,

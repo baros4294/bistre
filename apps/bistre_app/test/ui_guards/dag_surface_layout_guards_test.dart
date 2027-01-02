@@ -2,7 +2,6 @@ import 'dart:ui' as ui;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/bridge/display_frame.dart';
-import 'package:bistre_app/design/motion/folio_activity_indicators.dart';
 import 'package:bistre_app/design/motion/folio_top_banner.dart';
 import 'package:bistre_app/design/overlays/overflow_menu_button.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -303,7 +302,6 @@ void main() {
         ),
         settle: true,
       );
-      expect(find.byType(FolioStreamingCursor), findsNothing);
       expect(find.text('|'), findsNothing);
 
       ctrl.liveTurn.start('thread-1', 'live-1', runStartedAtMs: 1000);
@@ -328,7 +326,6 @@ void main() {
         ),
         settle: true,
       );
-      expect(find.byType(FolioStreamingCursor), findsNothing);
       expect(find.text('|'), findsNothing);
       ctrl.liveTurn.clear();
     },

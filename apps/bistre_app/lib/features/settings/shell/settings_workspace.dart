@@ -258,18 +258,17 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                 includeKeyboard: true,
                 child: SettingsErrorBanner.wrapPane(
                   ctrl,
-                  child: RepaintBoundary(
-                    child: FolioSurfaceDeck.indexed(
-                      index: activeIndex,
-                      itemCount: kSettingsTabs.length,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      itemBuilder: (ctx, i) => _buildDesktopTabPane(
-                        ctx,
-                        l10n,
-                        ctrl,
-                        kSettingsTabs[i],
-                        active: i == activeIndex,
-                      ),
+                  child: FolioSurfaceDeck.indexed(
+                    index: activeIndex,
+                    itemCount: kSettingsTabs.length,
+                    keepAlive: false,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    itemBuilder: (ctx, i) => _buildDesktopTabPane(
+                      ctx,
+                      l10n,
+                      ctrl,
+                      kSettingsTabs[i],
+                      active: i == activeIndex,
                     ),
                   ),
                 ),

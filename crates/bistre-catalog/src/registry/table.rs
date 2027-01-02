@@ -223,45 +223,72 @@ impl RateTable {
             .map(String::as_str)
     }
 
+    fn probe_into(&self, merged: &mut Option<ModelRates>, key: &str) {
+        if let Some(found) = self.rates.get(key) {
+            match merged {
+                Some(rates) => rates.fill_gaps(found),
+                None => *merged = Some(found.clone()),
+            }
+        }
+    }
+
+    fn probe_joined_into(
+        &self,
+        merged: &mut Option<ModelRates>,
+        prefix: &str,
+        sep: &str,
+        suffix: &str,
+    ) {
+        let total = prefix
+            .len()
+            .saturating_add(sep.len())
+            .saturating_add(suffix.len());
+        let mut stack = [0_u8; 160];
+        if total <= stack.len() {
+            let p_end = prefix.len();
+            let s_end = p_end + sep.len();
+            if let Some(a) = stack.get_mut(..p_end) {
+                a.copy_from_slice(prefix.as_bytes());
+            }
+            if let Some(b) = stack.get_mut(p_end..s_end) {
+                b.copy_from_slice(sep.as_bytes());
+            }
+            if let Some(c) = stack.get_mut(s_end..total) {
+                c.copy_from_slice(suffix.as_bytes());
+            }
+            if let Ok(key) = core::str::from_utf8(stack.get(..total).unwrap_or(&[])) {
+                self.probe_into(merged, key);
+                return;
+            }
+        }
+        let mut owned = String::with_capacity(total);
+        owned.push_str(prefix);
+        owned.push_str(sep);
+        owned.push_str(suffix);
+        self.probe_into(merged, &owned);
+    }
+
     /// The scoped entry first, then the plain id, the maker's id, and the last resort; each
     /// later match only fills fields the earlier one lacks.
     pub fn lookup(&self, scope: &CatalogScope, model: &str) -> Option<ModelRates> {
         let full = normalize_id(model);
         let short = short_id(&full);
         let mut merged: Option<ModelRates> = None;
-        let mut probe = |key: &str| {
-            if let Some(found) = self.rates.get(key) {
-                match &mut merged {
-                    Some(rates) => rates.fill_gaps(found),
-                    None => merged = Some(found.clone()),
-                }
-            }
-        };
-        let mut scratch = String::new();
         if let Some(ns) = self.namespace_of(scope) {
             let own = full
                 .strip_prefix(ns)
                 .and_then(|rest| rest.strip_prefix('/'))
                 .unwrap_or(&full);
-            scratch.reserve(ns.len() + 1 + own.len());
-            scratch.push_str(ns);
-            scratch.push(':');
-            scratch.push_str(own);
-            probe(&scratch);
+            self.probe_joined_into(&mut merged, ns, ":", own);
             if short != own {
-                scratch.truncate(ns.len() + 1);
-                scratch.push_str(short);
-                probe(&scratch);
+                self.probe_joined_into(&mut merged, ns, ":", short);
             }
         }
-        probe(&full);
+        self.probe_into(&mut merged, &full);
         if short != full.as_ref() {
-            probe(short);
+            self.probe_into(&mut merged, short);
         }
-        scratch.clear();
-        scratch.push_str(ANY_SHORT);
-        scratch.push_str(short);
-        probe(&scratch);
+        self.probe_joined_into(&mut merged, ANY_SHORT, "", short);
         merged
     }
 

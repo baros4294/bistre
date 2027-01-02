@@ -63,12 +63,34 @@ const int kFinalHeroHoldFrames = 66;
 
 const String kDemoPrompt = 'Compare SQLite WAL checkpoint modes';
 
-const double _kBlankStddevThreshold = 4.0;
-const double _kMaxLoopWrapDiffMean = 1.0;
-const double _kMaxUiNearBlackFraction = 0.005;
-const double _kMinUiLumaDipRatio = 0.85;
-const double _kMinUiLumaDipDelta = 18.0;
-const int _kMaxUiFlashWindowFrames = 8;
+Map<String, Object?> _loadDemoAuditConfig() {
+  var dir = Directory.current.absolute;
+  for (var i = 0; i < 6; i++) {
+    final file = File('${dir.path}/.guard/demo_audit.json');
+    if (file.existsSync()) {
+      final decoded = jsonDecode(file.readAsStringSync());
+      if (decoded is Map<String, Object?>) return decoded;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
+  return const <String, Object?>{};
+}
+
+final Map<String, Object?> _demoAuditCfg = _loadDemoAuditConfig();
+final double _kBlankStddevThreshold =
+    (_demoAuditCfg['blank_stddev_threshold'] as num?)?.toDouble() ?? 4.0;
+final double _kMaxLoopWrapDiffMean =
+    (_demoAuditCfg['loop_wrap_diff_max'] as num?)?.toDouble() ?? 1.0;
+final double _kMaxUiNearBlackFraction =
+    (_demoAuditCfg['max_ui_near_black_fraction'] as num?)?.toDouble() ?? 0.005;
+final double _kMinUiLumaDipRatio =
+    (_demoAuditCfg['luminance_dip_ratio'] as num?)?.toDouble() ?? 0.85;
+final double _kMinUiLumaDipDelta =
+    (_demoAuditCfg['min_luminance_dip_delta'] as num?)?.toDouble() ?? 18.0;
+final int _kMaxUiFlashWindowFrames =
+    (_demoAuditCfg['max_flash_dip_frames'] as num?)?.toInt() ?? 8;
 
 const Set<String> _kFastDigraphs = <String>{
   'th',
@@ -255,7 +277,7 @@ void mockDemoDesktopHost(WidgetTester tester) {
 void seedDemoFixtures(GalleryGateway gw) {
   final now = galleryClock().millisecondsSinceEpoch;
   gw.settings = gw.settings.copyWith(otaAutoCheck: false);
-  seedContextAndSkills(gw);
+  seedContextSkills(gw);
   seedMultiKeyProvider(gw);
 
   EngineNode handleDemoSend(StubCall call) {
@@ -272,8 +294,8 @@ void seedDemoFixtures(GalleryGateway gw) {
   }
 
   gw
-    ..on<EngineNode>('sendAndStreamReply', handleDemoSend)
-    ..on<EngineNode>('sendAndStreamReplyWithContext', handleDemoSend);
+    ..on<EngineNode>('streamReply', handleDemoSend)
+    ..on<EngineNode>('streamReplyWithContext', handleDemoSend);
 
   gw.on<List<EngineTodoItemRecord>>('listTodosForBranch', (call) {
     final threadId = call.arg(0) as String?;
@@ -588,7 +610,7 @@ Future<void> restoreFlagshipWorkspaceState(
   await ctrl.assistantCatalogController.setEffectiveWebSearchEndpoint('');
   await ctrl.threadController.selectThread('t-1');
   await ctrl.threadController.setActiveThreadMode('act');
-  await ctrl.providerCatalogController.setActiveProviderAndModel(
+  await ctrl.providerCatalogController.selectActiveProviderModel(
     'openai',
     kTestChatModel,
     forOpenChat: true,
@@ -616,7 +638,7 @@ int fittsTravelFrames(double distance) {
   return (24.0 + 6.4 * indexOfDifficulty).round().clamp(30, 52);
 }
 
-Future<void> glideAndTap(
+Future<void> glideTap(
   WidgetTester tester,
   DemoRecorder rec,
   DemoPointerController ptr,
@@ -1023,7 +1045,7 @@ Future<void> demoTap(
         fadeIn: fadeIn,
         reactionFrames: reactionFrames,
       )
-    : glideAndTap(
+    : glideTap(
         tester,
         rec,
         ptr,
@@ -1438,7 +1460,8 @@ Future<void> scrollFeedWithTouch(
   await rec.animate(kPostClickAnimateFrames);
 }
 
-/// Streams raw RGBA frames directly into `ffmpeg` (`-preset fast -crf 14`,
+/// Streams raw RGBA frames directly into `ffmpeg` (default `-preset veryfast -crf 18`,
+/// overridable via `BISTRE_DEMO_PRESET` / `BISTRE_DEMO_CRF`,
 /// High@L4.2, `yuv420p`, `bt709/pc`, 60/1 CFR, `+faststart`), enforces in-memory
 /// blank-frame and loop-wrap audits, captures live frames whenever ANY Flutter
 /// ticker or overlay effect is active (zero mid-flight animation freezes), and
@@ -1540,6 +1563,14 @@ class DemoRecorder {
       final cfrFlags = supportsFpsMode
           ? const <String>['-fps_mode', 'cfr']
           : const <String>['-vsync', 'cfr'];
+      final preset =
+          Platform.environment['BISTRE_DEMO_PRESET']?.trim().isNotEmpty == true
+          ? Platform.environment['BISTRE_DEMO_PRESET']!.trim()
+          : 'veryfast';
+      final crf =
+          Platform.environment['BISTRE_DEMO_CRF']?.trim().isNotEmpty == true
+          ? Platform.environment['BISTRE_DEMO_CRF']!.trim()
+          : '18';
       final args = <String>[
         '-hide_banner',
         '-y',
@@ -1575,9 +1606,9 @@ class DemoRecorder {
         '-r',
         '60',
         '-preset',
-        'fast',
+        preset,
         '-crf',
-        '14',
+        crf,
         '-g',
         '120',
         '-bf',
@@ -1618,11 +1649,10 @@ class DemoRecorder {
   /// Holds for [frames] exact 60 fps ticks. Automatically captures fresh live
   /// frames whenever ANY Flutter ticker, spring, hover, ripple, caption, or
   /// stage cue is animating so mid-flight motion never freezes or teleports,
-  /// and reuses the settled RGBA frame only while the viewport is truly idle.
+  /// and reuses the settled RGBA frame while the viewport is truly idle.
   Future<void> hold(int frames) async {
     if (frames <= 0) return;
     Uint8List? cachedRgba;
-    var idleRun = 0;
     for (var i = 0; i < frames; i++) {
       final activeBefore = _hasActiveVisuals();
       pointer?.advanceFrame();
@@ -1631,13 +1661,10 @@ class DemoRecorder {
       final activePrePump = activeBefore || _hasActiveVisuals();
       await tester.pump(kDemoFrameStep);
       final activeAfter = _hasActiveVisuals();
-      final needsRefresh =
-          activePrePump || activeAfter || cachedRgba == null || idleRun >= 15;
+      final needsRefresh = activePrePump || activeAfter || cachedRgba == null;
       if (needsRefresh) {
-        idleRun = 0;
         cachedRgba = await _captureCurrentFrameAfterPump();
       } else {
-        idleRun++;
         frameCount++;
         if (writeDisk) {
           await tester.runAsync(() => _pipeRgbaFrame(cachedRgba!));
@@ -1686,14 +1713,19 @@ class DemoRecorder {
           );
         }
 
-        final stddev = _computeRgbaMaxStddev(bytes);
+        final frameAudit = _computeRgbaFrameAudit(bytes);
+        final stddev = frameAudit.maxStddev;
         if (stddev < _minFrameStddev) _minFrameStddev = stddev;
         if (stddev < _kBlankStddevThreshold) {
           throw StateError(
             'FAIL-CLOSED: detected blank source frame $idx (maxRgbStddev=${stddev.toStringAsFixed(2)} < $_kBlankStddevThreshold)',
           );
         }
-        await _auditRawUiBounds(idx);
+        await _auditRawUiBounds(
+          idx,
+          fullFrameNearBlack: frameAudit.nearBlackFraction,
+          fullFrameMeanLuma: frameAudit.meanLuma,
+        );
 
         if (idx == 0) {
           _firstRgba = bytes;
@@ -1846,37 +1878,49 @@ class DemoRecorder {
     });
   }
 
-  Future<void> _auditRawUiBounds(int idx) async {
-    final ctx = uiBoundaryKey.currentContext;
-    if (ctx == null) return;
-    final ro = ctx.findRenderObject()! as RenderRepaintBoundary;
-    final img = await ro.toImage(pixelRatio: 0.25);
-    try {
-      final raw = await img.toByteData();
-      if (raw == null) return;
-      final bytes = raw.buffer.asUint8List(
-        raw.offsetInBytes,
-        raw.lengthInBytes,
-      );
-      final stats = _computeRgbaFlashStats(bytes);
-      if (stats.nearBlackFraction > _maxUiNearBlackFraction) {
-        _maxUiNearBlackFraction = stats.nearBlackFraction;
+  Future<void> _auditRawUiBounds(
+    int idx, {
+    required double fullFrameNearBlack,
+    required double fullFrameMeanLuma,
+  }) async {
+    var nearBlackFraction = fullFrameNearBlack;
+    var meanLuma = fullFrameMeanLuma;
+    if (nearBlackFraction > _kMaxUiNearBlackFraction) {
+      final ctx = uiBoundaryKey.currentContext;
+      if (ctx != null) {
+        final ro = ctx.findRenderObject()! as RenderRepaintBoundary;
+        final img = await ro.toImage(pixelRatio: 0.25);
+        try {
+          final raw = await img.toByteData();
+          if (raw != null) {
+            final bytes = raw.buffer.asUint8List(
+              raw.offsetInBytes,
+              raw.lengthInBytes,
+            );
+            final stats = _computeRgbaFlashStats(bytes);
+            nearBlackFraction = stats.nearBlackFraction;
+            meanLuma = stats.meanLuma;
+          }
+        } finally {
+          img.dispose();
+        }
       }
-      if (stats.meanLuma < _minUiLuma) _minUiLuma = stats.meanLuma;
-      if (stats.nearBlackFraction > _kMaxUiNearBlackFraction) {
-        throw StateError(
-          'FAIL-CLOSED: raw UI black-pixel spike at frame $idx '
-          '(nearBlack=${stats.nearBlackFraction.toStringAsFixed(4)} > $_kMaxUiNearBlackFraction)',
-        );
-      }
-      _uiLumaTrace.add((
-        frame: idx,
-        luma: stats.meanLuma,
-        themeId: resolveThemeId?.call() ?? '',
-      ));
-    } finally {
-      img.dispose();
     }
+    if (nearBlackFraction > _maxUiNearBlackFraction) {
+      _maxUiNearBlackFraction = nearBlackFraction;
+    }
+    if (meanLuma < _minUiLuma) _minUiLuma = meanLuma;
+    if (nearBlackFraction > _kMaxUiNearBlackFraction) {
+      throw StateError(
+        'FAIL-CLOSED: raw UI black-pixel spike at frame $idx '
+        '(nearBlack=${nearBlackFraction.toStringAsFixed(4)} > $_kMaxUiNearBlackFraction)',
+      );
+    }
+    _uiLumaTrace.add((
+      frame: idx,
+      luma: meanLuma,
+      themeId: resolveThemeId?.call() ?? '',
+    ));
   }
 
   void _verifyRawUiLumaContinuity() {
@@ -1926,12 +1970,17 @@ class DemoRecorder {
   }
 }
 
-/// Computes max RGB channel standard deviation over an RGBA buffer (4x strided
-/// across all rows for ~1.5 ms checks with exact blank-frame sensitivity).
-double _computeRgbaMaxStddev(Uint8List rgba) {
+/// Computes max RGB channel standard deviation, near-black fraction, and mean
+/// luminance in a single 4x-strided pass over the already-captured RGBA buffer.
+({double maxStddev, double nearBlackFraction, double meanLuma})
+_computeRgbaFrameAudit(Uint8List rgba) {
   final pixelCount = rgba.length >> 2;
-  if (pixelCount == 0) return 0.0;
+  if (pixelCount == 0) {
+    return (maxStddev: 0.0, nearBlackFraction: 1.0, meanLuma: 0.0);
+  }
   var samples = 0;
+  var nearBlack = 0;
+  var lumaSum = 0.0;
   var sumR = 0;
   var sumG = 0;
   var sumB = 0;
@@ -1942,6 +1991,8 @@ double _computeRgbaMaxStddev(Uint8List rgba) {
     final r = rgba[i];
     final g = rgba[i + 1];
     final b = rgba[i + 2];
+    if (r < 16 && g < 16 && b < 16) nearBlack++;
+    lumaSum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
     sumR += r;
     sumG += g;
     sumB += b;
@@ -1959,7 +2010,11 @@ double _computeRgbaMaxStddev(Uint8List rgba) {
   final stdR = channelStd(sumR, sumR2);
   final stdG = channelStd(sumG, sumG2);
   final stdB = channelStd(sumB, sumB2);
-  return math.max(stdR, math.max(stdG, stdB));
+  return (
+    maxStddev: math.max(stdR, math.max(stdG, stdB)),
+    nearBlackFraction: nearBlack / samples,
+    meanLuma: lumaSum / samples,
+  );
 }
 
 ({double nearBlackFraction, double meanLuma}) _computeRgbaFlashStats(

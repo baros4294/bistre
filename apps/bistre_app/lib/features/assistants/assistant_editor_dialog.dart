@@ -14,7 +14,7 @@ import '../shell/controller/folio_controller.dart';
 import 'assistant_capability_picker.dart';
 import 'assistant_editor_helpers.dart';
 import 'assistant_icon_catalog.dart';
-import 'assistant_model_parameters_section.dart';
+import 'assistant_model_params.dart';
 import 'system_prompt_workbench.dart';
 
 /// Single-column hairline-framed dialog for creating or editing an assistant,
@@ -259,7 +259,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     );
   }
 
-  Widget _buildIdentityAndPrompt(
+  Widget _buildIdentityPrompt(
     BistreThemeData theme,
     BistreLocalizationController l10n,
   ) => bistreColumn([
@@ -316,7 +316,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     ),
   ], spacing: BistreSpacing.s12);
 
-  Widget _buildModelAndCapabilities() => bistreColumn([
+  Widget _buildModelCapabilities() => bistreColumn([
     AssistantModelParametersSection(
       controller: widget.controller,
       providerId: _providerId,
@@ -381,7 +381,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
         key: const Key('assistant_editor_dialog'),
         title: l10n.t(titleKey),
         icon: resolveAssistantIcon(_iconSlug),
-        headerTrailing: buildAssistantEditorHeaderTrailing(
+        headerTrailing: buildAssistantHeaderTrailing(
           context,
           theme,
           l10n,
@@ -412,8 +412,8 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
         child: buildAssistantEditorScrollBody(
           theme,
           l10n,
-          identityAndPrompt: _buildIdentityAndPrompt(theme, l10n),
-          modelAndCapabilities: _buildModelAndCapabilities(),
+          identityAndPrompt: _buildIdentityPrompt(theme, l10n),
+          modelAndCapabilities: _buildModelCapabilities(),
           saveFailed: _saveFailed,
           lastDiagnosticKey: widget.controller.session.lastDiagnosticKey,
           reduceMotionOverride: widget.controller.reduceMotionOverride,

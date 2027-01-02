@@ -253,4 +253,80 @@ const String docsUrl = 'https://example.invalid/docs';
       );
     },
   );
+
+  test('flags low-signal Dart tests with zero assertions or only takeException == null', () {
+    final bad = analyzeLintSource('''
+void main() {
+  test('empty smoke', () {
+    final x = 1 + 1;
+  });
+  testWidgets('only takeException', (tester) async {
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+  test('real check', () {
+    expect(1 + 1, 2);
+  });
+}
+''', filePath: '/repo/apps/bistre_app/test/example_widget_test.dart');
+    expect(bad.byRule('bistre_require_test_assertions'), hasLength(2));
+
+    final taggedDemo = analyzeLintSource('''
+@Tags(<String>['demo'])
+library;
+
+void main() {
+  testWidgets('capture scene', (tester) async {
+    await tester.pump();
+  });
+}
+''', filePath: '/repo/apps/bistre_app/test/demo_capture_desktop_test.dart');
+    expect(taggedDemo.byRule('bistre_require_test_assertions'), isEmpty);
+  });
+
+  test('forbids hand-rolled binary wire encoders and GalleryGateway outside gallery/demo tests', () {
+    final bad = analyzeLintSource('''
+import 'support/gallery_gateway.dart';
+
+class _BinWriter {}
+
+void main() {
+  final w = _BinWriter();
+  final gw = GalleryGateway();
+  expect(w, isNotNull);
+  expect(gw, isNotNull);
+}
+''', filePath: '/repo/apps/bistre_app/test/example_codec_test.dart');
+    expect(bad.byRule('bistre_forbid_test_wire_encoders'), hasLength(4));
+
+    final galleryAllowed = analyzeLintSource('''
+import 'support/gallery_gateway.dart';
+
+void main() {
+  final gw = GalleryGateway();
+  expect(gw, isNotNull);
+}
+''', filePath: '/repo/apps/bistre_app/test/gallery_core_test.dart');
+    expect(galleryAllowed.byRule('bistre_forbid_test_wire_encoders'), isEmpty);
+  });
+
+  test('enforces concise function and method names <= 32 chars without and bundling', () {
+    final bad = analyzeLintSource('''
+void thisTopLevelDartFunctionExceeds32() {}
+void loadAndSave() {}
+void androidCommandHandoffHandler() {}
+
+class Sample {
+  void thisClassMethodNameExceeds32Chars() {}
+  void parse_and_format() {}
+
+  @override
+  void thisOverriddenMethodNameIsExemptFromLengthCheck() {}
+
+  void conciseHelper() {}
+}
+''', filePath: '/repo/apps/bistre_app/lib/sample.dart');
+    expect(bad.byRule('bistre_fn_name_concise'), hasLength(2));
+    expect(bad.byRule('bistre_fn_name_no_bundling'), hasLength(2));
+  });
 }

@@ -359,7 +359,7 @@ fn sample_thread_snapshot() -> ThreadSnapshot {
 }
 
 #[test]
-fn boot_snapshot_binary_roundtrip_projection_parity() -> Result<(), Box<dyn std::error::Error>> {
+fn boot_snap_bin_roundtrip_proj() -> Result<(), Box<dyn std::error::Error>> {
     let boot = sample_boot_snapshot();
     let bytes = encode_boot_snapshot_ui(&boot)?;
     assert_eq!(bytes.first().copied(), Some(SNAPSHOT_BIN_VERSION));
@@ -376,7 +376,7 @@ fn boot_snapshot_binary_roundtrip_projection_parity() -> Result<(), Box<dyn std:
     assert!(p0.requires_api_key);
     assert!(p1.is_local);
     assert!(!p1.requires_api_key);
-    assert_eq!(SNAPSHOT_BIN_VERSION, 4);
+    assert_eq!(SNAPSHOT_BIN_VERSION, 1);
     assert_eq!(decoded.active_nodes.len(), 0);
     let expected_render = crate::decode_render_projection(&crate::encode_render_projection(
         boot.active_render_projection
@@ -416,7 +416,7 @@ fn boot_snapshot_binary_roundtrip_projection_parity() -> Result<(), Box<dyn std:
 }
 
 #[test]
-fn thread_snapshot_binary_roundtrip_framing() -> Result<(), Box<dyn std::error::Error>> {
+fn th_snap_binary_roundtrip_framing() -> Result<(), Box<dyn std::error::Error>> {
     let snap = sample_thread_snapshot();
     let bytes = encode_thread_snapshot_ui(&snap)?;
     assert_eq!(bytes.first().copied(), Some(SNAPSHOT_BIN_VERSION));
@@ -452,7 +452,7 @@ fn thread_snapshot_binary_roundtrip_framing() -> Result<(), Box<dyn std::error::
 }
 
 #[test]
-fn snapshot_binary_decoders_reject_corrupt_frames() -> Result<(), Box<dyn std::error::Error>> {
+fn snap_bin_decoders_reject_corrupt() -> Result<(), Box<dyn std::error::Error>> {
     let boot_bytes = encode_boot_snapshot_ui(&sample_boot_snapshot())?;
     let thread_bytes = encode_thread_snapshot_ui(&sample_thread_snapshot())?;
 

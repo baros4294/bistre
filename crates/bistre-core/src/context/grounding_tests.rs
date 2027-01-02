@@ -180,7 +180,7 @@ fn absorb_json(collector: &mut GroundingCollector, payload: &str) {
 }
 
 fn parse_grounding_meta(provider_meta_json: Option<&str>) -> Vec<GroundingSource> {
-    crate::engine::engine_grounding::parse_grounding_node_meta_with_hook(provider_meta_json, || {})
+    crate::engine::engine_grounding::parse_grounding_node_meta_hook(provider_meta_json, || {})
         .grounding
 }
 
@@ -193,7 +193,7 @@ fn collect(frames: &[&str]) -> Vec<GroundingSource> {
 }
 
 #[test]
-fn gemini_grounding_chunks_accumulate_across_stream_frames() {
+fn gemini_grounding_chunks() {
     let got = collect(&[
         r#"{"candidates":[{"groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://a.example/x","title":"A"}}]}}]}"#,
         r#"{"candidates":[{"groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://b.example/","title":"B"}}]}}]}"#,
@@ -203,7 +203,7 @@ fn gemini_grounding_chunks_accumulate_across_stream_frames() {
 }
 
 #[test]
-fn openai_url_citations_in_a_completed_message() {
+fn openai_url_citations_done_msg() {
     let got = collect(&[
         r#"{"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"t","annotations":[{"type":"url_citation","start_index":0,"end_index":1,"url":"https://news.example/a","title":"News"}]}]}}"#,
         r#"{"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","annotations":[{"type":"url_citation","url":"https://news.example/a","title":"News"}]}]}]}}"#,
@@ -213,7 +213,7 @@ fn openai_url_citations_in_a_completed_message() {
 }
 
 #[test]
-fn anthropic_results_citations_merge_by_url() {
+fn anthropic_res_citations_merge() {
     let got = collect(&[
         r#"{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://en.wikipedia.org/wiki/Claude_Shannon","title":"Claude Shannon - Wikipedia","encrypted_content":"x","page_age":"April 30, 2025"}]}}"#,
         r#"{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://en.wikipedia.org/wiki/Claude_Shannon","title":"Claude Shannon - Wikipedia","encrypted_index":"y","cited_text":"Claude Elwood Shannon (April 30, 1916 \u2013 February 24, 2001)"}}}"#,
@@ -226,7 +226,7 @@ fn anthropic_results_citations_merge_by_url() {
 }
 
 #[test]
-fn only_web_urls_are_kept_the_list_is_capped() {
+fn only_web_urls_kept_list_capped() {
     assert!(parse_grounding_source("javascript:alert(1)", "x", None).is_none());
     assert!(parse_grounding_source("file:///C:/secret.txt", "x", None).is_none());
     assert!(parse_grounding_source("https://", "x", None).is_none());
@@ -241,7 +241,7 @@ fn only_web_urls_are_kept_the_list_is_capped() {
 }
 
 #[test]
-fn stored_sources_round_trip_other_versions_read_as_none() {
+fn stored_sources_round_trip_other() {
     let sources = collect(&[r#"{"type":"url_citation","url":"https://a.example/","title":"A"}"#]);
     let meta = serde_json::json!({ "grounding": grounding_meta(&sources) }).to_string();
     assert_eq!(parse_grounding_meta(Some(&meta)), sources);
@@ -250,7 +250,7 @@ fn stored_sources_round_trip_other_versions_read_as_none() {
 }
 
 #[test]
-fn canonical_fast_path_rejects_edge_cases_matches_url_parse() {
+fn canon_fast_path_rej_edge_cases() {
     let edge_cases = [
         "https://example.com/a/../b",
         "https://example.com/./a",

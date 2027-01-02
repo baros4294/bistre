@@ -13,8 +13,7 @@ use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
 use crate::mcp::mcp_cancel::CancellationToken;
 
 #[tokio::test]
-async fn dispatch_single_tool_shell_honors_cancellation_tears_down_child()
--> Result<(), Box<dyn std::error::Error>> {
+async fn dispatch_one_tool_shell_honors() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;
@@ -95,8 +94,7 @@ async fn dispatch_single_tool_shell_honors_cancellation_tears_down_child()
 }
 
 #[tokio::test]
-async fn background_shell_rejects_secret_path_commands_fail_closed()
--> Result<(), Box<dyn std::error::Error>> {
+async fn bg_shell_rej_secret_path_cmds() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;

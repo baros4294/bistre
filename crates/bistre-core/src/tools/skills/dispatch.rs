@@ -52,7 +52,7 @@ fn load_disabled_skill_slugs(
 }
 
 #[cfg(feature = "desktop-host")]
-fn load_effective_disabled_skill_slugs(
+fn load_effective_disabled_skill(
     storage: &bistre_storage::StorageHandle,
     thread_id: Option<&str>,
 ) -> HashSet<String> {
@@ -75,7 +75,7 @@ pub(crate) fn build_skills_index_section(
     workspace_roots: &[PathBuf],
     thread_id: Option<&str>,
 ) -> String {
-    let disabled = load_effective_disabled_skill_slugs(storage, thread_id);
+    let disabled = load_effective_disabled_skill(storage, thread_id);
     let entries: Vec<_> = discover_all_skills_entries(storage, workspace_roots)
         .into_iter()
         .filter(|e| !is_skill_disabled(&disabled, &e.name))
@@ -152,7 +152,7 @@ pub(crate) fn dispatch_skill_load(
         .find(|e| e.name.eq_ignore_ascii_case(&requested) || e.path == requested)
         .ok_or_else(|| crate::tool_spill::err_not_found("skill_not_found"))?;
 
-    let disabled = load_effective_disabled_skill_slugs(storage, thread_id);
+    let disabled = load_effective_disabled_skill(storage, thread_id);
     if is_skill_disabled(&disabled, &found.name) {
         return Err(crate::tool_spill::err_tier("skill_disabled"));
     }

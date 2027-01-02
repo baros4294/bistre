@@ -4,10 +4,10 @@
 use bistre_protocol::{NodeRecord, NodeRole, StoredAttachment};
 use serde_json::{Value, json};
 
-use crate::attachments::{infer_mime_type, unsent_attachment_names_with_refs};
+use crate::attachments::{infer_mime_type, unsent_attachment_names_refs};
 
 #[test]
-fn unknown_extensions_are_typed_by_their_bytes() {
+fn unknown_extensions_typed_bytes() {
     let zip = b"PK\x03\x04\x14\x00rest";
     assert_eq!(infer_mime_type("backup", "", zip), "application/zip");
     let mut heic = vec![0, 0, 0, 24];
@@ -52,39 +52,35 @@ fn history_with(attachment: &StoredAttachment) -> Vec<NodeRecord> {
 /// A missing blob becomes a visible note to the model in every dialect (and the run is
 /// told, see `unsent_attachment_names`), never a silent drop.
 #[test]
-fn a_missing_attachment_is_never_silently_dropped() -> Result<(), Box<dyn std::error::Error>> {
+fn a_missing_file_never_silently() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let attachment = att("chart.png", "image/png");
     let history = history_with(&attachment);
     let refs = std::collections::HashMap::<String, String>::new();
     let bodies = [
-        Value::Array(crate::wire_history::build_anthropic_messages_with_ctx(
+        Value::Array(crate::wire_history::build_anthropic_messages_ctx(
             &history,
             Some(dir.path()),
             None,
         )),
-        Value::Array(crate::wire_history::build_openai_responses_input_with_ctx(
+        Value::Array(crate::wire_history::build_openai_responses_input_ctx(
             &history,
             Some(dir.path()),
             None,
         )),
-        Value::Array(
-            crate::wire_history::build_gemini_generate_contents_with_ctx(
-                &history,
-                Some(dir.path()),
-                &refs,
-                None,
-            ),
-        ),
-        Value::Array(
-            crate::wire_history::build_gemini_interactions_input_with_ctx(
-                &history,
-                Some(dir.path()),
-                &refs,
-                None,
-                0,
-            ),
-        ),
+        Value::Array(crate::wire_history::bld_gemini_generate_contents_ctx(
+            &history,
+            Some(dir.path()),
+            &refs,
+            None,
+        )),
+        Value::Array(crate::wire_history::bld_gemini_interactions_inp_ctx(
+            &history,
+            Some(dir.path()),
+            &refs,
+            None,
+            0,
+        )),
     ];
     for body in bodies {
         let text = body.to_string();
@@ -94,7 +90,7 @@ fn a_missing_attachment_is_never_silently_dropped() -> Result<(), Box<dyn std::e
         );
     }
     assert_eq!(
-        unsent_attachment_names_with_refs(dir.path(), &history, &refs),
+        unsent_attachment_names_refs(dir.path(), &history, &refs),
         vec!["chart.png".to_owned()]
     );
     Ok(())
@@ -103,7 +99,7 @@ fn a_missing_attachment_is_never_silently_dropped() -> Result<(), Box<dyn std::e
 /// Office files are never uploaded to Gemini's Files API (it rejects Office types); they
 /// go as extracted text.
 #[test]
-fn office_files_go_to_gemini_as_text() {
+fn office_files_go_gemini_as_text() {
     let docx = att(
         "plan.docx",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -117,7 +113,7 @@ fn office_files_go_to_gemini_as_text() {
 
 /// A request that refers to uploaded files is sent with the key that uploaded them.
 #[test]
-fn a_request_with_uploaded_files_uses_the_uploading_key() {
+fn a_req_uploaded_files_uses() {
     let ring = crate::credentials::KeyRing::from_vault_text("key-one\nkey-two");
     let pinned = ring.primary_only();
     for _ in 0..4 {

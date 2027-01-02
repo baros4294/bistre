@@ -318,7 +318,7 @@ pub(crate) fn prepare_utility_target(
 }
 
 /// Reserves Wallet Shield spend (for non-loopback endpoints) and loads cached capabilities.
-pub(crate) fn reserve_and_load_caps(
+pub(crate) fn reserve_load_caps(
     storage: &Arc<StorageHandle>,
     thread_id: Option<&str>,
     provider: &ProviderProfile,

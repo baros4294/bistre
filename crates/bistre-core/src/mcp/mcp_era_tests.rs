@@ -18,7 +18,7 @@ fn resp(raw: &str) -> BistreResult<JsonRpcResponse> {
 }
 
 #[test]
-fn probe_tells_modern_from_legacy_never_falls_back_modern_error() -> BistreResult<()> {
+fn probe_tells_modern_legacy_never() -> BistreResult<()> {
     let modern = resp(
         r#"{"result": {"resultType": "complete", "supportedVersions": ["2025-11-25", "2026-07-28"]}}"#,
     )?;
@@ -43,7 +43,7 @@ fn probe_tells_modern_from_legacy_never_falls_back_modern_error() -> BistreResul
 }
 
 #[test]
-fn only_a_complete_result_is_accepted_mrtr_payloads_parse_cleanly() -> BistreResult<()> {
+fn only_done_res_ok_mrtr_pays_parse() -> BistreResult<()> {
     assert!(complete_result(&resp(r#"{"result": {"content": []}}"#)?).is_ok());
     assert!(complete_result(&resp(r#"{"result": {"resultType": "complete"}}"#)?).is_ok());
     let interim = resp(r#"{"result": {"resultType": "input_required", "inputRequests": {}}}"#)?;
@@ -68,7 +68,7 @@ fn only_a_complete_result_is_accepted_mrtr_payloads_parse_cleanly() -> BistreRes
 }
 
 #[test]
-fn parse_input_required_rejects_excessive_request_entries() -> BistreResult<()> {
+fn parse_inp_req_rej_excessive_req() -> BistreResult<()> {
     let mut requests = Map::new();
     for idx in 0..=MAX_MRTR_INPUT_REQUESTS {
         requests.insert(format!("req_{idx}"), json!({"method": "ping"}));
@@ -87,7 +87,7 @@ fn parse_input_required_rejects_excessive_request_entries() -> BistreResult<()> 
 }
 
 #[test]
-fn modern_meta_is_added_to_every_params_shape() -> Result<(), Box<dyn std::error::Error>> {
+fn modern_meta_added_params_shape() -> Result<(), Box<dyn std::error::Error>> {
     let args = json!({});
     let p = serde_json::to_value(WithModernMeta::new(ToolCallParams {
         name: "t",
@@ -114,8 +114,7 @@ fn modern_meta_is_added_to_every_params_shape() -> Result<(), Box<dyn std::error
 }
 
 #[test]
-fn mcp_wire_params_serialize_exact_json_without_flatten() -> Result<(), Box<dyn std::error::Error>>
-{
+fn mcp_wire_args_serialize_exact() -> Result<(), Box<dyn std::error::Error>> {
     use crate::mcp::mcp_wire::{
         EmptyObject, ListenParams, ModernMeta, MrtrToolCallParams, SessionParams, TaskIdParams,
     };
@@ -198,7 +197,7 @@ fn legacy_era(sid: &str) -> HttpEra {
 }
 
 #[test]
-fn http_era_cas_preserves_same_gen_bumps_on_rotation_rejects_aba() {
+fn http_era_cas_keeps_gen_bumps() {
     let _shared = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.blocking_read();
     let key = "test-http-era-cas-key";
     let srv = "test-http-era-cas-srv";

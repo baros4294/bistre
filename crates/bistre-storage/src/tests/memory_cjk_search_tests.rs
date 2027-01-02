@@ -58,7 +58,7 @@ fn assert_uses_memory_cjk_index(plan: &[String], label: &str) {
 }
 
 #[test]
-fn memory_cjk_query_plans_use_index_without_table_scan() -> BistreResult<()> {
+fn mem_cjk_qry_plans_use_idx_table() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("mem_cjk_plans.db")?;
     let t = store.create_thread(Some("ws-plan".into()), "Plan", ThreadMode::Act, None, None)?;
     store.upsert_memory_entry(
@@ -136,7 +136,7 @@ fn memory_cjk_query_plans_use_index_without_table_scan() -> BistreResult<()> {
 }
 
 #[test]
-fn memory_cjk_latin_only_entries_do_not_populate_cjk_index() -> BistreResult<()> {
+fn mem_cjk_latin_ents_not_populate() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("mem_cjk_latin_zero_bloat.db")?;
     let t = store.create_thread(None, "Latin", ThreadMode::Act, None, None)?;
     let latin = store.upsert_memory_entry(
@@ -197,7 +197,7 @@ fn memory_cjk_latin_only_entries_do_not_populate_cjk_index() -> BistreResult<()>
 }
 
 #[test]
-fn memory_cjk_write_paths_keep_index_synchronized() -> BistreResult<()> {
+fn mem_cjk_write_paths_keep_idx() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("mem_cjk_sync.db")?;
     let t1 = store.create_thread(None, "T1", ThreadMode::Act, None, None)?;
     let t2 = store.create_thread(None, "T2", ThreadMode::Act, None, None)?;
@@ -354,7 +354,7 @@ fn mk_memory(
 }
 
 #[test]
-fn memory_cjk_corrupt_index_falls_back_rebuilds_keeps_secure_delete() -> BistreResult<()> {
+fn mem_cjk_corrupt_idx_falls_back() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| io_err())?;
     let db_path = dir.path().join("mem_cjk_corrupt.sqlite");
     let store = StorageHandle::open(&db_path)?;
@@ -445,7 +445,7 @@ fn upsert_mem(
 }
 
 #[test]
-fn memory_cjk_corrupt_read_allows_mutations_rebuilds() -> BistreResult<()> {
+fn mem_cjk_corrupt_read_alw() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| io_err())?;
     let db_path = dir.path().join("mem_cjk_corrupt_writes.db");
     let store = StorageHandle::open(&db_path)?;
@@ -559,7 +559,7 @@ fn memory_cjk_corrupt_read_allows_mutations_rebuilds() -> BistreResult<()> {
 }
 
 #[test]
-fn memory_cjk_corrupt_read_allows_factory_reset_rebuilds() -> BistreResult<()> {
+fn mem_cjk_corrupt_read_alw_factory() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| io_err())?;
     let db_path = dir.path().join("mem_cjk_corrupt_reset.db");
     let store = StorageHandle::open(&db_path)?;
@@ -600,7 +600,7 @@ fn memory_cjk_corrupt_read_allows_factory_reset_rebuilds() -> BistreResult<()> {
 }
 
 #[test]
-fn memory_cjk_enforces_strict_workspace_scope_isolation() -> BistreResult<()> {
+fn mem_cjk_keeps_strict_ws_scope() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("mem_cjk_iso.db")?;
     let a1 = store.create_thread(Some("ws-a".into()), "A1", ThreadMode::Act, None, None)?;
     let b1 = store.create_thread(Some("ws-b".into()), "B1", ThreadMode::Act, None, None)?;

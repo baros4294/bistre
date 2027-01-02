@@ -172,7 +172,7 @@ pub(crate) fn emit_goal_updated(
 }
 
 /// Parses an optional leading `--checks N` flag from `/goal` text.
-fn parse_objective_and_checks(raw: &str) -> (u32, &str) {
+fn parse_objective_checks(raw: &str) -> (u32, &str) {
     let trimmed = raw.trim();
     if let Some(rest) = trimmed.strip_prefix("--checks ") {
         let mut parts = rest.trim_start().splitn(2, char::is_whitespace);
@@ -197,7 +197,7 @@ pub fn set_objective(
         .chars()
         .filter(|c| !c.is_control() || *c == '\n')
         .collect();
-    let (max_checks, clean) = parse_objective_and_checks(&clean);
+    let (max_checks, clean) = parse_objective_checks(&clean);
     if clean.is_empty() {
         storage.delete_kv_meta(key(thread_id))?;
         return Ok(None);
@@ -342,7 +342,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn goal_complete_schema_is_cached_well_formed() -> Result<(), serde_json::Error> {
+    fn goal_done_sch_cached_well_formed() -> Result<(), serde_json::Error> {
         let first = schema();
         let second = schema();
         assert_eq!(first, second);

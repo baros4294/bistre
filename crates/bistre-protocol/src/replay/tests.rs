@@ -81,7 +81,7 @@ fn sample_bundle() -> Result<ReplayBundle, Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn canonical_json_normalizes_nested_key_order() {
+fn canon_json_norm_nested_key_order() {
     let a = json!({"z": 1, "a": {"y": true, "x": [3, 2, 1]}});
     let b = json!({"a": {"x": [3, 2, 1], "y": true}, "z": 1});
     assert_eq!(canonicalize_json_value(&a), canonicalize_json_value(&b));
@@ -90,7 +90,7 @@ fn canonical_json_normalizes_nested_key_order() {
 }
 
 #[test]
-fn digest_canonical_json_slice_matches_value_array_bit_for_bit() {
+fn digest_canon_json_slice_mch_val() {
     use serde_json::Value;
 
     assert_eq!(
@@ -116,7 +116,7 @@ fn digest_canonical_json_slice_matches_value_array_bit_for_bit() {
 }
 
 #[test]
-fn bundle_seal_verify_roundtrip_rejects_tampering() -> TestResult {
+fn bundle_seal_verify_roundtrip_rej() -> TestResult {
     let bundle = sample_bundle()?;
     assert_eq!(bundle.schema_version, REPLAY_BUNDLE_SCHEMA_VERSION);
     assert_eq!(bundle.content_hash.len(), 64);
@@ -148,7 +148,7 @@ fn bundle_seal_verify_roundtrip_rejects_tampering() -> TestResult {
 }
 
 #[test]
-fn cursor_enforces_strict_sequence_diagnostics() -> TestResult {
+fn cursor_keeps_strict_sequence() -> TestResult {
     let bundle = sample_bundle()?;
     let mut cursor = ReplayCursor::new(bundle)?;
 
@@ -221,7 +221,7 @@ fn cursor_enforces_strict_sequence_diagnostics() -> TestResult {
 }
 
 #[test]
-fn fault_injection_cuts_frames_at_exact_index() -> TestResult {
+fn fault_injection_cuts_frames() -> TestResult {
     let bundle = sample_bundle()?;
     let mut cursor = ReplayCursor::new(bundle)?
         .with_fault(ReplayFault::CancelStreamAtFrame {
@@ -296,7 +296,7 @@ fn legacy_dom_bundle_hash(bundle: &ReplayBundle) -> Result<String, Box<dyn std::
 }
 
 #[test]
-fn direct_canonical_serializer_matches_dom_for_maps_arrays_unicode() -> TestResult {
+fn direct_canon_serializer_mch_dom() -> TestResult {
     use std::collections::HashMap;
 
     #[derive(serde::Serialize)]
@@ -330,7 +330,7 @@ fn direct_canonical_serializer_matches_dom_for_maps_arrays_unicode() -> TestResu
 }
 
 #[test]
-fn compute_bundle_content_hash_matches_dom_canonicalizer_byte_byte() -> TestResult {
+fn compute_bundle_content_hash_mch() -> TestResult {
     let mut bundle = sample_bundle()?;
     assert_eq!(
         super::compute_bundle_content_hash(&bundle)?,
@@ -389,7 +389,7 @@ fn compute_bundle_content_hash_matches_dom_canonicalizer_byte_byte() -> TestResu
 }
 
 #[test]
-fn canonical_serializer_determinism_invalid_map_key_rejection() -> TestResult {
+fn canon_serializer_determinism_bad() -> TestResult {
     use std::collections::BTreeMap;
 
     struct PairMap<'a, K, V>(&'a [(K, V)]);

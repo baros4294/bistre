@@ -219,17 +219,14 @@ class _BistreKeycapState extends State<BistreKeycap>
         : LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: theme.isDark
-                ? <Color>[
-                    Color.lerp(fill, const Color(0xFF473B30), 0.36)!,
-                    fill,
-                    Color.lerp(fill, const Color(0xFF17130F), 0.28)!,
-                  ]
-                : <Color>[
-                    Color.lerp(fill, const Color(0xFFFFFFFF), 0.80)!,
-                    fill,
-                    Color.lerp(fill, const Color(0xFFE4D8C5), 0.38)!,
-                  ],
+            colors: <Color>[
+              BistreHsv.shiftOklchLightness(fill, theme.isDark ? 0.055 : 0.025),
+              fill,
+              BistreHsv.shiftOklchLightness(
+                fill,
+                theme.isDark ? -0.04 : -0.055,
+              ),
+            ],
             stops: const <double>[0.0, 0.45, 1.0],
           );
 
@@ -239,14 +236,12 @@ class _BistreKeycapState extends State<BistreKeycap>
         minHeight: widget.compact ? 20 : 22,
       ),
       child: DecoratedBox(
-        decoration: ShapeDecoration(
+        decoration: BoxDecoration(
           color: reduced ? fill : null,
           gradient: topFaceGradient,
-          shape: RoundedSuperellipseBorder(
-            borderRadius: BistreRadius.chip,
-            side: BorderSide(color: border, width: reduced ? 1.5 : 1.0),
-          ),
-          shadows: keycapBevelShadows(theme, highlighted: hi),
+          borderRadius: BistreRadius.chip,
+          border: Border.all(color: border, width: reduced ? 1.5 : 1.0),
+          boxShadow: keycapBevelShadows(theme, highlighted: hi),
         ),
         child: Padding(
           padding: pad,
@@ -272,9 +267,7 @@ class _BistreKeycapState extends State<BistreKeycap>
     )) {
       return cap;
     }
-    return RepaintBoundary(
-      child: ScaleTransition(scale: _scale, child: cap),
-    );
+    return ScaleTransition(scale: _scale, child: cap);
   }
 }
 

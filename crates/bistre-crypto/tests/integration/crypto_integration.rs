@@ -13,7 +13,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn sha256_hex_stream_file_agree_chunks() -> TestResult {
+fn sha256_hex_strm_file_agree() -> TestResult {
     let dir = tempdir()?;
     let payload: Vec<u8> = (0_usize..140_000)
         .map(|i| u8::try_from(i % 251).unwrap_or(0))
@@ -38,7 +38,7 @@ fn sha256_hex_stream_file_agree_chunks() -> TestResult {
 
 #[cfg(feature = "minisign")]
 #[test]
-fn verify_minisign_rejects_malformed_key_sig() {
+fn verify_minisign_rej_bad_key_sig() {
     let bad_pk = verify_minisign_bytes("not-base64-pk", b"manifest", "sig");
     assert_eq!(
         bad_pk.err().map(|e| (e.key, e.detail_code)),
@@ -61,7 +61,7 @@ fn verify_minisign_rejects_malformed_key_sig() {
 }
 
 #[test]
-fn local_vault_reopens_rejects_wrong_key() -> TestResult {
+fn loc_vault_reopens_rej_wrong_key() -> TestResult {
     let dir = tempdir()?;
     let key = VaultKey::generate()?;
     let key_bytes = *key.as_bytes();
@@ -108,7 +108,7 @@ fn local_vault_reopens_rejects_wrong_key() -> TestResult {
 }
 
 #[test]
-fn snapshot_cipher_rejects_tamper_wrong_passphrase() -> TestResult {
+fn snap_cipher_rej_tamper_wrong() -> TestResult {
     let passphrase = b"correct-horse-battery-staple";
     let plaintext = b"bistre-encrypted-snapshot-payload-v1";
     let envelope = encrypt_snapshot(passphrase, plaintext)?;
@@ -133,7 +133,7 @@ fn snapshot_cipher_rejects_tamper_wrong_passphrase() -> TestResult {
 }
 
 #[test]
-fn open_regular_file_enforces_target_kind() -> TestResult {
+fn open_regular_file_keeps_dst_kind() -> TestResult {
     use bistre_crypto::fs_confinement::open_regular_file_nofollow;
     use std::io::Read;
 
@@ -224,7 +224,7 @@ fn open_regular_file_enforces_target_kind() -> TestResult {
 }
 
 #[test]
-fn final_path_resolves_opened_handle() -> TestResult {
+fn final_path_res_opened_handle() -> TestResult {
     use bistre_crypto::fs_confinement::{
         ConfinedOpen, final_path_for_file, normalize_windows_verbatim, open_confined,
     };
@@ -246,7 +246,7 @@ fn final_path_resolves_opened_handle() -> TestResult {
 }
 
 #[test]
-fn open_confined_rejects_workspace_symlinks() -> TestResult {
+fn open_confined_rej_ws_symlinks() -> TestResult {
     use bistre_crypto::fs_confinement::{ConfinedOpen, open_confined};
     use std::io::ErrorKind;
     use std::path::Path;
@@ -300,7 +300,7 @@ fn open_confined_rejects_workspace_symlinks() -> TestResult {
 }
 
 #[test]
-fn resolve_confined_dir_canonicalizes_child_rejects_symlink_escape() -> TestResult {
+fn res_confined_dir_canonicalizes() -> TestResult {
     use bistre_crypto::fs_confinement::{normalize_windows_verbatim, resolve_confined_dir};
     use std::io::ErrorKind;
     use std::path::Path;
@@ -339,7 +339,7 @@ fn resolve_confined_dir_canonicalizes_child_rejects_symlink_escape() -> TestResu
 }
 
 #[test]
-fn rename_noreplace_in_dir_confines_moves_blocks_symlinks() -> TestResult {
+fn rename_noreplace_dir_confines() -> TestResult {
     use bistre_crypto::fs_confinement::rename_noreplace_in_dir;
     use cap_std::ambient_authority;
     use cap_std::fs::Dir;

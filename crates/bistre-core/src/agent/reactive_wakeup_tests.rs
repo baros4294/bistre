@@ -9,7 +9,7 @@ use crate::bg_tasks::{BackgroundTaskManager, ShellLaunchMode};
 use crate::goal::{check_due_with_policy, load as load_goal, set_objective, update_live_status};
 
 #[tokio::test]
-async fn daemon_tasks_do_not_trigger_auto_wakeup_while_normal_tasks_do() {
+async fn daemon_tasks_not_trigger_auto() {
     let Ok(dir) = tempfile::tempdir() else {
         return;
     };
@@ -90,7 +90,7 @@ async fn daemon_tasks_do_not_trigger_auto_wakeup_while_normal_tasks_do() {
 }
 
 #[test]
-fn goal_policy_respects_abnormal_stop_active_tasks() {
+fn goal_policy_obey_abnormal_stop() {
     let Ok(dir) = tempfile::tempdir() else {
         return;
     };
@@ -154,8 +154,7 @@ fn goal_policy_respects_abnormal_stop_active_tasks() {
 }
 
 #[tokio::test]
-async fn delayed_killed_finalization_after_kill_thread_tasks_does_not()
--> Result<(), Box<dyn std::error::Error>> {
+async fn delayed_killed_finalization_kill() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open_for_test(
         dir.path(),
@@ -231,8 +230,7 @@ async fn delayed_killed_finalization_after_kill_thread_tasks_does_not()
 }
 
 #[tokio::test]
-async fn followup_wakes_waiting_for_tasks_without_task_exit()
--> Result<(), Box<dyn std::error::Error>> {
+async fn followup_wakes_waiting_tasks() -> Result<(), Box<dyn std::error::Error>> {
     use bistre_protocol::{RunStatus, SteeringLane, UnattendedPolicy};
     use bistre_storage::{AgentRunUpdate, CreateAgentRunParams};
     use std::time::Duration;
@@ -285,7 +283,8 @@ async fn followup_wakes_waiting_for_tasks_without_task_exit()
         services
             .bg_tasks
             .register_test_supervisor("task_running", &thread.id, &run.id, false);
-    let (events_tx, _rx) = broadcast::channel::<crate::BroadcastEvent>(16);
+    let _goal = set_objective(&storage, &thread.id, "await background task")?;
+    let (events_tx, mut events_rx) = broadcast::channel::<crate::BroadcastEvent>(16);
 
     let (st_task, tid_task, rid_task, parent_task) = (
         Arc::clone(&storage),
@@ -317,7 +316,22 @@ async fn followup_wakes_waiting_for_tasks_without_task_exit()
         drop(out_tx.send(res));
     });
 
-    tokio::task::yield_now().await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Ok(ev) = events_rx.recv().await
+                && matches!(
+                    ev.into_event(),
+                    EngineEvent::GoalUpdated {
+                        status: GoalStatus::WaitingTasks,
+                        ..
+                    }
+                )
+            {
+                break;
+            }
+        }
+    })
+    .await?;
     engine
         .enqueue_steering_inner(
             thread.id.clone(),
@@ -339,6 +353,8 @@ async fn followup_wakes_waiting_for_tasks_without_task_exit()
     ));
 
     // BackoffWait and WaitingApproval must remain unaffected by FollowUp messages.
+    // Clear any late wake permit deposited if the previous FollowUp wakeup raced with loop exit.
+    super::drain_wake_permit(&wake);
     for untouched_status in [RunStatus::BackoffWait, RunStatus::WaitingApproval] {
         storage.update_agent_run(
             run.id.clone(),

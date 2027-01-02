@@ -114,7 +114,7 @@ impl DurableRun<'_> {
             } else {
                 self.pending_speculative_prefetch.take()
             };
-            let batch = crate::agent_tools::execute_tool_batch_from_parent_with_speculative(
+            let batch = crate::agent_tools::execute_tool_batch_par(
                 self.storage,
                 self.services,
                 self.events_tx,

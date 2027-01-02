@@ -7,7 +7,7 @@ use tempfile::tempdir;
 
 use super::*;
 use crate::agent_context::{
-    WorkspaceToolRun, append_agent_prompt_context_with_home, run_workspace_file_tool,
+    WorkspaceToolRun, append_agent_prompt_context_home, run_workspace_file_tool,
 };
 use crate::tools::ReadLedger;
 
@@ -34,7 +34,7 @@ fn assert_tokens_in_order(haystack: &str, tokens: &[&str]) -> TestResult {
 }
 
 #[test]
-fn static_precedence_trust_off_load_layered_rules() -> TestResult {
+fn static_precedence_trust_off_load() -> TestResult {
     let tmp = tempdir()?;
     let data_dir = tmp.path().join("data");
     let home = tmp.path().join("home");
@@ -61,7 +61,7 @@ fn static_precedence_trust_off_load_layered_rules() -> TestResult {
     let thread = storage.create_thread(None, "off", ThreadMode::Act, None, None)?;
 
     let mut off_prompt = "Base".to_owned();
-    append_agent_prompt_context_with_home(
+    append_agent_prompt_context_home(
         &storage,
         &thread.id,
         ThreadMode::Act,
@@ -88,7 +88,7 @@ fn static_precedence_trust_off_load_layered_rules() -> TestResult {
 
     storage.set_kv_meta(EXTERNAL_USER_DIRS_META_KEY.to_owned(), "true".to_owned())?;
     let mut opt_in_prompt = "Base".to_owned();
-    append_agent_prompt_context_with_home(
+    append_agent_prompt_context_home(
         &storage,
         &thread.id,
         ThreadMode::Act,
@@ -111,7 +111,7 @@ fn static_precedence_trust_off_load_layered_rules() -> TestResult {
 }
 
 #[test]
-fn lazy_nested_rules_inject_once_per_thread_preserve_system_hash() -> TestResult {
+fn lazy_nest_rules_inject_once_per() -> TestResult {
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");
     write_file(&ws.join("AGENTS.md"), "ROOT_RULE")?;
@@ -193,7 +193,7 @@ fn lazy_nested_rules_inject_once_per_thread_preserve_system_hash() -> TestResult
 }
 
 #[test]
-fn lazy_rules_trigger_on_write_grep_glob() -> TestResult {
+fn lazy_rules_trigger_write_grep() -> TestResult {
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");
     write_file(&ws.join("pkg/a/AGENTS.override.md"), "PKG_A_OVERRIDE")?;
@@ -235,7 +235,7 @@ fn lazy_rules_trigger_on_write_grep_glob() -> TestResult {
 }
 
 #[test]
-fn budget_deferred_nested_rule_injects_on_later_read() -> TestResult {
+fn budget_deferred_nest_rule() -> TestResult {
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");
     let oversized_a = format!("LARGE_A_RULE\n{}", "a".repeat(20 * 1024));
@@ -271,7 +271,7 @@ fn budget_deferred_nested_rule_injects_on_later_read() -> TestResult {
 }
 
 #[test]
-fn layered_rules_open_standard_skills_refuse_hardlinks_symlinks() -> TestResult {
+fn layered_rules_open_standard() -> TestResult {
     const CANARY: &str = "CANARY_OUTSIDE_SECRET";
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");
@@ -288,7 +288,7 @@ fn layered_rules_open_standard_skills_refuse_hardlinks_symlinks() -> TestResult 
     std::fs::hard_link(ws.join("safe.txt"), ws.join("sub/AGENTS.override.md"))?;
     std::fs::hard_link(ws.join("safe.txt"), ws.join("AGENTS.md"))?;
     assert!(
-        discover_nested_and_scoped_rules(
+        discover_nested_scoped_rules(
             &ws,
             &["sub/pkg/main.rs".into(), "../outer/canary.txt".into()]
         )
@@ -296,7 +296,7 @@ fn layered_rules_open_standard_skills_refuse_hardlinks_symlinks() -> TestResult 
         .all(|(p, _)| !p.ends_with("AGENTS.override.md"))
     );
     assert!(
-        discover_workspace_static_instructions(&ws)
+        discover_ws_static_instructions(&ws)
             .iter()
             .all(|(p, _)| !p.ends_with("AGENTS.md"))
     );
@@ -312,12 +312,12 @@ fn layered_rules_open_standard_skills_refuse_hardlinks_symlinks() -> TestResult 
                 .all(|s| !s.description.contains(CANARY))
         );
         assert!(
-            discover_workspace_static_instructions(&ws)
+            discover_ws_static_instructions(&ws)
                 .iter()
                 .all(|(_, t)| !t.contains(CANARY))
         );
         assert!(
-            discover_nested_and_scoped_rules(&ws, &["sub/pkg/main.rs".into()])
+            discover_nested_scoped_rules(&ws, &["sub/pkg/main.rs".into()])
                 .iter()
                 .all(|(_, t)| !t.contains(CANARY))
         );
@@ -329,7 +329,7 @@ fn layered_rules_open_standard_skills_refuse_hardlinks_symlinks() -> TestResult 
             fake_home.join(".agents/AGENTS.md"),
         )?;
         assert!(
-            discover_user_global_instructions(None, Some(&fake_home), true)
+            discover_user_glb_instructions(None, Some(&fake_home), true)
                 .iter()
                 .all(|(_, t)| !t.contains(CANARY))
         );

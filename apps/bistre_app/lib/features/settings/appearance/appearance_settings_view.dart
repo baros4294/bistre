@@ -81,7 +81,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   @override
   void initState() {
     super.initState();
-    unawaited(widget.controller.settingsController.ensureSystemFontsLoaded());
     _syncFieldsFromSettings(force: true);
     _fields.focus[0].addListener(() {
       if (!_fields.focus[0].hasFocus) _applyCustomHex();
@@ -382,11 +381,16 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
         filterCtrl: _fields.ctrls[isMono ? 2 : 1],
         filterFocus: _fields.focus[isMono ? 2 : 1],
         filter: isMono ? _monoFilter : _proseFilter,
-        onToggleOpen: () => setState(
-          () => isMono
-              ? _monoPickerOpen = !_monoPickerOpen
-              : _prosePickerOpen = !_prosePickerOpen,
-        ),
+        onToggleOpen: () {
+          final opening = isMono ? !_monoPickerOpen : !_prosePickerOpen;
+          if (opening) {
+            unawaited(ctrl.settingsController.ensureSystemFontsLoaded());
+          }
+          setState(
+            () =>
+                isMono ? _monoPickerOpen = opening : _prosePickerOpen = opening,
+          );
+        },
         onFilterChanged: (q) => setState(
           () => isMono
               ? _monoFilter = q.trim().toLowerCase()

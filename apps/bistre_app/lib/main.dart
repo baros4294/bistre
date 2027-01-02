@@ -125,7 +125,7 @@ class BistreApp extends StatelessWidget {
   final BistreLocalizationController l10nController;
   final FolioController folioController;
 
-  Future<void> _consumePendingHandoffsAfterDisplay(
+  Future<void> _consumeHandoffsAfterDisplay(
     FolioController ctrl,
     bool Function() isMounted,
   ) async {
@@ -168,7 +168,7 @@ class BistreApp extends StatelessWidget {
       };
     },
     onPostFirstFrame: (ctrl, isMounted) =>
-        unawaited(_consumePendingHandoffsAfterDisplay(ctrl, isMounted)),
+        unawaited(_consumeHandoffsAfterDisplay(ctrl, isMounted)),
     home: FolioShellScreen(controller: folioController),
   );
 }

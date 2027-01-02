@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "target_fps": 60,
+  "max_h264_level": 42,
+  "blank_stddev_threshold": 4.0,
+  "max_keyframe_mean_rgb_diff": 3.5,
+  "loop_wrap_diff_max": 1.0,
+  "min_caption_dwell_frames": 30,
+  "black_flash_yavg_max": 16.0,
+  "black_flash_ymin_max": 8.0,
+  "max_flash_dip_frames": 8,
+  "luminance_dip_ratio": 0.85,
+  "min_luminance_dip_delta": 18.0,
+  "max_ui_near_black_fraction": 0.005
+}

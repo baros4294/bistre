@@ -8,7 +8,7 @@ use tempfile::tempdir;
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn capability_scoped_read_edit_diff_rewind_tier3_secret_blocks() -> TestResult {
+fn capability_scoped_read_edit_diff() -> TestResult {
     let dir = tempdir()?;
     let workspace = dir.path().join("ws");
     assert!(std::fs::create_dir_all(&workspace).is_ok());
@@ -93,7 +93,7 @@ fn capability_scoped_read_edit_diff_rewind_tier3_secret_blocks() -> TestResult {
 }
 
 #[test]
-fn self_healing_tool_parser_recovers_xml_leaks_deduplicates() {
+fn self_healing_tool_parse_fix_xml() {
     let raw = "Sure!\n<tool_call>{\"name\":\"read\",\"arguments\":{\"path\":\"a.rs\"}}</tool_call>\n<tool_call>{\"name\":\"read\",\"arguments\":{\"path\":\"a.rs\"}}</tool_call>";
     let (calls, cleaned) = crate::tool_call_ids::sanitize_tool_calls(Vec::new(), raw);
     assert_eq!(calls.len(), 1);
@@ -103,7 +103,7 @@ fn self_healing_tool_parser_recovers_xml_leaks_deduplicates() {
 }
 
 #[test]
-fn stale_read_guard_near_miss_hints_crlf_edits_truncation_footer() -> TestResult {
+fn old_read_guard_near_miss_hints() -> TestResult {
     let dir = tempdir()?;
     let ws = dir.path().join("ws");
     assert!(std::fs::create_dir_all(&ws).is_ok());
@@ -194,7 +194,7 @@ fn stale_read_guard_near_miss_hints_crlf_edits_truncation_footer() -> TestResult
 }
 
 #[test]
-fn replayed_tool_call_ids_are_sanitized_bounded_unique() {
+fn replayed_tool_call_ids_sanitized() {
     let mut seen = HashSet::new();
     assert_eq!(
         sanitize_tool_call_id("call:abc/1", &mut seen, 1),
@@ -213,7 +213,7 @@ fn replayed_tool_call_ids_are_sanitized_bounded_unique() {
 }
 
 #[test]
-fn tool_read_with_media_ingests_workspace_images_into_attachments() -> TestResult {
+fn tool_read_media_ingests_ws() -> TestResult {
     let dir = tempdir()?;
     let ws = dir.path().join("ws");
     let data = dir.path().join("data");
@@ -236,7 +236,7 @@ fn tool_read_with_media_ingests_workspace_images_into_attachments() -> TestResul
 }
 
 #[test]
-fn git_internals_submodules_worktrees_nested_gitfiles_tier3_blocked() -> TestResult {
+fn git_internals_submodules() -> TestResult {
     let dir = tempdir()?;
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;
@@ -293,7 +293,7 @@ fn git_internals_submodules_worktrees_nested_gitfiles_tier3_blocked() -> TestRes
 }
 
 #[test]
-fn has_forbidden_tool_path_blocks_subpath() {
+fn has_denied_tool_path_blk_subpath() {
     assert!(has_forbidden_tool_path("grep", &json!({"subpath": ".env"})));
     assert!(has_forbidden_tool_path("grep", &json!({"subpath": ".ssh"})));
     assert_eq!(
@@ -325,7 +325,7 @@ fn make_test_symlink(target: &Path, link: &Path) -> Result<bool, std::io::Error>
 }
 
 #[tokio::test]
-async fn workspace_symlink_to_env_blocked_all_tools() -> TestResult {
+async fn ws_symlink_env_blocked_tools() -> TestResult {
     use bistre_crypto::fs_confinement::{ConfinedOpen, open_confined};
     use bistre_protocol::{ContextMentionKind, ContextMentionRequest, ThreadMode};
 
@@ -428,7 +428,7 @@ async fn workspace_symlink_to_env_blocked_all_tools() -> TestResult {
 }
 
 #[test]
-fn cached_tool_schemas_are_deterministic_alphabetically_sorted() {
+fn cached_tool_schemas_det() {
     let readonly = builtin_tool_schemas(false);
     let readonly_names: Vec<&str> = readonly.iter().map(|v| v.name.as_ref()).collect();
     assert_eq!(
@@ -467,7 +467,7 @@ fn cached_tool_schemas_are_deterministic_alphabetically_sorted() {
 }
 
 #[test]
-fn run_workspace_edit_records_post_digest_rejects_stale_reads() -> TestResult {
+fn run_ws_edit_recs_post_digest_rej() -> TestResult {
     let dir = tempdir()?;
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;

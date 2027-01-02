@@ -94,7 +94,7 @@ impl StorageHandle {
             };
             return self.or_scan_on_fts_corrupt(res, scan);
         }
-        self.run_fts_and_or_fallback(
+        self.run_fts_or_fallback(
             &trimmed,
             terms.len(),
             |fq| run_scoped_fts_query(&conn, ("nodes_fts", fq, &[]), scope, lim, &terms_lower),

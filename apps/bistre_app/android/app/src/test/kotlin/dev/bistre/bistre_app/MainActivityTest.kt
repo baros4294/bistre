@@ -100,7 +100,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun powerGuardChannelDispatchesStateServiceMemorySettingsAndEvents() {
+    fun powerGuardChanRoutesStSvcMemCfg() {
         val (activity, messenger) = createActivityWithChannels()
 
         val initialState = messenger.invokeSync("dev.bistre.app/power_guard", "getPowerState") as Map<*, *>
@@ -158,7 +158,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun vaultKeyChannelReturnsDataKeyAndPropagatesTlsVerifierFailure() {
+    fun vaultKeyChanRetDataKeyPropTls() {
         val (_, messenger) = createActivityWithChannels()
 
         val keyOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "obtainDataKey")
@@ -185,7 +185,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun onCreateDefersNativeLibAndVaultKeyUntilFlutterUiDisplayedAndSkipsKeystoreOnCleanInstall() {
+    fun onMkDefersNativeLibVaultKeyUntil() {
         val nativeLoadCalls = AtomicInteger(0)
         val tlsInitCalls = AtomicInteger(0)
         val profileInstallCalls = AtomicInteger(0)
@@ -294,7 +294,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun onFlutterUiDisplayedUnwrapsExistingVaultKeyAsynchronouslyWithoutBlocking() {
+    fun onFlutterUiDisplayedUnwrapsOld() {
         val allowFinish = CountDownLatch(1)
         val loadStarted = CountDownLatch(1)
         val delegateBackend = InMemoryAesKeyBackend()
@@ -356,7 +356,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun onDestroyBeforeDisplayCancelsCleanlyAndSuppressesCallbacks() {
+    fun onDestroyDisplayCancelsCleanly() {
         val tlsInitCalls = AtomicInteger(0)
         val profileInstallCalls = AtomicInteger(0)
         MainActivity.nativeLibLoadHook = {}
@@ -393,7 +393,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun backgroundTransitionRunsMirrorSyncOnceAndLauncherVectorLoads() {
+    fun bgTransitionRunsMirrorSyncOnce() {
         val (activity, _) = createActivityWithChannels()
         val ctrl = controller!!
 
@@ -408,7 +408,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun obtainDataKeyAndFlutterUiDisplayedDoNotInitTlsVerifierUntilRequested() {
+    fun obtainDataKeyFlutterUiDisplayed() {
         val tlsInitCalls = AtomicInteger(0)
         MainActivity.tlsVerifierInitHook = {
             tlsInitCalls.incrementAndGet()
@@ -436,7 +436,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun termuxAndPhoneUseChannelsDispatchStatusesPermissionsAndFallback() {
+    fun termuxPhoneUseChannelsDispatch() {
         val (activity, messenger) = createActivityWithChannels()
 
         val termuxStatus = messenger.invokeSync("dev.bistre.app/termux", "getStatus") as Map<*, *>
@@ -473,7 +473,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun hostChannelDispatchesLinksClipboardAudioControlsAndIncomingShares() {
+    fun hostChanRoutesLinksClipboard() {
         val (activity, messenger) = createActivityWithChannels()
 
         val clip = messenger.invokeSync("bistre/desktop_host", "clipboardAttachments") as Map<*, *>
@@ -536,7 +536,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun pickerHandoffsBufferBeforeAttachSurviveRecreationAndDrainOnce() {
+    fun pickerHandoffsBufAttachSurvive() {
         MainActivity.tlsVerifierInitHook = { true }
         VaultKeyStore.backendOverride = InMemoryAesKeyBackend()
         val firstCtrl = Robolectric.buildActivity(MainActivity::class.java).create()
@@ -589,7 +589,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun mainActivityExtendsFlutterActivityDropsProcessLifecycleInitializerAndDispatchesActivityResults() {
+    fun mainActivityExtendsFlutter() {
         assertTrue(
             "MainActivity must extend FlutterActivity directly to avoid FragmentActivity cold-start overhead",
             FlutterActivity::class.java.isAssignableFrom(MainActivity::class.java),
@@ -622,7 +622,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun coldStartGuardsUseDefaultImpellerEarlyFlutterLoaderAndSkipPluginReflection() {
+    fun coldStartGuardsUseDefImpeller() {
         assertTrue(
             "Application must be BistreApplication to pre-initialize FlutterLoader before MainActivity",
             app is BistreApplication,
@@ -682,7 +682,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun waitForFirstFrameDisplayedHoldsBootstrapUntilOnFlutterUiDisplayed() {
+    fun waitFirstFrameDisplayedHolds() {
         val (activity, messenger) = createActivityWithChannels()
         val pending = messenger.invokeDeferred(
             AndroidHostContract.DESKTOP_HOST_CHANNEL,
@@ -706,7 +706,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun waitForDeferredMaintenanceAndTrimHostMemoryCoordinateAfterProfileInstall() {
+    fun waitDeferredMaintenanceTrimHost() {
         val profileLatch = CountDownLatch(1)
         val profileStarted = CountDownLatch(1)
         MainActivity.profileInstallHook = {
@@ -751,7 +751,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun trimHostMemoryDrainsMainLooperIdleWithoutChoreographerAndRunsGc() {
+    fun trimHostMemDrainMainLooperIdle() {
         val (activity, messenger) = createActivityWithChannels()
         val events = CopyOnWriteArrayList<String>()
         activity.lowMemoryWarningHookForTest = { events.add("low_memory_warning") }
@@ -788,7 +788,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun onFlutterUiDisplayedOverlapsNativeLoadAndVaultUnwrapOnReturningUser() {
+    fun onFlutterUiDisplayedOverlaps() {
         val bothEntered = CountDownLatch(2)
         val delegateBackend = InMemoryAesKeyBackend()
         VaultKeyStore.backendOverride = delegateBackend

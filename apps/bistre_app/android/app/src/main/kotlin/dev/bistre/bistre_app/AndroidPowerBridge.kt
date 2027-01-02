@@ -85,7 +85,7 @@ internal class AndroidPowerBridge(
         }
     }
 
-    fun handleNotificationPermissionResult(granted: Boolean) {
+    fun onNotificationPermResult(granted: Boolean) {
         val cb = pendingNotifPermResult
         pendingNotifPermResult = null
         val elapsed = SystemClock.elapsedRealtime() - notifPermRequestedAtMs
@@ -146,7 +146,7 @@ internal class AndroidPowerBridge(
         lifecycleCoordinator.deliverSuccess(cb, map)
     }
 
-    fun requestIgnoreBatteryOptimizations(): Map<String, Any> {
+    fun requestBatteryExemption(): Map<String, Any> {
         val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
             data = Uri.parse("package:${activity.packageName}")
         }

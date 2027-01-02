@@ -203,7 +203,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sanitizes_pasted_keys_splits_multiple() {
+    fn clean_pasted_keys_splits_multi() {
         let raw = "\u{FEFF}sk-one\u{200B}\r\n  sk-two ,sk-one; \u{0007}sk-three\n";
         let keys = parse_api_keys(raw);
         let plain: Vec<&str> = keys.iter().map(|k| k.as_str()).collect();
@@ -218,7 +218,7 @@ mod tests {
     }
 
     #[test]
-    fn rotation_visits_every_key_once_advances_round_robin() {
+    fn rotation_visits_key_once() {
         let ring = KeyRing::from_vault_text("a\nb\nc");
         let first = ring.rotation();
         let second = ring.rotation();

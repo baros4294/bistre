@@ -10,7 +10,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// A daily or per-chat limit, or one that cannot be read, holds back the provider's
 /// tools.
 #[test]
-fn any_spending_limit_counts_an_unreadable_one_counts_too() -> TestResult {
+fn any_spending_limit_counts() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("cap.sqlite"))?;
     assert!(
@@ -95,12 +95,12 @@ fn seed_twenty_tool_calls(
 }
 
 #[test]
-fn tool_history_preserved_in_turn_projection() -> TestResult {
+fn tool_history_preserved_turn_proj() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("tool_hist.sqlite"))?;
     let (thread_id, leaf) = seed_twenty_tool_calls(&storage)?;
 
-    let projected = project_turn_history_with_options(
+    let projected = project_turn_history_options(
         &storage,
         &thread_id,
         &leaf,
@@ -119,7 +119,7 @@ fn tool_history_preserved_in_turn_projection() -> TestResult {
 }
 
 #[test]
-fn context_prune_mask_in_turn_projection_preserves_tool_call_id() -> TestResult {
+fn ctx_prune_mask_turn_proj_keeps() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mask_proj.sqlite"))?;
     let thread = storage.create_thread(None, "Mask", ThreadMode::Act, None, None)?;
@@ -220,7 +220,7 @@ fn seed_branching_export_thread(
 }
 
 #[test]
-fn export_thread_round_trips_multi_branch_dag_continuation_segments() -> TestResult {
+fn exp_th_round_trips_multi_br_dag() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_io.sqlite"))?;
     let (thread_id, b1_id, leaf_id) = seed_branching_export_thread(&storage)?;
@@ -349,7 +349,7 @@ fn seed_foldable_filter_thread(
 }
 
 #[test]
-fn dag_fold_preserves_pin_exclusions_masks_limits() -> TestResult {
+fn dag_fold_keeps_pin_exclusions() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_fold_filters.sqlite"))?;
     let fx = seed_foldable_filter_thread(&storage)?;
@@ -394,7 +394,7 @@ fn dag_fold_preserves_pin_exclusions_masks_limits() -> TestResult {
 }
 
 #[test]
-fn dag_projection_fails_closed_for_missing_node_id() -> TestResult {
+fn dag_proj_fails_closed_missing() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("missing_dag.sqlite"))?;
     let thread = storage.create_thread(None, "Missing", ThreadMode::Act, None, None)?;
@@ -414,7 +414,7 @@ fn dag_projection_fails_closed_for_missing_node_id() -> TestResult {
 }
 
 #[test]
-fn auto_retryable_ignores_transient_substring_in_reason() {
+fn auto_retryable_ign_transient() {
     use crate::error_policy::{FailureKind, failure_error};
 
     let bad_req = failure_error(
@@ -457,7 +457,7 @@ fn auto_retryable_ignores_transient_substring_in_reason() {
 }
 
 #[test]
-fn maybe_fold_active_branch_remaps_pins_todos() -> TestResult {
+fn maybe_fold_act_br_map_pins_todos() -> TestResult {
     use bistre_protocol::CreateTodoInput;
 
     let dir = tempfile::tempdir()?;
@@ -494,7 +494,7 @@ fn maybe_fold_active_branch_remaps_pins_todos() -> TestResult {
 }
 
 #[test]
-fn role_alternation_merges_user_attachments_chips() -> TestResult {
+fn role_alternation_merge_user() -> TestResult {
     let u1 = NodeRecord {
         id: "u1".to_owned(),
         thread_id: "t1".to_owned(),
@@ -549,7 +549,7 @@ fn role_alternation_merges_user_attachments_chips() -> TestResult {
 }
 
 #[test]
-fn context_exclusion_preserves_leading_user_strict_alternation() -> TestResult {
+fn ctx_exclusion_keeps_leading_user() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("excl_alt.sqlite"))?;
     let thread = storage.create_thread(None, "Alt", ThreadMode::Act, None, None)?;
@@ -591,7 +591,7 @@ fn context_exclusion_preserves_leading_user_strict_alternation() -> TestResult {
         crate::context_exclusion::set(&storage, &tid, exclude_id, true)?;
         let projected = project_turn_history(&storage, &tid, &u3.id, false)?;
 
-        let anth = crate::wire_history::build_anthropic_messages_with_opts(
+        let anth = crate::wire_history::build_anthropic_messages_opts(
             &projected, None, &empty, None, None, true,
         );
         assert_eq!(
@@ -607,7 +607,7 @@ fn context_exclusion_preserves_leading_user_strict_alternation() -> TestResult {
             );
         }
 
-        let gc = crate::wire_history_gemini::build_gemini_generate_contents_with_opts(
+        let gc = crate::wire_history_gemini::bld_gemini_generate_contents(
             &projected, None, &empty, None, None, true,
         );
         assert_eq!(
@@ -627,7 +627,7 @@ fn context_exclusion_preserves_leading_user_strict_alternation() -> TestResult {
 }
 
 #[test]
-fn history_projection_retry_after_failed_turn_orphans_zero_rows() -> TestResult {
+fn hist_proj_retry_failed_turn() -> TestResult {
     use bistre_protocol::CreateTodoInput;
 
     let dir = tempfile::tempdir()?;
@@ -720,9 +720,9 @@ fn history_projection_retry_after_failed_turn_orphans_zero_rows() -> TestResult 
 }
 
 #[test]
-fn current_thread_reserve_paid_request_estimates_attachment() -> TestResult {
+fn cur_th_reserve_paid_req() -> TestResult {
     use crate::off_worker::test_util::{
-        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+        assert_future_runs_blocking_pool, run_with_single_blocking_thread,
     };
 
     run_with_single_blocking_thread(|| async {
@@ -758,7 +758,7 @@ fn current_thread_reserve_paid_request_estimates_attachment() -> TestResult {
         let prov_adv = crate::provider_prefs::ProviderAdvancedPrefs::default();
 
         let (reservation, estimated_tokens) =
-            assert_future_runs_on_blocking_pool(reserve_paid_request(
+            assert_future_runs_blocking_pool(reserve_paid_request(
                 &engine.storage,
                 &services,
                 &thread.id,

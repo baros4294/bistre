@@ -75,7 +75,7 @@ Widget _railTile(
 );
 
 /// Collapsed footer disclosure in [ModelPickerPopover] listing unconfigured (`!p.isReady`) providers.
-Widget buildModelPickerUnconfiguredFooter(
+Widget buildUnconfiguredProvidersFooter(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
   required List<EngineProvider> providers,

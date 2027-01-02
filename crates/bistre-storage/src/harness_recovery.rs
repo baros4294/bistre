@@ -310,7 +310,7 @@ fn reconcile_cold_boot_in_tx(
         }
     }
 
-    let failed_pending = crate::tool_intents::fail_non_resumable_pending_intents_in_tx(tx, now_ms)?;
+    let failed_pending = crate::tool_intents::fail_non_resumable_pend_intents(tx, now_ms)?;
     if failed_pending > 0 && !replayable_tool_intents.is_empty() {
         replayable_tool_intents = crate::query_all(
             tx,

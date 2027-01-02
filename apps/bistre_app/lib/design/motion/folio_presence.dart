@@ -189,6 +189,9 @@ class _FolioPresenceState extends State<FolioPresence>
       ignoring: !_show,
       child: excludeInertSubtree(excluding: !_show, child: scoped),
     );
-    return _snap ? body : _wrapMotion(context, body);
+    // Always preserve the motion wrapper shape so toggling TickerMode or
+    // reduceMotion (e.g. desktop window focus changes) never unmounts child
+    // subtrees or resets scroll/form/subpage state.
+    return _wrapMotion(context, body);
   }
 }

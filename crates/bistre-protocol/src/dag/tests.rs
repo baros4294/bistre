@@ -21,7 +21,7 @@ fn msg_payload(role: NodeRole, content: &str) -> NodePayload {
 }
 
 #[test]
-fn content_addressing_deterministic_sensitive() -> TestResult {
+fn content_addressing_det_sensitive() -> TestResult {
     let p1 = msg_payload(NodeRole::User, "hello world");
     let p2 = msg_payload(NodeRole::User, "hello world");
     let p_mut = msg_payload(NodeRole::User, "hello world!");
@@ -184,7 +184,7 @@ fn dag_rejects_invalid_graph_writes() -> TestResult {
 }
 
 #[test]
-fn insert_verified_enforces_parent_invariants() -> TestResult {
+fn insert_verified_keeps_par() -> TestResult {
     let mut dag = InMemoryDag::new();
     let p0 = DagNode::new(
         "t1".to_owned(),
@@ -235,7 +235,7 @@ fn insert_verified_enforces_parent_invariants() -> TestResult {
 }
 
 #[test]
-fn canonical_encoding_matches_serde_json_single_shot_node_id() -> TestResult {
+fn canon_enc_mch_serde_json_one() -> TestResult {
     let mut tricky = String::from("line1\nline2\r\t\"quoted\"\\slash\x08\x0c日本語🚀");
     for code in 0_u8..0x20_u8 {
         tricky.push(char::from(code));
@@ -261,7 +261,7 @@ fn canonical_encoding_matches_serde_json_single_shot_node_id() -> TestResult {
         assert_eq!(serde_val, expected_val);
         let id_fast = compute_node_id("t-enc", payload.kind(), &[parent], payload)?;
         let (id_and_json, json_str) =
-            super::compute_node_id_and_json("t-enc", payload.kind(), &[parent], payload)?;
+            super::compute_node_id_json("t-enc", payload.kind(), &[parent], payload)?;
         assert_eq!(id_fast, id_and_json);
         assert_eq!(canonical, json_str);
     }
@@ -269,7 +269,7 @@ fn canonical_encoding_matches_serde_json_single_shot_node_id() -> TestResult {
 }
 
 #[test]
-fn swar_json_escape_hex_match_reference_across_alignments() -> TestResult {
+fn swar_json_escape_hex_match() -> TestResult {
     let parent = NodeId::parse(&"0123456789abcdef".repeat(4))?;
     assert_eq!(
         parent.to_hex().as_str(),
@@ -291,14 +291,14 @@ fn swar_json_escape_hex_match_reference_across_alignments() -> TestResult {
         );
         let id_fast = compute_node_id("t-align", payload.kind(), &[parent], &payload)?;
         let (id_ref, _) =
-            super::compute_node_id_and_json("t-align", payload.kind(), &[parent], &payload)?;
+            super::compute_node_id_json("t-align", payload.kind(), &[parent], &payload)?;
         assert_eq!(id_fast, id_ref);
     }
     Ok(())
 }
 
 #[test]
-fn v2_payload_digest_dag_node_json_serde_round_trip() -> TestResult {
+fn v2_pay_digest_dag_node_json() -> TestResult {
     let p0 = compute_node_id(
         "t-v2",
         NodeKind::Message,

@@ -252,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn sql_status_lists_match_exhaustive_predicates() {
+    fn sql_st_lists_match_exhaustive() {
         assert_eq!(
             ACTIVE_RUN_STATUS_SQL_LIST,
             sql_list_for(RunStatus::is_active)
@@ -272,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn parked_unread_classifications_cover_waiting_states() {
+    fn parked_unread_classifications() {
         assert!(RunStatus::WaitingApproval.is_parked_cancellable());
         assert!(RunStatus::WaitingForTasks.is_unread_done_excluded());
         assert!(RunStatus::WaitingForTasks.is_active());
@@ -285,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn terminal_predicates_match_transition_table() {
+    fn terminal_predicates_match() {
         for &status in ALL_RUN_STATUSES {
             let allows_any = ALL_RUN_STATUSES.iter().any(|&to| {
                 crate::run_machine::transitions::validate_run_status_transition("r", status, to)

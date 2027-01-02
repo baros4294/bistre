@@ -15,7 +15,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// Opening `InProcessEngine` on a cleanly shut down database must keep `StorageHandle` in
 /// `WriterLifecycle::Pending` with zero writer thread spawned and zero write commits.
 #[test]
-fn clean_boot_keeps_writer_pending_without_spawning_writer_thread() -> TestResult {
+fn ok_boot_keeps_writer_pend() -> TestResult {
     let dir = tempfile::tempdir()?;
     let raw_key = [7_u8; 32];
     {
@@ -46,7 +46,7 @@ fn clean_boot_keeps_writer_pending_without_spawning_writer_thread() -> TestResul
 /// executing tool intent, and started cron job) must wake the lazy writer on demand and
 /// recover every row even when a `.clean` shutdown sentinel is present.
 #[test]
-fn dirty_boot_recovers_reservation_run_tool_intent_cron_job() -> TestResult {
+fn dirty_boot_fix_reservation_run() -> TestResult {
     let dir = tempfile::tempdir()?;
     let key = VaultKey::generate()?;
     let db_path = dir.path().join("bistre.sqlite");
@@ -54,7 +54,7 @@ fn dirty_boot_recovers_reservation_run_tool_intent_cron_job() -> TestResult {
     let (run_id, cron_id) = {
         let storage = StorageHandle::open(&db_path)?;
         let thread = storage.create_thread(None, "DirtyBoot", ThreadMode::Act, None, None)?;
-        let _res_id = storage.reserve_wallet_spend_with_chat_cap(
+        let _res_id = storage.reserve_wallet_spend_chat_cap(
             Some(thread.id.clone()),
             "test-provider".to_owned(),
             "test-chat-model".to_owned(),

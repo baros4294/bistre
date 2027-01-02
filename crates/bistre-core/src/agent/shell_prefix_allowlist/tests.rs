@@ -1,11 +1,11 @@
-use super::approval_gate::speculative_verify_needs_interpreter;
+use super::approval_gate::speculative_verify_needs;
 use super::*;
 use crate::ToolPermission;
 use crate::agent::shell_launch::should_auto_approve_tool;
 use bistre_protocol::{ToolRiskTier, TrustPreset};
 
 #[test]
-fn allowlist_persists_per_workspace_fails_closed_on_corrupt_json() -> BistreResult<()> {
+fn allow_persists_per_ws_fails() -> BistreResult<()> {
     let io =
         |e: std::io::Error| BistreError::with_detail(DiagnosticKey::StorageIoError, e.to_string());
     let dir = tempfile::tempdir().map_err(io)?;
@@ -14,7 +14,7 @@ fn allowlist_persists_per_workspace_fails_closed_on_corrupt_json() -> BistreResu
     std::fs::create_dir_all(&ws_a).map_err(io)?;
     std::fs::create_dir_all(&ws_b).map_err(io)?;
     assert!(!is_shell_prefix_allowlisted(&storage, &ws_a, "cargo test"));
-    assert!(save_shell_prefix_allowlist_entry(
+    assert!(save_shell_prefix_allow_entry(
         &storage,
         &ws_a,
         "cargo test"
@@ -83,7 +83,7 @@ fn allowlist_persists_per_workspace_fails_closed_on_corrupt_json() -> BistreResu
 }
 
 #[test]
-fn async_allowlist_resolve_record_run_off_tokio_worker() -> BistreResult<()> {
+fn async_allow_res_rec_run_off() -> BistreResult<()> {
     use crate::off_worker::test_util::assert_runs_on_blocking_pool;
     let io =
         |e: std::io::Error| BistreError::with_detail(DiagnosticKey::StorageIoError, e.to_string());
@@ -93,13 +93,13 @@ fn async_allowlist_resolve_record_run_off_tokio_worker() -> BistreResult<()> {
     std::fs::create_dir_all(&ws).map_err(io)?;
     let args_json = r#"{"command":"cargo test"}"#;
     assert_runs_on_blocking_pool(|| {
-        save_shell_prefix_allowlist_off_worker(&storage, Some(&ws), Some("cargo test"))
+        save_shell_pfx_allow_off_worker(&storage, Some(&ws), Some("cargo test"))
     })
     .map_err(|e| BistreError::with_detail(DiagnosticKey::InternalError, e.to_string()))?;
     assert!(is_shell_prefix_allowlisted(&storage, &ws, "cargo test"));
 
     let ctx = assert_runs_on_blocking_pool(|| {
-        resolve_shell_approval_context_off_worker(
+        res_shell_approval_ctx_off_wrk(
             &storage,
             "shell",
             ToolRiskTier::Tier2ExternalSideEffect,
@@ -118,7 +118,7 @@ fn async_allowlist_resolve_record_run_off_tokio_worker() -> BistreResult<()> {
 }
 
 #[test]
-fn shell_speculative_verify_typed_args_fail_closed_malformed_inputs() -> BistreResult<()> {
+fn shell_speculative_verify_typed() -> BistreResult<()> {
     use crate::agent::shell_launch::ShellToolArgs;
     let io =
         |e: std::io::Error| BistreError::with_detail(DiagnosticKey::StorageIoError, e.to_string());
@@ -164,15 +164,15 @@ fn shell_speculative_verify_typed_args_fail_closed_malformed_inputs() -> BistreR
         r#"{"verify":[{"command":"   "}]}"#,
     ] {
         assert!(
-            speculative_verify_needs_interpreter(bad_verify, Some(&ws)),
-            "expected speculative_verify_needs_interpreter fail-closed for: {bad_verify}"
+            speculative_verify_needs(bad_verify, Some(&ws)),
+            "expected speculative_verify_needs fail-closed for: {bad_verify}"
         );
     }
     Ok(())
 }
 
 #[test]
-fn allowlist_rejects_control_chars_oversized_prefixes_flag() -> BistreResult<()> {
+fn allow_rej_control_chars() -> BistreResult<()> {
     let io =
         |e: std::io::Error| BistreError::with_detail(DiagnosticKey::StorageIoError, e.to_string());
     let dir = tempfile::tempdir().map_err(io)?;
@@ -180,18 +180,14 @@ fn allowlist_rejects_control_chars_oversized_prefixes_flag() -> BistreResult<()>
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws).map_err(io)?;
 
-    assert!(!save_shell_prefix_allowlist_entry(
+    assert!(!save_shell_prefix_allow_entry(
         &storage,
         &ws,
         "cargo test\nrm -rf /"
     )?);
     let huge = "a".repeat(MAX_PREFIX_CHARS + 1);
-    assert!(!save_shell_prefix_allowlist_entry(&storage, &ws, &huge)?);
-    assert!(save_shell_prefix_allowlist_entry(
-        &storage,
-        &ws,
-        "cargo doc"
-    )?);
+    assert!(!save_shell_prefix_allow_entry(&storage, &ws, &huge)?);
+    assert!(save_shell_prefix_allow_entry(&storage, &ws, "cargo doc")?);
 
     let ctx = resolve_shell_approval_context(
         &storage,

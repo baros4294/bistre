@@ -20,7 +20,7 @@ use serde_json::value::RawValue;
 use crate::replay_policy::{
     ContinuationSegment, ParsedTurnWireMeta, ReasoningBlock, ReplayContext, ServerStateMeta,
     StoredToolCall, StoredToolResult, TOOL_CALL_DID_NOT_RUN, TurnOriginMeta,
-    cross_provider_reasoning_handoff_for_node, latest_compaction_ms, made_before_compaction,
+    cross_prov_think_handoff_node, latest_compaction_ms, made_before_compaction,
 };
 use crate::tool_call_ids::ToolIdPlan;
 use crate::wire_history::{
@@ -195,7 +195,7 @@ impl<H: AsRef<[NodeRecord]>> ParsedHistory<H> {
 
 /// Pre-parsed index of the most recent assistant turn from a different dialect, provider, or model.
 #[must_use]
-pub(crate) fn latest_foreign_turn_index_with_metas(
+pub(crate) fn latest_foreign_turn_index_metas(
     history: &[NodeRecord],
     metas: &[ParsedTurnWireMeta],
     target: &ReplayContext,
@@ -276,7 +276,7 @@ fn flush_pending_dangling(
 /// [`crate::replay_policy::answer_dangling_tool_calls`] over pre-parsed history without re-parsing
 /// metadata or cloning full `NodeRecord`s into `pending`.
 #[must_use]
-pub(crate) fn answer_dangling_tool_calls_parsed(
+pub(crate) fn answer_dangling_parsed_calls(
     history: ParsedHistory<Vec<NodeRecord>>,
 ) -> ParsedHistory<Vec<NodeRecord>> {
     let (nodes, metas) = history.into_parts();
@@ -334,7 +334,7 @@ impl<'a> WireHistoryPrep<'a> {
         Self {
             compaction_at: latest_compaction_ms(slice),
             foreign_idx: replay_ctx
-                .and_then(|ctx| latest_foreign_turn_index_with_metas(slice, &metas, ctx)),
+                .and_then(|ctx| latest_foreign_turn_index_metas(slice, &metas, ctx)),
             ids: ToolIdPlan::with_metas_bounded(slice, &metas, max_tool_id_len, chain_skip),
             last_asst: latest_assistant_index(slice),
             retained_images: crate::compaction::plan_image_retention(
@@ -371,8 +371,7 @@ pub(crate) fn assistant_text_with_calls<'a>(
 ) -> Cow<'a, str> {
     let mut text = Cow::Borrowed(node_content);
     if let Some(ctx) = replay_ctx
-        && let Some(handoff) =
-            cross_provider_reasoning_handoff_for_node(meta, ctx, is_last_assistant)
+        && let Some(handoff) = cross_prov_think_handoff_node(meta, ctx, is_last_assistant)
     {
         text = Cow::Owned(format!("[Prior reasoning summary]\n{handoff}\n\n{text}"));
     }

@@ -45,13 +45,11 @@ class VSyncDisclosureChevron extends StatelessWidget {
     if (duration == Duration.zero) {
       return Transform.rotate(angle: turns * 6.283185307179586, child: glyph);
     }
-    return RepaintBoundary(
-      child: AnimatedRotation(
-        turns: turns,
-        duration: duration,
-        curve: CriticallyDampedSpringCurve.open,
-        child: glyph,
-      ),
+    return AnimatedRotation(
+      turns: turns,
+      duration: duration,
+      curve: CriticallyDampedSpringCurve.open,
+      child: glyph,
     );
   }
 }
@@ -252,12 +250,7 @@ class _SlidingRubricSelectionRailState<T>
               ),
             ),
     );
-    final lift = math.sin(math.pi * t.clamp(0.0, 1.0));
-    final s = theme.reducedEffects ? 1.0 : 1.0 + 0.015 * lift;
-    return Transform.scale(
-      scale: s,
-      child: SizedBox(width: rect.width, height: rect.height, child: card),
-    );
+    return SizedBox(width: rect.width, height: rect.height, child: card);
   }
 
   @override

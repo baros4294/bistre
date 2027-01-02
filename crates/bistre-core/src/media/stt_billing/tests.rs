@@ -12,7 +12,7 @@ use serde_json::json;
 use super::SttReservation;
 use crate::media::pcm_audio::wrap_pcm16_as_wav;
 use crate::off_worker::test_util::{
-    assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+    assert_future_runs_blocking_pool, run_with_single_blocking_thread,
 };
 use crate::registry::ModelRates;
 use crate::test_support::{MockServer, Scripted, provider as test_provider};
@@ -36,7 +36,7 @@ fn sample_rates() -> ModelRates {
 }
 
 #[test]
-fn stt_reservation_drop_releases_synchronously_outside_tokio() -> TestResult {
+fn stt_reservation_drop_free_sync() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("stt_sync.sqlite"))?;
     let provider = sample_provider("prov-remote", "https://api.example.com/v1");
@@ -58,14 +58,14 @@ fn stt_reservation_drop_releases_synchronously_outside_tokio() -> TestResult {
 }
 
 #[test]
-fn stt_reservation_async_settle_offloaded_drop_release() -> TestResult {
+fn stt_reservation_async_settle() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("stt_async.sqlite"))?;
         let provider = sample_provider("prov-remote", "https://api.example.com/v1");
         let wav = wrap_pcm16_as_wav(&vec![0_u8; 64_000], 16_000);
 
-        let res = assert_future_runs_on_blocking_pool(SttReservation::reserve_async(
+        let res = assert_future_runs_blocking_pool(SttReservation::reserve_async(
             &storage,
             &provider,
             "test-stt-model",
@@ -75,7 +75,7 @@ fn stt_reservation_async_settle_offloaded_drop_release() -> TestResult {
         ))
         .await??;
         assert!(storage.sum_wallet_spend_micros()?.as_micros() > 0);
-        assert_future_runs_on_blocking_pool(res.settle_async(
+        assert_future_runs_blocking_pool(res.settle_async(
             Some(2),
             &UsageMetrics::default(),
             "hello world",
@@ -113,7 +113,7 @@ fn stt_reservation_async_settle_offloaded_drop_release() -> TestResult {
 }
 
 #[test]
-fn dictation_media_fallback_stay_responsive_on_current_thread() -> TestResult {
+fn stt_media_fb_stay_responsive_cur() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let server = MockServer::start(vec![
             Scripted::json(
@@ -141,10 +141,9 @@ fn dictation_media_fallback_stay_responsive_on_current_thread() -> TestResult {
             .await?;
         let wav = wrap_pcm16_as_wav(&vec![0_u8; 64_000], 16_000);
 
-        let dictated = assert_future_runs_on_blocking_pool(
-            engine.transcribe_dictation_audio_inner(wav.clone()),
-        )
-        .await??;
+        let dictated =
+            assert_future_runs_blocking_pool(engine.transcribe_dictation_audio_inner(wav.clone()))
+                .await??;
         assert_eq!(dictated, "dictated words");
 
         let att: StoredAttachment = crate::attachments::store_attachment_bytes(
@@ -168,7 +167,7 @@ fn dictation_media_fallback_stay_responsive_on_current_thread() -> TestResult {
             base_url: "https://api.anthropic.com/v1".to_owned(),
             ..provider
         };
-        assert_future_runs_on_blocking_pool(crate::turn_context::apply_media_fallbacks(
+        assert_future_runs_blocking_pool(crate::turn_context::apply_media_fallbacks(
             &engine.storage,
             &services,
             &target,

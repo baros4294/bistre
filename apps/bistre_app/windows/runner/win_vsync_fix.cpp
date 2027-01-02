@@ -71,8 +71,8 @@ UNSIGNED_RATIO MeasureStableRate(const DWM_TIMING_INFO& live_info) {
   return UNSIGNED_RATIO{60, 1};
 }
 
-HRESULT WINAPI StableDwmGetCompositionTimingInfo(HWND hwnd,
-                                                 DWM_TIMING_INFO* info) {
+HRESULT WINAPI StableDwmCompositionTiming(HWND hwnd,
+                                          DWM_TIMING_INFO* info) {
   if (g_real_dwm_timing == nullptr) {
     return E_FAIL;
   }
@@ -359,7 +359,7 @@ void InstallWinVsyncFix(WinVsyncFixMode mode) {
   if (g_real_dwm_timing != nullptr) {
     patched = PatchDelayImportSlot(
                   flutter_dll, "dwmapi.dll", "DwmGetCompositionTimingInfo",
-                  reinterpret_cast<void*>(&StableDwmGetCompositionTimingInfo)) ||
+                  reinterpret_cast<void*>(&StableDwmCompositionTiming)) ||
               patched;
   }
   if (mode == WinVsyncFixMode::kStableRateAndSwapSync &&

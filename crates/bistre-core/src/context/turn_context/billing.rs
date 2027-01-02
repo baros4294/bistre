@@ -78,7 +78,7 @@ pub(crate) fn finalize_step_metrics(
     }
 }
 
-fn estimate_history_attachment_tokens_sync(
+pub(crate) fn estimate_hist_file_tokens_sync(
     data_dir: &std::path::Path,
     history: &[NodeRecord],
     model: &str,
@@ -87,7 +87,7 @@ fn estimate_history_attachment_tokens_sync(
         .iter()
         .flat_map(|n| crate::attachments::parse_node_attachments(n.provider_meta_json.as_deref()))
         .map(|att| {
-            crate::attachments::estimate_attachment_tokens_for_model(data_dir, &att, Some(model))
+            crate::attachments::estimate_attachment_tokens_model(data_dir, &att, Some(model))
         })
         .fold(0_u64, u64::saturating_add)
 }
@@ -104,8 +104,7 @@ pub(crate) fn reserve_paid_request_sync(
     history: &[NodeRecord],
     purpose: bistre_protocol::SpendPurpose,
 ) -> BistreResult<(wallet::SpendReservation, u64)> {
-    let attachment_tokens =
-        estimate_history_attachment_tokens_sync(&services.data_dir, history, model);
+    let attachment_tokens = estimate_hist_file_tokens_sync(&services.data_dir, history, model);
     let branch_tokens = match prompt {
         PromptBudget::Prompt(p) => {
             compaction::estimate_branch_tokens_for_model(p, history, Some(model))

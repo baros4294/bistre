@@ -30,7 +30,7 @@ fn record_settled(s: &StorageHandle, row: &SettledRow<'_>) -> TestResult {
 }
 
 fn reserve_open(s: &StorageHandle, tid: Option<&str>, prov: &str, p: SpendPurpose) -> TestResult {
-    let _open = s.reserve_wallet_spend_with_chat_cap(
+    let _open = s.reserve_wallet_spend_chat_cap(
         tid.map(str::to_owned),
         prov.to_owned(),
         "test-local-model".to_owned(),
@@ -84,7 +84,7 @@ fn seed_breakdown_ledger(s: &StorageHandle) -> TestResult {
 }
 
 #[test]
-fn wallet_breakdown_groups_excludes_reservations() -> TestResult {
+fn wallet_breakdown_groups_excludes() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("breakdown.db"))?;
     seed_breakdown_ledger(&storage)?;
@@ -150,7 +150,7 @@ fn wallet_breakdown_groups_excludes_reservations() -> TestResult {
 }
 
 #[test]
-fn wallet_breakdown_breaks_ties_canonically() -> TestResult {
+fn wallet_breakdown_breaks_ties() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("breakdown_ties.db"))?;
     for (p, m) in [
@@ -191,7 +191,7 @@ fn wallet_breakdown_breaks_ties_canonically() -> TestResult {
 }
 
 #[test]
-fn wallet_breakdown_buckets_utc_empty_ranges() -> TestResult {
+fn wallet_breakdown_buckets_utc_nil() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("daily.db");
     let storage = StorageHandle::open(db_path.clone())?;
@@ -244,7 +244,7 @@ fn wallet_breakdown_buckets_utc_empty_ranges() -> TestResult {
 }
 
 #[test]
-fn export_wallet_ledger_csv_json_settled() -> TestResult {
+fn exp_wallet_ledger_csv_json() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("export.db"))?;
     record_settled(
@@ -299,7 +299,7 @@ fn export_wallet_ledger_csv_json_settled() -> TestResult {
 }
 
 #[test]
-fn wallet_breakdown_single_query_and_unknown_purpose_error() -> TestResult {
+fn wallet_breakdown_one_qry_unknown() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("breakdown_single.db");
     let storage = StorageHandle::open_test_ephemeral(&db_path)?;

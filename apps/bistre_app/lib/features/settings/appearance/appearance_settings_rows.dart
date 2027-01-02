@@ -439,7 +439,7 @@ Widget appearanceThemeSwatchForId(
 }) {
   if (themeId != 'system') {
     return appearanceThemeSwatch(
-      BistreThemePreset.tryById(BistreThemePreset.migratePresetId(themeId))!,
+      BistreThemePreset.tryById(BistreThemePreset.normalizePresetId(themeId))!,
       highContrastOverride: highContrastOverride,
     );
   }

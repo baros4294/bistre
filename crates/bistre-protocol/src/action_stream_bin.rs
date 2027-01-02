@@ -220,7 +220,7 @@ pub fn decode_action_query_request(bytes: &[u8]) -> BistreResult<ActionQueryRequ
     decode_action_query_request_wire(bytes).map_err(|_| decode_err())
 }
 
-fn write_action_stream_projection_wire(
+fn write_action_stream_proj_wire(
     w: &mut BinWriter<'_>,
     proj: &ActionStreamProjection,
 ) -> WireResult<()> {
@@ -235,11 +235,11 @@ fn write_action_stream_projection_wire(
 pub fn encode_action_stream_projection(proj: &ActionStreamProjection) -> BistreResult<Vec<u8>> {
     let mut out = Vec::with_capacity(256);
     let mut w = BinWriter::new(&mut out);
-    write_action_stream_projection_wire(&mut w, proj).map_err(|_| frame_len_err())?;
+    write_action_stream_proj_wire(&mut w, proj).map_err(|_| frame_len_err())?;
     Ok(out)
 }
 
-fn decode_action_stream_projection_wire(bytes: &[u8]) -> WireResult<ActionStreamProjection> {
+fn decode_action_stream_proj_wire(bytes: &[u8]) -> WireResult<ActionStreamProjection> {
     let mut r = BinReader::new(bytes);
     if r.u8()? != BIN_WIRE_VERSION {
         return Err(WireErr);
@@ -259,5 +259,5 @@ fn decode_action_stream_projection_wire(bytes: &[u8]) -> WireResult<ActionStream
 
 /// Decodes an [`ActionStreamProjection`] from compact little-endian binary bytes.
 pub fn decode_action_stream_projection(bytes: &[u8]) -> BistreResult<ActionStreamProjection> {
-    decode_action_stream_projection_wire(bytes).map_err(|_| decode_err())
+    decode_action_stream_proj_wire(bytes).map_err(|_| decode_err())
 }

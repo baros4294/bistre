@@ -294,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_subscribe_params_rejects_malformed_inputs() {
+    fn decode_sub_params_rej_bad_inputs() {
         let expected = Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "rpc_params",

@@ -9,7 +9,8 @@ import '../overlays/bistre_modal_dialog.dart';
 import '../overlays/hover_hint.dart';
 import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
-import 'disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
+import 'disclosure_reveal.dart'
+    show ClampedStartSimulation, CriticallyDampedSpringSimulation;
 import 'drawer_motion_core.dart' show ClampedUnitAnimation;
 import 'folio_presence.dart';
 
@@ -141,23 +142,23 @@ class CriticallyDampedMotionDriver {
       return;
     }
     final desc = spring ?? (target >= start ? openSpring : closeSpring);
+    final sim = ClampedStartSimulation(
+      CriticallyDampedSpringSimulation(
+        stiffness: desc.stiffness,
+        mass: desc.mass,
+        start: start,
+        end: target,
+        velocity: velocity ?? _ctrl.velocity,
+        tolerance: tolerance,
+      ),
+      firstStepSec: 1.0 / 60.0,
+    );
     unawaited(
-      _ctrl
-          .animateWith(
-            CriticallyDampedSpringSimulation(
-              stiffness: desc.stiffness,
-              mass: desc.mass,
-              start: start,
-              end: target,
-              velocity: velocity ?? _ctrl.velocity,
-              tolerance: tolerance,
-            ),
-          )
-          .then((_) {
-            if (_disposed || gen != _generation) return;
-            _ctrl.value = target;
-            onSettled?.call(target);
-          }),
+      _ctrl.animateWith(sim).then((_) {
+        if (_disposed || gen != _generation) return;
+        _ctrl.value = target;
+        onSettled?.call(target);
+      }),
     );
   }
 
@@ -312,7 +313,8 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
 
   @override
   Widget build(BuildContext context) {
-    if (_snap) return widget.child;
+    // Keep the motion wrapper shape stable when `_snap` flips on TickerMode or
+    // reduceMotion changes (`_driver` is already snapped to `1.0`).
     if (widget.beginPerspectiveTilt != 0.0) {
       final dir = Directionality.maybeOf(context);
       final settled = bistreScaleSlideTransition(
@@ -456,7 +458,7 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
 
   @override
   Widget build(BuildContext context) {
-    if (_snap || widget.beginOffset == Offset.zero) return widget.child;
+    if (widget.beginOffset == Offset.zero) return widget.child;
     return _wrapMotionLayer(context, child: widget.child, slide: _slide);
   }
 }

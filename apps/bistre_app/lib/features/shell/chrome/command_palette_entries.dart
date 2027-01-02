@@ -254,7 +254,7 @@ Iterable<CommandPaletteEntry> _modelEntries(
         shortcut: providerName,
         isKeyCombo: false,
         onRun: () => unawaited(
-          ctrl.providerCatalogController.setActiveProviderAndModel(
+          ctrl.providerCatalogController.selectActiveProviderModel(
             providerId,
             entry.id,
             forOpenChat: true,

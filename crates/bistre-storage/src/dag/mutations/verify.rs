@@ -249,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn verifier_rejects_multi_parent_message() -> TestResult {
+    fn verifier_rej_multi_parent_msg() -> TestResult {
         let mut conn = open_empty_dag_conn()?;
         let tx = conn.transaction()?;
         let p1 = msg("t1", vec![], "p1", 1)?;
@@ -272,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn verifier_rejects_dangling_folded_branch_head() -> TestResult {
+    fn verifier_rej_dangling_folded_br() -> TestResult {
         let mut conn = open_empty_dag_conn()?;
         let tx = conn.transaction()?;
         let deleted = msg("t1", vec![], "gone", 1)?;
@@ -298,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn verifier_rejects_mismatched_folded_count() -> TestResult {
+    fn verifier_rej_mismatched_folded() -> TestResult {
         let mut conn = open_empty_dag_conn()?;
         let tx = conn.transaction()?;
         let m1 = msg("t1", vec![], "m1", 1)?;

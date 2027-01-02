@@ -145,7 +145,7 @@ impl<'a> SpeechOptions<'a> {
             voice,
             audio: None,
             require_pcm_wav: false,
-            private_requests: crate::privacy_policy::load_private_requests_fail_closed(storage),
+            private_requests: crate::privacy_policy::load_private_reqs_fail_closed(storage),
             allow_insecure_http: adv.allow_insecure_http,
             auth_mode: adv.auth_mode,
             extra_headers: overrides.headers,

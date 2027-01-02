@@ -101,7 +101,7 @@ void main() {
     await tester.pumpAndSettle(const Duration(milliseconds: 250));
 
     expect(h.controller.composerDraftController.isSubmitting, isFalse);
-    expect(gw.callsTo('sendAndStreamReplyWithContext').length, 1);
+    expect(gw.callsTo('streamReplyWithContext').length, 1);
     expect(gw.callsTo('enqueueSteering').length, 0);
     expect(ctrl.text, isEmpty);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
@@ -121,7 +121,7 @@ void main() {
       maxAttachments: 10,
       maxImages: 10,
     );
-    gw.gate('sendAndStreamReplyWithAttachments');
+    gw.gate('streamReplyWithFiles');
 
     final pending = ctrl.composerDraftController.submitPassage('send first');
     await Future<void>.delayed(Duration.zero);
@@ -134,7 +134,7 @@ void main() {
       maxImages: 10,
     );
 
-    gw.release('sendAndStreamReplyWithAttachments');
+    gw.release('streamReplyWithFiles');
     expect(await pending, isTrue);
     expect(ctrl.composerDraftController.isSubmitting, isFalse);
     expect(ctrl.media.attachmentsFor(tid).map((a) => a.id).toList(), <String>[
@@ -196,7 +196,7 @@ void main() {
   ) async {
     final gw = RecordingStubGateway(seedConnectedOpenAi: true);
     gw.on<EngineNode>(
-      'sendAndStreamReplyWithAttachments',
+      'streamReplyWithFiles',
       (_) => throw StateError('diag.provider.network'),
     );
     final h = await ShellHarness.pump(tester, gateway: gw);

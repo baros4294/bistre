@@ -104,7 +104,7 @@ pub(crate) async fn set_daily_ceiling(engine: &crate::InProcessEngine, micros: i
 /// While a cap is active, a model with no known price is not sent; "Allow once" lets the
 /// chat's next run through.
 #[tokio::test]
-async fn an_unpriced_request_is_blocked_under_a_cap_until_allowed_once() -> TestResult {
+async fn an_unpriced_req_blocked_cap() -> TestResult {
     let server = MockServer::start(vec![chat_completion_without_usage("hi")]).await?;
     let chat = paid_chat(&server, "unpriced-model").await?;
     set_daily_ceiling(&chat.engine, 5_000_000).await?;
@@ -112,7 +112,7 @@ async fn an_unpriced_request_is_blocked_under_a_cap_until_allowed_once() -> Test
 
     let user = chat
         .engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
         .await?;
     let diags = run_diagnostics(&mut rx, &chat.thread_id).await?;
     assert!(
@@ -146,7 +146,7 @@ async fn an_unpriced_request_is_blocked_under_a_cap_until_allowed_once() -> Test
 /// Reacting immediately to `EngineEvent::RunFinished` with `allow_unpriced_once` followed by
 /// `regenerate_reply` must never lose the grant to the finishing worker's teardown.
 #[tokio::test]
-async fn allow_unpriced_once_on_run_finished_has_no_teardown_race() -> TestResult {
+async fn allow_unpriced_once_run_done_no() -> TestResult {
     const ITERATIONS: usize = 20;
     let responses = (0..ITERATIONS)
         .map(|_| chat_completion_without_usage("ok"))
@@ -158,7 +158,7 @@ async fn allow_unpriced_once_on_run_finished_has_no_teardown_race() -> TestResul
 
     let user = chat
         .engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
         .await?;
     let blocked = run_diagnostics(&mut rx, &chat.thread_id).await?;
     assert!(
@@ -201,7 +201,7 @@ async fn allow_unpriced_once_on_run_finished_has_no_teardown_race() -> TestResul
 
 /// A malformed per-chat cap denies the request instead of meaning "no cap".
 #[tokio::test]
-async fn a_malformed_chat_cap_denies_the_request() -> TestResult {
+async fn a_bad_chat_cap_denies_request() -> TestResult {
     let server = MockServer::start(vec![chat_completion_without_usage("hi")]).await?;
     let chat = paid_chat(&server, "priced-model").await?;
     chat.engine
@@ -224,7 +224,7 @@ async fn a_malformed_chat_cap_denies_the_request() -> TestResult {
         .await?;
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
         .await?;
     let diags = run_diagnostics(&mut rx, &chat.thread_id).await?;
     assert!(
@@ -239,7 +239,7 @@ async fn a_malformed_chat_cap_denies_the_request() -> TestResult {
 
 /// A reply whose stream carried no usage is billed from the estimate, never at $0.
 #[tokio::test]
-async fn a_reply_without_usage_is_billed_from_the_estimate() -> TestResult {
+async fn a_reply_usage_billed_estimate() -> TestResult {
     let server = MockServer::start(vec![chat_completion_without_usage(
         "a reasonably long answer that certainly costs some output tokens",
     )])
@@ -259,7 +259,7 @@ async fn a_reply_without_usage_is_billed_from_the_estimate() -> TestResult {
         }]);
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hello there".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hello there".to_owned())
         .await?;
     let diags = run_diagnostics(&mut rx, &chat.thread_id).await?;
     assert!(
@@ -275,7 +275,7 @@ async fn a_reply_without_usage_is_billed_from_the_estimate() -> TestResult {
 
 /// Read aloud passes the Wallet Shield: a reached cap blocks it before any request.
 #[tokio::test]
-async fn read_aloud_is_blocked_when_the_daily_cap_is_reached() -> TestResult {
+async fn read_aloud_blocked_daily_cap() -> TestResult {
     let server = MockServer::start(vec![Scripted::status(200)]).await?;
     let chat = paid_chat(&server, "tts-model").await?;
     chat.engine
@@ -321,7 +321,7 @@ async fn read_aloud_is_blocked_when_the_daily_cap_is_reached() -> TestResult {
 
 /// Under a cap, an unpriced speech model is blocked without sending a request.
 #[tokio::test]
-async fn unpriced_read_aloud_under_a_cap_is_blocked() -> TestResult {
+async fn unpriced_read_aloud_cap_blocked() -> TestResult {
     let server = MockServer::start(vec![]).await?;
     let chat = paid_chat(&server, "unpriced-tts").await?;
     set_daily_ceiling(&chat.engine, 5_000_000).await?;
@@ -355,7 +355,7 @@ fn chat_completion(delta: &serde_json::Value, finish: &str) -> Scripted {
 
 /// A chat run and the helpers it starts are booked apart, so background use can be shown.
 #[tokio::test]
-async fn a_run_its_helpers_are_booked_under_their_own_purpose() -> TestResult {
+async fn a_run_helpers_booked_own_purpose() -> TestResult {
     let delegate = serde_json::json!({ "tool_calls": [{
         "index": 0,
         "id": "call_1",
@@ -397,7 +397,7 @@ async fn a_run_its_helpers_are_booked_under_their_own_purpose() -> TestResult {
     }
     let mut rx = chat.engine.subscribe_events();
     chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
+        .stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
         .await?;
     run_diagnostics(&mut rx, &chat.thread_id).await?;
     assert_eq!(server.finish().await.len(), 3);

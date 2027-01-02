@@ -3227,13 +3227,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.peek.signature_verified": {
-      "message": "تفكير موثّق",
-      "context": "Subtle badge when provider returned a verified thought signature",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "chat.pin_context_start": {
       "message": "بدء السياق من هنا",
       "context": "Pin a message as the fixed start of model context",
@@ -7003,7 +6996,7 @@
       "placeholders": {}
     },
     "settings.agent.tool.agent_delegate": {
-      "message": "الاستعانة بمساعدين لقراءة الملفات",
+      "message": "تفويض المهام إلى وكلاء مساعدين",
       "context": "Settings > Tools > Permissions: what this tool lets the model do",
       "tone": "concise_action",
       "max_chars": 40,

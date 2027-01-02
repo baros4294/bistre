@@ -17,7 +17,9 @@ mod text_norm;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
-use parse::{EventBlock, SseField, is_complete_json, parse_sse_field, recycle_pending};
+use parse::{
+    EventBlock, SseField, find_crlf_swar, is_complete_json, parse_sse_field, recycle_pending,
+};
 
 pub(crate) use text_norm::StreamingTextBuffer;
 
@@ -291,10 +293,7 @@ impl SseFramer {
         let mut cursor = 0_usize;
         let mut search_from = initial_search_from.min(bytes.len());
         while cursor < bytes.len() {
-            let Some(rel_idx) = bytes
-                .get(search_from..)
-                .and_then(|s| s.iter().position(|&b| b == b'\n' || b == b'\r'))
-            else {
+            let Some(rel_idx) = bytes.get(search_from..).and_then(find_crlf_swar) else {
                 break;
             };
             let idx = search_from + rel_idx;
@@ -439,8 +438,7 @@ impl SseFramer {
             SseField::Event(value)
                 if !value.contains('\0') && value.len() <= MAX_EVENT_NAME_BYTES =>
             {
-                let trimmed = value.trim();
-                self.active.event = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+                self.active.set_event(value.trim());
             }
             SseField::Id(value) if !value.contains('\0') && value.len() <= MAX_EVENT_ID_BYTES => {
                 if let Some(existing) = self.last_event_id.as_mut() {
@@ -448,8 +446,7 @@ impl SseFramer {
                 } else {
                     self.last_event_id = Some(value.to_owned());
                 }
-                let trimmed = value.trim();
-                self.active.id = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+                self.active.set_id(value.trim());
             }
             SseField::Event(_) | SseField::Id(_) | SseField::Comment | SseField::Retry => {}
         }

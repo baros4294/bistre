@@ -14,8 +14,8 @@ use tempfile::TempDir;
 
 use super::{
     build_file_plans_with_case_fold, checkpoint_forward_diff, execute_workspace_rewind,
-    execute_workspace_rewind_tracked_with_case_fold, preview_workspace_rewind,
-    preview_workspace_rewind_with_case_fold, rewind_single_checkpoint,
+    execute_ws_rewind_tracked_case, preview_workspace_rewind, preview_ws_rewind_case_fold,
+    rewind_single_checkpoint,
 };
 use crate::agent_context::{WorkspaceToolRun, run_workspace_file_tool};
 use crate::tools::engine_ops::EngineRewindClient as _;
@@ -132,7 +132,7 @@ fn seed_two_turn_edits(
 }
 
 #[test]
-fn records_node_id_previews_multi_turn_diffs_without_false() -> TestResult {
+fn recs_node_id_previews_multi_turn() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, a1_id) = seed_two_turn_edits(&storage, &ws, &tid)?;
     let mut metas = storage.list_checkpoints_metadata(&tid, 50)?;
@@ -171,7 +171,7 @@ fn records_node_id_previews_multi_turn_diffs_without_false() -> TestResult {
 }
 
 #[test]
-fn executes_multi_turn_rewind_captures_undoable_safety_snapshots() -> TestResult {
+fn executes_multi_turn_rewind() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, _) = seed_two_turn_edits(&storage, &ws, &tid)?;
     let target = RewindTarget::Turn { node_id: u1_id };
@@ -215,7 +215,7 @@ fn executes_multi_turn_rewind_captures_undoable_safety_snapshots() -> TestResult
 }
 
 #[test]
-fn detects_external_conflicts_honors_skip_or_explicit_overwrite() -> TestResult {
+fn find_ext_conflicts_honors_skip() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Edit")?;
     edit_file(
@@ -263,7 +263,7 @@ fn detects_external_conflicts_honors_skip_or_explicit_overwrite() -> TestResult 
 }
 
 #[tokio::test]
-async fn engine_execute_rewind_blocks_active_run_invalidates_ledger() -> TestResult {
+async fn engine_execute_rewind_blk_act() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open_for_test(
         tmp.path(),
@@ -338,7 +338,7 @@ async fn engine_execute_rewind_blocks_active_run_invalidates_ledger() -> TestRes
 }
 
 #[tokio::test]
-async fn checkpoint_diff_returns_forward_patch_readonly() -> TestResult {
+async fn ckpt_diff_ret_forward_patch_ro() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open_for_test(
         dir.path(),
@@ -370,7 +370,7 @@ async fn checkpoint_diff_returns_forward_patch_readonly() -> TestResult {
 }
 
 #[test]
-fn preflight_conflict_aborts_before_disk_writes() -> TestResult {
+fn preflight_conflict_aborts_disk() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"b0\n")?;
     let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Multi-edit")?;
@@ -417,7 +417,7 @@ fn preflight_conflict_aborts_before_disk_writes() -> TestResult {
 }
 
 #[test]
-fn preflight_missing_blob_leaves_files_untouched() -> TestResult {
+fn preflight_missing_blob_leaves() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"b0\n")?;
     let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Multi-edit")?;
@@ -469,7 +469,7 @@ fn preflight_missing_blob_leaves_files_untouched() -> TestResult {
 }
 
 #[test]
-fn apply_failure_rolls_back_reverse_order() -> TestResult {
+fn apply_failure_rolls_back_reverse() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, _) = seed_two_turn_edits(&storage, &ws, &tid)?;
     // Reverse-chronological plan order: src/del.txt (absent -> recreate),
@@ -532,7 +532,7 @@ fn apply_failure_rolls_back_reverse_order() -> TestResult {
 }
 
 #[test]
-fn turn_rewind_excludes_earlier_turn_safety_checkpoints() -> TestResult {
+fn turn_rewind_excludes_earlier() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"b0\n")?;
     let (_u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Edit a")?;
@@ -588,7 +588,7 @@ fn turn_rewind_excludes_earlier_turn_safety_checkpoints() -> TestResult {
 }
 
 #[tokio::test]
-async fn engine_rewind_failure_invalidates_read_ledger() -> TestResult {
+async fn engine_rewind_failure() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open_for_test(
         tmp.path(),
@@ -689,7 +689,7 @@ fn setup_multi_root_workspace() -> Result<MultiRootFixture, Box<dyn std::error::
 }
 
 #[test]
-fn multi_root_secondary_edit_create_delete_rewind_leaves_primary() -> TestResult {
+fn multi_root_secondary_edit_mk_del() -> TestResult {
     let (_tmp, storage, app, lib, tid) = setup_multi_root_workspace()?;
     let roots = vec![app.clone(), lib.clone()];
     let ledger = ReadLedger::default();
@@ -783,7 +783,7 @@ fn multi_root_secondary_edit_create_delete_rewind_leaves_primary() -> TestResult
 }
 
 #[test]
-fn multi_root_same_filename_edits_one_turn_plan_restore() -> TestResult {
+fn multi_root_filename_edits_one() -> TestResult {
     let (_tmp, storage, app, lib, tid) = setup_multi_root_workspace()?;
     let roots = vec![app.clone(), lib.clone()];
     let ledger = ReadLedger::default();
@@ -860,7 +860,7 @@ fn multi_root_same_filename_edits_one_turn_plan_restore() -> TestResult {
 }
 
 #[tokio::test]
-async fn engine_multi_root_rewind_invalidates_secondary_read_ledger_diffs() -> TestResult {
+async fn engine_multi_root_rewind() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open_for_test(
         tmp.path(),
@@ -953,7 +953,7 @@ async fn engine_multi_root_rewind_invalidates_secondary_read_ledger_diffs() -> T
 }
 
 #[test]
-fn case_folded_multi_root_keys_preserve_display_paths_match() -> TestResult {
+fn case_folded_multi_root_keys() -> TestResult {
     let (_tmp, storage, app, lib, tid) = setup_multi_root_workspace()?;
     let roots = vec![app.clone(), lib.clone()];
     assert_eq!(
@@ -1007,8 +1007,7 @@ fn case_folded_multi_root_keys_preserve_display_paths_match() -> TestResult {
     bistre_protocol::atomic_write_bytes(&lib.join("Cargo.toml"), b"name = \"lib-ext\"\n")?;
 
     let target = RewindTarget::Turn { node_id: u1_id };
-    let preview =
-        preview_workspace_rewind_with_case_fold(&storage, &roots, &tid, &target, false, true)?;
+    let preview = preview_ws_rewind_case_fold(&storage, &roots, &tid, &target, false, true)?;
     assert_eq!(preview.files.len(), 2);
     let app_prev = preview
         .files
@@ -1041,9 +1040,8 @@ fn case_folded_multi_root_keys_preserve_display_paths_match() -> TestResult {
 
     let overwrite: HashSet<String> = [r"LIB\cargo.toml".to_owned()].into_iter().collect();
     let skip: HashSet<String> = ["CARGO.TOML".to_owned()].into_iter().collect();
-    let (res, touched) = execute_workspace_rewind_tracked_with_case_fold(
-        &storage, &roots, &tid, &target, &overwrite, &skip, true,
-    );
+    let (res, touched) =
+        execute_ws_rewind_tracked_case(&storage, &roots, &tid, &target, &overwrite, &skip, true);
     let res = res?;
     assert_eq!(res.skipped_files, vec!["Cargo.toml".to_owned()]);
     assert_eq!(res.restored_files, vec!["lib/Cargo.toml".to_owned()]);
@@ -1061,7 +1059,7 @@ fn case_folded_multi_root_keys_preserve_display_paths_match() -> TestResult {
 
 #[cfg(unix)]
 #[test]
-fn preflight_blocks_symlinked_target_without_mutating_sibling_files() -> TestResult {
+fn preflight_blk_symlinked_dst() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"b0\n")?;
     let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Edit two files")?;
@@ -1108,7 +1106,7 @@ fn preflight_blocks_symlinked_target_without_mutating_sibling_files() -> TestRes
 }
 
 #[test]
-fn preflight_rejects_corrupted_checkpoint_blob_without_mutating() -> TestResult {
+fn preflight_rej_bad_ckpt_blob() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Corrupt blob")?;
     let fake_before = crate::tools::bytes_blake3(b"expected-before\n");
@@ -1148,7 +1146,7 @@ fn preflight_rejects_corrupted_checkpoint_blob_without_mutating() -> TestResult 
 }
 
 #[test]
-fn partial_rollback_failure_still_recovers_remaining_files() -> TestResult {
+fn partial_rollback_failure_still() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, _) = seed_two_turn_edits(&storage, &ws, &tid)?;
     let target = RewindTarget::Turn { node_id: u1_id };
@@ -1186,7 +1184,7 @@ fn partial_rollback_failure_still_recovers_remaining_files() -> TestResult {
 }
 
 #[test]
-fn safety_checkpoint_persistence_failure_rolls_back_all_applied() -> TestResult {
+fn safety_ckpt_persistence_failure() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, _) = seed_two_turn_edits(&storage, &ws, &tid)?;
     let target = RewindTarget::Turn { node_id: u1_id };

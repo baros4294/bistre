@@ -15,7 +15,7 @@ use tokio::sync::broadcast;
 use crate::agent::UnattendedApproval;
 use crate::agent::shell_prefix_allowlist::{
     ShellApprovalContext, format_rejection_with_feedback, register_pending_approval,
-    resolve_shell_approval_context_off_worker, save_shell_prefix_allowlist_off_worker,
+    res_shell_approval_ctx_off_wrk, save_shell_pfx_allow_off_worker,
 };
 use crate::agent_approvals::{ApprovalKey, PendingApprovalMap};
 use crate::agent_tools::{always_asks, wait_for_decision};
@@ -141,7 +141,7 @@ pub(super) async fn authorize_tool_call<'a>(
         };
     }
 
-    let shell_ctx = resolve_shell_approval_context_off_worker(
+    let shell_ctx = res_shell_approval_ctx_off_wrk(
         ctx.storage,
         tool_name,
         risk,
@@ -276,7 +276,7 @@ async fn request_interactive_approval(
     match response.decision {
         ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
             if response.save_allowlist {
-                save_shell_prefix_allowlist_off_worker(
+                save_shell_pfx_allow_off_worker(
                     ctx.storage,
                     target.primary_ws,
                     target.shell_ctx.eligible_allowlist_prefix.as_deref(),
@@ -299,7 +299,8 @@ async fn request_interactive_approval(
                     "chat grant not remembered; the next identical call asks again"
                 );
             }
-            let refreshed = reissue_approved_token(ctx, target.call, cancelled_while_waiting)?;
+            let refreshed =
+                reissue_approved_token(ctx, target.call, cancelled_while_waiting).await?;
             Ok(InteractiveApprovalGrant {
                 permit: ctx.services.broker.issue(
                     ctx.thread_id,
@@ -323,7 +324,7 @@ async fn request_interactive_approval(
 
 /// Monotonically reissues the turn capability token after an interactive approval so fresh
 /// grants take effect without widening child claims or calling turn minting directly.
-fn reissue_approved_token(
+async fn reissue_approved_token(
     ctx: &BatchContext<'_, '_>,
     call: &StoredToolCall,
     cancelled: bool,
@@ -332,31 +333,35 @@ fn reissue_approved_token(
         message: format!("Approved capability reissue failed: {detail}"),
         cancelled,
     };
-    let Some(existing_token) = ctx.catalog.capability_token.as_ref() else {
+    let Some(existing_token) = ctx.catalog.capability_token.clone() else {
         return Err(fail("missing token.".to_owned()));
     };
-    let mode = crate::turn_context::load_thread_mode(ctx.storage, ctx.thread_id)
-        .map_err(|err| fail(err.to_string()))?;
-    let mut fresh_catalog =
-        crate::turn_context::resolve_turn_tool_catalog_strict(ctx.storage, ctx.thread_id, mode)
-            .map_err(|err| fail(err.to_string()))?;
-    if let Some(root) = &ctx.run_policy.sandbox {
-        fresh_catalog.workspace_root = Some(root.clone());
-        fresh_catalog.workspace_roots = vec![root.clone()];
-    }
-    let refreshed = ctx
-        .services
-        .broker
-        .reissue_approved_capability(
-            ctx.storage,
+    let thread_id = ctx.thread_id.to_owned();
+    let run_id = ctx.run_id.to_owned();
+    let call_id = call.call_id.clone();
+    let sandbox = ctx.run_policy.sandbox.clone();
+    let broker = ctx.services.broker.clone();
+    let now_ms = ctx.services.now_unix_ms();
+    let refreshed = crate::off_worker::off_worker(ctx.storage, move |st| {
+        let mode = crate::turn_context::load_thread_mode(st, &thread_id)?;
+        let mut fresh_catalog =
+            crate::turn_context::resolve_turn_tool_catalog_strict(st, &thread_id, mode)?;
+        if let Some(root) = sandbox {
+            fresh_catalog.workspace_root = Some(root.clone());
+            fresh_catalog.workspace_roots = vec![root];
+        }
+        broker.reissue_approved_capability(
+            st,
             &fresh_catalog,
-            existing_token,
-            ctx.thread_id,
-            ctx.run_id,
-            format!("{}:approved:{}", ctx.run_id, call.call_id),
-            ctx.services.now_unix_ms(),
+            &existing_token,
+            &thread_id,
+            &run_id,
+            format!("{run_id}:approved:{call_id}"),
+            now_ms,
         )
-        .map_err(|err| fail(err.to_string()))?;
+    })
+    .await
+    .map_err(|err| fail(err.to_string()))?;
     Ok(Box::new(refreshed))
 }
 

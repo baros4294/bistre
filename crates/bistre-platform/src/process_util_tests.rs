@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn scrubbed_env_vars_composes_passphrase_with_canonical_crypto_list() {
+fn scrubbed_env_vars_composes_pass() {
     assert_eq!(
         SCRUBBED_ENV_VARS.len(),
         1 + bistre_crypto::env_scrub::SCRUBBED_EXACT_ENV_VARS.len()
@@ -14,7 +14,7 @@ fn scrubbed_env_vars_composes_passphrase_with_canonical_crypto_list() {
 }
 
 #[test]
-fn child_env_key_scrubbing_matches_prefix_passphrase_secret() {
+fn chd_env_key_scrubbing_mch_pfx() {
     assert!(should_scrub_child_env_key(OsStr::new("BISTRE_CUSTOM_MODE")));
     assert!(should_scrub_child_env_key(OsStr::new("bistre_data_dir")));
     assert!(should_scrub_child_env_key(OsStr::new("CUSTOM_PASSPHRASE")));
@@ -31,7 +31,7 @@ fn child_env_key_scrubbing_matches_prefix_passphrase_secret() {
 }
 
 #[test]
-fn desktop_host_command_scrubs_exact_secret_env_vars() {
+fn desk_host_cmd_scrubs_exact() {
     let cmd = desktop_host_command("sh");
     let removed: Vec<&OsStr> = cmd
         .as_std()
@@ -44,14 +44,14 @@ fn desktop_host_command_scrubs_exact_secret_env_vars() {
 }
 
 #[test]
-fn clixml_error_stream_decodes_to_plain_text() {
+fn clixml_err_strm_decodes_plain() {
     let raw = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><S S=\"Error\">Get-Item : Cannot find path_x000D__x000A_</S><S S=\"Error\">&lt;x&gt; &amp; y_x000D__x000A_</S></Objs>";
     assert_eq!(decode_clixml(raw), "Get-Item : Cannot find path\n<x> & y");
     assert_eq!(decode_clixml("plain error\n"), "plain error\n");
 }
 
 #[test]
-fn blocked_open_paths_reject_dangerous_extensions_ads() {
+fn blocked_open_paths_reject() {
     assert!(is_blocked_open_path("C:/Users/me/Downloads/setup.EXE"));
     assert!(is_blocked_open_path("notes/run.ps1"));
     assert!(is_blocked_open_path("notes/run.py"));
@@ -69,7 +69,7 @@ fn blocked_open_paths_reject_dangerous_extensions_ads() {
 }
 
 #[test]
-fn validate_web_link_accepts_http_rejects_dangerous_schemes() {
+fn validate_web_link_ok_http_rej() {
     assert!(validate_web_link("https://example.com/a").is_ok());
     assert!(validate_web_link(" HTTP://example.com ").is_ok());
     assert!(validate_web_link("file:///etc/passwd").is_err());
@@ -83,7 +83,7 @@ fn validate_web_link_accepts_http_rejects_dangerous_schemes() {
 /// A running command's output reaches the progress channel while it runs, not only
 /// when it ends.
 #[tokio::test]
-async fn output_arrives_while_the_command_still_runs() -> Result<(), Box<dyn std::error::Error>> {
+async fn output_arrives_cmd_still_runs() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let shell = preferred_shell();
     let script = match shell {
@@ -121,7 +121,7 @@ async fn output_arrives_while_the_command_still_runs() -> Result<(), Box<dyn std
 }
 
 #[tokio::test]
-async fn bounded_run_captures_output_kills_on_timeout() -> Result<(), Box<dyn std::error::Error>> {
+async fn bnd_run_captures_out_kills_tmo() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let shell = preferred_shell();
     let cmd = shell_command(shell, "echo bistre", dir.path());
@@ -141,7 +141,7 @@ async fn bounded_run_captures_output_kills_on_timeout() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn windows_app_exec_alias_detection_rejects_store_shims() {
+fn win_app_exec_alias_detection_rej() {
     assert!(is_windows_app_exec_alias(Path::new(
         r"C:\Users\alice\AppData\Local\Microsoft\WindowsApps\pwsh.exe"
     )));
@@ -154,7 +154,7 @@ fn windows_app_exec_alias_detection_rejects_store_shims() {
 }
 
 #[test]
-fn shell_kind_metadata_matches_powershell_display_names() {
+fn shell_kind_meta_mch_powershell() {
     assert_eq!(ShellKind::Pwsh.display_name(), "pwsh");
     assert_eq!(ShellKind::PowerShell.display_name(), "powershell");
     assert_eq!(ShellKind::Cmd.display_name(), "cmd");
@@ -167,7 +167,7 @@ fn shell_kind_metadata_matches_powershell_display_names() {
 
 #[cfg(windows)]
 #[test]
-fn preferred_shell_windows_prefers_containable_powershell_over_cmd() {
+fn preferred_shell_win_prefers() {
     let shell = preferred_shell();
     assert!(
         shell.is_powershell(),
@@ -176,8 +176,7 @@ fn preferred_shell_windows_prefers_containable_powershell_over_cmd() {
 }
 
 #[tokio::test]
-async fn timeout_kills_grandchildren_before_they_outlive_the_shell()
--> Result<(), Box<dyn std::error::Error>> {
+async fn tmo_kills_grandchildren_they() -> Result<(), Box<dyn std::error::Error>> {
     let scratch = tempfile::tempdir()?;
     let marker = scratch.path().join("leaked.txt");
     let pid_file = scratch.path().join("grandchild.pid");
@@ -223,7 +222,7 @@ async fn timeout_kills_grandchildren_before_they_outlive_the_shell()
 
 #[cfg(windows)]
 #[tokio::test]
-async fn spawned_children_join_the_kill_on_close_job() -> Result<(), Box<dyn std::error::Error>> {
+async fn spawned_children_join_kill_close() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let mut cmd = shell_command(preferred_shell(), "ping -n 30 127.0.0.1 > NUL", dir.path());
     let spawned = spawn_contained(&mut cmd);
@@ -252,8 +251,7 @@ fn spawn_unix_sh(
 
 #[cfg(unix)]
 #[tokio::test]
-async fn unix_try_wait_reap_disarms_child_containment_drop()
--> Result<(), Box<dyn std::error::Error>> {
+async fn unix_try_wait_reap_disarms_chd() -> Result<(), Box<dyn std::error::Error>> {
     let (mut child, containment) = spawn_unix_sh("exit 0", None)?;
     assert!(containment.is_armed());
 
@@ -274,8 +272,7 @@ async fn unix_try_wait_reap_disarms_child_containment_drop()
 }
 
 #[tokio::test]
-async fn capture_pipe_enforces_byte_cap_drains_remaining_stream()
--> Result<(), Box<dyn std::error::Error>> {
+async fn capture_pipe_keeps_byte_cap() -> Result<(), Box<dyn std::error::Error>> {
     use tokio::io::AsyncReadExt as _;
 
     let tail = vec![b'z'; 32 * 1024];
@@ -291,8 +288,7 @@ async fn capture_pipe_enforces_byte_cap_drains_remaining_stream()
 
 #[cfg(unix)]
 #[tokio::test]
-async fn contained_child_reports_real_pid_supports_start_kill_kill()
--> Result<(), Box<dyn std::error::Error>> {
+async fn contained_chd_reports_real_pid() -> Result<(), Box<dyn std::error::Error>> {
     use tokio::io::AsyncReadExt as _;
 
     let (mut child, _guard) = spawn_unix_sh("echo $$", Some(ContainedStdioConfig::PIPED_OUTPUT))?;
@@ -341,8 +337,7 @@ async fn read_grandchild_pid(pid_file: &Path) -> Result<u32, Box<dyn std::error:
 
 #[cfg(unix)]
 #[tokio::test]
-async fn unix_wait_kills_surviving_grandchild_before_reaping_child()
--> Result<(), Box<dyn std::error::Error>> {
+async fn unix_wait_kills_surviving() -> Result<(), Box<dyn std::error::Error>> {
     let scratch = tempfile::tempdir()?;
     let pid_file = scratch.path().join("grandchild.pid");
     let marker = scratch.path().join("leaked.txt");
@@ -367,8 +362,7 @@ async fn unix_wait_kills_surviving_grandchild_before_reaping_child()
 
 #[cfg(unix)]
 #[tokio::test]
-async fn unix_try_wait_kills_surviving_grandchild_before_reaping_child()
--> Result<(), Box<dyn std::error::Error>> {
+async fn unix_try_wait_kills_surviving() -> Result<(), Box<dyn std::error::Error>> {
     let scratch = tempfile::tempdir()?;
     let pid_file = scratch.path().join("grandchild.pid");
     let marker = scratch.path().join("leaked.txt");
@@ -466,8 +460,7 @@ fn extract_quoted_tokens(section: &str, quote: char) -> std::collections::BTreeS
 }
 
 #[test]
-fn blocked_open_extensions_match_across_rust_windows_dart_and_android()
--> Result<(), Box<dyn std::error::Error>> {
+fn blocked_open_extensions_match() -> Result<(), Box<dyn std::error::Error>> {
     const MAX_SOURCE_BYTES: usize = 512 * 1024;
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()

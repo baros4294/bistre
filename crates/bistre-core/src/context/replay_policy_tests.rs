@@ -24,7 +24,7 @@ fn the_app_gets_slim_node_metadata() {
 /// A tool call left without a result (a stopped or crashed run) gets a "did not run" result
 /// right after its turn, so the next request is valid and the model knows.
 #[test]
-fn a_dangling_tool_call_gets_a_did_not_run_result() {
+fn a_dangling_tool_call_gets_did() {
     let rec = |id: &str, role, meta: Option<Value>| NodeRecord {
         id: id.to_owned(),
         thread_id: "t".to_owned(),
@@ -78,7 +78,7 @@ fn a_dangling_tool_call_gets_a_did_not_run_result() {
 /// A compaction only invalidates reasoning made before it; a turn made after the
 /// newest summary keeps its blocks.
 #[test]
-fn reasoning_made_after_the_compaction_is_still_replayable() {
+fn think_made_compact_still() {
     let node = |role, at: i64| NodeRecord {
         id: format!("n{at}"),
         thread_id: "t".to_owned(),
@@ -122,7 +122,7 @@ fn origin(dialect: ProviderDialect, model: &str, sys: &str, tools: &str) -> Turn
 /// Chaining happens when storing is on and the history is uncompacted, and then only
 /// the items after the chained reply are sent.
 #[test]
-fn chaining_needs_storing_sends_only_the_new_items() {
+fn chaining_needs_storing_sends_new() {
     let target = ctx(ProviderDialect::OpenAi, "m", "sys", "tools");
     let meta = serde_json::json!({
         "origin": origin(ProviderDialect::OpenAi, "m", "sys", "tools"),
@@ -163,7 +163,7 @@ fn chaining_needs_storing_sends_only_the_new_items() {
 }
 
 #[test]
-fn opaque_reasoning_replays_only_exact_same_origin_unchanged_prefix() {
+fn opaque_think_replays_exact() {
     let target = ctx(ProviderDialect::Anthropic, "m-a", "sys-1", "tools-1");
     let meta = ParsedTurnWireMeta {
         origin: Some(origin(
@@ -217,7 +217,7 @@ fn opaque_reasoning_replays_only_exact_same_origin_unchanged_prefix() {
 }
 
 #[test]
-fn gemini_function_call_signature_falls_back_official_bypass() {
+fn gemini_function_call_sig_falls() {
     let target = ctx(ProviderDialect::GoogleGemini, "g-1", "sys", "tools");
     let call = StoredToolCall {
         call_id: "call_1".to_owned(),
@@ -238,21 +238,21 @@ fn gemini_function_call_signature_falls_back_official_bypass() {
 }
 
 #[test]
-fn cross_provider_handoff_activates_only_on_switch_bounds_length() {
+fn cross_prov_handoff_activates() {
     let meta = ParsedTurnWireMeta {
         origin: Some(origin(ProviderDialect::Anthropic, "m-a", "sys", "tools")),
         thinking_text: Some("A".repeat(10_000)),
         ..ParsedTurnWireMeta::default()
     };
     let same = ctx(ProviderDialect::Anthropic, "m-a", "sys", "tools");
-    assert!(cross_provider_reasoning_handoff_for_node(&meta, &same, true).is_none());
+    assert!(cross_prov_think_handoff_node(&meta, &same, true).is_none());
     let switched = ctx(ProviderDialect::OpenAi, "m-b", "sys", "tools");
-    let handoff = cross_provider_reasoning_handoff_for_node(&meta, &switched, true);
+    let handoff = cross_prov_think_handoff_node(&meta, &switched, true);
     assert!(handoff.is_some_and(|h| h.contains("chars omitted")));
 }
 
 #[test]
-fn a_provider_switch_with_the_same_model_id_gets_the_handoff() {
+fn a_prov_switch_mdl_id_gets() {
     let meta = ParsedTurnWireMeta {
         origin: Some(origin(ProviderDialect::CustomOpenAi, "v/m", "sys", "tools")),
         thinking_text: Some("because".to_owned()),
@@ -266,11 +266,11 @@ fn a_provider_switch_with_the_same_model_id_gets_the_handoff() {
         "tools",
         Some("thread-1"),
     );
-    assert!(cross_provider_reasoning_handoff_for_node(&meta, &other, true).is_some());
+    assert!(cross_prov_think_handoff_node(&meta, &other, true).is_some());
 }
 
 #[test]
-fn streaming_bool_flag_matches_dom_valid_escaped_nested() {
+fn strm_bool_flag_mch_dom_valid() {
     let cases = [
         (r#"{"branch_fold": true}"#, true),
         (
@@ -300,7 +300,7 @@ fn streaming_bool_flag_matches_dom_valid_escaped_nested() {
 }
 
 #[test]
-fn is_branch_fold_record_requires_system_role_top_level_true_flag() {
+fn is_br_fold_rec_req_sys_role_top() {
     let rec = |role, meta: Option<&str>| NodeRecord {
         id: "n1".to_owned(),
         thread_id: "t".to_owned(),
@@ -333,7 +333,7 @@ fn is_branch_fold_record_requires_system_role_top_level_true_flag() {
 }
 
 #[test]
-fn without_null_fields_strip_null_fields_respect_depth_arrays() {
+fn without_null_fields_strip_null() {
     use serde_json::json;
     let clean = json!({"a": 1, "b": ["x", null, {"c": 2}]});
     assert_eq!(without_null_fields(&clean), clean);

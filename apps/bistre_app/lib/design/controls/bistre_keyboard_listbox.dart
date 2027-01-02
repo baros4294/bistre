@@ -191,7 +191,7 @@ class BistreRovingFocusList {
     return _keys[i];
   }
 
-  void focusAndReveal(
+  void focusReveal(
     BuildContext context,
     int index, {
     bool reduceMotionOverride = false,

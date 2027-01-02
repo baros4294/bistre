@@ -28,10 +28,10 @@ pub const OTA_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(test)]
 pub(crate) mod test_fixtures {
-    pub(crate) const FIXTURE_PK: &str = "RWRCGXoOUYgzzWh3DDTJbylIc1cT1uW62bore9haZ2yjNKPtNzmQLMkX";
-    pub(crate) const FIXTURE_MANIFEST: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"Faster startup","expires_at_unix_ms":4102444800000,"targets":{"android-arm64":{"url":"https://example.invalid/bistre-v99.0.0-android-arm64.apk","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.AppImage","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64-deb":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.deb","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64-rpm":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.rpm","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
+    pub(crate) const FIXTURE_PK: &str = "RWRCSVNUUkVWMecTmr+Y7uYRihFDXVW+tKI84OZL01+DMKhfI+Gkeula";
+    pub(crate) const FIXTURE_MANIFEST: &str = r#"{"format":1,"semver":"99.0.0","track":"track_b","release_notes":"Faster startup","expires_at_unix_ms":4102444800000,"targets":{"android-arm64":{"url":"https://example.invalid/bistre-v99.0.0-android-arm64.apk","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.AppImage","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64-deb":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.deb","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64-rpm":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.rpm","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
     pub(crate) const FIXTURE_SIG: &str = "untrusted comment: bistre test fixture\n\
-RURCGXoOUYgzzWVaiNSfnQYJ7n9bdO7Qz/r6ZF342RSApfZ1xYxfUX1H3enmv6bW7ww2TNbf+CTmKwo13GA/gxKOw2w/i+9jTg8=\n\
+RURCSVNUUkVWMc0vynbEgQ2RgO63PllA7atSnw721tVCq/ENg5xKTQF8BFO++1kisi50ehHO2MF7ZU5o90btq6kQ1yGzDKgNqgs=\n\
 trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
-niIcQopEhyurblO2pm8nPAFe7uDwJ0HpK+rhehNivZwrSHJAPb84aM2qodCkHfwYaQnpa+6N4SSDWx7xIY7qDg==\n";
+rfcf5jVPUC4DZWt2Pd062mvQZN3DONWxeQ49RZpWYioEwuxmeY7aQ8vw1EiSwErRT3A0KFscS20hDFOUTDdDDQ==\n";
 }

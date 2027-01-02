@@ -38,7 +38,7 @@ fn arb_json_value() -> impl Strategy<Value = Value> {
 proptest! {
     /// Arbitrary strings and arbitrary JSON values never panic in any dialect's wire parser.
     #[test]
-    fn arbitrary_payloads_never_panic_across_all_dialects(
+    fn arbitrary_pays_never_panic(
         dialect in arb_dialect(),
         raw in ".{0,256}",
         val in arb_json_value(),
@@ -63,7 +63,7 @@ proptest! {
 
     /// Valid text delta envelopes round-trip their exact text across all 4 dialects.
     #[test]
-    fn structured_text_deltas_extract_exact_text(
+    fn structured_text_deltas_extract(
         dialect in arb_dialect(),
         text in ".{1,64}",
     ) {
@@ -102,7 +102,7 @@ proptest! {
     /// Whenever `try_parse_fast_text_delta` accepts a frame, `StreamState::handle_payload`
     /// matches full `Value` decoding (`handle_payload_without_fast_path`) identically.
     #[test]
-    fn fast_delta_matches_full_decode_across_all_dialects(
+    fn fast_delta_mch_full_decode(
         shape in 0_u8..10,
         seq in 1_u64..1000,
         text in "(grounding|citation|\"usage\"|error|plain|hello) .{0,48}",
@@ -122,7 +122,7 @@ proptest! {
 
     /// Injecting any metadata or arbitrary unknown key into a fast-delta frame forces fallback.
     #[test]
-    fn fast_delta_rejects_injected_metadata_keys_across_all_dialects(
+    fn fast_delta_rej_injected_meta(
         shape in 0_u8..10,
         key in prop_oneof![
             Just("groundingMetadata".to_owned()),

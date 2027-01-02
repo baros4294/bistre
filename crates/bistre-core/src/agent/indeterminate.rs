@@ -60,7 +60,7 @@ pub(crate) fn resolve_indeterminate_run(
         })
         .collect();
     let settled_step_ids = if confirm_completed && !indeterminate_intents.is_empty() {
-        settle_confirmed_indeterminate_intents(
+        settle_confirmed_indeterminate(
             storage,
             events_tx,
             &run,
@@ -118,7 +118,7 @@ fn ensure_wallet_allows_reconcile(storage: &StorageHandle) -> BistreResult<()> {
     Ok(())
 }
 
-fn settle_confirmed_indeterminate_intents(
+fn settle_confirmed_indeterminate(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     run: &AgentRunRecord,

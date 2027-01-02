@@ -218,7 +218,7 @@ fn run_bitflip_case(
 
 /// Seeded malformed-DB bit-flip and truncation fuzzing never panics and fails closed cleanly.
 #[test]
-fn seeded_malformed_db_bitflip_fails_closed() -> TestResult {
+fn seeded_bad_db_bitflip_fails() -> TestResult {
     let unseeded_env = match std::env::var("BISTRE_FUZZ_UNSEEDED") {
         Ok(v) => Some(v),
         Err(_) => None,
@@ -262,7 +262,7 @@ fn seeded_malformed_db_bitflip_fails_closed() -> TestResult {
 }
 
 #[test]
-fn fuzz_config_defaults_replay_seed_deterministic() -> TestResult {
+fn fuzz_config_defs_replay_seed_det() -> TestResult {
     let default_cfg = resolve_fuzz_config(None, None)?;
     assert_eq!(default_cfg.seed, DEFAULT_FUZZ_SEED);
     assert_eq!(default_cfg.cases, DEFAULT_FUZZ_CASES);
@@ -291,7 +291,7 @@ fn fuzz_config_defaults_replay_seed_deterministic() -> TestResult {
 /// failure, creates `pending_remote_deletions` and `tool_execution_intents` as standard rowid
 /// tables with their indexes, and rejects `CURRENT_SCHEMA_VERSION + 1` fail-closed.
 #[test]
-fn schema_upgrade_matrix_rejects_downgrade() -> TestResult {
+fn schema_upg_matrix_rej_downgrade() -> TestResult {
     let dir = tempdir()?;
     let matrix_path = dir.path().join("fresh_v0.sqlite");
 
@@ -365,7 +365,7 @@ fn schema_upgrade_matrix_rejects_downgrade() -> TestResult {
 /// Fault-injects `SQLITE_FULL` via `PRAGMA max_page_count` and verifies typed `StorageDiskFull`
 /// propagation plus post-fault integrity preservation without panics or corruption.
 #[test]
-fn sqlite_full_page_count_fault_propagates() -> TestResult {
+fn sqlite_full_page_cnt_fault_prop() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("disk_full.sqlite");
     seed_populated_db(&db_path)?;
@@ -407,7 +407,7 @@ fn sqlite_full_page_count_fault_propagates() -> TestResult {
 /// Verifies `pending_remote_deletions` idempotent enqueue, due-time & attempt-cap filtering,
 /// backoff update, and single/provider removal across DB reopen.
 #[test]
-fn pending_remote_deletions_idempotent_backoff() -> TestResult {
+fn pending_remote_dels_idem_backoff() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("pending_deletions.sqlite");
     let now = 1_700_000_000_000_i64;
@@ -430,15 +430,15 @@ fn pending_remote_deletions_idempotent_backoff() -> TestResult {
     };
 
     let reopened = StorageHandle::open(&db_path)?;
-    let due_now = reopened.list_due_pending_remote_deletions(now + 20, 5, 10)?;
+    let due_now = reopened.list_due_pending_remote_dels(now + 20, 5, 10)?;
     assert_eq!(due_now.len(), 3);
     assert_eq!(due_now.first().map(|r| r.id.as_str()), Some(id_a.as_str()));
 
     // Mark an attempt with future retry time; row drops out of immediate due list.
-    reopened.mark_pending_remote_deletion_attempt(id_a.clone(), now + 60_000)?;
-    let due_after_backoff = reopened.list_due_pending_remote_deletions(now + 20, 5, 10)?;
+    reopened.mark_pending_remote_del_attempt(id_a.clone(), now + 60_000)?;
+    let due_after_backoff = reopened.list_due_pending_remote_dels(now + 20, 5, 10)?;
     assert_eq!(due_after_backoff.len(), 2);
-    let due_later = reopened.list_due_pending_remote_deletions(now + 60_000, 5, 10)?;
+    let due_later = reopened.list_due_pending_remote_dels(now + 60_000, 5, 10)?;
     let updated_a = due_later
         .iter()
         .find(|r| r.id == id_a)
@@ -446,17 +446,17 @@ fn pending_remote_deletions_idempotent_backoff() -> TestResult {
     assert_eq!(updated_a.attempts, 1);
 
     // Exhausted max_attempts rows are excluded from due results.
-    let capped = reopened.list_due_pending_remote_deletions(now + 60_000, 1, 10)?;
+    let capped = reopened.list_due_pending_remote_dels(now + 60_000, 1, 10)?;
     assert!(!capped.iter().any(|r| r.id == id_a));
 
     // Removal by id, by (provider_id, file_id), and clear by provider.
     reopened.remove_pending_remote_deletion(id_b)?;
-    reopened.remove_pending_remote_deletion_by_file("p1".to_owned(), "f1".to_owned())?;
-    let cleared = reopened.clear_pending_remote_deletions_for_provider("p2".to_owned())?;
+    reopened.remove_pending_remote_del_file("p1".to_owned(), "f1".to_owned())?;
+    let cleared = reopened.clear_pending_remote_dels_prov("p2".to_owned())?;
     assert_eq!(cleared, 1);
     assert_eq!(
         reopened
-            .list_due_pending_remote_deletions(now + 120_000, 10, 10)?
+            .list_due_pending_remote_dels(now + 120_000, 10, 10)?
             .len(),
         0
     );
@@ -469,7 +469,7 @@ fn pending_remote_deletions_idempotent_backoff() -> TestResult {
 /// non-replay-safe `pending` becomes `failed`, and replay-safe `pending`/`executing` become
 /// `pending` and return in `replayable_tool_intents`.
 #[test]
-fn v18_tool_intents_recovery_fail_closed() -> TestResult {
+fn v18_tool_intents_recov_fail() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("intents.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -575,7 +575,7 @@ fn seed_atomic_commit_run(
 
 /// Verifies single-transaction assistant commit + WAL clear and in-place manual continue on a leaf.
 #[test]
-fn atomic_commit_manual_continue_clears_wal() -> TestResult {
+fn atomic_commit_manual_continue() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("atomic_commit.sqlite"))?;
     let (thread_id, user_id, run_id) = seed_atomic_commit_run(&storage)?;
@@ -649,7 +649,7 @@ fn atomic_commit_manual_continue_clears_wal() -> TestResult {
 
 /// Verifies manual continue inserts a sibling assistant branch and clears WAL when a child exists.
 #[test]
-fn manual_continue_branches_sibling_on_child() -> TestResult {
+fn manual_continue_brs_sibling_chd() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("atomic_branch.sqlite"))?;
     let (thread_id, user_id, run_id) = seed_atomic_commit_run(&storage)?;

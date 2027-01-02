@@ -9,7 +9,7 @@ const fn default_true() -> bool {
     true
 }
 
-fn default_translation_target_language() -> String {
+fn def_translation_target_language() -> String {
     DEFAULT_TRANSLATION_LANGUAGE.to_owned()
 }
 
@@ -41,7 +41,7 @@ pub struct DefaultModelsPrefs {
     pub translation_provider_id: String,
     #[serde(default)]
     pub translation_model_id: String,
-    #[serde(default = "default_translation_target_language")]
+    #[serde(default = "def_translation_target_language")]
     pub translation_target_language: String,
     #[serde(default)]
     pub speech_provider_id: String,
@@ -68,7 +68,7 @@ impl Default for DefaultModelsPrefs {
             translation_follow_global: true,
             translation_provider_id: String::new(),
             translation_model_id: String::new(),
-            translation_target_language: default_translation_target_language(),
+            translation_target_language: def_translation_target_language(),
             speech_provider_id: String::new(),
             speech_model_id: String::new(),
             stt_provider_id: String::new(),
@@ -106,7 +106,7 @@ impl DefaultModelsPrefs {
         trim_in_place(&mut prefs.translation_model_id);
         trim_in_place(&mut prefs.translation_target_language);
         if prefs.translation_target_language.is_empty() {
-            prefs.translation_target_language = default_translation_target_language();
+            prefs.translation_target_language = def_translation_target_language();
         }
         trim_in_place(&mut prefs.speech_provider_id);
         trim_in_place(&mut prefs.speech_model_id);

@@ -57,7 +57,7 @@ fn retry_sharing_sync<T>(mut op: impl FnMut() -> std::io::Result<T>) -> std::io:
 }
 
 /// Removes a directory tree, retrying transient Windows sharing violations cleanly.
-pub(crate) fn remove_dir_all_with_sharing_retry_sync(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn remove_dir_sharing_retry_sync(dir: &Path) -> std::io::Result<()> {
     retry_sharing_sync(|| match std::fs::remove_dir_all(dir) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -66,7 +66,7 @@ pub(crate) fn remove_dir_all_with_sharing_retry_sync(dir: &Path) -> std::io::Res
 }
 
 /// Removes a single file, retrying transient Windows sharing violations cleanly.
-pub(crate) fn remove_file_with_sharing_retry_sync(path: &Path) -> std::io::Result<()> {
+pub(crate) fn remove_file_sharing_retry_sync(path: &Path) -> std::io::Result<()> {
     retry_sharing_sync(|| match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),

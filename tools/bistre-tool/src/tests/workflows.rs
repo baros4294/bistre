@@ -1,7 +1,7 @@
 //! Toolchain parity and release trigger safety tests.
 
 #[test]
-fn workflow_toolchain_parity_passes_current_repo_flags_drift() -> Result<(), String> {
+fn workflow_toolchain_parity_passes() -> Result<(), String> {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let repo_idx = crate::WorkspaceIndex::load_or_walk(&repo_root)?;
     let mut repo_findings = Vec::new();
@@ -62,7 +62,7 @@ fn workflow_toolchain_parity_passes_current_repo_flags_drift() -> Result<(), Str
 }
 
 #[test]
-fn workflow_rust_version_flags_drift_from_toolchain_toml() -> Result<(), String> {
+fn workflow_rust_ver_flags_drift() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_wf_rust_ver_test")?;
     std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
     crate::io_util::write_string(
@@ -84,7 +84,7 @@ fn workflow_rust_version_flags_drift_from_toolchain_toml() -> Result<(), String>
 }
 
 #[test]
-fn no_scheduled_auto_release_passes_current_repo_rejects() -> Result<(), String> {
+fn no_sched_auto_release_passes_cur() -> Result<(), String> {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let repo_idx = crate::WorkspaceIndex::load_or_walk(&repo_root)?;
     let mut repo_findings = Vec::new();
@@ -143,6 +143,35 @@ fn no_scheduled_auto_release_passes_current_repo_rejects() -> Result<(), String>
     assert!(
         bad.iter()
             .any(|f| f.file == ".github/workflows/release-custom.yml")
+    );
+    Ok(())
+}
+
+#[test]
+fn action_pin_consistency_flags() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_wf_action_pins")?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/ci.yml"),
+        "jobs:\n  build:\n    steps:\n      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/actions/setup-flutter/action.yml"),
+        "runs:\n  using: composite\n  steps:\n    - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0\n",
+    )?;
+
+    let mut findings = Vec::new();
+    crate::workflow_checks::check_action_pin_consistency(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut findings,
+    );
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 1, "expected 1 drift finding: {findings:?}");
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "workflow-action-pin-parity"
+                && f.file == ".github/actions/setup-flutter/action.yml")
     );
     Ok(())
 }

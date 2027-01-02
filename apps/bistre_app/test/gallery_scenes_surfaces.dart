@@ -84,7 +84,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
   );
   await g.shoot(
     'surface-composer-trigger-slash',
-    fixtures: seedContextAndSkills,
+    fixtures: seedContextSkills,
     prepare: (s) async {
       await s.ctrl.libraryController.ensureLibraryLoaded();
       final field = find.descendant(
@@ -98,7 +98,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
   );
   await g.shoot(
     'surface-composer-trigger-mention',
-    fixtures: seedContextAndSkills,
+    fixtures: seedContextSkills,
     prepare: (s) async {
       await s.ctrl.libraryController.ensureLibraryLoaded();
       final field = find.descendant(
@@ -123,7 +123,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'surface-branch-fold-more-actions-day',
+    'surface-branch-fold-actions-day',
     theme: 'day',
     fixtures: _seedBranchFoldBanner,
     prepare: (s) async {

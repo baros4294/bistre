@@ -14,7 +14,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn delete_node_intermediate_root_head_preserves_dag() -> TestResult {
+fn del_node_intermediate_root_head() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("del_node.sqlite"))?;
     let t = storage.create_thread(None, "Del Node", ThreadMode::Act, None, None)?;
@@ -99,7 +99,7 @@ fn delete_node_intermediate_root_head_preserves_dag() -> TestResult {
 }
 
 #[test]
-fn delete_from_node_advances_main_ref_passes_reload() -> TestResult {
+fn del_node_advances_main_ref() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("del_from.sqlite"))?;
     let t = storage.create_thread(None, "Truncate", ThreadMode::Act, None, None)?;
@@ -162,7 +162,7 @@ fn delete_from_node_advances_main_ref_passes_reload() -> TestResult {
 }
 
 #[test]
-fn manual_continue_appends_dag_node_with_matching_payload() -> TestResult {
+fn manual_continue_add_dag_node() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("continue.sqlite"))?;
     let t = storage.create_thread(None, "Continue", ThreadMode::Act, None, None)?;
@@ -214,7 +214,7 @@ fn manual_continue_appends_dag_node_with_matching_payload() -> TestResult {
     Ok(())
 }
 
-fn write_identical_non_message_nodes(storage: &StorageHandle, thread_id: &str) -> BistreNodeVec {
+fn write_identical_non_msg_nodes(storage: &StorageHandle, thread_id: &str) -> BistreNodeVec {
     let root = DagNode::new(
         thread_id.to_owned(),
         vec![],
@@ -297,14 +297,14 @@ fn write_identical_non_message_nodes(storage: &StorageHandle, thread_id: &str) -
 type BistreNodeVec = Result<Vec<DagNode>, Box<dyn std::error::Error>>;
 
 #[test]
-fn cross_thread_identical_payloads_never_collide() -> TestResult {
+fn cross_th_identical_pays_never() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("cross_thread.sqlite"))?;
     let t1 = storage.create_thread(None, "Thread 1", ThreadMode::Act, None, None)?;
     let t2 = storage.create_thread(None, "Thread 2", ThreadMode::Act, None, None)?;
 
-    let n1 = write_identical_non_message_nodes(&storage, &t1.id)?;
-    let n2 = write_identical_non_message_nodes(&storage, &t2.id)?;
+    let n1 = write_identical_non_msg_nodes(&storage, &t1.id)?;
+    let n2 = write_identical_non_msg_nodes(&storage, &t2.id)?;
 
     assert_eq!(n1.len(), 6);
     assert_eq!(n2.len(), 6);
@@ -327,7 +327,7 @@ fn cross_thread_identical_payloads_never_collide() -> TestResult {
 }
 
 #[test]
-fn fork_import_enter_dag_extend_on_append() -> TestResult {
+fn fork_imp_enter_dag_extend_append() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fork_import.sqlite"))?;
     let src = storage.create_thread(None, "Origin", ThreadMode::Act, None, None)?;
@@ -430,7 +430,7 @@ fn fork_import_enter_dag_extend_on_append() -> TestResult {
 }
 
 #[test]
-fn delete_node_remaps_kv_meta_node_refs() -> TestResult {
+fn del_node_map_kv_meta_node_refs() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("kv_remap.sqlite"))?;
     let t = storage.create_thread(None, "KvRemap", ThreadMode::Act, None, None)?;
@@ -516,7 +516,7 @@ fn delete_node_remaps_kv_meta_node_refs() -> TestResult {
 }
 
 #[test]
-fn delete_folded_branch_root_keeps_unfold_valid() -> TestResult {
+fn del_folded_br_root_keeps_unfold() -> TestResult {
     use bistre_protocol::dag::unfold_branch;
 
     let dir = tempdir()?;
@@ -574,7 +574,7 @@ fn delete_folded_branch_root_keeps_unfold_valid() -> TestResult {
 }
 
 #[test]
-fn fork_thread_preserves_branch_fold_unfold_summary() -> TestResult {
+fn fork_th_keeps_br_fold_unfold_sum() -> TestResult {
     use bistre_protocol::dag::{
         project_dag_nodes_to_records, project_folded_context, unfold_branch,
     };
@@ -725,7 +725,7 @@ fn seed_pinned_fold_branch(
 }
 
 #[test]
-fn pinned_fold_preserves_todos_on_branch() -> TestResult {
+fn pinned_fold_keeps_todos_branch() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_todos.sqlite"))?;
     let fx = seed_pinned_fold_branch(&storage)?;
@@ -761,7 +761,7 @@ fn pinned_fold_preserves_todos_on_branch() -> TestResult {
 }
 
 #[test]
-fn pinned_fold_active_export_omits_summary() -> TestResult {
+fn pinned_fold_act_export_omits_sum() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_export.sqlite"))?;
     let fx = seed_pinned_fold_branch(&storage)?;
@@ -781,7 +781,7 @@ fn pinned_fold_active_export_omits_summary() -> TestResult {
 }
 
 #[test]
-fn rewind_clear_prunes_kv_meta_checkpoints() -> TestResult {
+fn rewind_clear_prunes_kv_meta() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("rewind_clear.sqlite"))?;
     let t = storage.create_thread(None, "RewindClear", ThreadMode::Act, None, None)?;
@@ -888,7 +888,7 @@ fn rewind_clear_prunes_kv_meta_checkpoints() -> TestResult {
 }
 
 #[test]
-fn nested_fold_unfolds_cycle_rejected() -> TestResult {
+fn nested_fold_unfolds_cycle_rej() -> TestResult {
     let dir = tempdir()?;
     let db = dir.path().join("nested_fold.sqlite");
     let storage = StorageHandle::open(&db)?;
@@ -945,7 +945,7 @@ fn nested_fold_unfolds_cycle_rejected() -> TestResult {
 }
 
 #[test]
-fn put_dag_node_recovers_corrupt_fts() -> TestResult {
+fn put_dag_node_fix_corrupt_fts() -> TestResult {
     let dir = tempdir()?;
     let db = dir.path().join("dag_fts.sqlite");
     let storage = StorageHandle::open(&db)?;

@@ -146,10 +146,10 @@ fn report_dead_fields(
 /// classification, every `ui_key` matches a live settings UI anchor, and every settings UI
 /// anchor is owned by an `AppSettings` field or listed in `NON_APP_SETTINGS_UI_ANCHORS`.
 pub fn check_settings_ui_parity(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
-    check_settings_ui_parity_with_allowlist(idx, NON_APP_SETTINGS_UI_ANCHORS, findings);
+    check_settings_ui_parity_allow(idx, NON_APP_SETTINGS_UI_ANCHORS, findings);
 }
 
-pub(crate) fn check_settings_ui_parity_with_allowlist(
+pub(crate) fn check_settings_ui_parity_allow(
     idx: &WorkspaceIndex,
     allowed_non_field_anchors: &[&str],
     findings: &mut Vec<Finding>,

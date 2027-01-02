@@ -43,13 +43,26 @@ class UiPrefsStore extends ChangeNotifier {
   WorkbenchTab workbenchTab = WorkbenchTab.work;
   String studioFilesFilter = 'all';
   int studioFilesRevealVersion = 0;
-  SidebarTab sidebarTab = SidebarTab.chat;
-  SidebarThreadScope sidebarThreadScope = SidebarThreadScope.active;
+  final ValueNotifier<SidebarTab> sidebarTabNotifier =
+      ValueNotifier<SidebarTab>(SidebarTab.chat);
+  final ValueNotifier<SidebarThreadScope> sidebarThreadScopeNotifier =
+      ValueNotifier<SidebarThreadScope>(SidebarThreadScope.active);
   final ValueNotifier<String> sidebarFilterQuery = ValueNotifier<String>('');
+
+  SidebarTab get sidebarTab => sidebarTabNotifier.value;
+  set sidebarTab(SidebarTab value) => sidebarTabNotifier.value = value;
+
+  SidebarThreadScope get sidebarThreadScope => sidebarThreadScopeNotifier.value;
+  set sidebarThreadScope(SidebarThreadScope value) =>
+      sidebarThreadScopeNotifier.value = value;
 
   bool searchPanelOpen = false, globalSearchOpen = false, settingsOpen = false;
   bool settingsOpenedExplicitly = false;
-  SettingsTab settingsTab = SettingsTab.providers;
+  final ValueNotifier<SettingsTab> settingsTabNotifier =
+      ValueNotifier<SettingsTab>(SettingsTab.providers);
+
+  SettingsTab get settingsTab => settingsTabNotifier.value;
+  set settingsTab(SettingsTab value) => settingsTabNotifier.value = value;
 
   bool commandPaletteOpen = false;
   bool shortcutsOverlayOpen = false;
@@ -203,6 +216,9 @@ class UiPrefsStore extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     sidebarOpenNotifier.dispose();
+    sidebarTabNotifier.dispose();
+    sidebarThreadScopeNotifier.dispose();
+    settingsTabNotifier.dispose();
     panelRevision.dispose();
     settingsRevision.dispose();
     sidebarFilterQuery.dispose();

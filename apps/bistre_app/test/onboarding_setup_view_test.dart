@@ -15,7 +15,7 @@ EngineProvider _localProvider({
   String id = 'ollama',
   String name = 'Ollama',
   String baseUrl = 'http://127.0.0.1:11434/v1',
-  String defaultModel = 'llama3.2',
+  String defaultModel = 'test-chat-model',
   bool isEnabled = false,
 }) => EngineProvider(
   id: id,
@@ -88,7 +88,7 @@ void main() {
       find.byKey(const Key('quick_setup_model_input')),
     );
     expect(urlInput.controller.text, 'http://127.0.0.1:11434/v1');
-    expect(modelInput.controller.text, 'llama3.2');
+    expect(modelInput.controller.text, 'test-chat-model');
   });
 
   testWidgets('keyless local starter verifies without duplicate provider', (

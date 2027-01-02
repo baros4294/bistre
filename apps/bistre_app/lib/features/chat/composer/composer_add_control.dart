@@ -30,7 +30,7 @@ const Map<ShortcutActivator, Intent> _kAddMenuTriggerShortcuts = {
 Future<void> chooseChatFolder(FolioController ctrl, String title) async {
   final picked = await BistreHostBridge.pickLocalFolder(title: title);
   if (picked == null || picked.isEmpty) return;
-  await ctrl.threadWorkspaceController.addAndActivateWorkspaceFolder(picked);
+  await ctrl.threadWorkspaceController.activateNewWorkspaceFolder(picked);
 }
 
 /// Rounded-square `+` button on the composer bar that groups file attach, workspace folder

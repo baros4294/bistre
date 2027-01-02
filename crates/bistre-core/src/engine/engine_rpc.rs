@@ -232,7 +232,7 @@ fn dispatch_export_thread<'a>(
     )))
 }
 
-fn dispatch_respond_tool_approval_scoped<'a>(
+fn dispatch_respond_tool_approval<'a>(
     engine: &'a dyn EngineClient,
     params: &RawValue,
 ) -> BistreResult<RpcBoxFuture<'a>> {
@@ -249,7 +249,7 @@ const SPECIAL_RPC_HANDLERS: &[(&str, RpcHandler)] = &[
     ("export_thread", dispatch_export_thread),
     (
         "respond_tool_approval_scoped",
-        dispatch_respond_tool_approval_scoped,
+        dispatch_respond_tool_approval,
     ),
 ];
 

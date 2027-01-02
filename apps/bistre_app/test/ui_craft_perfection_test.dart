@@ -286,7 +286,8 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.byType(ClipRSuperellipse), findsOneWidget);
+      expect(find.byType(ClipRSuperellipse), findsNothing);
+      expect(find.byType(ClipRRect), findsAtLeastNWidgets(2));
       final plate = find.byKey(const Key('math_display_plate'));
       expect(plate, findsOneWidget);
       expect(

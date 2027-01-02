@@ -11,7 +11,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shared/settings_rows.dart' show settingsTrailingActionWidth;
 
 /// Calm archival hairline-ruled ledger for destructive local data reset and wipe actions.
 class StorageResetLedger extends StatelessWidget {
@@ -28,17 +27,14 @@ class StorageResetLedger extends StatelessWidget {
     Future<void> Function() action, {
     Key? key,
     Map<String, Object?> confirmArgs = const <String, Object?>{},
-  }) => SizedBox(
-    width: settingsTrailingActionWidth(context),
-    child: BistreTwoPressConfirmButton.labeled(
-      key: key,
-      label: l10n.t(labelKey),
-      confirmLabel: l10n.t(confirmKey, confirmArgs),
-      icon: icon,
-      iconSize: 13,
-      dangerHint: true,
-      onConfirmed: () => unawaited(action()),
-    ),
+  }) => BistreTwoPressConfirmButton.labeled(
+    key: key,
+    label: l10n.t(labelKey),
+    confirmLabel: l10n.t(confirmKey, confirmArgs),
+    icon: icon,
+    iconSize: 13,
+    dangerHint: true,
+    onConfirmed: () => unawaited(action()),
   );
 
   Widget _rubricRow({required Key rubricKey, required Widget child}) =>
@@ -95,15 +91,12 @@ class StorageResetLedger extends StatelessWidget {
                 ? tr(L10nKey.settingsStorageErasePending)
                 : null,
             trailing: wipePending
-                ? SizedBox(
-                    width: settingsTrailingActionWidth(context),
-                    child: EngravedButton(
-                      key: const Key('storage_erase_cancel_btn'),
-                      label: tr(L10nKey.settingsStorageEraseCancel),
-                      compact: true,
-                      onPressed: () =>
-                          unawaited(ctrl.libraryController.cancelDataWipe()),
-                    ),
+                ? EngravedButton(
+                    key: const Key('storage_erase_cancel_btn'),
+                    label: tr(L10nKey.settingsStorageEraseCancel),
+                    compact: true,
+                    onPressed: () =>
+                        unawaited(ctrl.libraryController.cancelDataWipe()),
                   )
                 : _confirmButton(
                     context,

@@ -117,7 +117,7 @@ impl Drop for LaunchDropGuard<'_> {
     }
 }
 
-pub(super) async fn persist_initial_and_emit_async(
+pub(super) async fn persist_initial_emit_async(
     manager: &BackgroundTaskManager,
     record: BackgroundTaskRecord,
     aborted: Arc<AtomicBool>,

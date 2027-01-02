@@ -23,7 +23,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn heuristic_counts_empty_ascii_multibyte_deterministically() {
+    fn heuristic_counts_nil_ascii() {
         assert_eq!(count_tokens(""), 0);
         assert!(count_tokens("hello world") >= 2);
         assert!(count_tokens("hello world") <= 6);
@@ -32,7 +32,7 @@ mod tests {
     }
 
     #[test]
-    fn node_tokens_include_framing_overhead_neutrally_across_models() {
+    fn node_toks_include_framing() {
         let node = NodeRecord {
             id: "n1".to_owned(),
             thread_id: "t1".to_owned(),

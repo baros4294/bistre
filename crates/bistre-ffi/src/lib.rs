@@ -325,7 +325,7 @@ mod build_linker_tests {
     use super::build_linker;
 
     #[test]
-    fn detects_mold_in_encoded_rustflags() {
+    fn detects_mold_encoded_rustflags() {
         assert!(build_linker::uses_mold_linker(
             Some("--remap-path-prefix=/work=/bistre\x1f-C\x1flink-arg=-fuse-ld=mold"),
             None,
@@ -350,7 +350,7 @@ mod build_linker_tests {
     }
 
     #[test]
-    fn detects_mold_in_rustflags_target_linker() {
+    fn find_mold_rustflags_dst_linker() {
         assert_eq!(
             build_linker::target_linker_env_var("x86_64-unknown-linux-gnu"),
             "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"
@@ -373,7 +373,7 @@ mod build_linker_tests {
     }
 
     #[test]
-    fn selects_safe_discard_script_modern_lld_android_skips_legacy() {
+    fn selects_safe_discard_script() {
         assert_eq!(
             build_linker::parse_lld_major_version("LLD 10.0.0 (compatible with GNU linkers)"),
             Some(10),

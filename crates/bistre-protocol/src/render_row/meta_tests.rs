@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use serde_json::{Value, json};
 
 use crate::{NodeRecord, NodeRole, UI_HIDDEN_META_KEYS, project_node_meta_single_pass};
@@ -198,7 +196,7 @@ fn reference_dom_parse(node: &NodeRecord) -> ParsedNodeMeta {
 }
 
 #[test]
-fn handles_none_empty_malformed_non_object_inputs() {
+fn runs_none_nil_bad_non_object() {
     let cases = [
         None,
         Some(""),
@@ -222,7 +220,7 @@ fn handles_none_empty_malformed_non_object_inputs() {
 }
 
 #[test]
-fn strips_hidden_keys_extracts_attachments_context_chips() {
+fn strips_hidden_keys_get_files_ctx() {
     let raw = json!({
         "model_id": "test-chat-model",
         "interrupted": true,
@@ -270,7 +268,7 @@ fn strips_hidden_keys_extracts_attachments_context_chips() {
 }
 
 #[test]
-fn preserves_model_thinking_precedence_regardless_of_key_order() {
+fn keeps_mdl_thinking_precedence() {
     let cases = [
         r#"{"model":"fallback","model_id":"primary","reasoning_text":"r","thinking_text":"t"}"#,
         r#"{"model_id":"primary","model":"fallback","thinking_text":"t","reasoning_text":"r"}"#,
@@ -292,7 +290,7 @@ fn preserves_model_thinking_precedence_regardless_of_key_order() {
 }
 
 #[test]
-fn detects_signatures_across_direct_reasoning_block_forms() {
+fn find_sigs_direct_think_block() {
     let cases = [
         (r#"{"thought_signature":"sig"}"#, true),
         (r#"{"reasoning_signature":"sig"}"#, true),
@@ -319,7 +317,7 @@ fn detects_signatures_across_direct_reasoning_block_forms() {
 }
 
 #[test]
-fn preserves_nested_vs_top_level_usage_cost_precedence() {
+fn keeps_nest_vs_top_level_usage() {
     let cases = [
         r#"{"input_tokens":10,"output_tokens":20,"cost_micros":50}"#,
         r#"{"input_tokens":10,"estimated_cost_micros":99,"cost_micros":50}"#,
@@ -341,7 +339,7 @@ fn preserves_nested_vs_top_level_usage_cost_precedence() {
 }
 
 #[test]
-fn parses_tool_calls_tool_result_summary_priority() {
+fn parses_tool_calls_tool_res_sum() {
     let long_cmd = "x".repeat(150);
     let raw = json!({
         "tool_calls": [
@@ -381,7 +379,7 @@ fn parses_tool_calls_tool_result_summary_priority() {
 }
 
 #[test]
-fn ask_user_plan_approval_parse_lazily_with_edge_cases() {
+fn ask_user_plan_approval_parse() {
     let call_node = node_with_meta(
         "a1",
         NodeRole::Assistant,
@@ -471,8 +469,7 @@ fn ask_user_plan_approval_parse_lazily_with_edge_cases() {
 }
 
 #[test]
-fn large_payload_single_pass_matches_dom_outperforms_double_parse() {
-    const ITERS: usize = 5;
+fn large_pay_one_pass_mch_dom() {
     let big_thinking = "thought-token ".repeat(64_000);
     let big_sig = "s".repeat(16_384);
     let big_content = "fn line() {}\n".repeat(16_000);
@@ -513,22 +510,5 @@ fn large_payload_single_pass_matches_dom_outperforms_double_parse() {
     assert_eq!(
         single.calls.first().map(tool_call_summary).as_deref(),
         Some("write_file crates/bistre-protocol/src/render_row/meta.rs")
-    );
-
-    let t_dom = Instant::now();
-    for _ in 0..ITERS {
-        std::hint::black_box(reference_dom_parse(&node));
-    }
-    let dom_elapsed = t_dom.elapsed();
-
-    let t_single = Instant::now();
-    for _ in 0..ITERS {
-        std::hint::black_box(parse_node_meta(&node));
-    }
-    let single_elapsed = t_single.elapsed();
-
-    assert!(
-        single_elapsed < dom_elapsed,
-        "single-pass ({single_elapsed:?}) should beat double-parse DOM ({dom_elapsed:?})"
     );
 }

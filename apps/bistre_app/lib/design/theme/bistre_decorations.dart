@@ -69,11 +69,14 @@ List<BoxShadow> keycapBevelShadows(
   );
   if (_keycapBevelCache[key] case final cached?) return cached;
   final lipColor = highlighted
-      ? theme.accentWax.withValues(alpha: theme.isDark ? 0.62 : 0.42)
-      : (theme.isDark ? const Color(0xFF14100C) : const Color(0xFFC5B49C))
-            .withValues(alpha: theme.isDark ? 0.85 : 0.92);
-  final dropColor = (theme.isDark ? theme.scrim : const Color(0xFF3A2512))
-      .withValues(alpha: theme.isDark ? 0.44 : 0.14);
+      ? theme.accentWax.withValues(alpha: theme.isDark ? 0.60 : 0.42)
+      : BistreHsv.shiftOklchLightness(
+          theme.bgSurface,
+          theme.isDark ? -0.025 : -0.14,
+        ).withValues(alpha: theme.isDark ? 0.85 : 0.92);
+  final dropColor = (theme.isDark ? theme.scrim : theme.inkPrimary).withValues(
+    alpha: theme.isDark ? 0.42 : 0.13,
+  );
   return _cachePut(
     _keycapBevelCache,
     key,
@@ -114,9 +117,9 @@ List<BoxShadow> _cachedElevation(
   );
 }
 
-/// Layered warm 4-tier exponential 3D tactile paper elevation for the Author
-/// Inquiry Card, Drafting Deck, Onboarding gallery card, Floating Update Pill,
-/// and popovers (empty in `reducedEffects`).
+/// Calibrated 2-layer warm analytic `RRect` paper elevation for lifted decks,
+/// Inquiry Cards, Onboarding cards, Floating Update Pill, and popovers
+/// (empty in `reducedEffects`).
 List<BoxShadow> folioFloatingShadows(
   BistreThemeData theme, {
   bool focused = false,
@@ -125,110 +128,68 @@ List<BoxShadow> folioFloatingShadows(
   0,
   focused: focused,
   extraColor: theme.accentBrass.toARGB32(),
-  (dark, _) {
-    final tint = dark ? const Color(0xFF14100C) : const Color(0xFF3A2512);
-    return <BoxShadow>[
+  (dark, tint) => <BoxShadow>[
+    BoxShadow(
+      color: tint.withValues(alpha: dark ? 0.50 : 0.11),
+      blurRadius: 3.0,
+      offset: const Offset(0, 1.5),
+    ),
+    BoxShadow(
+      color: tint.withValues(alpha: dark ? 0.44 : 0.10),
+      blurRadius: dark ? 18 : 16,
+      spreadRadius: -2.0,
+      offset: Offset(0, dark ? 8 : 7),
+    ),
+    if (focused)
       BoxShadow(
-        color: tint.withValues(alpha: dark ? 0.58 : 0.14),
-        blurRadius: 2.0,
-        offset: const Offset(0, 1.0),
+        color: theme.accentBrass.withValues(alpha: dark ? 0.40 : 0.28),
+        spreadRadius: 1.5,
       ),
-      BoxShadow(
-        color: tint.withValues(alpha: dark ? 0.54 : 0.12),
-        blurRadius: dark ? 8 : 7,
-        spreadRadius: -0.8,
-        offset: Offset(0, dark ? 3.5 : 3.0),
-      ),
-      BoxShadow(
-        color: tint.withValues(alpha: dark ? 0.58 : 0.13),
-        blurRadius: dark ? 20 : 18,
-        spreadRadius: -2.0,
-        offset: Offset(0, dark ? 9 : 8),
-      ),
-      BoxShadow(
-        color: tint.withValues(alpha: dark ? 0.52 : 0.105),
-        blurRadius: dark ? 38 : 34,
-        spreadRadius: -4.5,
-        offset: Offset(0, dark ? 18 : 16),
-      ),
-      if (focused)
-        BoxShadow(
-          color: theme.accentBrass.withValues(alpha: dark ? 0.42 : 0.30),
-          spreadRadius: 1.5,
-        ),
-    ];
-  },
+  ],
 );
 
-/// Architectural 4-tier elevation shadow for Command Palette, Shortcuts Overlay,
-/// and Composer trigger popovers (empty in `reducedEffects`).
+/// Architectural 2-layer analytic elevation shadow for Command Palette,
+/// Shortcuts Overlay, and Composer trigger popovers (empty in `reducedEffects`).
 List<BoxShadow> paletteElevatedShadows(BistreThemeData theme) =>
-    _cachedElevation(theme, 1, (dark, _) {
-      final tint = dark ? const Color(0xFF14100C) : const Color(0xFF3A2512);
+    _cachedElevation(theme, 1, (dark, tint) {
       return <BoxShadow>[
         BoxShadow(
-          color: tint.withValues(alpha: dark ? 0.56 : 0.14),
-          blurRadius: 2.5,
-          offset: const Offset(0, 1.2),
+          color: tint.withValues(alpha: dark ? 0.52 : 0.12),
+          blurRadius: 4.0,
+          offset: const Offset(0, 2.0),
         ),
         BoxShadow(
-          color: tint.withValues(alpha: dark ? 0.54 : 0.12),
-          blurRadius: 10,
-          spreadRadius: -1,
-          offset: const Offset(0, 4.5),
-        ),
-        BoxShadow(
-          color: tint.withValues(alpha: dark ? 0.58 : 0.14),
-          blurRadius: 24,
+          color: tint.withValues(alpha: dark ? 0.50 : 0.12),
+          blurRadius: 20,
           spreadRadius: -2.5,
           offset: Offset(0, dark ? 11 : 10),
         ),
-        BoxShadow(
-          color: tint.withValues(alpha: dark ? 0.52 : 0.11),
-          blurRadius: 44,
-          spreadRadius: -5,
-          offset: Offset(0, dark ? 22 : 20),
-        ),
       ];
     });
 
-/// Tactile 4-tier sculpted slab elevation for Settings cards, Provider cards,
-/// active sidebar & branch cards, branch pager capsules, and Studio cards.
+/// Subtle raised cardstock 2-layer analytic elevation for Settings cards,
+/// Provider cards, active sidebar & branch cards, branch pager capsules, and
+/// Studio cards (quietly layered below pushable keycaps).
 List<BoxShadow> folioCardShadows(BistreThemeData theme) =>
-    _cachedElevation(theme, 2, (dark, _) {
-      final tint = dark ? const Color(0xFF14100C) : const Color(0xFF3A2512);
+    _cachedElevation(theme, 2, (dark, tint) {
       return <BoxShadow>[
         BoxShadow(
-          color: tint.withValues(alpha: dark ? 0.52 : 0.14),
-          blurRadius: 1.8,
+          color: tint.withValues(alpha: dark ? 0.44 : 0.10),
+          blurRadius: 2.0,
           offset: const Offset(0, 1.0),
         ),
         BoxShadow(
-          color: tint.withValues(alpha: dark ? 0.48 : 0.11),
-          blurRadius: dark ? 6.5 : 5.5,
-          spreadRadius: -0.8,
-          offset: Offset(0, dark ? 3.0 : 2.5),
-        ),
-        BoxShadow(
-          color: tint.withValues(alpha: dark ? 0.50 : 0.105),
-          blurRadius: dark ? 15 : 13,
-          spreadRadius: -1.8,
-          offset: Offset(0, dark ? 6.5 : 5.5),
-        ),
-        BoxShadow(
-          color: tint.withValues(alpha: dark ? 0.42 : 0.08),
-          blurRadius: dark ? 26 : 22,
-          spreadRadius: -3.5,
-          offset: Offset(0, dark ? 12 : 10),
+          color: tint.withValues(alpha: dark ? 0.36 : 0.085),
+          blurRadius: dark ? 12 : 10,
+          spreadRadius: -1.5,
+          offset: Offset(0, dark ? 5.0 : 4.0),
         ),
       ];
     });
 
-/// Warm milled metallic 3D satin-bronze top-face gradient for primary tactile
-/// keycaps (Connect, Update, Add provider, New Chat, Approve).
-/// Anisotropic satin-bronze lighting with champagne top highlight, deep burnished
-/// core, and warm reflected bounce right above the grounded base bevel.
-/// Returns `null` in `reducedEffects` / High Contrast.
+/// Milled metallic 3D top-face gradient for primary pushable keycaps (Connect,
+/// Update, Add provider, New Chat, Approve), perceptually derived in OKLCH from
+/// [baseColor] so every accent in Color Studio shines evenly.
 LinearGradient? satinBronzeGradient(
   BistreThemeData theme, {
   Color? baseColor,
@@ -237,33 +198,14 @@ LinearGradient? satinBronzeGradient(
 }) {
   if (theme.reducedEffects) return null;
   final base = baseColor ?? theme.accentWax;
-  final topLift = pressed ? 0.02 : (hovered ? 0.28 : 0.22);
-  final upperLift = pressed ? 0.0 : (hovered ? 0.14 : 0.09);
-  final botShade = pressed ? 0.26 : (hovered ? 0.16 : 0.20);
   final top = pressed
-      ? Color.lerp(base, const Color(0xFF2E1505), 0.06)!
-      : Color.lerp(
-          base,
-          theme.isDark ? const Color(0xFFFFF6E4) : const Color(0xFFFFF0D4),
-          topLift,
-        )!;
+      ? BistreHsv.shiftOklchLightness(base, -0.02)
+      : BistreHsv.shiftOklchLightness(base, hovered ? 0.13 : 0.10);
   final upper = pressed
       ? base
-      : Color.lerp(
-          base,
-          theme.isDark ? const Color(0xFFF6D9AE) : const Color(0xFFF2CE9C),
-          upperLift,
-        )!;
-  final lower = Color.lerp(
-    base,
-    theme.isDark ? const Color(0xFF3A1E08) : const Color(0xFF301504),
-    botShade,
-  )!;
-  final bounce = Color.lerp(
-    lower,
-    theme.isDark ? const Color(0xFFC69354) : const Color(0xFF9F6530),
-    pressed ? 0.04 : 0.16,
-  )!;
+      : BistreHsv.shiftOklchLightness(base, hovered ? 0.06 : 0.04);
+  final lower = BistreHsv.shiftOklchLightness(base, pressed ? -0.10 : -0.07);
+  final bounce = BistreHsv.shiftOklchLightness(lower, pressed ? 0.01 : 0.05);
   return LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
@@ -272,41 +214,37 @@ LinearGradient? satinBronzeGradient(
   );
 }
 
-/// Physical pushable 3D satin-bronze keycap shadows: a crisp unblurred `2.5 px`
-/// machined-bronze lower thickness wall + tight contact occlusion + soft ambient drop.
-List<BoxShadow> satinBronzeShadows(BistreThemeData theme, {Color? baseColor}) =>
-    _cachedElevation(
-      theme,
-      3,
-      extraColor: (baseColor ?? theme.accentWax).toARGB32(),
-      (dark, _) {
-        final base = baseColor ?? theme.accentWax;
-        final plinth = Color.lerp(
-          base,
-          dark ? const Color(0xFF1A0D04) : const Color(0xFF2C1405),
-          dark ? 0.56 : 0.46,
-        )!;
-        final shadowInk = dark
-            ? theme.scrim
-            : Color.lerp(base, theme.inkPrimary, 0.55)!;
-        return <BoxShadow>[
-          BoxShadow(color: plinth, offset: const Offset(0, 2.5)),
-          BoxShadow(
-            color: shadowInk.withValues(alpha: dark ? 0.52 : 0.26),
-            blurRadius: 3.0,
-            offset: const Offset(0, 3.2),
-          ),
-          BoxShadow(
-            color: shadowInk.withValues(alpha: dark ? 0.48 : 0.22),
-            blurRadius: 10.0,
-            spreadRadius: -1.5,
-            offset: const Offset(0, 6.0),
-          ),
-        ];
-      },
-    );
+/// Physical pushable 3D primary keycap shadows: crisp unblurred `2.5 px`
+/// machined lower thickness wall + tight contact occlusion + soft ambient drop.
+List<BoxShadow> satinBronzeShadows(
+  BistreThemeData theme, {
+  Color? baseColor,
+}) => _cachedElevation(
+  theme,
+  3,
+  extraColor: (baseColor ?? theme.accentWax).toARGB32(),
+  (dark, tint) {
+    final base = baseColor ?? theme.accentWax;
+    final plinth = BistreHsv.shiftOklchLightness(base, dark ? -0.28 : -0.22);
+    final shadowInk = dark ? tint : Color.lerp(base, theme.inkPrimary, 0.55)!;
+    return <BoxShadow>[
+      BoxShadow(color: plinth, offset: const Offset(0, 2.5)),
+      BoxShadow(
+        color: shadowInk.withValues(alpha: dark ? 0.48 : 0.24),
+        blurRadius: 3.0,
+        offset: const Offset(0, 3.2),
+      ),
+      BoxShadow(
+        color: shadowInk.withValues(alpha: dark ? 0.42 : 0.19),
+        blurRadius: 10.0,
+        spreadRadius: -1.5,
+        offset: const Offset(0, 6.0),
+      ),
+    ];
+  },
+);
 
-/// Compressed physical shadow when a milled bronze keycap is depressed flush.
+/// Compressed physical shadow when a milled primary keycap is depressed flush.
 List<BoxShadow> satinBronzePressedShadows(
   BistreThemeData theme, {
   Color? baseColor,
@@ -314,20 +252,14 @@ List<BoxShadow> satinBronzePressedShadows(
   theme,
   6,
   extraColor: (baseColor ?? theme.accentWax).toARGB32(),
-  (dark, _) {
+  (dark, tint) {
     final base = baseColor ?? theme.accentWax;
-    final plinth = Color.lerp(
-      base,
-      dark ? const Color(0xFF1A0D04) : const Color(0xFF2C1405),
-      dark ? 0.56 : 0.46,
-    )!;
-    final shadowInk = dark
-        ? theme.scrim
-        : Color.lerp(base, theme.inkPrimary, 0.55)!;
+    final plinth = BistreHsv.shiftOklchLightness(base, dark ? -0.28 : -0.22);
+    final shadowInk = dark ? tint : Color.lerp(base, theme.inkPrimary, 0.55)!;
     return <BoxShadow>[
       BoxShadow(color: plinth, offset: const Offset(0, 0.5)),
       BoxShadow(
-        color: shadowInk.withValues(alpha: dark ? 0.42 : 0.24),
+        color: shadowInk.withValues(alpha: dark ? 0.38 : 0.22),
         blurRadius: 1.8,
         offset: const Offset(0, 0.8),
       ),
@@ -335,9 +267,10 @@ List<BoxShadow> satinBronzePressedShadows(
   },
 );
 
-/// Physical pushable 3D porcelain/walnut keycap shadows for interactive secondary
-/// buttons, active segmented pills, chips, and floating keycap controls:
-/// solid unblurred `2.0 px` chiseled lower plinth + contact occlusion + soft ambient drop.
+/// Physical pushable 3D porcelain/walnut keycap shadows for interactive
+/// secondary buttons, active segmented pills, chips, model pill, and floating
+/// keycap controls: solid unblurred `2.0 px` chiseled lower plinth + contact
+/// occlusion + soft ambient drop.
 List<BoxShadow> folioKeycapShadows(
   BistreThemeData theme, {
   Color? plinthTint,
@@ -345,21 +278,22 @@ List<BoxShadow> folioKeycapShadows(
   dark,
   tint,
 ) {
-  final defaultPlinth = dark
-      ? const Color(0xFF14100C)
-      : const Color(0xFFCBBBA4);
+  final defaultPlinth = BistreHsv.shiftOklchLightness(
+    theme.bgSurface,
+    dark ? -0.025 : -0.14,
+  );
   final plinth = plinthTint != null
       ? Color.lerp(defaultPlinth, plinthTint, dark ? 0.36 : 0.30)!
       : defaultPlinth;
   return <BoxShadow>[
     BoxShadow(color: plinth, offset: const Offset(0, 2.0)),
     BoxShadow(
-      color: tint.withValues(alpha: dark ? 0.46 : 0.13),
+      color: tint.withValues(alpha: dark ? 0.44 : 0.12),
       blurRadius: 2.5,
       offset: const Offset(0, 2.6),
     ),
     BoxShadow(
-      color: tint.withValues(alpha: dark ? 0.42 : 0.095),
+      color: tint.withValues(alpha: dark ? 0.38 : 0.085),
       blurRadius: 8.5,
       spreadRadius: -1.2,
       offset: const Offset(0, 4.8),
@@ -375,24 +309,25 @@ List<BoxShadow> folioCardPressedShadows(
   dark,
   tint,
 ) {
-  final defaultPlinth = dark
-      ? const Color(0xFF14100C)
-      : const Color(0xFFCBBBA4);
+  final defaultPlinth = BistreHsv.shiftOklchLightness(
+    theme.bgSurface,
+    dark ? -0.025 : -0.14,
+  );
   final plinth = plinthTint != null
       ? Color.lerp(defaultPlinth, plinthTint, dark ? 0.36 : 0.30)!
       : defaultPlinth;
   return <BoxShadow>[
     BoxShadow(color: plinth, offset: const Offset(0, 0.5)),
     BoxShadow(
-      color: tint.withValues(alpha: dark ? 0.38 : 0.12),
+      color: tint.withValues(alpha: dark ? 0.36 : 0.11),
       blurRadius: 1.8,
       offset: const Offset(0, 0.8),
     ),
   ];
 });
 
-/// Recessed warm-sand well fill for inlaid controls (header twin pill,
-/// Thought chip, Search wells, and inline code).
+/// Recessed warm-sand well fill for inlaid controls (composer drafting well,
+/// search wells, code bodies, and inline code).
 Color folioRecessedFill(BistreThemeData theme, {Color? host}) {
   final base = host ?? theme.bgCanvas;
   if (theme.reducedEffects) return theme.bgSurface;
@@ -421,28 +356,22 @@ List<BoxShadow> folioScrollHeaderCastShadows(
   ];
 }
 
-/// Deep symmetrical 3D elevation cast by the raised center Floating Folio Sheet
-/// onto the surrounding antique-linen desk (left sidebar and right inspector rail).
+/// Grounded 2-layer analytic `RRect` elevation cast by the raised center
+/// Floating Folio Sheet onto the surrounding desk.
 List<BoxShadow> folioSheetShadows(BistreThemeData theme) => _cachedElevation(
   theme,
   4,
   (dark, tint) => <BoxShadow>[
     BoxShadow(
-      color: tint.withValues(alpha: dark ? 0.52 : 0.13),
-      blurRadius: 4,
+      color: tint.withValues(alpha: dark ? 0.46 : 0.11),
+      blurRadius: 3.5,
       offset: const Offset(0, 1),
     ),
     BoxShadow(
-      color: tint.withValues(alpha: dark ? 0.58 : 0.15),
-      blurRadius: 22,
+      color: tint.withValues(alpha: dark ? 0.44 : 0.11),
+      blurRadius: 18,
       spreadRadius: -1,
-      offset: const Offset(0, 3),
-    ),
-    BoxShadow(
-      color: tint.withValues(alpha: dark ? 0.50 : 0.11),
-      blurRadius: 38,
-      spreadRadius: -2,
-      offset: const Offset(0, 8),
+      offset: const Offset(0, 4),
     ),
   ],
 );
@@ -455,9 +384,8 @@ Color folioBorderColor(BistreThemeData theme, {bool soft = true}) {
   return theme.borderHairline.withValues(alpha: theme.borderHairline.a * 0.42);
 }
 
-/// Unified lifted active card decoration (sidebar thread, assistant, settings tab,
-/// branch node, palette row) with multi-layer 3D cardstock elevation and backlit
-/// warm amber studio bloom in Dark mode.
+/// Unified subtly raised active card decoration (sidebar thread, assistant,
+/// settings tab, branch node, palette row) with perceptual OKLCH tonal warmth.
 BoxDecoration folioActiveCardDecoration(
   BistreThemeData theme, {
   BorderRadius? radius,
@@ -472,16 +400,13 @@ BoxDecoration folioActiveCardDecoration(
           end: AlignmentDirectional.centerEnd,
           colors: <Color>[
             BistreHsv.blendOver(
-              theme.accentBrass.withValues(alpha: 0.28),
-              Color.lerp(base, const Color(0xFF473728), 0.26)!,
+              theme.accentBrass.withValues(alpha: 0.18),
+              BistreHsv.shiftOklchLightness(base, 0.03),
             ),
-            BistreHsv.blendOver(
-              theme.accentWax.withValues(alpha: 0.10),
-              Color.lerp(base, const Color(0xFF332920), 0.14)!,
-            ),
-            Color.lerp(base, const Color(0xFF1D1813), 0.22)!,
+            BistreHsv.blendOver(theme.accentWax.withValues(alpha: 0.07), base),
+            BistreHsv.shiftOklchLightness(base, -0.02),
           ],
-          stops: const <double>[0.0, 0.36, 1.0],
+          stops: const <double>[0.0, 0.38, 1.0],
         )
       : folioCardSurfaceGradient(theme, base: fill);
   return BoxDecoration(
@@ -492,7 +417,7 @@ BoxDecoration folioActiveCardDecoration(
       color: theme.reducedEffects
           ? theme.borderControl
           : (theme.isDark
-                ? theme.accentBrass.withValues(alpha: 0.38)
+                ? theme.accentBrass.withValues(alpha: 0.34)
                 : theme.borderHairline),
     ),
     boxShadow: folioCardShadows(theme),
@@ -517,26 +442,17 @@ Widget folioBookmarkBar(
               end: Alignment.bottomCenter,
               colors: theme.isDark
                   ? <Color>[
-                      const Color(0xFFFFF0D2),
+                      BistreHsv.shiftOklchLightness(theme.accentBrass, 0.14),
                       theme.accentBrass,
-                      const Color(0xFFAA7436),
+                      BistreHsv.shiftOklchLightness(theme.accentBrass, -0.14),
                     ]
                   : <Color>[
-                      const Color(0xFFC28546),
+                      BistreHsv.shiftOklchLightness(theme.accentWax, 0.12),
                       theme.accentWax,
-                      const Color(0xFF5D3310),
+                      BistreHsv.shiftOklchLightness(theme.accentWax, -0.12),
                     ],
             ),
       borderRadius: BistreRadius.full,
-      boxShadow: theme.reducedEffects
-          ? null
-          : <BoxShadow>[
-              if (theme.isDark)
-                BoxShadow(
-                  color: theme.accentBrass.withValues(alpha: 0.42),
-                  blurRadius: 6,
-                ),
-            ],
     ),
   ),
 );
@@ -549,8 +465,8 @@ Widget folioTopRimOverlay(
 }) {
   if (theme.reducedEffects) return child;
   final sheen = theme.isDark
-      ? theme.accentBrass.withValues(alpha: 0.34)
-      : const Color(0xFFFFFFFF).withValues(alpha: 0.72);
+      ? theme.accentBrass.withValues(alpha: 0.26)
+      : const Color(0xFFFFFFFF).withValues(alpha: 0.68);
   return Stack(
     alignment: AlignmentDirectional.center,
     fit: StackFit.passthrough,
@@ -660,8 +576,8 @@ Widget folioTonePill(
   );
 }
 
-/// Clipped lifted 3D cardstock slab with domed gradient, multi-layer elevation,
-/// and continuous superellipse directional 3D bevel rim.
+/// Clipped subtly raised cardstock slab with OKLCH domed gradient, 2-layer
+/// analytic elevation, and directional 3D bevel rim.
 Widget folioLiftedFrame(
   BistreThemeData theme, {
   Key? key,
@@ -690,8 +606,9 @@ Widget folioLiftedFrame(
   );
 }
 
-/// Raised continuous-curvature Floating Folio Sheet resting in 3D space over
-/// the micro-grain linen or oiled-walnut desk.
+/// Raised Floating Folio Sheet resting over the cotton-rag or oiled-walnut desk
+/// using Skia-fast `RRect` borders, 2-layer analytic shadows, and 1-draw-call
+/// `ImageShader` paper atmosphere.
 Widget folioFloatingSheet(
   BistreThemeData theme, {
   required EdgeInsetsGeometry padding,
@@ -702,27 +619,15 @@ Widget folioFloatingSheet(
   return Padding(
     padding: padding,
     child: DecoratedBox(
-      decoration: ShapeDecoration(
+      decoration: BoxDecoration(
         color: theme.bgCanvas,
-        shape: RoundedSuperellipseBorder(
-          borderRadius: outer,
-          side: BorderSide(color: folioBorderColor(theme)),
-        ),
-        shadows: folioSheetShadows(theme),
+        borderRadius: outer,
+        border: Border.all(color: folioBorderColor(theme)),
+        boxShadow: folioSheetShadows(theme),
       ),
-      child: ClipRSuperellipse(
+      child: ClipRRect(
         borderRadius: inner,
-        child: Folio3DBevelOverlay(
-          radius: inner,
-          topOnly: true,
-          superellipse: true,
-          child: BistrePaperAtmosphere(
-            baseColor: theme.bgCanvas,
-            vignette: false,
-            subtle: true,
-            child: child,
-          ),
-        ),
+        child: Folio3DBevelOverlay(radius: inner, topOnly: true, child: child),
       ),
     ),
   );

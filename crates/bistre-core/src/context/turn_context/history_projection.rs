@@ -28,7 +28,7 @@ pub(crate) fn resolve_turn_tool_catalog_strict(
     thread_mode: ThreadMode,
 ) -> BistreResult<ActiveToolCatalog> {
     #[cfg(test)]
-    crate::engine::engine_runs_step_tests::note_resolve_turn_tool_catalog_strict();
+    crate::engine::engine_runs_step_tests::note_res_turn_tool_catalog();
     crate::agent_tools::resolve_active_tool_catalog(storage, Some(thread_id), thread_mode)
 }
 
@@ -101,7 +101,7 @@ pub(crate) fn build_frozen_system_prompt(
     let mut prompt = system_prompt.to_owned();
     crate::agent_context::append_agent_prompt_context(storage, thread_id, mode, &mut prompt);
     #[cfg(test)]
-    crate::engine::engine_runs_step_tests::note_append_agent_prompt_for_thread(thread_id);
+    crate::engine::engine_runs_step_tests::note_append_agent_prompt_thread(thread_id);
     prompt
 }
 
@@ -147,7 +147,7 @@ pub(crate) fn project_turn_history(
     leaf_id: &str,
     keep_assistant_tail: bool,
 ) -> BistreResult<Vec<NodeRecord>> {
-    project_turn_history_with_options(
+    project_turn_history_options(
         storage,
         thread_id,
         leaf_id,
@@ -159,7 +159,7 @@ pub(crate) fn project_turn_history(
 }
 
 /// Projects branch history under explicit [`TurnHistoryOptions`] (`PM-P1-11`, `3B-P0-3`, `D4-2`).
-pub(crate) fn project_turn_history_with_options(
+pub(crate) fn project_turn_history_options(
     storage: &StorageHandle,
     thread_id: &str,
     leaf_id: &str,
@@ -213,7 +213,7 @@ pub(crate) fn normalize_sendable_history(
     let parsed = crate::context::parsed_history::ParsedHistory::from_vec(history);
     // An assistant turn with no text and no tool call (a stopped reply that only
     // thought) is never sent back: providers reject an empty assistant message.
-    let mut sendable = crate::context::parsed_history::answer_dangling_tool_calls_parsed(parsed);
+    let mut sendable = crate::context::parsed_history::answer_dangling_parsed_calls(parsed);
     sendable.retain_with_meta(|n, meta| {
         n.role != NodeRole::Assistant || !n.content.trim().is_empty() || !meta.tool_calls.is_empty()
     });
@@ -312,7 +312,7 @@ fn append_ephemeral_user_note(
 
 /// Appends or refreshes the single ephemeral trailing turn context `User` message outside
 /// `frozen_system_prompt` without mutating any prior persisted user message.
-pub(crate) fn append_ephemeral_trailing_context(
+pub(crate) fn append_temp_trailing_context(
     thread_id: &str,
     body: String,
     history: &mut Vec<NodeRecord>,
@@ -373,7 +373,7 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        TRAILING_CONTEXT_NODE_ID, append_ephemeral_trailing_context, is_trailing_turn_context,
+        TRAILING_CONTEXT_NODE_ID, append_temp_trailing_context, is_trailing_turn_context,
         normalize_sendable_history,
     };
 
@@ -390,7 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn normalize_sendable_history_answers_dangling_calls_strips() {
+    fn norm_sendable_hist_answers() {
         let history = vec![
             mk("u1", NodeRole::User, "hello", None),
             mk("a_empty", NodeRole::Assistant, "   ", None),
@@ -411,12 +411,12 @@ mod tests {
     }
 
     #[test]
-    fn append_ephemeral_trailing_context_ignores_blank_replaces() {
+    fn append_temp_trailing_ctx_ign() {
         let mut history = vec![mk("u1", NodeRole::User, "hi", None)];
-        append_ephemeral_trailing_context("t1", "   \n ".to_owned(), &mut history);
+        append_temp_trailing_context("t1", "   \n ".to_owned(), &mut history);
         assert_eq!(history.len(), 1);
 
-        append_ephemeral_trailing_context("t1", "note-1".to_owned(), &mut history);
+        append_temp_trailing_context("t1", "note-1".to_owned(), &mut history);
         assert_eq!(history.len(), 2);
         assert!(history.last().is_some_and(is_trailing_turn_context));
         assert_eq!(
@@ -424,7 +424,7 @@ mod tests {
             Some(TRAILING_CONTEXT_NODE_ID)
         );
 
-        append_ephemeral_trailing_context("t1", "note-2".to_owned(), &mut history);
+        append_temp_trailing_context("t1", "note-2".to_owned(), &mut history);
         assert_eq!(history.len(), 2);
         assert_eq!(history.last().map(|n| n.content.as_str()), Some("note-2"));
     }

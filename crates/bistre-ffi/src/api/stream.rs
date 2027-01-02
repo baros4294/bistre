@@ -91,6 +91,8 @@ fn dispatch_stream_item(
     }
 }
 
+const MAX_BURST_DRAIN_ITEMS: usize = 64;
+
 fn drain_pending_burst(
     rx: &mut EventReceiver,
     pending: &mut Option<PendingStreamDelta>,
@@ -98,7 +100,7 @@ fn drain_pending_burst(
 ) -> bool {
     let mut trailing = None;
     let mut lagged = false;
-    loop {
+    for _ in 0..MAX_BURST_DRAIN_ITEMS {
         match rx.try_recv() {
             Ok(SequencedEngineEvent {
                 event: EngineEvent::DeltaBatch { thread_id, chunks },

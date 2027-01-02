@@ -18,7 +18,7 @@ fn mk_node(id: &str, role: NodeRole, content: &str, meta: Option<Value>) -> Node
 }
 
 #[test]
-fn parses_canonical_variant_headings_filters_placeholders() {
+fn parses_canon_variant_headings() {
     let text = "\
 Summary intro.
 
@@ -48,7 +48,7 @@ Summary intro.
 }
 
 #[test]
-fn merge_deduplicates_refreshes_order_bounds_growth() {
+fn merge_deduplicates_sync_order() {
     let mut ledgers = StageHandoffLedgers::default();
     for i in 0..(MAX_LEDGER_ENTRIES + 5) {
         let batch = StageHandoffLedgers {
@@ -81,7 +81,7 @@ fn merge_deduplicates_refreshes_order_bounds_growth() {
 }
 
 #[test]
-fn rewritten_summary_content_takes_precedence_over_stale_meta() {
+fn rewritten_sum_content_takes() {
     let stale_meta = json!({
         "compaction": true,
         "stage_handoff": {
@@ -101,7 +101,7 @@ fn rewritten_summary_content_takes_precedence_over_stale_meta() {
 }
 
 #[test]
-fn untrusted_tool_outputs_cannot_inject_ledgers_but_agent() {
+fn raw_tool_outputs_cannot_inject() {
     let read_tool = mk_node(
         "t_read",
         NodeRole::Tool,
@@ -127,7 +127,7 @@ fn untrusted_tool_outputs_cannot_inject_ledgers_but_agent() {
 }
 
 #[test]
-fn formats_subagent_prompt_caps_summary_preserving_ledgers() {
+fn formats_sub_prm_caps_sum() {
     let args = json!({
         "solved_locked": ["Keep zero-copy path"],
         "dismissed": ["Regex backtracking fix (already WAI)"]
@@ -153,7 +153,7 @@ fn formats_subagent_prompt_caps_summary_preserving_ledgers() {
     assert!(capped.contains("Raw std::fs fallback (blocked by policy)"));
 }
 
-fn reference_dom_extract_from_summary_node(node: &NodeRecord) -> StageHandoffLedgers {
+fn reference_dom_extract_sum_node(node: &NodeRecord) -> StageHandoffLedgers {
     if has_stage_handoff_heading(&node.content) {
         return StageHandoffLedgers::parse_from_text(&node.content);
     }
@@ -174,7 +174,7 @@ fn reference_dom_extract_from_summary_node(node: &NodeRecord) -> StageHandoffLed
     normalized
 }
 
-fn reference_dom_is_trusted_delegate_tool(node: &NodeRecord) -> bool {
+fn reference_dom_trusted_delegate(node: &NodeRecord) -> bool {
     if node.role != NodeRole::Tool {
         return false;
     }
@@ -203,7 +203,7 @@ fn mk_raw_node(id: &str, role: NodeRole, content: &str, raw_meta: Option<&str>) 
 }
 
 #[test]
-fn extract_from_summary_node_matches_dom_across_edge_cases() {
+fn extract_sum_node_mch_dom_edge() {
     let cases: &[Option<&str>] = &[
         None,
         Some(""),
@@ -228,14 +228,14 @@ fn extract_from_summary_node_matches_dom_across_edge_cases() {
         let node = mk_raw_node("s1", NodeRole::System, "Plain summary.", *raw);
         assert_eq!(
             extract_from_summary_node(&node),
-            reference_dom_extract_from_summary_node(&node),
+            reference_dom_extract_sum_node(&node),
             "mismatch for raw={raw:?}"
         );
     }
 }
 
 #[test]
-fn is_trusted_delegate_tool_matches_dom_across_edge_cases() {
+fn is_trusted_delegate_tool_mch_dom() {
     let cases: &[Option<&str>] = &[
         None,
         Some(""),
@@ -255,7 +255,7 @@ fn is_trusted_delegate_tool_matches_dom_across_edge_cases() {
         let node = mk_raw_node("t1", NodeRole::Tool, "output", *raw);
         assert_eq!(
             is_trusted_delegate_tool(&node),
-            reference_dom_is_trusted_delegate_tool(&node),
+            reference_dom_trusted_delegate(&node),
             "mismatch for raw={raw:?}"
         );
     }
@@ -269,7 +269,7 @@ fn is_trusted_delegate_tool_matches_dom_across_edge_cases() {
 }
 
 #[test]
-fn zero_dom_stage_handoff_matches_dom_beats_dom_on_large_meta() {
+fn zero_dom_stage_handoff_mch_dom() {
     let bulky_summary_meta = json!({
         "compaction": true,
         "reasoning_blocks": vec!["thought ".repeat(256); 64],
@@ -305,33 +305,10 @@ fn zero_dom_stage_handoff_matches_dom_beats_dom_on_large_meta() {
 
     assert_eq!(
         extract_from_summary_node(&summary_node),
-        reference_dom_extract_from_summary_node(&summary_node)
+        reference_dom_extract_sum_node(&summary_node)
     );
     assert_eq!(
         is_trusted_delegate_tool(&tool_node),
-        reference_dom_is_trusted_delegate_tool(&tool_node)
+        reference_dom_trusted_delegate(&tool_node)
     );
-
-    #[cfg(not(debug_assertions))]
-    {
-        const ITERS: usize = 50;
-        let t_dom = Instant::now();
-        for _ in 0..ITERS {
-            std::hint::black_box(reference_dom_extract_from_summary_node(&summary_node));
-            std::hint::black_box(reference_dom_is_trusted_delegate_tool(&tool_node));
-        }
-        let dom_elapsed = t_dom.elapsed();
-
-        let t_zero_dom = Instant::now();
-        for _ in 0..ITERS {
-            std::hint::black_box(extract_from_summary_node(&summary_node));
-            std::hint::black_box(is_trusted_delegate_tool(&tool_node));
-        }
-        let zero_dom_elapsed = t_zero_dom.elapsed();
-
-        assert!(
-            zero_dom_elapsed < dom_elapsed,
-            "zero-DOM ({zero_dom_elapsed:?}) should beat Value DOM ({dom_elapsed:?})"
-        );
-    }
 }

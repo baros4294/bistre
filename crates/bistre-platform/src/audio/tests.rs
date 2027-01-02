@@ -134,7 +134,7 @@ impl AudioBackend for MockBackend {
 }
 
 #[test]
-fn wav_parser_accepts_valid_pcm_rejects_corrupt_headers() {
+fn wav_parse_ok_valid_pcm_rej() {
     let valid = build_silent_wav(10);
     let parsed = parse_wav_buffer(&valid);
     assert!(parsed.is_ok());
@@ -156,7 +156,7 @@ fn wav_parser_accepts_valid_pcm_rejects_corrupt_headers() {
 }
 
 #[test]
-fn pcm_conversion_remix_resampling_gain_rms_metering() {
+fn pcm_conversion_remix_resampling() {
     let Some(src_fmt) = PcmFormat::new(PcmSampleKind::S16, 1, 16_000) else {
         return;
     };
@@ -191,7 +191,7 @@ fn pcm_conversion_remix_resampling_gain_rms_metering() {
 }
 
 #[test]
-fn engine_state_machine_volume_playback_cancellation_teardown() {
+fn engine_st_machine_volume_play() {
     let engine = DesktopAudioEngine::new(MockBackend::ok());
     assert_eq!(engine.playback_state(), PlaybackState::Idle);
     assert_eq!(engine.capture_state(), CaptureState::Idle);
@@ -218,7 +218,7 @@ fn engine_state_machine_volume_playback_cancellation_teardown() {
 }
 
 #[test]
-fn engine_propagates_no_device_permission_mid_capture_unplug_errors() {
+fn engine_prop_no_device_perm_mid() {
     let backend = MockBackend::ok();
     *lock_or_recover(&backend.play_error, "set_play_err") =
         Some(AudioError::no_output_device("No speakers attached"));
@@ -268,7 +268,7 @@ fn engine_propagates_no_device_permission_mid_capture_unplug_errors() {
 }
 
 #[test]
-fn engine_concurrent_start_stop_cancellation_probe() {
+fn engine_parallel_start_stop() {
     let backend = MockBackend::ok();
     let barrier = Arc::new(Barrier::new(2));
     *lock_or_recover(&backend.play_barrier, "set_barrier") = Some(Arc::clone(&barrier));
@@ -294,7 +294,7 @@ fn engine_concurrent_start_stop_cancellation_probe() {
 }
 
 #[test]
-fn engine_device_switch_playback_unplug_recovery() {
+fn engine_device_switch_play_unplug() {
     let backend = MockBackend::ok();
     let play_error = Arc::clone(&backend.play_error);
     *lock_or_recover(&play_error, "set_unplug_play") = Some(AudioError::device_unplugged(
@@ -326,7 +326,7 @@ fn engine_device_switch_playback_unplug_recovery() {
 
 #[cfg(any(target_os = "linux", windows))]
 #[test]
-fn native_backend_journey_4_cold_interruption_error_recovery() {
+fn native_backend_journey_4_cold() {
     let engine = DesktopAudioEngine::new(super::NativeAudioBackend::default());
     assert_eq!(engine.playback_state(), PlaybackState::Idle);
     assert_eq!(engine.capture_state(), CaptureState::Idle);
@@ -419,7 +419,7 @@ impl AudioBackend for PartialErrorBackend {
 }
 
 #[test]
-fn capture_read_error_skips_tail_flush_and_ends_with_closed() {
+fn capture_read_err_skip_tail_flush() {
     let engine = DesktopAudioEngine::new(PartialErrorBackend);
     let log = Arc::new((Mutex::new(Vec::<&'static str>::new()), Condvar::new()));
     let log_cb = Arc::clone(&log);
@@ -458,7 +458,7 @@ fn capture_read_error_skips_tail_flush_and_ends_with_closed() {
 }
 
 #[test]
-fn capture_rapid_restart_closes_prior_session_before_new_session() {
+fn capture_rapid_restart_closes() {
     let engine = DesktopAudioEngine::new(MockBackend::ok());
     let first_closed = Arc::new(AtomicBool::new(false));
     let first_closed_cb = Arc::clone(&first_closed);

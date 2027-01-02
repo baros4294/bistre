@@ -15,9 +15,8 @@ use tempfile::tempdir;
 
 use super::{
     assistants_changed, bundle_requires_confirmation, loosens_app_safety, mcp_servers_changed,
-    memories_changed, schedules_changed, scrub_exported_mcp_server,
-    tool_permissions_changed_or_loosened, trust_looseness, unattended_looseness,
-    web_search_changed,
+    memories_changed, schedules_changed, scrub_exported_mcp_server, tool_perms_changed_or_loosened,
+    trust_looseness, unattended_looseness, web_search_changed,
 };
 use crate::assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides};
 use crate::catalog::settings_bundle::{ExportedAssistant, SettingsBundleV2, parse_raw_json};
@@ -73,8 +72,7 @@ fn import_proptest_config() -> Config {
 }
 
 #[test]
-fn high_risk_ui_prefs_keys_and_computer_use_always_require_confirmation()
--> Result<(), Box<dyn std::error::Error>> {
+fn high_risk_ui_prefs_keys_computer() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("guard.sqlite"))?;
     let current = storage.load_settings()?;
@@ -87,7 +85,7 @@ fn high_risk_ui_prefs_keys_and_computer_use_always_require_confirmation()
         .to_string(),
     )?;
     let benign_bundle = SettingsBundleV2 {
-        version: 2,
+        version: 1,
         settings: current.clone(),
         ui_prefs: Some(benign_raw),
         ..SettingsBundleV2::default()
@@ -115,7 +113,7 @@ fn high_risk_ui_prefs_keys_and_computer_use_always_require_confirmation()
                 .map_err(|e| TestCaseError::fail(e.to_string()))?;
 
             let bundle = SettingsBundleV2 {
-                version: 2,
+                version: 1,
                 settings: current.clone(),
                 ui_prefs: Some(prefs_raw),
                 ..SettingsBundleV2::default()
@@ -136,7 +134,7 @@ proptest! {
     #![proptest_config(import_proptest_config())]
 
     #[test]
-    fn loosens_app_safety_is_reflexive_and_strictly_monotonic_across_all_axes(
+    fn loosens_app_safety_reflexive(
         cur_preset in arb_trust_preset(),
         inc_preset in arb_trust_preset(),
         cur_cap in arb_wallet_cap(),
@@ -201,7 +199,7 @@ proptest! {
     }
 
     #[test]
-    fn scrub_exported_mcp_server_always_removes_credentials_from_url_args_and_env(
+    fn scrub_exp_mcp_srv_always_removes(
         user in "[a-z]{3,10}",
         secret in "[A-Za-z0-9]{12,24}",
         env_kind in 0_u8..=4,
@@ -246,7 +244,7 @@ proptest! {
 }
 
 #[test]
-fn memories_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Error>> {
+fn memories_changed_find_field() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("memories_guard.sqlite"))?;
     let base = storage.upsert_memory_entry(
@@ -296,7 +294,7 @@ fn memories_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
-fn mcp_servers_changed_detects_edits() -> Result<(), Box<dyn std::error::Error>> {
+fn mcp_servers_changed_find_edits() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mcp_guard.sqlite"))?;
     let base = McpServerConfig {
@@ -358,7 +356,7 @@ fn mcp_servers_changed_detects_edits() -> Result<(), Box<dyn std::error::Error>>
 }
 
 #[test]
-fn schedules_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Error>> {
+fn schedules_changed_find_field() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("schedules_guard.sqlite"))?;
     let enabled_job = storage.upsert_cron_job(CronJobRecord {
@@ -449,7 +447,7 @@ fn schedules_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Err
 }
 
 #[test]
-fn tool_permissions_changed_detects_edits() -> Result<(), Box<dyn std::error::Error>> {
+fn tool_perms_changed_detects_edits() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("tool_perms_guard.sqlite"))?;
     let base = json!({ "read": "allow", "write": "ask" });
@@ -457,21 +455,12 @@ fn tool_permissions_changed_detects_edits() -> Result<(), Box<dyn std::error::Er
     let base_raw = parse_raw_json(&base.to_string())?;
     let changed_raw = parse_raw_json(&changed.to_string())?;
 
-    assert!(!tool_permissions_changed_or_loosened(&storage, None));
-    assert!(tool_permissions_changed_or_loosened(
-        &storage,
-        Some(&base_raw)
-    ));
+    assert!(!tool_perms_changed_or_loosened(&storage, None));
+    assert!(tool_perms_changed_or_loosened(&storage, Some(&base_raw)));
 
     storage.set_kv_meta("agent.tool_permissions".to_owned(), base.to_string())?;
-    assert!(!tool_permissions_changed_or_loosened(
-        &storage,
-        Some(&base_raw)
-    ));
-    assert!(tool_permissions_changed_or_loosened(
-        &storage,
-        Some(&changed_raw)
-    ));
+    assert!(!tool_perms_changed_or_loosened(&storage, Some(&base_raw)));
+    assert!(tool_perms_changed_or_loosened(&storage, Some(&changed_raw)));
     Ok(())
 }
 
@@ -491,7 +480,7 @@ fn web_search_changed_detects_edits() -> Result<(), Box<dyn std::error::Error>> 
 }
 
 #[test]
-fn assistants_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Error>> {
+fn assts_changed_find_field_edits() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("asst_guard.sqlite"))?;
     let current = storage.load_settings()?;
@@ -563,7 +552,7 @@ fn assistants_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Er
 }
 
 #[test]
-fn assistants_changed_checks_override_loosening() -> Result<(), Box<dyn std::error::Error>> {
+fn assts_changed_chk_override() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("asst_ov_guard.sqlite"))?;
     let mut current = storage.load_settings()?;

@@ -8,7 +8,7 @@ use crate::{
 };
 
 #[test]
-fn projection_covers_every_setting_id_uniquely() {
+fn proj_covers_setting_id_uniquely() {
     let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
     let mut seen = HashSet::new();
     let mut anchors = HashSet::new();
@@ -30,7 +30,7 @@ fn projection_covers_every_setting_id_uniquely() {
 }
 
 #[test]
-fn general_profile_projects_toggles_show_user_avatar() -> Result<(), Box<dyn std::error::Error>> {
+fn general_profile_projects_toggles() -> Result<(), Box<dyn std::error::Error>> {
     let mut settings = AppSettings::default();
     let mut prefs = UiPrefsRecord::default();
     let proj = project_settings(&settings, &prefs);
@@ -67,7 +67,7 @@ fn general_profile_projects_toggles_show_user_avatar() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn setting_id_as_str_from_str_key_match_serde_json() -> Result<(), Box<dyn std::error::Error>> {
+fn cfg_id_as_str_str_key_match() -> Result<(), Box<dyn std::error::Error>> {
     let mut seen_keys = HashSet::new();
     for &id in SettingId::ALL
         .iter()
@@ -97,7 +97,7 @@ fn setting_id_as_str_from_str_key_match_serde_json() -> Result<(), Box<dyn std::
 }
 
 #[test]
-fn default_font_size_is_14_in_projection() -> Result<(), Box<dyn std::error::Error>> {
+fn default_font_size_14_projection() -> Result<(), Box<dyn std::error::Error>> {
     let defaults = AppSettings::default();
     assert_eq!(defaults.font_size_px, 14);
     let from_empty: AppSettings = serde_json::from_str("{}")?;
@@ -123,7 +123,7 @@ fn default_font_size_is_14_in_projection() -> Result<(), Box<dyn std::error::Err
 }
 
 #[test]
-fn projection_splits_subpage_sections_cleanly() -> Result<(), Box<dyn std::error::Error>> {
+fn proj_split_subpage_sections() -> Result<(), Box<dyn std::error::Error>> {
     let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
     let sec = |id: &str| {
         proj.sections
@@ -197,7 +197,7 @@ fn projection_splits_subpage_sections_cleanly() -> Result<(), Box<dyn std::error
 }
 
 #[test]
-fn theme_choices_cover_all_normalized_ids() -> Result<(), Box<dyn std::error::Error>> {
+fn theme_choices_cover_normalized() -> Result<(), Box<dyn std::error::Error>> {
     let expected = ["system", "day", "night"];
     for raw in expected {
         let mut s = AppSettings::default();
@@ -226,7 +226,7 @@ fn theme_choices_cover_all_normalized_ids() -> Result<(), Box<dyn std::error::Er
 }
 
 #[test]
-fn ui_prefs_from_json_uses_canonical_fields_preserves_unknown_keys() {
+fn ui_prefs_json_uses_canon_fields() {
     let raw = r##"{
         "chatDensity": "compact",
         "sidebarTab": "assistant",
@@ -282,7 +282,7 @@ fn ui_prefs_from_json_uses_canonical_fields_preserves_unknown_keys() {
 }
 
 #[test]
-fn custom_theme_overrides_json_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+fn custom_theme_overrides_json_bin() -> Result<(), Box<dyn std::error::Error>> {
     let default_theme = CustomThemeOverrides::default();
     assert!(default_theme.is_empty());
     assert!(default_theme.is_default());
@@ -336,7 +336,7 @@ fn custom_theme_overrides_json_binary_roundtrip() -> Result<(), Box<dyn std::err
 }
 
 #[test]
-fn mutation_validation_fails_closed_without_mutating() {
+fn mutation_check_fails_closed() {
     let mut s = AppSettings::default();
     let mut u = UiPrefsRecord::default();
     let orig_s = s.clone();
@@ -442,7 +442,7 @@ fn slash_verb_parity_cases() -> [(&'static str, SettingMutation); 7] {
 }
 
 #[test]
-fn slash_verbs_match_ui_mutations_identically() -> Result<(), Box<dyn std::error::Error>> {
+fn slash_verbs_match_ui_mutations() -> Result<(), Box<dyn std::error::Error>> {
     let (mut s_slash, mut u_slash) = (AppSettings::default(), UiPrefsRecord::default());
     let (mut s_ui, mut u_ui) = (AppSettings::default(), UiPrefsRecord::default());
 
@@ -465,8 +465,7 @@ fn slash_verbs_match_ui_mutations_identically() -> Result<(), Box<dyn std::error
 }
 
 #[test]
-fn reasoning_effort_uses_localized_keys_locale_keeps_autonyms()
--> Result<(), Box<dyn std::error::Error>> {
+fn think_effort_uses_localized_keys() -> Result<(), Box<dyn std::error::Error>> {
     let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
     let find_choices = |id: SettingId| {
         proj.sections
@@ -539,8 +538,7 @@ fn reasoning_effort_uses_localized_keys_locale_keeps_autonyms()
 }
 
 #[test]
-fn unknown_settings_keys_deserialize_cleanly_without_ui_projection()
--> Result<(), Box<dyn std::error::Error>> {
+fn unknown_cfg_keys_deserialize() -> Result<(), Box<dyn std::error::Error>> {
     let settings: AppSettings = serde_json::from_str(r#"{"layout_mode":"open_folio"}"#)?;
     assert_eq!(settings, AppSettings::default());
 
@@ -563,7 +561,7 @@ fn unknown_settings_keys_deserialize_cleanly_without_ui_projection()
 }
 
 #[test]
-fn projected_choices_ota_slugs_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+fn projected_choices_ota_slugs() -> Result<(), Box<dyn std::error::Error>> {
     let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
     let mut choice_count = 0usize;
     for section in &proj.sections {
@@ -643,7 +641,7 @@ fn projected_choices_ota_slugs_roundtrip() -> Result<(), Box<dyn std::error::Err
 }
 
 #[test]
-fn slider_unit_keys_use_plain_unit_suffix_not_interpolation() {
+fn slider_unit_keys_use_plain_unit() {
     let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
     let mut saw_px = 0usize;
     for sec in &proj.sections {
@@ -668,7 +666,7 @@ fn slider_unit_keys_use_plain_unit_suffix_not_interpolation() {
 }
 
 #[test]
-fn clock_format_projection_mutations_slash_verb() -> Result<(), Box<dyn std::error::Error>> {
+fn clock_fmt_proj_mutations_slash() -> Result<(), Box<dyn std::error::Error>> {
     let defaults = AppSettings::default();
     assert_eq!(defaults.clock_format, "24h");
     let from_empty: AppSettings = serde_json::from_str("{}")?;
@@ -732,8 +730,7 @@ fn clock_format_projection_mutations_slash_verb() -> Result<(), Box<dyn std::err
 }
 
 #[test]
-fn projection_clamps_sliders_reflects_enter_hint_motion_platform()
--> Result<(), Box<dyn std::error::Error>> {
+fn proj_clamps_sliders_reflects() -> Result<(), Box<dyn std::error::Error>> {
     let settings = AppSettings {
         send_on_enter: false,
         reduce_motion_override: true,
@@ -798,8 +795,7 @@ fn projection_clamps_sliders_reflects_enter_hint_motion_platform()
 }
 
 #[test]
-fn app_settings_deserialization_ignores_removed_auto_compact_field()
--> Result<(), Box<dyn std::error::Error>> {
+fn app_cfg_de_ign_removed_auto() -> Result<(), Box<dyn std::error::Error>> {
     let parsed: AppSettings = serde_json::from_str(r#"{"auto_compact_at_percent": 85}"#)?;
     assert_eq!(parsed, AppSettings::default());
     Ok(())

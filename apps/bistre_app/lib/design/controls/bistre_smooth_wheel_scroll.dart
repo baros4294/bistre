@@ -76,7 +76,7 @@ class BistreSmoothWheelScroll extends StatefulWidget {
 }
 
 class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
-  static const double _discreteWheelThreshold = 20.0;
+  static const double _discreteWheelThreshold = 12.0;
 
   _SmoothWheelScrollActivity? _activeActivity;
 
@@ -102,13 +102,17 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
 
   double _deltaForEvent(PointerScrollEvent event) {
     final baseAxis = axisDirectionToAxis(widget.direction);
-    final flipAxes =
+    final shiftMouse =
         HardwareKeyboard.instance.isShiftPressed &&
         event.kind == PointerDeviceKind.mouse;
-    final axis = flipAxes ? flipAxis(baseAxis) : baseAxis;
-    final raw = axis == Axis.vertical
-        ? event.scrollDelta.dy
-        : event.scrollDelta.dx;
+    final double raw;
+    if (baseAxis == Axis.horizontal) {
+      raw = event.scrollDelta.dx != 0.0
+          ? event.scrollDelta.dx
+          : (shiftMouse ? event.scrollDelta.dy : 0.0);
+    } else {
+      raw = shiftMouse ? 0.0 : event.scrollDelta.dy;
+    }
     return axisDirectionIsReversed(widget.direction) ? -raw : raw;
   }
 

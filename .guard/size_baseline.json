@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "linux": {
+    "binary_bistre_daemon": {
+      "budget_bytes": 6029312,
+      "hard_fail_bytes": 6291456
+    },
+    "binary_bistre_ffi": {
+      "budget_bytes": 2097152,
+      "hard_fail_bytes": 2621440
+    },
+    "app_so": {
+      "budget_bytes": 8388608,
+      "hard_fail_bytes": 8912896
+    },
+    "release_bundle_linux": {
+      "budget_bytes": 34603008,
+      "hard_fail_bytes": 39845888
+    }
+  },
+  "windows": {
+    "binary_bistre_daemon": {
+      "budget_bytes": 6029312,
+      "hard_fail_bytes": 6291456
+    },
+    "binary_bistre_ffi": {
+      "budget_bytes": 2097152,
+      "hard_fail_bytes": 2621440
+    },
+    "app_so": {
+      "budget_bytes": 8388608,
+      "hard_fail_bytes": 8912896
+    },
+    "release_bundle_windows": {
+      "budget_bytes": 34603008,
+      "hard_fail_bytes": 39845888
+    }
+  },
+  "android": {
+    "android_apk": {
+      "budget_bytes": 26214400,
+      "hard_fail_bytes": 26214400
+    },
+    "libbistre_ffi.so": {
+      "budget_bytes": 4194304,
+      "hard_fail_bytes": 4194304
+    },
+    "libapp.so": {
+      "budget_bytes": 7340032,
+      "hard_fail_bytes": 7548928
+    }
+  }
+}

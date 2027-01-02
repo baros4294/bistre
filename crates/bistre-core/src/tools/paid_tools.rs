@@ -125,7 +125,7 @@ mod tests {
     /// Off by default; on, only for Anthropic and `OpenAI`, only beside Bistre's tools, and
     /// only for a call the catalog prices.
     #[test]
-    fn paid_tools_go_only_when_turned_on_priced() {
+    fn paid_tools_go_turned_priced() {
         let mut adv = ProviderAdvancedPrefs::default();
         let rates = priced();
         assert_eq!(
@@ -180,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_native_paid_tools_emit_without_function_tools_heal() {
+    fn gemini_native_paid_tools_emit() {
         let options = StreamRequestOptions {
             tools_wire: None,
             provider_tools: true,
@@ -222,7 +222,7 @@ mod tests {
                 .any(|t| t.get("type") == Some(&json!("url_context")))
         );
 
-        let mut gc_body = crate::request_body::build_stream_fallback_request_full(
+        let mut gc_body = crate::request_body::build_stream_fb_request_full(
             &crate::request_body::StreamFallbackInput {
                 dialect: ProviderDialect::GoogleGemini,
                 base: "https://generativelanguage.googleapis.com",
@@ -310,7 +310,7 @@ mod tests {
     /// The provider's search takes the place of Bistre's `web_search`; `OpenAI` also gets its
     /// code interpreter; nothing changes while they are off.
     #[test]
-    fn paid_tools_replace_bistres_search_in_the_request() {
+    fn paid_tools_replace_bistres_srch() {
         let both = PaidTools {
             search: true,
             code: true,
@@ -340,7 +340,7 @@ mod tests {
     /// Searches and code sessions are counted from the finished reply and billed at the
     /// catalog's fee, on top of tokens.
     #[test]
-    fn searches_code_sessions_are_counted_after_the_reply() {
+    fn searches_code_sessions_counted() {
         let mut claude = UsageMetrics::default();
         crate::wire_parse::merge_sse_usage(
             ProviderDialect::Anthropic,

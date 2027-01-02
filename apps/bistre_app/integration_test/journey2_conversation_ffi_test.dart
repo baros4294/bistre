@@ -126,7 +126,7 @@ void main() {
       final firstUser = turn1Nodes.firstWhere((n) => n.role == 'user');
       server.nextChunks = const <String>['Branched reply version two.'];
       final edited = await controller.messageMutationController
-          .editUserMessageAndResend(firstUser.id, 'Edited prompt for branch 2');
+          .resendEditedUserMessage(firstUser.id, 'Edited prompt for branch 2');
       expect(edited, isTrue);
       await waitUntil(() => !controller.isStreaming, tester: tester);
 

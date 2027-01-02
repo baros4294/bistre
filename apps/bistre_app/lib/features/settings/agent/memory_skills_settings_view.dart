@@ -54,9 +54,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
   @override
   void initState() {
     super.initState();
-    unawaited(
-      widget.controller.memoryCronController.refreshMemorySkillsAndCron(),
-    );
+    unawaited(widget.controller.memoryCronController.refreshWorkspaceCaches());
   }
 
   @override
@@ -181,7 +179,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                     );
                     if (picked != null && picked.isNotEmpty) {
                       await ctrl.threadWorkspaceController
-                          .addAndActivateWorkspaceFolder(picked);
+                          .activateNewWorkspaceFolder(picked);
                     }
                   },
                 ),

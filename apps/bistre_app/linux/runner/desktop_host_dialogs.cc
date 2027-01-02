@@ -223,7 +223,7 @@ FlMethodResponse* desktop_host_copy_picture(FlValue* args) {
   return make_bool_success(TRUE);
 }
 
-FlValue* desktop_host_extract_dropped_files(GtkSelectionData* data, guint* out_count) {
+FlValue* desktop_host_dropped_files(GtkSelectionData* data, guint* out_count) {
   FlValue* paths = fl_value_new_list();
   guint count = 0;
   ScopedGStrv uris(data != nullptr ? gtk_selection_data_get_uris(data) : nullptr);

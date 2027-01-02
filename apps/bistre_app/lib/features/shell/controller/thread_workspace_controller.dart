@@ -24,7 +24,7 @@ class ThreadWorkspaceController {
   UiPrefsStore get _prefs => _folio.prefs;
 
   Future<void> loadAgentWorkspaceConfig() =>
-      loadAgentWorkspaceConfigIntoStore(_folio);
+      loadWorkspaceConfigIntoStore(_folio);
 
   String toolPermissionFor(String toolId) =>
       _ts.toolPermissions[toolId] ??
@@ -44,10 +44,9 @@ class ThreadWorkspaceController {
       reloadShellPrefixAllowlist(_folio);
 
   Future<void> removeShellPrefixAllowlistEntry(String ws, String p) =>
-      persistShellPrefixAllowlistUpdate(_folio, ws, p);
+      saveShellPrefixAllowlist(_folio, ws, p);
 
-  Future<void> clearShellPrefixAllowlist() =>
-      persistShellPrefixAllowlistUpdate(_folio);
+  Future<void> clearShellPrefixAllowlist() => saveShellPrefixAllowlist(_folio);
 
   List<String> get _activeWorkspaceRoots {
     final out = <String>[];
@@ -145,7 +144,7 @@ class ThreadWorkspaceController {
     return _applyWorkspaceFolders(next, clean);
   }
 
-  Future<void> addAndActivateWorkspaceFolder(String path) async {
+  Future<void> activateNewWorkspaceFolder(String path) async {
     final clean = path.trim();
     if (clean.isEmpty) return;
     final cur = _ts.workspaceFolders;

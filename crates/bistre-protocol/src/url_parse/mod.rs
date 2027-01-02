@@ -239,6 +239,9 @@ impl Url {
         if trimmed.is_empty() {
             return Ok(self.clone());
         }
+        if trimmed.bytes().any(|b| b <= 0x20 || b == 0x7F) {
+            return Err(UrlParseError("invalid_url_chars"));
+        }
         if has_scheme_prefix(trimmed) {
             return Self::parse(trimmed);
         }

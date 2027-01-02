@@ -9,12 +9,11 @@ use std::path::{Path, PathBuf};
 use bistre_protocol::BistreResult;
 
 use super::semver_util::{
-    is_same_semver, is_semver_newer, remove_file_with_sharing_retry_sync,
-    rename_with_sharing_retry_sync,
+    is_same_semver, is_semver_newer, remove_file_sharing_retry_sync, rename_with_sharing_retry_sync,
 };
 
 #[cfg(any(not(any(windows, target_os = "android")), test))]
-use super::semver_util::remove_dir_all_with_sharing_retry_sync;
+use super::semver_util::remove_dir_sharing_retry_sync;
 use bistre_runtime::errors::err_internal;
 use bistre_runtime::errors::err_ota_integrity;
 #[cfg(any(not(any(windows, target_os = "android")), test))]
@@ -74,6 +73,58 @@ pub(crate) fn evaluate_rollback_on_boot(
     BootRollbackAction::KeepBackupOrRetry
 }
 
+fn validate_rollback_paths(live: &Path, backup: &Path) -> BistreResult<()> {
+    let invalid = || err_ota_integrity("ota_rollback_path_invalid");
+    let has_parent_dir = |p: &Path| {
+        p.components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    };
+    if !live.is_absolute()
+        || !backup.is_absolute()
+        || has_parent_dir(live)
+        || has_parent_dir(backup)
+    {
+        return Err(invalid());
+    }
+    let Some(live_name) = live.file_name().and_then(std::ffi::OsStr::to_str) else {
+        return Err(invalid());
+    };
+    let Some(backup_name) = backup.file_name().and_then(std::ffi::OsStr::to_str) else {
+        return Err(invalid());
+    };
+    if !live_name.to_ascii_lowercase().ends_with(".appimage") {
+        return Err(invalid());
+    }
+    let expected_backup_name = format!("{live_name}.bak");
+    if backup_name != expected_backup_name || live.parent() != backup.parent() {
+        return Err(invalid());
+    }
+    if let Some(env_appimage) = std::env::var_os("APPIMAGE")
+        && !env_appimage.is_empty()
+        && Path::new(&env_appimage) != live
+    {
+        return Err(invalid());
+    }
+    if let Some(parent) = live.parent()
+        && matches!(
+            bistre_crypto::fs_confinement::is_path_reparse_or_symlink(parent),
+            Ok(true)
+        )
+    {
+        return Err(invalid());
+    }
+    if matches!(
+        bistre_crypto::fs_confinement::is_path_reparse_or_symlink(live),
+        Ok(true)
+    ) || matches!(
+        bistre_crypto::fs_confinement::is_path_reparse_or_symlink(backup),
+        Ok(true)
+    ) {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 /// Processes any pending `rollback.json` inside `staging_dir` on boot.
 /// Returns `Ok(true)` when staging may proceed with normal cleanup, or `Ok(false)` when
 /// rollback state should be preserved for inspection/retry.
@@ -96,6 +147,7 @@ pub(crate) fn reconcile_rollback_on_boot(staging_dir: &Path, running: &str) -> B
         serde_json::from_str(text).map_err(|_| err_ota_integrity("ota_rollback_invalid"))?;
     let live = PathBuf::from(&receipt.live_path);
     let backup = PathBuf::from(&receipt.backup_path);
+    validate_rollback_paths(&live, &backup)?;
     let live_exists = std::fs::symlink_metadata(&live).is_ok_and(|m| m.is_file());
     let backup_exists = std::fs::symlink_metadata(&backup).is_ok_and(|m| m.is_file());
     match evaluate_rollback_on_boot(&receipt, running, live_exists, backup_exists) {
@@ -105,16 +157,22 @@ pub(crate) fn reconcile_rollback_on_boot(staging_dir: &Path, running: &str) -> B
                     bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&backup),
                     Ok(false)
                 )
-                && let Err(err) = remove_file_with_sharing_retry_sync(&backup)
+                && let Err(err) = remove_file_sharing_retry_sync(&backup)
             {
                 tracing::warn!(error = %err, "could not remove AppImage .bak after healthy boot");
             }
-            if let Err(err) = remove_file_with_sharing_retry_sync(&receipt_path) {
+            if let Err(err) = remove_file_sharing_retry_sync(&receipt_path) {
                 tracing::warn!(error = %err, "could not remove rollback receipt after healthy boot");
             }
             Ok(true)
         }
         BootRollbackAction::RestoreBackup => {
+            if !matches!(
+                bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&backup),
+                Ok(false)
+            ) {
+                return Err(err_ota_integrity("ota_rollback_path_invalid"));
+            }
             rename_with_sharing_retry_sync(&backup, &live)
                 .map_err(|_| err_internal("ota_rollback_restore"))?;
             let updated = RollbackReceipt {
@@ -269,7 +327,7 @@ impl StagedDebDir {
 impl Drop for StagedDebDir {
     fn drop(&mut self) {
         if self.cleanup_on_drop
-            && let Err(err) = remove_dir_all_with_sharing_retry_sync(&self.dir)
+            && let Err(err) = remove_dir_sharing_retry_sync(&self.dir)
         {
             tracing::debug!(error = %err, "could not remove temporary apt staging dir");
         }
@@ -364,14 +422,13 @@ pub(crate) fn stage_deb_for_apt(
         }
     }
     dst.sync_all().map_err(|_| io_err("ota_deb_stage_sync"))?;
-    drop(dst);
-
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&deb_path, std::fs::Permissions::from_mode(0o644))
+        dst.set_permissions(std::fs::Permissions::from_mode(0o644))
             .map_err(|_| io_err("ota_deb_stage_chmod"))?;
     }
+    drop(dst);
 
     // Re-open with O_NOFOLLOW and verify post-copy digest, size, and single link before chmod 0755.
     let mut check_fd = bistre_crypto::fs_confinement::open_file_nofollow(&deb_path, false)
@@ -400,7 +457,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn oversized_rollback_receipt_fails_closed() -> Result<(), Box<dyn std::error::Error>> {
+    fn oversized_rollback_receipt_fails() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let bloated = vec![b' '; MAX_ROLLBACK_RECEIPT_BYTES + 64];
         bistre_protocol::atomic_write_bytes(&dir.path().join(ROLLBACK_RECEIPT_FILE), &bloated)?;
@@ -413,6 +470,35 @@ mod tests {
             err.and_then(|e| e.detail_code),
             Some("ota_rollback_invalid".to_owned())
         );
+        Ok(())
+    }
+
+    #[test]
+    fn tampered_rollback_receipt_paths() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let victim = dir.path().join("important.db");
+        bistre_protocol::atomic_write_bytes(&victim, b"precious")?;
+        let bad = RollbackReceipt {
+            target_version: "2.8.0".to_owned(),
+            previous_version: "2.7.0".to_owned(),
+            backup_path: victim.to_string_lossy().into_owned(),
+            live_path: dir
+                .path()
+                .join("Bistre.AppImage")
+                .to_string_lossy()
+                .into_owned(),
+            state: RollbackState::HandedOver,
+        };
+        bistre_protocol::atomic_write_bytes(
+            &dir.path().join(ROLLBACK_RECEIPT_FILE),
+            &serde_json::to_vec(&bad)?,
+        )?;
+        let err = reconcile_rollback_on_boot(dir.path(), "2.8.0").err();
+        assert_eq!(
+            err.and_then(|e| e.detail_code),
+            Some("ota_rollback_path_invalid".to_owned())
+        );
+        assert!(std::fs::symlink_metadata(&victim).is_ok());
         Ok(())
     }
 }

@@ -62,7 +62,7 @@ fn find_matching_angle(bytes: &[u8], open_pos: usize) -> Option<usize> {
     None
 }
 
-pub(super) fn skip_ws_and_comments(bytes: &[u8], mut i: usize) -> usize {
+pub(super) fn skip_ws_comments(bytes: &[u8], mut i: usize) -> usize {
     while i < bytes.len() {
         if bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
             i += 1;
@@ -102,7 +102,7 @@ pub(super) fn strip_named_args_prefix(bytes: &[u8], i: usize) -> Option<usize> {
     if bytes.get(i..i + 4) != Some(b"args") || bytes.get(i + 4).is_some_and(|&c| is_ident_byte(c)) {
         return None;
     }
-    let after = skip_ws_and_comments(bytes, i + 4);
+    let after = skip_ws_comments(bytes, i + 4);
     (bytes.get(after) == Some(&b':')).then_some(after + 1)
 }
 

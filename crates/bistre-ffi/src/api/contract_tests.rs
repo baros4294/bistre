@@ -34,7 +34,7 @@ struct RoundtripSnapshot {
     nodes: Vec<bistre_protocol::ProjectedNodeRecord>,
 }
 
-async fn run_schema_and_thread_roundtrip(
+async fn run_schema_thread_roundtrip(
     health_raw: &str,
     title: &str,
     content: &str,
@@ -73,7 +73,7 @@ async fn run_schema_and_thread_roundtrip(
     })
 }
 
-async fn assert_lightweight_queries_contract(thread_id: &str, node_id: &str) -> TestResult {
+async fn assert_lightweight_queries(thread_id: &str, node_id: &str) -> TestResult {
     let summary = bistre_protocol::decode_thread_node_summary(
         &rpc_call_bin(
             "list_thread_summary".to_owned(),
@@ -154,7 +154,7 @@ async fn assert_boot_snapshot_contract(thread_id: &str) -> TestResult {
     Ok(())
 }
 
-async fn update_and_save_settings(
+async fn update_save_settings(
     theme: &str,
     locale: &str,
     font_size_px: u32,
@@ -308,19 +308,19 @@ mod ipc_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn ipc_ffi_schema_init_thread_create_read() -> TestResult {
+    async fn ipc_ffi_sch_init_th_create_read() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         let daemon = spawn_test_daemon(dir.path()).await?;
         let health_raw = init_runtime(dir_string(&dir)?, None).await?;
-        let snap = run_schema_and_thread_roundtrip(
+        let snap = run_schema_thread_roundtrip(
             &health_raw,
             "IPC Contract Thread",
             "stored via daemon IPC",
         )
         .await;
         let queries_ok = match &snap {
-            Ok(s) => assert_lightweight_queries_contract(&s.thread_id, &s.appended.id).await,
+            Ok(s) => assert_lightweight_queries(&s.thread_id, &s.appended.id).await,
             Err(_) => Ok(()),
         };
         shutdown_runtime().await?;
@@ -357,14 +357,14 @@ mod ipc_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn ipc_ffi_settings_roundtrip_persists_across_reconnect() -> TestResult {
+    async fn ipc_ffi_cfg_roundtrip_persists() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         let data_dir = dir_string(&dir)?;
         let daemon = spawn_test_daemon(dir.path()).await?;
 
         init_runtime(data_dir.clone(), None).await?;
-        let saved = update_and_save_settings("night", "vi", 19, 860).await?;
+        let saved = update_save_settings("night", "vi", 19, 860).await?;
         shutdown_runtime().await?;
 
         init_runtime(data_dir, None).await?;
@@ -382,7 +382,7 @@ mod ipc_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn ipc_ffi_propagates_typed_storage_validation_errors() -> TestResult {
+    async fn ipc_ffi_prop_typed_db_check_errs() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         let daemon = spawn_test_daemon(dir.path()).await?;
@@ -399,7 +399,7 @@ mod ipc_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn ipc_ffi_binary_projection_passthrough_roundtrip() -> TestResult {
+    async fn ipc_ffi_bin_proj_passthrough() -> TestResult {
         use std::collections::BTreeMap;
 
         use bistre_protocol::{
@@ -411,7 +411,7 @@ mod ipc_contract {
         let dir = tempfile::tempdir()?;
         let daemon = spawn_test_daemon(dir.path()).await?;
         let health_raw = init_runtime(dir_string(&dir)?, None).await?;
-        let snap = run_schema_and_thread_roundtrip(
+        let snap = run_schema_thread_roundtrip(
             &health_raw,
             "Binary Projection Thread",
             "stored for binary passthrough",
@@ -471,7 +471,7 @@ mod ipc_contract {
 
             let node_id = s.appended.id.as_str();
             assert_history_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
-            assert_snapshot_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
+            assert_snap_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
             Ok(())
         }
         .await;
@@ -482,7 +482,7 @@ mod ipc_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn ipc_ffi_reclaim_idle_memory_succeeds_over_daemon_ipc() -> TestResult {
+    async fn ipc_ffi_reclaim_idle_mem() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         let daemon = spawn_test_daemon(dir.path()).await?;
@@ -517,18 +517,18 @@ mod in_process_contract {
     use super::*;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn in_process_ffi_schema_init_thread_create_read() -> TestResult {
+    async fn in_proc_ffi_sch_init_th_mk_read() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         let health_raw = init_runtime(dir_string(&dir)?, Some(vec![7_u8; 32])).await?;
-        let snap = run_schema_and_thread_roundtrip(
+        let snap = run_schema_thread_roundtrip(
             &health_raw,
             "In-Process Contract Thread",
             "stored via direct FFI",
         )
         .await;
         let queries_ok = match &snap {
-            Ok(s) => assert_lightweight_queries_contract(&s.thread_id, &s.appended.id).await,
+            Ok(s) => assert_lightweight_queries(&s.thread_id, &s.appended.id).await,
             Err(_) => Ok(()),
         };
         shutdown_runtime().await?;
@@ -560,14 +560,14 @@ mod in_process_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn in_process_ffi_settings_roundtrip_persists_across_reopen() -> TestResult {
+    async fn in_proc_ffi_cfg_roundtrip() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         let data_dir = dir_string(&dir)?;
         let key = vec![9_u8; 32];
 
         init_runtime(data_dir.clone(), Some(key.clone())).await?;
-        let saved = update_and_save_settings("night", "ar", 20, 900).await?;
+        let saved = update_save_settings("night", "ar", 20, 900).await?;
         shutdown_runtime().await?;
 
         init_runtime(data_dir, Some(key)).await?;
@@ -584,7 +584,7 @@ mod in_process_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn in_process_ffi_propagates_typed_storage_validation_errors() -> TestResult {
+    async fn in_proc_ffi_prop_typed_db_check() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         init_runtime(dir_string(&dir)?, Some(vec![5_u8; 32])).await?;
@@ -599,7 +599,7 @@ mod in_process_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn in_process_ffi_settings_projection_contract() -> TestResult {
+    async fn in_process_ffi_cfg_proj_contract() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         init_runtime(dir_string(&dir)?, Some(vec![3_u8; 32])).await?;
@@ -627,7 +627,7 @@ mod in_process_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn in_process_ffi_render_projection_contract() -> TestResult {
+    async fn in_proc_ffi_render_proj_contract() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         init_runtime(dir_string(&dir)?, Some(vec![7_u8; 32])).await?;
@@ -677,7 +677,7 @@ mod in_process_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn unfold_branch_rpc_rejects_invalid_node_id() -> TestResult {
+    async fn unfold_br_rpc_rej_bad_node_id() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         init_runtime(dir_string(&dir)?, Some(vec![7_u8; 32])).await?;
@@ -702,11 +702,11 @@ mod in_process_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn in_process_ffi_binary_history_roundtrip() -> TestResult {
+    async fn in_proc_ffi_bin_hist_roundtrip() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         let health_raw = init_runtime(dir_string(&dir)?, Some(vec![7_u8; 32])).await?;
-        let snap = run_schema_and_thread_roundtrip(
+        let snap = run_schema_thread_roundtrip(
             &health_raw,
             "In-Process Binary History",
             "stored for binary history",
@@ -716,7 +716,7 @@ mod in_process_contract {
             let s = snap?;
             let node_id = s.appended.id.as_str();
             assert_history_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
-            assert_snapshot_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
+            assert_snap_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
             let health_bin = rpc_call_bin("health".to_owned(), "null".to_owned()).await?;
             let decoded_health = bistre_protocol::decode_health(&health_bin)?;
             assert!(decoded_health.thread_count >= 1);
@@ -820,7 +820,7 @@ async fn assert_history_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> Tes
     Ok(())
 }
 
-async fn assert_snapshot_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> TestResult {
+async fn assert_snap_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> TestResult {
     use bistre_protocol::{decode_boot_snapshot_ui, decode_thread_snapshot_ui};
 
     let boot_bin = rpc_call_bin("boot_snapshot".to_owned(), json!([50]).to_string()).await?;

@@ -245,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn valid_headers_parse_invisible_characters_are_removed() -> BistreResult<()> {
+    fn valid_hdrs_parse_invisible_chars() -> BistreResult<()> {
         let parsed =
             parse_custom_headers("{\"X-Team\":\" a\u{200b}b \",\"HTTP-Referer\":\"https://x\"}")?;
         let pairs: Vec<_> = parsed
@@ -269,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn reserved_credential_malformed_headers_are_errors() {
+    fn reserved_cred_bad_headers_errors() {
         assert_eq!(
             detail(r#"{"Authorization":"x"}"#).as_deref(),
             Some("header_reserved:authorization")
@@ -306,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn body_must_be_an_object_origin_ignores_paths() {
+    fn body_must_object_origin_ign() {
         assert!(parse_custom_body("").is_ok_and(|b| b.is_none()));
         assert!(parse_custom_body(r#"{"seed":42}"#).is_ok_and(|b| b.is_some()));
         assert!(parse_custom_body("[1]").is_err());

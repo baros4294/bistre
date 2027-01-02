@@ -109,36 +109,53 @@ async fn deliver_live_logged_event<E: EventStreamSource + ?Sized, W: AsyncWrite 
     if state.reconcile_live(latest, MAX_REPLAY_EVENTS) {
         return send(writer, *state, Some(event), scratch).await;
     }
-    let logged = engine
-        .replay_events_after(state.cursor, REPLAY_PAGE)
-        .await?;
     let mut live_event = Some(event);
-    let mut batch = IpcFrameBatchWriter::new(scratch);
-    for record in logged {
-        state.cursor = record.cursor;
-        if event_cursor == Some(record.cursor) {
-            if let Some(ev) = live_event.take() {
-                let frame = DaemonEventFrame::from_cursor(*state, Some(ev));
+    let mut replayed = 0_u64;
+    loop {
+        let logged = engine
+            .replay_events_after(state.cursor, REPLAY_PAGE)
+            .await?;
+        let full_page = logged.len() >= REPLAY_PAGE as usize;
+        let mut batch = IpcFrameBatchWriter::new(scratch);
+        for record in logged {
+            state.cursor = record.cursor;
+            if event_cursor == Some(record.cursor) {
+                if let Some(ev) = live_event.take() {
+                    let frame = DaemonEventFrame::from_cursor(*state, Some(ev));
+                    batch.push_frame(writer, &frame).await?;
+                }
+            } else if record
+                .event_kind()
+                .is_some_and(|kind| EngineEvent::is_known_kind(&kind))
+            {
+                let frame = RawDaemonEventFrame {
+                    protocol_version: IPC_PROTOCOL_VERSION,
+                    daemon_epoch: state.epoch,
+                    cursor: state.cursor,
+                    event: Some(record.event.as_ref()),
+                };
                 batch.push_frame(writer, &frame).await?;
             }
-        } else if record
-            .event_kind()
-            .is_some_and(|kind| EngineEvent::is_known_kind(&kind))
-        {
-            let frame = RawDaemonEventFrame {
-                protocol_version: IPC_PROTOCOL_VERSION,
-                daemon_epoch: state.epoch,
-                cursor: state.cursor,
-                event: Some(record.event.as_ref()),
-            };
-            batch.push_frame(writer, &frame).await?;
+            replayed = replayed.saturating_add(1);
         }
+        let reached_target =
+            live_event.is_none() || event_cursor.is_some_and(|target| state.cursor >= target);
+        if !full_page || reached_target || replayed >= MAX_REPLAY_EVENTS {
+            if let Some(unmatched) = live_event.take() {
+                if let Some(target) = event_cursor
+                    && target > state.cursor
+                {
+                    state.cursor = target;
+                }
+                let frame = DaemonEventFrame::from_cursor(*state, Some(unmatched));
+                batch.push_frame(writer, &frame).await?;
+            }
+            batch.flush(writer).await?;
+            break;
+        }
+        batch.flush(writer).await?;
     }
-    if let Some(unmatched) = live_event {
-        let frame = DaemonEventFrame::from_cursor(*state, Some(unmatched));
-        batch.push_frame(writer, &frame).await?;
-    }
-    batch.flush(writer).await
+    Ok(())
 }
 
 async fn flush_streaming_ring<W: AsyncWrite + Unpin + Send>(

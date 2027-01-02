@@ -242,7 +242,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
     });
     final catalog = ctrl.providerCatalogController;
     final create = verify
-        ? catalog.verifyAndCreateCustomProvider
+        ? catalog.createVerifiedCustomProvider
         : catalog.createProvider;
     final created = await create(
       name: name,

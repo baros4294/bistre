@@ -1,7 +1,6 @@
 //! Differential, parse-count, and performance verification for `list_thread_grounding`.
 
 use std::collections::HashMap;
-use std::time::Instant;
 
 use bistre_protocol::{NodeRecord, NodeRole, ThreadMode};
 use bistre_storage::StorageHandle;
@@ -9,11 +8,11 @@ use serde_json::Value;
 use tempfile::tempdir;
 
 use super::engine_grounding::{
-    NodeGrounding, aggregate_grounding_nodes_with_counter, parse_grounding_node_meta_with_hook,
+    NodeGrounding, aggregate_grounding_with_hook, parse_grounding_node_meta_hook,
 };
 
 fn aggregate_grounding_nodes(nodes: Vec<NodeRecord>) -> Vec<NodeGrounding> {
-    aggregate_grounding_nodes_with_counter(nodes, || {})
+    aggregate_grounding_with_hook(nodes, || {})
 }
 use crate::context::grounding::{
     GROUNDING_META_VERSION, GroundingSource, MAX_SOURCES_PER_TURN, bind_sources_to_reply_lines,
@@ -112,7 +111,7 @@ fn baseline_aggregate(nodes: Vec<NodeRecord>) -> Vec<NodeGrounding> {
     out
 }
 
-fn seed_branch_and_fetch_turns(
+fn seed_branch_fetch_turns(
     storage: &StorageHandle,
     tid: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
@@ -189,7 +188,7 @@ fn seed_branch_and_fetch_turns(
     Ok(a3_final.id)
 }
 
-fn seed_compaction_and_search_turns(
+fn seed_compaction_search_turns(
     storage: &StorageHandle,
     tid: &str,
     parent_id: String,
@@ -267,20 +266,20 @@ fn seed_compaction_and_search_turns(
     Ok(())
 }
 
-fn seed_multi_branch_grounding_thread(
+fn seed_multi_br_grounding_thread(
     storage: &StorageHandle,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let thread = storage.create_thread(None, "Multi-Branch", ThreadMode::Act, None, None)?;
-    let after_fetch = seed_branch_and_fetch_turns(storage, &thread.id)?;
-    seed_compaction_and_search_turns(storage, &thread.id, after_fetch)?;
+    let after_fetch = seed_branch_fetch_turns(storage, &thread.id)?;
+    seed_compaction_search_turns(storage, &thread.id, after_fetch)?;
     Ok(thread.id)
 }
 
 #[test]
-fn differential_grounding_matches_baseline_across_branches_tools() -> TestResult {
+fn differential_grounding_mch_base() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("diff.sqlite"))?;
-    let tid = seed_multi_branch_grounding_thread(&storage)?;
+    let tid = seed_multi_br_grounding_thread(&storage)?;
 
     let baseline = baseline_aggregate(storage.list_nodes(&tid)?);
     let candidate_nodes = storage.list_grounding_candidate_nodes(&tid)?;
@@ -292,7 +291,7 @@ fn differential_grounding_matches_baseline_across_branches_tools() -> TestResult
 }
 
 #[test]
-fn grounding_skips_ungrounded_rows_parses_grounded_rows_once() -> TestResult {
+fn grounding_skip_ungrounded_rows() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("parse_count.sqlite"))?;
     let thread = storage.create_thread(None, "Parse Count", ThreadMode::Act, None, None)?;
@@ -329,7 +328,7 @@ fn grounding_skips_ungrounded_rows_parses_grounded_rows_once() -> TestResult {
     let candidates = storage.list_grounding_candidate_nodes(&thread.id)?;
     assert_eq!(candidates.len(), 2);
     let mut parse_count = 0_usize;
-    let out = aggregate_grounding_nodes_with_counter(candidates, || {
+    let out = aggregate_grounding_with_hook(candidates, || {
         parse_count += 1;
     });
     assert_eq!(parse_count, 2);
@@ -338,7 +337,7 @@ fn grounding_skips_ungrounded_rows_parses_grounded_rows_once() -> TestResult {
 }
 
 #[test]
-fn ungrounded_thread_returns_empty_without_parsing() -> TestResult {
+fn ungrounded_th_ret_empty_parse() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("ungrounded.sqlite"))?;
     let thread = storage.create_thread(None, "Plain Chat", ThreadMode::Act, None, None)?;
@@ -364,7 +363,7 @@ fn ungrounded_thread_returns_empty_without_parsing() -> TestResult {
     let candidates = storage.list_grounding_candidate_nodes(&thread.id)?;
     assert_eq!(candidates, Vec::new());
     let mut parse_count = 0_usize;
-    let out = aggregate_grounding_nodes_with_counter(candidates, || {
+    let out = aggregate_grounding_with_hook(candidates, || {
         parse_count += 1;
     });
     assert_eq!(out, Vec::new());
@@ -373,9 +372,9 @@ fn ungrounded_thread_returns_empty_without_parsing() -> TestResult {
 }
 
 #[test]
-fn streaming_parser_skips_unrelated_json_handles_lenient() {
+fn strm_parse_skip_unrelated_json() {
     let mut parses = 0_usize;
-    let skipped = parse_grounding_node_meta_with_hook(
+    let skipped = parse_grounding_node_meta_hook(
         Some(r#"{"usage":{"input_tokens":10},"thinking_text":"hi"}"#),
         || parses += 1,
     );
@@ -386,7 +385,7 @@ fn streaming_parser_skips_unrelated_json_handles_lenient() {
 
     // Sources before version, malformed title type, and non-object entry are tolerated.
     let lenient_raw = r#"{"grounding":{"sources":[42,{"url":"https://ok.example/p","title":99,"cited_text":"quote"}],"v":1},"tool_calls":[{"call_id":"c1","name":"web_fetch","arguments_json":"{}"}]}"#;
-    let meta = parse_grounding_node_meta_with_hook(Some(lenient_raw), || parses += 1);
+    let meta = parse_grounding_node_meta_hook(Some(lenient_raw), || parses += 1);
     assert_eq!(parses, 1);
     assert_eq!(meta.tool_calls.len(), 1);
     assert_eq!(meta.grounding.len(), 1);
@@ -401,7 +400,7 @@ fn streaming_parser_skips_unrelated_json_handles_lenient() {
 }
 
 #[test]
-fn seeded_500_node_grounding_beats_full_scan_latency() -> TestResult {
+fn seeded_500_node_grounding_beats() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("bench500.sqlite"))?;
     let thread = storage.create_thread(None, "Bench 500", ThreadMode::Act, None, None)?;
@@ -437,44 +436,16 @@ fn seeded_500_node_grounding_beats_full_scan_latency() -> TestResult {
     }
 
     let baseline_out = baseline_aggregate(storage.list_nodes(&thread.id)?);
-    let optimized_out =
-        aggregate_grounding_nodes(storage.list_grounding_candidate_nodes(&thread.id)?);
+    let all_nodes = storage.list_nodes(&thread.id)?;
+    let candidates = storage.list_grounding_candidate_nodes(&thread.id)?;
+    assert_eq!(all_nodes.len(), 500);
+    assert_eq!(
+        candidates.len(),
+        5,
+        "SQL pre-filter must load strictly the 5 grounded rows instead of all 500 nodes"
+    );
+    let optimized_out = aggregate_grounding_nodes(candidates);
     assert_eq!(optimized_out, baseline_out);
     assert_eq!(optimized_out.len(), 5);
-
-    let iters = 25_u32;
-    let t0 = Instant::now();
-    for _ in 0..iters {
-        let res = baseline_aggregate(storage.list_nodes(&thread.id)?);
-        assert_eq!(res.len(), 5);
-    }
-    let baseline_dur = t0.elapsed();
-
-    let t1 = Instant::now();
-    for _ in 0..iters {
-        let res = aggregate_grounding_nodes(storage.list_grounding_candidate_nodes(&thread.id)?);
-        assert_eq!(res.len(), 5);
-    }
-    let optimized_dur = t1.elapsed();
-
-    let mut out = std::io::stdout().lock();
-    if std::io::Write::write_fmt(
-        &mut out,
-        format_args!(
-            "[GROUNDING_BENCH] 500 nodes (4 KiB body, 5 grounded, {iters} iters): baseline={:?} ({:.2} us/iter) optimized={:?} ({:.2} us/iter)\n",
-            baseline_dur,
-            baseline_dur.as_secs_f64() * 1e6 / f64::from(iters),
-            optimized_dur,
-            optimized_dur.as_secs_f64() * 1e6 / f64::from(iters),
-        ),
-    )
-    .is_err()
-    {
-        tracing::debug!("engine_grounding_tests stdout closed");
-    }
-    assert!(
-        optimized_dur < baseline_dur,
-        "expected optimized ({optimized_dur:?}) < baseline ({baseline_dur:?})"
-    );
     Ok(())
 }

@@ -69,7 +69,7 @@ pub fn transition_agent_run_emitting(
 /// Atomically validates and persists `patch` inside SQLite `write_tx` unless `run_id` was
 /// concurrently deleted or already reached a terminal `RunStatus`, in which case it returns
 /// `Ok(None)` without emitting a stale transition diagnostic.
-pub(crate) fn transition_non_terminal_run_emitting(
+pub(crate) fn transition_non_terminal_run(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: Option<String>,

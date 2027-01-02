@@ -310,7 +310,7 @@ impl Drop for PooledReader {
                     state.idle.push(c);
                 }
                 state.checked_out = state.checked_out.saturating_sub(1);
-                self.inner.cvar.notify_all();
+                self.inner.cvar.notify_one();
                 None
             } else {
                 conn

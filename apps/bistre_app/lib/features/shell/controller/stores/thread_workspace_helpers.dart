@@ -159,7 +159,7 @@ EngineMcpServerConfig _parseMcpServerConfig(Map<String, Object?> m) =>
     );
 
 /// Loads agent workspace KV config (root, search endpoint, permissions, shell allowlist, MCP servers).
-Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) =>
+Future<void> loadWorkspaceConfigIntoStore(FolioControllerBase ctrl) =>
     ctrl.nonFatalVoid('agent_workspace_config_load', () async {
       final g = ctrl.gateway, ts = ctrl.threadStore;
       final (root, search, perms, allow, mcp) = await (
@@ -220,7 +220,7 @@ Future<void> reloadShellPrefixAllowlist(FolioControllerBase ctrl) =>
     });
 
 /// Removes one saved shell command prefix (or clears all when [ws] is null).
-Future<void> persistShellPrefixAllowlistUpdate(
+Future<void> saveShellPrefixAllowlist(
   FolioControllerBase ctrl, [
   String? ws,
   String? prefix,

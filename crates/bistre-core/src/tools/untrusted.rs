@@ -216,7 +216,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn boundary_nonce_hex_returns_distinct_128_bit_hex_without_fallback() {
+    fn boundary_nonce_hex_ret_distinct() {
         let a = boundary_nonce_hex();
         let b = boundary_nonce_hex();
         assert_eq!(a.len(), 32);
@@ -236,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn wrap_untrusted_uses_unique_randomized_nonce_per_call() {
+    fn wrap_raw_uses_unique_randomized() {
         let a = wrap_untrusted("web_fetch", "hello");
         let b = wrap_untrusted("web_fetch", "hello");
         assert_ne!(a, b);
@@ -246,14 +246,14 @@ mod tests {
     }
 
     #[test]
-    fn wrap_untrusted_sanitizes_source_attribute() {
+    fn wrap_raw_clean_source_attribute() {
         let wrapped = wrap_untrusted("bad\"source<>", "payload");
         assert!(!wrapped.contains("bad\"source"));
         assert!(wrapped.contains("source=\"bad_source__\""));
     }
 
     #[test]
-    fn wrap_untrusted_bounded_preserves_closing_tag_when_truncated() {
+    fn wrap_raw_bnd_keeps_closing_tag() {
         let payload = format!("{}éééé{}", "a".repeat(60), "b".repeat(60));
         let wrapped = wrap_untrusted_bounded("workspace_file:AGENTS.md", &payload, 65);
         let nonce = wrapped
@@ -267,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn wrap_untrusted_bounded_leaves_short_content_unmarked_handles() {
+    fn wrap_raw_bnd_leaves_short() {
         let short = wrap_untrusted_bounded("blob:a.txt", "ok", 1024);
         assert!(short.contains("\nok\n</untrusted_data_"));
         assert!(!short.contains("[...truncated...]"));

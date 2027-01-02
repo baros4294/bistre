@@ -54,17 +54,14 @@ mixin SettingsNavigationMixin
   }
 
   void setSidebarTab(SidebarTab tab) {
-    _setBoolFlag(prefs.sidebarTab != tab, () => prefs.sidebarTab = tab);
+    if (prefs.sidebarTab != tab) prefs.sidebarTab = tab;
     _ensureAllThreadsIf(tab == SidebarTab.pinned);
   }
 
   SidebarThreadScope get sidebarThreadScope => prefs.sidebarThreadScope;
 
   void setSidebarThreadScope(SidebarThreadScope scope) {
-    _setBoolFlag(
-      prefs.sidebarThreadScope != scope,
-      () => prefs.sidebarThreadScope = scope,
-    );
+    if (prefs.sidebarThreadScope != scope) prefs.sidebarThreadScope = scope;
     _ensureAllThreadsIf(scope != SidebarThreadScope.active);
   }
 
@@ -93,25 +90,27 @@ mixin SettingsNavigationMixin
   void clearPendingSettingsSectionKey() =>
       prefs.pendingSettingsSectionKey = null;
 
-  void _openSettingsAndNotify(SettingsTab tab) {
+  void _openSettingsTab(SettingsTab tab, {required bool wasOpen}) {
     if (folio.inspectingTurnNode != null)
       folio.threadTransferController.closeTurnDetails();
     if (folio.previewingAttachment != null)
       folio.threadTransferController.closeAttachmentPreview();
-    unawaited(
-      folio.lifecycleController.ensureSecondaryPostBootMetadataLoaded(),
-    );
+    unawaited(folio.lifecycleController.loadSecondaryBootMetadata());
     if (session.settingsMetricsStale) {
       unawaited(folio.threadActivationController.refreshStaleSettingsMetrics());
     }
     prefs.settingsTab = tab;
-    if (tab == SettingsTab.appearance) unawaited(ensureSystemFontsLoaded());
-    folio.notify(StoreMask.panel | StoreMask.settingsPanel);
+    folio.notify(
+      wasOpen
+          ? StoreMask.settingsPanel
+          : (StoreMask.panel | StoreMask.settingsPanel),
+    );
   }
 
   void openSettings([SettingsTab? tab]) {
+    final wasOpen = prefs.settingsOpen;
     prefs.openSettingsState(tab: tab, clearTarget: true);
-    _openSettingsAndNotify(prefs.settingsTab);
+    _openSettingsTab(prefs.settingsTab, wasOpen: wasOpen);
   }
 
   void openSettingsAt(
@@ -122,6 +121,7 @@ mixin SettingsNavigationMixin
     String? settingKey,
     String? providerId,
   }) {
+    final wasOpen = prefs.settingsOpen;
     prefs.openSettingsState(
       tab: tab,
       sectionKey: sectionKey,
@@ -130,7 +130,7 @@ mixin SettingsNavigationMixin
       settingKey: settingKey,
       providerId: providerId,
     );
-    _openSettingsAndNotify(tab);
+    _openSettingsTab(tab, wasOpen: wasOpen);
   }
 
   int _clearOpenSettingsMask() {
@@ -232,7 +232,7 @@ mixin SettingsNavigationMixin
 
   void _refreshForWorkbenchTab(WorkbenchTab tab) {
     if (tab == WorkbenchTab.work) {
-      unawaited(folio.agentRunController.refreshRunsAndPower());
+      unawaited(folio.agentRunController.refreshRunsPower());
     }
     if (tab == WorkbenchTab.files) {
       unawaited(folio.libraryController.refreshChatFiles());

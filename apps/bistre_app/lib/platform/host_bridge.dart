@@ -351,15 +351,14 @@ class BistreHostBridge {
     return () => listeners.remove(callback);
   }
 
-  static VoidCallback attachMediaPlaybackFailedListener(
-    void Function(String? detail) cb,
-  ) => _attachListener(_mediaPlaybackFailedListeners, cb);
+  static VoidCallback onMediaPlaybackFailed(void Function(String? detail) cb) =>
+      _attachListener(_mediaPlaybackFailedListeners, cb);
 
-  static VoidCallback attachMediaPlaybackProgressListener(
+  static VoidCallback onMediaPlaybackProgress(
     void Function(HostMediaPlaybackProgress progress) cb,
   ) => _attachListener(_mediaPlaybackProgressListeners, cb);
 
-  static VoidCallback attachMediaPlaybackCompletedListener(
+  static VoidCallback onMediaPlaybackCompleted(
     void Function(int durationMs) cb,
   ) => _attachListener(_mediaPlaybackCompletedListeners, cb);
 

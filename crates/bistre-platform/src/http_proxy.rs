@@ -161,7 +161,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn no_proxy_proxy_url_parsing_behave_as_expected() {
+    fn no_proxy_proxy_url_parse_behave() {
         assert!(matches_no_proxy_list(
             "localhost,.internal.corp:8443",
             "localhost",
@@ -190,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn proxy_url_preserves_scheme_ipv6_brackets() {
+    fn proxy_url_keeps_scheme_ipv6() {
         let plain_v6 = parse_proxy_url("http://[::1]:8080");
         assert!(plain_v6.is_some());
         if let Some(p) = plain_v6 {

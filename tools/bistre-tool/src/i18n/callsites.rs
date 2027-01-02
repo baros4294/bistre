@@ -10,7 +10,7 @@ use super::codegen::key_to_dart_ident;
 use super::dart_lexer::{
     ParsedMapLiteral, extract_key_expr_idents, find_matching_delim, is_ident_byte,
     is_show_toast_call, line_number_at, parse_map_literal_at, scan_ident_end,
-    skip_comment_or_string, skip_ws_and_comments, split_top_level_commas, strip_named_args_prefix,
+    skip_comment_or_string, skip_ws_comments, split_top_level_commas, strip_named_args_prefix,
 };
 
 type IdentPlaceholderMap<'a> = BTreeMap<String, (&'a str, &'a BTreeSet<String>)>;
@@ -134,7 +134,7 @@ fn collect_l10n_key_vars<'a>(src: &'a str, l10n_key_offsets: &[usize]) -> BTreeS
             continue;
         }
         let mut pos = i + 7 + usize::from(bytes.get(i + 7) == Some(&b'?'));
-        pos = skip_ws_and_comments(bytes, pos);
+        pos = skip_ws_comments(bytes, pos);
         let var_end = scan_ident_end(bytes, pos);
         if let Some(var) = (var_end > pos).then(|| src.get(pos..var_end)).flatten()
             && !matches!(var, "values" | "tryFromKey")
@@ -200,14 +200,14 @@ fn scan_helper_map_calls(
         if matches!(ident, "tryFromKey" | "values") {
             continue;
         }
-        let after_ident = skip_ws_and_comments(bytes, ident_end);
+        let after_ident = skip_ws_comments(bytes, ident_end);
         if bytes.get(after_ident) != Some(&b',') {
             continue;
         }
-        let mut arg_pos = skip_ws_and_comments(bytes, after_ident + 1);
+        let mut arg_pos = skip_ws_comments(bytes, after_ident + 1);
         let is_named_args = strip_named_args_prefix(bytes, arg_pos);
         if let Some(after_named) = is_named_args {
-            arg_pos = skip_ws_and_comments(bytes, after_named);
+            arg_pos = skip_ws_comments(bytes, after_named);
         }
         if let Some((mut parsed, _end)) = parse_map_literal_at(src, arg_pos) {
             if is_named_args.is_some()

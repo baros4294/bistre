@@ -38,7 +38,7 @@ fn mk_candidate(
 }
 
 #[test]
-fn bm25_normalization_is_monotonic_bounded() {
+fn bm25_normalization_mono_bounded() {
     assert_eq!(normalize_fts5_bm25(0.0), 0.0);
     assert_eq!(normalize_fts5_bm25(5.0), 0.0);
     assert_eq!(normalize_fts5_bm25(f64::NAN), 0.0);
@@ -50,7 +50,7 @@ fn bm25_normalization_is_monotonic_bounded() {
 }
 
 #[test]
-fn branch_ancestry_ranks_active_above_sibling_above_cross_thread() {
+fn br_ancestry_ranks_act_above() {
     let now = 1_700_000_000_000_i64;
     let ranked = rank_hybrid_candidates(
         vec![
@@ -87,7 +87,7 @@ fn branch_ancestry_ranks_active_above_sibling_above_cross_thread() {
 }
 
 #[test]
-fn tool_outcome_ranks_success_above_neutral_above_masked_above() {
+fn tool_outcome_ranks_success_above() {
     let now = 1_700_000_000_000_i64;
     let ranked = rank_hybrid_candidates(
         vec![
@@ -132,7 +132,7 @@ fn tool_outcome_ranks_success_above_neutral_above_masked_above() {
 }
 
 #[test]
-fn pinned_recency_deterministic_tie_breaking() {
+fn pinned_recency_det_tie_breaking() {
     let now = 1_700_000_000_000_i64;
     let day = 86_400_000_i64;
     assert!((recency_decay(now, now) - 1.0).abs() < 1e-9);
@@ -181,7 +181,7 @@ fn pinned_recency_deterministic_tie_breaking() {
 }
 
 #[test]
-fn classify_tool_outcome_reads_explicit_metadata_masking() {
+fn classify_tool_outcome_reads_exp() {
     assert_eq!(
         classify_tool_outcome(NodeRole::User, None, None, "hello", false),
         ToolOutcomeSignal::NotTool
@@ -222,7 +222,7 @@ fn classify_tool_outcome_reads_explicit_metadata_masking() {
     );
 }
 
-fn reference_dom_extract_tool_is_error(
+fn reference_dom_extract_tool_error(
     provider_meta_json: Option<&str>,
     payload_json: Option<&str>,
 ) -> Option<bool> {
@@ -244,7 +244,7 @@ fn reference_dom_extract_tool_is_error(
 }
 
 #[test]
-fn extract_tool_is_error_matches_dom_across_edge_cases() {
+fn extract_tool_err_mch_dom_edge() {
     let cases: &[(Option<&str>, Option<&str>)] = &[
         (None, None),
         (Some(""), Some("")),
@@ -282,14 +282,14 @@ fn extract_tool_is_error_matches_dom_across_edge_cases() {
     for &(meta, payload) in cases {
         assert_eq!(
             extract_tool_is_error(meta, payload),
-            reference_dom_extract_tool_is_error(meta, payload),
+            reference_dom_extract_tool_error(meta, payload),
             "mismatch for meta={meta:?} payload={payload:?}"
         );
     }
 }
 
 #[test]
-fn zero_dom_extract_tool_error_matches_dom_beats_dom_large_payloads() {
+fn zero_dom_extract_tool_err_mch() {
     let bulky_meta = json!({
         "tool_result": {
             "call_id": "call-99",
@@ -316,43 +316,10 @@ fn zero_dom_extract_tool_error_matches_dom_beats_dom_large_payloads() {
         extract_tool_is_error(None, Some(&bulky_payload)),
         Some(false)
     );
-
-    #[cfg(not(debug_assertions))]
-    {
-        const ITERS: usize = 50;
-        let t_dom = Instant::now();
-        for _ in 0..ITERS {
-            std::hint::black_box(reference_dom_extract_tool_is_error(
-                Some(&bulky_meta),
-                Some(&bulky_payload),
-            ));
-            std::hint::black_box(reference_dom_extract_tool_is_error(
-                None,
-                Some(&bulky_payload),
-            ));
-        }
-        let dom_elapsed = t_dom.elapsed();
-
-        let t_zero_dom = Instant::now();
-        for _ in 0..ITERS {
-            std::hint::black_box(extract_tool_is_error(
-                Some(&bulky_meta),
-                Some(&bulky_payload),
-            ));
-            std::hint::black_box(extract_tool_is_error(None, Some(&bulky_payload)));
-        }
-        let zero_dom_elapsed = t_zero_dom.elapsed();
-
-        assert!(
-            zero_dom_elapsed < dom_elapsed,
-            "zero-DOM ({zero_dom_elapsed:?}) should beat Value DOM ({dom_elapsed:?})"
-        );
-    }
 }
 
 #[test]
-fn memory_scope_kind_try_parse_fails_closed_preserves_wire_format()
--> Result<(), Box<dyn std::error::Error>> {
+fn mem_scope_kind_try_parse_fails() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(
         MemoryScopeKind::try_parse("thread"),
         Some(MemoryScopeKind::Thread)

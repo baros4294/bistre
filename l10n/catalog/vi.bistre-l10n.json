@@ -3227,13 +3227,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.peek.signature_verified": {
-      "message": "Suy nghĩ đã xác minh",
-      "context": "Subtle badge when provider returned a verified thought signature",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "chat.pin_context_start": {
       "message": "Bắt đầu ngữ cảnh từ đây",
       "context": "Pin a message as the fixed start of model context",
@@ -7003,7 +6996,7 @@
       "placeholders": {}
     },
     "settings.agent.tool.agent_delegate": {
-      "message": "Nhờ trợ lý đọc tệp",
+      "message": "Giao việc cho trợ lý phụ",
       "context": "Settings > Tools > Permissions: what this tool lets the model do",
       "tone": "concise_action",
       "max_chars": 40,

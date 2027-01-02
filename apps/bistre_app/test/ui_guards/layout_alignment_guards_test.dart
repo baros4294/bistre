@@ -338,6 +338,11 @@ void main() {
       settle: true,
     );
     expect(tester.takeException(), isNull);
+    final barRect = tester.getRect(find.byType(Column).first);
+    expect(barRect.width, lessThanOrEqualTo(320.0));
+    final costRect = tester.getRect(find.byType(CostUnavailableButton));
+    expect(costRect.left, greaterThanOrEqualTo(0.0));
+    expect(costRect.right, lessThanOrEqualTo(320.0));
   });
 
   testWidgets(
@@ -364,7 +369,7 @@ void main() {
         settle: true,
       );
       expect(find.textContaining('Archival quotation'), findsOneWidget);
-      expectNoStandaloneColorizedBlockquoteBars(
+      expectNoBlockquoteBorderBars(
         tester,
         find.byKey(const Key('guard6_markdown_view')),
       );
@@ -374,10 +379,7 @@ void main() {
         gateway: seedBranchedGateway(),
       );
       addTearDown(harness.dispose);
-      expectNoStandaloneColorizedBlockquoteBars(
-        tester,
-        find.byType(FolioMessageFeed),
-      );
+      expectNoBlockquoteBorderBars(tester, find.byType(FolioMessageFeed));
 
       final theme = BistreThemePreset.presets.first.theme;
       await pumpFresh(
@@ -395,7 +397,7 @@ void main() {
         settle: true,
       );
       expect(
-        findStandaloneColorizedBlockquoteViolations(
+        findBlockquoteBorderViolations(
           tester,
           find.byKey(const Key('guard6_bad_bar')),
         ),

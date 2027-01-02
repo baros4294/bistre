@@ -61,6 +61,11 @@ class EngravedIcon extends StatefulWidget {
   static Future<void> waitForPendingLoads() =>
       _EngravedIconState.waitForPendingLoads();
 
+  /// Decodes direct-path `.vec` icon assets in small idle chunks so first-click
+  /// popovers, command palettes, and Settings open with zero decode storms.
+  static void schedulePrewarm(Iterable<String> assetPaths) =>
+      _EngravedIconState.schedulePrewarm(assetPaths);
+
   /// Returns whether [assetPath] is currently cached in memory.
   @visibleForTesting
   static bool debugIsCached(String assetPath) =>
@@ -124,6 +129,9 @@ class _EngravedIconState extends State<EngravedIcon> {
   static final Map<String, int> _mountedPathCounts = <String, int>{};
   static final Map<String, Future<_CachedVectorAsset?>> _inFlight =
       <String, Future<_CachedVectorAsset?>>{};
+  static final Set<String> _prewarmedPaths = <String>{};
+  static bool _prewarmScheduled = false;
+  static Future<void>? _prewarmFuture;
   static int _assetGeneration = 0;
 
   static BoundedByteLruCache<String, _CachedVectorAsset> _createAssetCache() {
@@ -152,7 +160,11 @@ class _EngravedIconState extends State<EngravedIcon> {
   }
 
   static void _evictUnmountedAssets() {
-    _assetCache.removeWhere((path) => (_mountedPathCounts[path] ?? 0) <= 0);
+    _assetCache.removeWhere(
+      (path) =>
+          (_mountedPathCounts[path] ?? 0) <= 0 &&
+          !_prewarmedPaths.contains(path),
+    );
   }
 
   static void _runWhenIdle(VoidCallback action) {
@@ -167,7 +179,52 @@ class _EngravedIconState extends State<EngravedIcon> {
 
   static void clearAssetCache() {
     _assetGeneration++;
+    _prewarmedPaths.clear();
+    _prewarmScheduled = false;
+    _prewarmFuture = null;
     _assetCache.clear();
+  }
+
+  static void schedulePrewarm(Iterable<String> assetPaths) {
+    if (_prewarmScheduled) return;
+    final queue = <String>[];
+    for (final path in assetPaths) {
+      final existing = _assetCache.peek(path);
+      if (existing is _VectorPathAsset) {
+        _prewarmedPaths.add(path);
+      } else if (existing == null) {
+        queue.add(path);
+      }
+    }
+    _prewarmScheduled = true;
+    if (queue.isEmpty) return;
+    late final Future<void> task;
+    task = _drainPrewarmQueue(queue, _assetGeneration).whenComplete(() {
+      if (identical(_prewarmFuture, task)) _prewarmFuture = null;
+    });
+    _prewarmFuture = task;
+    unawaited(task);
+  }
+
+  static Future<void> _drainPrewarmQueue(List<String> queue, int gen) async {
+    for (var i = 0; i < queue.length; i += 6) {
+      if (gen != _assetGeneration) return;
+      final end = i + 6 < queue.length ? i + 6 : queue.length;
+      await Future.wait<void>(<Future<void>>[
+        for (var j = i; j < end; j++)
+          _loadAsset(queue[j]).then((loaded) {
+            if (gen == _assetGeneration && loaded is _VectorPathAsset) {
+              _prewarmedPaths.add(queue[j]);
+            }
+          }),
+      ]);
+      if (gen != _assetGeneration || end >= queue.length) return;
+      if (SchedulerBinding.instance.hasScheduledFrame) {
+        await SchedulerBinding.instance.endOfFrame;
+      } else {
+        await Future<void>.microtask(() {});
+      }
+    }
   }
 
   static void _putAsset(String path, _CachedVectorAsset loaded) {
@@ -175,6 +232,8 @@ class _EngravedIconState extends State<EngravedIcon> {
   }
 
   static Future<void> waitForPendingLoads() async {
+    final prewarm = _prewarmFuture;
+    if (prewarm != null) await prewarm;
     for (var pass = 0; pass < 4 && _inFlight.isNotEmpty; pass++) {
       await Future.wait<_CachedVectorAsset?>(
         _inFlight.values.toList(growable: false),
@@ -312,10 +371,10 @@ class _EngravedIconState extends State<EngravedIcon> {
       _attachBootGate();
       return;
     }
-    unawaited(_loadAndApply(path));
+    unawaited(_loadIconAsset(path));
   }
 
-  Future<void> _loadAndApply(String path) async {
+  Future<void> _loadIconAsset(String path) async {
     final loaded = await _loadAsset(path, context);
     if (loaded == null || !mounted || widget.assetPath != path) return;
     if (!identical(_assetCache.peek(path), loaded)) return;
@@ -333,7 +392,7 @@ class _EngravedIconState extends State<EngravedIcon> {
       if (!CodeHighlightGate.isReady) {
         _attachBootGate();
       } else if (!_inFlight.containsKey(widget.assetPath)) {
-        unawaited(_loadAndApply(widget.assetPath));
+        unawaited(_loadIconAsset(widget.assetPath));
       }
       final placeholder = SizedBox.square(dimension: widget.size);
       if (widget.semanticsLabel.isEmpty) {

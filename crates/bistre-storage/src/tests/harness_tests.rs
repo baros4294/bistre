@@ -9,7 +9,7 @@ use bistre_protocol::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn oversized_step_output_spills_hydrates_lazily() {
+fn oversized_step_out_spills() {
     let small = "{\"ok\":true}".to_owned();
     assert_eq!(spill_step_output(small.clone()), (small, None));
     let big = format!(
@@ -23,7 +23,7 @@ fn oversized_step_output_spills_hydrates_lazily() {
 }
 
 #[test]
-fn spilled_step_output_roundtrips_v8_schema() -> TestResult {
+fn spilled_step_out_roundtrips_v8() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("v8.sqlite"))?;
     let thread = storage.create_thread(None, "Spill", ThreadMode::Act, None, None)?;
@@ -83,7 +83,7 @@ fn spilled_step_output_roundtrips_v8_schema() -> TestResult {
 }
 
 #[test]
-fn corrupt_event_row_skipped_during_replay() -> TestResult {
+fn corrupt_event_row_skipped_replay() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("events.db");
     let storage = StorageHandle::open(&db_path)?;
@@ -106,7 +106,7 @@ fn corrupt_event_row_skipped_during_replay() -> TestResult {
 }
 
 #[test]
-fn forward_unknown_event_row_skipped_benignly() -> TestResult {
+fn forward_unknown_ev_row_skip() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("forward_events.db");
     let storage = StorageHandle::open(&db_path)?;
@@ -147,7 +147,7 @@ fn seed_mem(
 }
 
 #[test]
-fn scoped_memory_list_search_isolate_scopes() -> TestResult {
+fn scoped_mem_list_srch_isolate() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_scope.sqlite"))?;
     seed_mem(
@@ -283,7 +283,7 @@ fn mk_mem(
 }
 
 #[test]
-fn scoped_memory_upsert_delete_block_cross() -> TestResult {
+fn scoped_mem_upsert_del_block() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_mut.sqlite"))?;
     let thread_entry = seed_mem(
@@ -396,7 +396,7 @@ fn scoped_memory_upsert_delete_block_cross() -> TestResult {
 }
 
 #[test]
-fn memory_access_scope_permits_global_workspace() -> TestResult {
+fn mem_access_scope_permits_glb_ws() -> TestResult {
     let scope_b = crate::MemoryAccessScope::new("thread-b", Some(" ws-beta "));
     let unassigned = crate::MemoryAccessScope::new("thread-c", Some("   "));
 
@@ -444,7 +444,7 @@ fn memory_access_scope_permits_global_workspace() -> TestResult {
 }
 
 #[test]
-fn replay_ring_purge_drops_matching_entries() {
+fn replay_ring_purge_drops_matching() {
     let ring = crate::harness_recovery::EventReplayRing::default();
     let mk_record = |cursor: u64, thread_id: Option<&str>| {
         let ev = EngineEvent::DiagnosticRaised {
@@ -474,7 +474,7 @@ fn replay_ring_purge_drops_matching_entries() {
 }
 
 #[test]
-fn replay_ring_read_excludes_cursor_boundary() {
+fn replay_ring_read_excludes_cursor() {
     let ring = crate::harness_recovery::EventReplayRing::default();
     let mk_record = |cursor: u64| {
         let ev = EngineEvent::DiagnosticRaised {
@@ -503,7 +503,7 @@ fn replay_ring_read_excludes_cursor_boundary() {
 }
 
 #[test]
-fn boot_snapshot_unknown_settings_enums() -> TestResult {
+fn boot_snap_unknown_settings_enums() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("boot_unknown.sqlite"))?;
     let mut settings_val = serde_json::to_value(AppSettings::default())?;
@@ -554,7 +554,7 @@ fn boot_snapshot_unknown_settings_enums() -> TestResult {
 }
 
 #[test]
-fn event_log_replays_unknown_nested_enums() -> TestResult {
+fn ev_log_replays_unknown_nest() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("nested_unknown_events.db");
     let storage = StorageHandle::open(&db_path)?;
@@ -606,7 +606,7 @@ fn event_log_replays_unknown_nested_enums() -> TestResult {
 }
 
 #[test]
-fn concurrent_agent_run_reads_never_see_torn_streamed_chunks() -> TestResult {
+fn parallel_agent_run_reads_never() -> TestResult {
     use std::sync::atomic::{AtomicBool, AtomicUsize};
 
     const EXPECTED: &str = "hello streamed world";
@@ -708,7 +708,7 @@ fn concurrent_agent_run_reads_never_see_torn_streamed_chunks() -> TestResult {
 }
 
 #[test]
-fn update_agent_run_rejects_illegal_terminal_transitions_under() -> TestResult {
+fn upd_agent_run_rej_illegal() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("atomic_transitions.sqlite"))?;
     let thread = storage.create_thread(None, "AtomicRace", ThreadMode::Act, None, None)?;
@@ -814,7 +814,7 @@ fn update_agent_run_rejects_illegal_terminal_transitions_under() -> TestResult {
 }
 
 #[test]
-fn list_unread_done_summary_excludes_waiting_for_tasks() -> TestResult {
+fn list_unread_done_sum_excludes() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("unread_waiting_tasks.sqlite"))?;
     let waiting_thread = storage.create_thread(None, "Waiting", ThreadMode::Act, None, None)?;

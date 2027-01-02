@@ -117,7 +117,7 @@ fn parse_optional_expiry_ms(
     }
 }
 
-fn validate_optional_signature_field(raw: Option<&RawValue>) -> BistreResult<()> {
+fn validate_optional_sig_field(raw: Option<&RawValue>) -> BistreResult<()> {
     let Some(val) = raw else {
         return Ok(());
     };
@@ -240,7 +240,7 @@ pub(super) fn parse_manifest_bytes(bytes: &[u8]) -> BistreResult<OtaManifestV2> 
     let raw = serde_json::from_str::<RawManifestV2<'_>>(trimmed)
         .map_err(|_| check_failed("manifest_fields"))?;
     let expires_at_unix_ms = parse_optional_expiry_ms(raw.expires_at_unix_ms, raw.expires_at)?;
-    validate_optional_signature_field(raw.signature)?;
+    validate_optional_sig_field(raw.signature)?;
     validate_track(&raw.track)?;
     if crate::semver_util::parse_semver_strict(&raw.semver).is_none() {
         return Err(check_failed("manifest_semver"));

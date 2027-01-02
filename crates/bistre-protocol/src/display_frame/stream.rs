@@ -14,6 +14,16 @@ use super::{
     DisplayFrameOp, TextDir, detect_text_dir,
 };
 
+/// Computes the UTF-16 code-unit length of `s` with an O(1) ASCII fast path.
+#[inline]
+fn utf16_len(s: &str) -> usize {
+    if s.is_ascii() {
+        s.len()
+    } else {
+        s.encode_utf16().count()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct LineSpan {
     start_utf8: usize,
@@ -88,6 +98,7 @@ pub struct StreamFrameProjector {
     scan_utf16_in_pending: usize,
     trailing_has_non_ws: bool,
     total_utf16: usize,
+    pending_base_utf16: usize,
     committed_utf16: usize,
     block_state: ActiveBlockState,
     fence: Option<FenceState>,
@@ -136,9 +147,7 @@ impl StreamFrameProjector {
         if !delta.is_empty() {
             self.pending_buf.push_str(delta);
             self.tail_dirty = true;
-            self.total_utf16 = self
-                .total_utf16
-                .saturating_add(delta.encode_utf16().count());
+            self.total_utf16 = self.total_utf16.saturating_add(utf16_len(delta));
         }
 
         self.scan_completed_lines(prev_pending_len, delta);
@@ -162,8 +171,8 @@ impl StreamFrameProjector {
             let line_utf16 = self
                 .pending_buf
                 .get(scan_pos..end_utf8)
-                .map_or(0, |line| line.encode_utf16().count());
-            let start_utf16 = self.committed_utf16.saturating_add(scan_utf16);
+                .map_or(0, utf16_len);
+            let start_utf16 = self.pending_base_utf16.saturating_add(scan_utf16);
             let span = LineSpan {
                 start_utf8: scan_pos,
                 end_utf8,
@@ -174,7 +183,7 @@ impl StreamFrameProjector {
             let consumed = self.process_complete_line(span);
             scan_pos = end_utf8.saturating_sub(consumed);
             search_pos = scan_pos;
-            scan_utf16 = span.end_utf16.saturating_sub(self.committed_utf16);
+            scan_utf16 = span.end_utf16.saturating_sub(self.pending_base_utf16);
         }
 
         self.scan_utf8_in_pending = scan_pos;
@@ -275,6 +284,7 @@ impl StreamFrameProjector {
             if code_fence.line_count == 1 && !code_fence.is_svg {
                 code_fence.is_svg = starts_svg;
             }
+            return self.discard_fence_prefix(span.end_utf8, span.end_utf16);
         }
         0
     }
@@ -403,10 +413,18 @@ impl StreamFrameProjector {
     fn drain_pending_prefix(&mut self, prefix_utf8: usize, target_utf16: usize) -> usize {
         let clamped = prefix_utf8.min(self.pending_buf.len());
         self.pending_buf.drain(..clamped);
+        self.pending_base_utf16 = target_utf16;
         self.committed_utf16 = target_utf16;
         if clamped > 0 {
             self.tail_dirty = true;
         }
+        clamped
+    }
+
+    fn discard_fence_prefix(&mut self, prefix_utf8: usize, target_utf16: usize) -> usize {
+        let clamped = prefix_utf8.min(self.pending_buf.len());
+        self.pending_buf.drain(..clamped);
+        self.pending_base_utf16 = target_utf16;
         clamped
     }
 

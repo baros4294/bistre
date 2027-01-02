@@ -158,7 +158,7 @@ pub async fn discover_mcp_server(
             return Err(mcp_err("mcp_stdio_unavailable"));
         }
     }
-    discover_http_mcp_server_with_auth(transport, server, bearer_token).await
+    discover_http_mcp_server_auth(transport, server, bearer_token).await
 }
 
 /// Vault-backed MCP discovery resolving sealed stdio `env` secrets and OAuth 2.1 / Bearer tokens.
@@ -171,7 +171,7 @@ pub(crate) async fn discover_mcp_server_with_vault(
         #[cfg(feature = "desktop-host")]
         {
             let env = super::mcp_vault::resolve_stdio_env_off_worker(server, vault).await?;
-            return crate::mcp_stdio::discover_stdio_mcp_server_with_env(server, &env).await;
+            return crate::mcp_stdio::discover_stdio_mcp_server_env(server, &env).await;
         }
         #[cfg(not(feature = "desktop-host"))]
         {
@@ -182,7 +182,7 @@ pub(crate) async fn discover_mcp_server_with_vault(
 }
 
 /// Streamable HTTP MCP discovery with optional fail-closed Vault Bearer auth.
-pub async fn discover_http_mcp_server_with_auth(
+pub async fn discover_http_mcp_server_auth(
     transport: &McpHttpTransport,
     server: &McpServerConfig,
     bearer_token: Option<&str>,
@@ -205,7 +205,7 @@ async fn discover_http_mcp_server_inner(
         auth,
         CancellationToken::new(),
     );
-    if let Some(old_era) = session.open_and_install().await? {
+    if let Some(old_era) = session.open_install().await? {
         session.close_superseded_era(old_era).await;
     }
     let mut pager = ToolsPaginator::default();

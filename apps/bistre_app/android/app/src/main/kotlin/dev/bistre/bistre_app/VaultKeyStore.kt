@@ -132,7 +132,7 @@ object VaultKeyStore {
             }
         }
 
-        return createAndPersistNewKey(file, backend, kek)
+        return provisionDataKey(file, backend, kek)
     }
 
     internal fun classifyKeystoreError(
@@ -163,7 +163,7 @@ object VaultKeyStore {
         }
     }
 
-    private fun createAndPersistNewKey(
+    private fun provisionDataKey(
         file: AtomicFile,
         backend: KeyBackend,
         kek: SecretKey,

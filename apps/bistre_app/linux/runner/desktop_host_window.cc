@@ -80,7 +80,7 @@ FlMethodResponse* handle_set_window_theme(FlValue* args) {
 
 }  // namespace
 
-FlMethodResponse* desktop_host_handle_window_method(GtkWindow* window,
+FlMethodResponse* desktop_host_window_method(GtkWindow* window,
                                                     const gchar* method,
                                                     FlValue* args,
                                                     gboolean has_map) {

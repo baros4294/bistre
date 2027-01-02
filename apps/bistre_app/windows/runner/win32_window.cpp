@@ -109,13 +109,40 @@ class WindowClassRegistrar {
   static WindowClassRegistrar* instance_;
 
   bool class_registered_ = false;
+  HICON large_icon_ = nullptr;
+  HICON small_icon_ = nullptr;
+  bool owns_large_icon_ = false;
+  bool owns_small_icon_ = false;
 };
 
 WindowClassRegistrar* WindowClassRegistrar::instance_ = nullptr;
 
 const wchar_t* WindowClassRegistrar::GetWindowClass() {
   if (!class_registered_) {
-    WNDCLASS window_class{};
+    HINSTANCE instance = GetModuleHandle(nullptr);
+    large_icon_ = static_cast<HICON>(LoadImageW(
+        instance, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
+        GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON),
+        LR_DEFAULTCOLOR));
+    if (large_icon_ != nullptr) {
+      owns_large_icon_ = true;
+    } else {
+      large_icon_ = LoadIconW(instance, MAKEINTRESOURCEW(IDI_APP_ICON));
+      owns_large_icon_ = false;
+    }
+    small_icon_ = static_cast<HICON>(LoadImageW(
+        instance, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+        LR_DEFAULTCOLOR));
+    if (small_icon_ != nullptr) {
+      owns_small_icon_ = true;
+    } else {
+      small_icon_ = large_icon_;
+      owns_small_icon_ = false;
+    }
+
+    WNDCLASSEXW window_class{};
+    window_class.cbSize = sizeof(WNDCLASSEXW);
     window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
     window_class.lpszClassName = kWindowClassName;
     // Omit CS_HREDRAW | CS_VREDRAW so Win32 never invalidates the whole host HWND with
@@ -123,13 +150,13 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     window_class.style = 0;
     window_class.cbClsExtra = 0;
     window_class.cbWndExtra = 0;
-    window_class.hInstance = GetModuleHandle(nullptr);
-    window_class.hIcon =
-        LoadIcon(window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
+    window_class.hInstance = instance;
+    window_class.hIcon = large_icon_;
+    window_class.hIconSm = small_icon_;
     window_class.hbrBackground = 0;
     window_class.lpszMenuName = nullptr;
     window_class.lpfnWndProc = Win32Window::WndProc;
-    RegisterClass(&window_class);
+    RegisterClassExW(&window_class);
     class_registered_ = true;
   }
   return kWindowClassName;
@@ -137,6 +164,16 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
 
 void WindowClassRegistrar::UnregisterWindowClass() {
   UnregisterClass(kWindowClassName, nullptr);
+  if (owns_small_icon_ && small_icon_ != nullptr) {
+    DestroyIcon(small_icon_);
+  }
+  if (owns_large_icon_ && large_icon_ != nullptr) {
+    DestroyIcon(large_icon_);
+  }
+  small_icon_ = nullptr;
+  large_icon_ = nullptr;
+  owns_small_icon_ = false;
+  owns_large_icon_ = false;
   class_registered_ = false;
 }
 

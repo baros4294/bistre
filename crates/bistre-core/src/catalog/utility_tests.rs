@@ -17,14 +17,14 @@ use crate::test_support::{MockServer, Scripted, ScriptedBody, prompt_rule_breaks
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn built_in_prompts_follow_the_prompt_rules() {
+fn built_prms_follow_prompt_rules() {
     for prompt in [DEFAULT_TITLE_PROMPT, TRANSLATE_PROMPT] {
         assert_eq!(prompt_rule_breaks(prompt), Vec::<String>::new(), "{prompt}");
     }
 }
 
 #[test]
-fn title_prompt_uses_default_when_empty_custom_when_set() {
+fn title_prm_uses_def_nil_custom() {
     assert_eq!(title_prompt(""), DEFAULT_TITLE_PROMPT);
     assert_eq!(title_prompt("  "), DEFAULT_TITLE_PROMPT);
     assert_eq!(
@@ -34,7 +34,7 @@ fn title_prompt_uses_default_when_empty_custom_when_set() {
 }
 
 #[test]
-fn sanitize_generated_title_strips_quotes_headings_trailing() {
+fn clean_generated_title_strips() {
     assert_eq!(
         sanitize_generated_title("## \"Rust async error handling.\"\nExtra line"),
         "Rust async error handling"
@@ -92,7 +92,7 @@ async fn gemini_engine_with_thread(
 }
 
 #[tokio::test]
-async fn gemini_title_generation_uses_step_list_1024_budget_succeeds() -> TestResult {
+async fn gemini_title_gen_uses_step_list() -> TestResult {
     let sse = concat!(
         "data: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"thought_summary\",\"content\":{\"text\":\"Picking concise topic\"}}}\n\n",
         "data: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"text\",\"text\":\"SQLite WAL Concurrent Reads\"}}\n\n",
@@ -121,7 +121,7 @@ async fn gemini_title_generation_uses_step_list_1024_budget_succeeds() -> TestRe
 }
 
 #[tokio::test(start_paused = true)]
-async fn hanging_title_generation_times_out_cleanly_at_30s() -> TestResult {
+async fn hanging_title_gen_times_out() -> TestResult {
     let server = MockServer::start(vec![Scripted {
         status: 200,
         headers: vec![("Content-Type".to_owned(), "text/event-stream".to_owned())],
@@ -143,7 +143,7 @@ async fn hanging_title_generation_times_out_cleanly_at_30s() -> TestResult {
 /// Paid title generation that hangs after streaming partial output times out at 30s and
 /// settles estimated input + partial output spend into `wallet_ledger` (never releasing at `$0`).
 #[tokio::test(start_paused = true)]
-async fn hanging_paid_title_generation_settles_estimated_spend_on_timeout() -> TestResult {
+async fn hanging_paid_title_gen_settles() -> TestResult {
     use crate::registry::{CatalogEntry, ModelExtras, ModelRates};
     use crate::wallet_flow_tests::paid_chat;
 
@@ -215,7 +215,7 @@ fn ask_user_validates_inputs() -> TestResult {
 }
 
 #[test]
-fn exit_plan_mode_validates_plan_only() -> TestResult {
+fn exit_plan_mode_validates_plan() -> TestResult {
     use crate::catalog::utility_tools::{EXIT_PLAN_MODE_RESULT, collect_builtin_schemas, dispatch};
     let args = json!({"title": "Refactor plan", "summary": "1. Read\n2. Edit"});
     assert!(dispatch("exit_plan_mode", &args, false).is_err());
@@ -254,9 +254,9 @@ fn gemini_text_sse(text: &str) -> Scripted {
 }
 
 #[test]
-fn utility_title_translate_run_blocking_io_off_worker() -> TestResult {
+fn utility_title_translate_run_blk() -> TestResult {
     use crate::off_worker::test_util::{
-        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+        assert_future_runs_blocking_pool, run_with_single_blocking_thread,
     };
 
     run_with_single_blocking_thread(|| async {
@@ -273,13 +273,15 @@ fn utility_title_translate_run_blocking_io_off_worker() -> TestResult {
             .next()
             .ok_or("expected user node")?;
 
-        let titled = assert_future_runs_on_blocking_pool(Box::pin(
+        let titled = assert_future_runs_blocking_pool(Box::pin(
             engine.generate_thread_title_inner(&thread_id),
         ))
         .await??;
-        let translated = assert_future_runs_on_blocking_pool(Box::pin(
-            engine.translate_node_inner(&thread_id, &user_node.id, Some("French")),
-        ))
+        let translated = assert_future_runs_blocking_pool(Box::pin(engine.translate_node_inner(
+            &thread_id,
+            &user_node.id,
+            Some("French"),
+        )))
         .await??;
 
         assert_eq!(titled.title, "Offloaded Title");
@@ -290,9 +292,9 @@ fn utility_title_translate_run_blocking_io_off_worker() -> TestResult {
 }
 
 #[test]
-fn chat_action_rpcs_run_blocking_io_off_worker() -> TestResult {
+fn chat_action_rpcs_run_blk_io_off() -> TestResult {
     use crate::off_worker::test_util::{
-        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+        assert_future_runs_blocking_pool, run_with_single_blocking_thread,
     };
 
     run_with_single_blocking_thread(|| async {
@@ -316,17 +318,17 @@ fn chat_action_rpcs_run_blocking_io_off_worker() -> TestResult {
             Some(json!({"provider_id": "p1", "model_id": "m1"}).to_string()),
         )?;
 
-        let edited = assert_future_runs_on_blocking_pool(engine.edit_reply(
+        let edited = assert_future_runs_blocking_pool(engine.edit_reply(
             thread_id.clone(),
             reply.id.clone(),
             "Edited reply".to_owned(),
         ))
         .await??;
-        let answer = assert_future_runs_on_blocking_pool(
+        let answer = assert_future_runs_blocking_pool(
             engine.ask_side_question(thread_id.clone(), "What is WAL?".to_owned()),
         )
         .await??;
-        let draft = assert_future_runs_on_blocking_pool(
+        let draft = assert_future_runs_blocking_pool(
             engine.draft_next_message(thread_id.clone(), "Ask for benchmarks".to_owned()),
         )
         .await??;

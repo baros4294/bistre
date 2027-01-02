@@ -174,7 +174,7 @@ pub(crate) fn build_openai_compat_messages<'a>(
     out
 }
 
-pub(crate) fn append_openai_compat_transient_images(
+pub(crate) fn append_openai_compat_transient(
     items: &mut Vec<OpenAiCompatMessage<'_>>,
     shots: &[String],
 ) {
@@ -343,7 +343,7 @@ fn compat_media_part<'a>(
 }
 
 #[cfg(test)]
-pub(crate) fn build_openai_compat_messages_with_opts(
+pub(crate) fn build_openai_compat_msgs_opts(
     history: &[bistre_protocol::NodeRecord],
     data_dir: Option<&Path>,
     replay_ctx: Option<&ReplayContext>,

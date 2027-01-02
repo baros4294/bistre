@@ -7,7 +7,7 @@ pub use readiness::DaemonReadinessOutcome;
 #[cfg(not(any(windows, all(unix, not(target_os = "android")))))]
 pub use readiness::DaemonReadyNotifier;
 #[cfg(not(windows))]
-pub use readiness::{DaemonReadiness, spawn_detached_daemon, spawn_detached_daemon_with_readiness};
+pub use readiness::{DaemonReadiness, spawn_detached_daemon, spawn_detached_with_readiness};
 
 #[cfg(unix)]
 pub use crate::unix_guard::UnixProcessGroupGuard;
@@ -41,7 +41,7 @@ mod win32;
 #[cfg(windows)]
 pub use win32::{
     DaemonReadiness, DaemonReadyNotifier, JOB_TERMINATED_EXIT_CODE, KillOnCloseJob,
-    spawn_contained_windows_process, spawn_detached_daemon, spawn_detached_daemon_with_readiness,
+    spawn_contained_windows_process, spawn_detached_daemon, spawn_detached_with_readiness,
 };
 #[cfg(windows)]
 pub(crate) use win32::{close_win_handle, terminate_win_process, wait_win_process};
@@ -78,8 +78,15 @@ pub fn kill_with_parent(cmd: &mut std::process::Command) {
     reason = "Audited POSIX kill(-pgid, SIGKILL) for process-group containment (ADR-0010)."
 )]
 pub fn kill_process_group(pgid: u32) -> bool {
-    // SAFETY: `g > 1`, so `-g` targets only the child's own process group.
-    matches!(libc::pid_t::try_from(pgid), Ok(g) if g > 1 && unsafe { libc::kill(-g, libc::SIGKILL) == 0 })
+    let Ok(g) = libc::pid_t::try_from(pgid) else {
+        return false;
+    };
+    if g <= 1 {
+        return false;
+    }
+    // SAFETY: `g > 1`, so `-g` targets only the child's own process group; if the child moved
+    // groups or already exited the group leader, fall back to direct PID termination.
+    unsafe { libc::kill(-g, libc::SIGKILL) == 0 || libc::kill(g, libc::SIGKILL) == 0 }
 }
 
 /// Observes whether direct Unix child `pid` has exited without reaping it (`waitid` + `WNOWAIT`).

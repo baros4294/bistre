@@ -101,7 +101,7 @@ pub(super) fn rollback_pending_run(
     thread_id: &str,
     error_key: String,
 ) {
-    if let Err(tx_err) = crate::run_machine::transitions::transition_non_terminal_run_emitting(
+    if let Err(tx_err) = crate::run_machine::transitions::transition_non_terminal_run(
         storage,
         events_tx,
         Some(thread_id.to_owned()),

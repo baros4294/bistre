@@ -97,8 +97,8 @@ pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderPr
         let Some(meta) = metas.get(i) else {
             break;
         };
-        if is_standalone_row(&branch.nodes, &metas, i, node) {
-            node_rows.push(build_standalone_row(&ctx, i, node, meta));
+        if let Some(standalone) = classify_standalone_row(&branch.nodes, &metas, i, node) {
+            node_rows.push(build_standalone_row(&ctx, i, node, meta, standalone));
             i += 1;
             continue;
         }
@@ -114,7 +114,13 @@ pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderPr
             }
             continue;
         }
-        node_rows.push(build_standalone_row(&ctx, i, node, meta));
+        node_rows.push(build_standalone_row(
+            &ctx,
+            i,
+            node,
+            meta,
+            StandalonePayload::Basic,
+        ));
         i += 1;
     }
 
@@ -310,6 +316,12 @@ fn project_branch_fold_banners(
         .collect()
 }
 
+enum StandalonePayload {
+    AskUser(super::RenderAskUserPayload),
+    PlanApproval(super::RenderPlanApprovalPayload),
+    Basic,
+}
+
 pub(super) fn is_standalone_tool_card(
     nodes: &[&NodeRecord],
     metas: &[ParsedNodeMeta],
@@ -318,13 +330,19 @@ pub(super) fn is_standalone_tool_card(
     ask_user_of(nodes, metas, idx).is_some() || plan_approval_of(nodes, metas, idx).is_some()
 }
 
-fn is_standalone_row(
+fn classify_standalone_row(
     nodes: &[&NodeRecord],
     metas: &[ParsedNodeMeta],
     idx: usize,
     node: &NodeRecord,
-) -> bool {
-    is_standalone_tool_card(nodes, metas, idx) || node.role == NodeRole::User
+) -> Option<StandalonePayload> {
+    if let Some(asked) = ask_user_of(nodes, metas, idx) {
+        return Some(StandalonePayload::AskUser(asked));
+    }
+    if let Some(plan) = plan_approval_of(nodes, metas, idx) {
+        return Some(StandalonePayload::PlanApproval(plan));
+    }
+    (node.role == NodeRole::User).then_some(StandalonePayload::Basic)
 }
 
 fn build_standalone_row(
@@ -332,87 +350,90 @@ fn build_standalone_row(
     idx: usize,
     node: &NodeRecord,
     meta: &ParsedNodeMeta,
+    payload: StandalonePayload,
 ) -> RenderRow {
     let can_act = idx + 1 == ctx.branch.nodes.len() && !ctx.input.request.is_streaming;
-    if let Some(asked) = ask_user_of(&ctx.branch.nodes, ctx.metas, idx) {
-        let key = format!("row:node:{}", node.id);
-        let branch_pager = ctx.branch.pagers.get(idx).cloned().flatten();
-        let slot_key = compute_slot_key(&key, branch_pager.as_ref());
-        return RenderRow {
-            key,
-            slot_key,
-            kind: RenderRowKind::AskUserPrompt,
-            node_id: Some(node.id.clone()),
-            parent_id: node.parent_id.clone(),
-            node_index: Some(u32::try_from(idx).unwrap_or(u32::MAX)),
-            covered_node_ids: vec![node.id.clone()],
-            role: RenderRowRole::Tool,
-            created_at_ms: node.created_at_ms,
-            title: None,
-            body: asked.question.clone(),
-            badges: Vec::new(),
-            context_chips: Vec::new(),
-            attachments: Vec::new(),
-            provider_meta_json: None,
-            actions: if can_act {
-                vec![RenderRowAction::AnswerQuestion]
-            } else {
-                Vec::new()
-            },
-            style: RenderRowStyle {
-                can_act,
-                ..RenderRowStyle::default()
-            },
-            branch_pager,
-            turn: None,
-            ask_user: Some(asked),
-            plan_approval: None,
-            branch_fold: None,
-            display_frame_bin: None,
-        };
+    match payload {
+        StandalonePayload::AskUser(asked) => {
+            let key = format!("row:node:{}", node.id);
+            let branch_pager = ctx.branch.pagers.get(idx).cloned().flatten();
+            let slot_key = compute_slot_key(&key, branch_pager.as_ref());
+            RenderRow {
+                key,
+                slot_key,
+                kind: RenderRowKind::AskUserPrompt,
+                node_id: Some(node.id.clone()),
+                parent_id: node.parent_id.clone(),
+                node_index: Some(u32::try_from(idx).unwrap_or(u32::MAX)),
+                covered_node_ids: vec![node.id.clone()],
+                role: RenderRowRole::Tool,
+                created_at_ms: node.created_at_ms,
+                title: None,
+                body: asked.question.clone(),
+                badges: Vec::new(),
+                context_chips: Vec::new(),
+                attachments: Vec::new(),
+                provider_meta_json: None,
+                actions: if can_act {
+                    vec![RenderRowAction::AnswerQuestion]
+                } else {
+                    Vec::new()
+                },
+                style: RenderRowStyle {
+                    can_act,
+                    ..RenderRowStyle::default()
+                },
+                branch_pager,
+                turn: None,
+                ask_user: Some(asked),
+                plan_approval: None,
+                branch_fold: None,
+                display_frame_bin: None,
+            }
+        }
+        StandalonePayload::PlanApproval(plan) => {
+            let key = format!("row:node:{}", node.id);
+            let branch_pager = ctx.branch.pagers.get(idx).cloned().flatten();
+            let slot_key = compute_slot_key(&key, branch_pager.as_ref());
+            RenderRow {
+                key,
+                slot_key,
+                kind: RenderRowKind::PlanApproval,
+                node_id: Some(node.id.clone()),
+                parent_id: node.parent_id.clone(),
+                node_index: Some(u32::try_from(idx).unwrap_or(u32::MAX)),
+                covered_node_ids: vec![node.id.clone()],
+                role: RenderRowRole::Tool,
+                created_at_ms: node.created_at_ms,
+                title: plan.title.clone(),
+                body: plan.summary.clone(),
+                badges: vec![RenderRowBadge {
+                    kind: RenderBadgeKind::PlanMode,
+                    label: "plan".to_owned(),
+                    tone: RenderTone::Neutral,
+                }],
+                context_chips: Vec::new(),
+                attachments: Vec::new(),
+                provider_meta_json: None,
+                actions: if can_act {
+                    vec![RenderRowAction::ApprovePlan, RenderRowAction::RevisePlan]
+                } else {
+                    Vec::new()
+                },
+                style: RenderRowStyle {
+                    can_act,
+                    ..RenderRowStyle::default()
+                },
+                branch_pager,
+                turn: None,
+                ask_user: None,
+                plan_approval: Some(plan),
+                branch_fold: None,
+                display_frame_bin: None,
+            }
+        }
+        StandalonePayload::Basic => build_basic_node_row(ctx, idx, node, meta, can_act),
     }
-    if let Some(plan) = plan_approval_of(&ctx.branch.nodes, ctx.metas, idx) {
-        let key = format!("row:node:{}", node.id);
-        let branch_pager = ctx.branch.pagers.get(idx).cloned().flatten();
-        let slot_key = compute_slot_key(&key, branch_pager.as_ref());
-        return RenderRow {
-            key,
-            slot_key,
-            kind: RenderRowKind::PlanApproval,
-            node_id: Some(node.id.clone()),
-            parent_id: node.parent_id.clone(),
-            node_index: Some(u32::try_from(idx).unwrap_or(u32::MAX)),
-            covered_node_ids: vec![node.id.clone()],
-            role: RenderRowRole::Tool,
-            created_at_ms: node.created_at_ms,
-            title: plan.title.clone(),
-            body: plan.summary.clone(),
-            badges: vec![RenderRowBadge {
-                kind: RenderBadgeKind::PlanMode,
-                label: "plan".to_owned(),
-                tone: RenderTone::Neutral,
-            }],
-            context_chips: Vec::new(),
-            attachments: Vec::new(),
-            provider_meta_json: None,
-            actions: if can_act {
-                vec![RenderRowAction::ApprovePlan, RenderRowAction::RevisePlan]
-            } else {
-                Vec::new()
-            },
-            style: RenderRowStyle {
-                can_act,
-                ..RenderRowStyle::default()
-            },
-            branch_pager,
-            turn: None,
-            ask_user: None,
-            plan_approval: Some(plan),
-            branch_fold: None,
-            display_frame_bin: None,
-        };
-    }
-    build_basic_node_row(ctx, idx, node, meta, can_act)
 }
 
 fn build_basic_node_row(

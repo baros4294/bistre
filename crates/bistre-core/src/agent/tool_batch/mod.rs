@@ -176,7 +176,7 @@ pub(crate) async fn execute_tool_batch(
     run_policy: &RunApprovalPolicy,
     meter_footer: Option<&str>,
 ) -> ToolBatchOutcome {
-    execute_tool_batch_from_parent_with_speculative(
+    execute_tool_batch_par(
         storage,
         services,
         events_tx,
@@ -196,7 +196,7 @@ pub(crate) async fn execute_tool_batch(
     .await
 }
 
-pub(crate) async fn execute_tool_batch_from_parent_with_speculative(
+pub(crate) async fn execute_tool_batch_par(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,

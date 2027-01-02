@@ -46,7 +46,7 @@ pub(crate) fn delete_fts_for_thread_in_tx(
 }
 
 /// Removes FTS5 word and CJK index entries for all nodes in the temp table `doomed_nodes`.
-pub(crate) fn delete_fts_for_doomed_nodes_in_tx(
+pub(crate) fn delete_fts_doomed_nodes_tx(
     tx: &Transaction<'_>,
     thread_id: &str,
     fts_active: bool,
@@ -137,7 +137,7 @@ pub(crate) fn delete_memory_cjk_row(
 }
 
 /// Removes `memory_entries_fts_cjk` entries for all thread-scoped memories belonging to `thread_id`.
-pub(crate) fn delete_memory_cjk_for_thread_in_tx(
+pub(crate) fn delete_memory_cjk_thread_tx(
     tx: &Transaction<'_>,
     thread_id: &str,
     fts_active: bool,
@@ -164,7 +164,7 @@ pub(crate) fn clear_memory_cjk_in_tx(tx: &Transaction<'_>, fts_active: bool) -> 
 fn rebuild_cjk_index_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     exec_batch(
         tx,
-        "DROP TABLE IF EXISTS nodes_fts_cjk; CREATE VIRTUAL TABLE nodes_fts_cjk USING fts5(content, content='', contentless_delete=1, tokenize='ascii', detail=none); INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('pgsz', 4096);",
+        "DROP TABLE IF EXISTS nodes_fts_cjk; CREATE VIRTUAL TABLE nodes_fts_cjk USING fts5(content, content='', contentless_delete=1, tokenize='ascii', detail=none); INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('pgsz', 4096); INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('secure-delete', 1);",
     )?;
     let mut select = tx
         .prepare("SELECT rowid, content FROM nodes")
@@ -227,7 +227,7 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
         exec_batch(&tx, crate::schema::DROP_SEARCH_TRIGGERS_SQL)?;
         exec_batch(
             &tx,
-            "DROP TABLE IF EXISTS nodes_fts; CREATE VIRTUAL TABLE nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61 tokenchars ''_'''); INSERT INTO nodes_fts(nodes_fts, rank) VALUES('pgsz', 4096); INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');",
+            "DROP TABLE IF EXISTS nodes_fts; CREATE VIRTUAL TABLE nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61 tokenchars ''_'''); INSERT INTO nodes_fts(nodes_fts, rank) VALUES('pgsz', 4096); INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 1); INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');",
         )?;
         rebuild_cjk_index_tx(&tx)?;
         exec_batch(

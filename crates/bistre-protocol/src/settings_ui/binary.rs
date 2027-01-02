@@ -285,7 +285,7 @@ pub fn encode_setting_mutation_result(res: &SettingMutationResult) -> BistreResu
     Ok(out)
 }
 
-fn decode_setting_mutation_result_wire(bytes: &[u8]) -> WireResult<SettingMutationResult> {
+fn decode_cfg_mutation_result_wire(bytes: &[u8]) -> WireResult<SettingMutationResult> {
     let mut r = BinReader::new(bytes);
     if r.u8()? != BIN_WIRE_VERSION {
         return Err(WireErr);
@@ -303,5 +303,5 @@ fn decode_setting_mutation_result_wire(bytes: &[u8]) -> WireResult<SettingMutati
 
 /// Decodes a [`SettingMutationResult`] from compact little-endian binary bytes.
 pub fn decode_setting_mutation_result(bytes: &[u8]) -> BistreResult<SettingMutationResult> {
-    decode_setting_mutation_result_wire(bytes).map_err(|_| decode_err())
+    decode_cfg_mutation_result_wire(bytes).map_err(|_| decode_err())
 }

@@ -3,7 +3,7 @@ use super::*;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn url_parse_normalizes_whatwg_ipv4_resolves_relative_paths() -> TestResult {
+fn url_parse_norm_whatwg_ipv4_res() -> TestResult {
     assert_eq!(
         Url::parse("http://0x7f000001/")?.host_str(),
         Some("127.0.0.1")
@@ -43,7 +43,7 @@ fn url_parse_normalizes_whatwg_ipv4_resolves_relative_paths() -> TestResult {
 }
 
 #[test]
-fn url_parse_removes_dot_segments_canonicalizes_ipv6() -> TestResult {
+fn url_parse_removes_dot_segments() -> TestResult {
     assert_eq!(
         Url::parse("https://example.com/public/../admin/secret")?.path(),
         "/admin/secret"
@@ -70,5 +70,15 @@ fn url_debug_redacts_password() -> TestResult {
     let rendered = format!("{url:?}");
     assert!(rendered.contains("[REDACTED]"));
     assert!(!rendered.contains("super-secret"));
+    Ok(())
+}
+
+#[test]
+fn url_join_rej_control_chars_crlf() -> TestResult {
+    let base = Url::parse("https://example.com/api/v1")?;
+    assert!(base.join("/ok\r\nX-Injected: 1").is_err());
+    assert!(base.join("next\nline").is_err());
+    assert!(base.join("has\tcontrol").is_err());
+    assert!(base.join("has space").is_err());
     Ok(())
 }

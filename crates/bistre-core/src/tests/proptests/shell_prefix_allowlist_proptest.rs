@@ -12,7 +12,7 @@ use super::{
     MAX_ALLOWLIST_WORKSPACES, MAX_PREFIX_CHARS, MAX_PREFIXES_PER_WORKSPACE,
     SHELL_PREFIX_ALLOWLIST_META_KEY, format_rejection_with_feedback, is_shell_prefix_allowlisted,
     load_shell_prefix_allowlist, normalize_workspace_key, resolve_shell_approval_context,
-    save_shell_prefix_allowlist_entry,
+    save_shell_prefix_allow_entry,
 };
 use crate::ToolPermission;
 
@@ -25,8 +25,7 @@ fn allowlist_proptest_config() -> Config {
 }
 
 #[test]
-fn corrupt_or_arbitrary_kv_json_always_fails_closed_and_bounds_entries()
--> Result<(), Box<dyn std::error::Error>> {
+fn corrupt_or_arbitrary_kv_json() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("allow.sqlite"))?;
     let ws = dir.path().join("unregistered_ws");
@@ -54,8 +53,7 @@ fn corrupt_or_arbitrary_kv_json_always_fails_closed_and_bounds_entries()
 }
 
 #[test]
-fn control_chars_empty_and_oversized_prefixes_are_rejected()
--> Result<(), Box<dyn std::error::Error>> {
+fn control_chars_nil_oversized() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("allow2.sqlite"))?;
     let ws = dir.path().join("ws");
@@ -69,18 +67,18 @@ fn control_chars_empty_and_oversized_prefixes_are_rejected()
     );
     runner
         .run(&strategy, |(head, ctrl, tail, extra_len)| {
-            let saved_empty = save_shell_prefix_allowlist_entry(&storage, &ws, "   ")
+            let saved_empty = save_shell_prefix_allow_entry(&storage, &ws, "   ")
                 .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
             prop_assert!(!saved_empty);
 
             let with_ctrl = format!("{head}{ctrl}{tail}");
-            let saved_ctrl = save_shell_prefix_allowlist_entry(&storage, &ws, &with_ctrl)
+            let saved_ctrl = save_shell_prefix_allow_entry(&storage, &ws, &with_ctrl)
                 .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
             prop_assert!(!saved_ctrl);
             prop_assert!(!is_shell_prefix_allowlisted(&storage, &ws, &with_ctrl));
 
             let too_long = "a".repeat(MAX_PREFIX_CHARS + extra_len);
-            let saved_long = save_shell_prefix_allowlist_entry(&storage, &ws, &too_long)
+            let saved_long = save_shell_prefix_allow_entry(&storage, &ws, &too_long)
                 .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
             prop_assert!(!saved_long);
             prop_assert!(!is_shell_prefix_allowlisted(&storage, &ws, &too_long));
@@ -91,8 +89,7 @@ fn control_chars_empty_and_oversized_prefixes_are_rejected()
 }
 
 #[test]
-fn workspace_isolation_and_strict_or_interpreter_commands_fail_closed()
--> Result<(), Box<dyn std::error::Error>> {
+fn ws_iso_strict_or_interpreter() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("allow3.sqlite"))?;
     let ws_a = dir.path().join("ws_a");
@@ -109,7 +106,7 @@ fn workspace_isolation_and_strict_or_interpreter_commands_fail_closed()
             storage
                 .set_kv_meta(SHELL_PREFIX_ALLOWLIST_META_KEY.to_owned(), "{}".to_owned())
                 .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-            let saved = save_shell_prefix_allowlist_entry(&storage, &ws_a, &prefix)
+            let saved = save_shell_prefix_allow_entry(&storage, &ws_a, &prefix)
                 .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
             prop_assert!(saved);
             prop_assert!(is_shell_prefix_allowlisted(&storage, &ws_a, &prefix));
@@ -158,7 +155,7 @@ proptest! {
     #![proptest_config(allowlist_proptest_config())]
 
     #[test]
-    fn rejection_feedback_is_omitted_when_disallowed_and_bounded_when_allowed(
+    fn rej_feedback_omitted_disallowed(
         base in "[a-zA-Z0-9 .]{1,32}",
         fb in "[a-zA-Z0-9 ]{0,2500}",
     ) {
@@ -171,8 +168,7 @@ proptest! {
 }
 
 #[test]
-fn load_allowlist_fails_closed_on_wrong_json_types_enforces_caps()
--> bistre_protocol::BistreResult<()> {
+fn load_allow_fails_closed_wrong() -> bistre_protocol::BistreResult<()> {
     let dir = tempdir().map_err(|e| {
         bistre_protocol::BistreError::with_detail(
             bistre_protocol::DiagnosticKey::StorageIoError,

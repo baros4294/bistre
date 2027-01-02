@@ -44,7 +44,7 @@ impl InProcessEngine {
             self.events_tx.clone(),
             thread_id.clone(),
         );
-        let (msg, active_status) = blocking(move || {
+        let (msg, active_status, pending_count) = blocking(move || {
             let mut stored = Vec::with_capacity(attachment_inputs.len());
             for input in &attachment_inputs {
                 stored.push(attachments::ingest_attachment(&data_dir, input)?);
@@ -85,13 +85,14 @@ impl InProcessEngine {
                     pending_count,
                 },
             );
-            Ok((msg, active_status))
+            Ok((msg, active_status, pending_count))
         })
         .await?;
         let should_wake = match lane {
             bistre_protocol::SteeringLane::Steer => true,
             bistre_protocol::SteeringLane::FollowUp => {
                 active_status == Some(bistre_protocol::RunStatus::WaitingForTasks)
+                    && pending_count > 0
             }
         };
         if should_wake && self.wake_run(&thread_id) {
@@ -104,7 +105,7 @@ impl InProcessEngine {
         Ok(msg)
     }
 
-    pub(crate) async fn send_with_attachments_and_context_inner(
+    pub(crate) async fn send_attachments_context_inner(
         &self,
         thread_id: String,
         parent_id: Option<String>,
@@ -126,7 +127,7 @@ impl InProcessEngine {
         })
         .await?;
         let sanitized_ctx = sanitize_context_attachments(&context_items);
-        self.send_with_stored_attachments_and_context_inner(
+        self.send_stored_files_context_inner(
             thread_id,
             parent_id,
             trimmed,
@@ -137,7 +138,7 @@ impl InProcessEngine {
         .await
     }
 
-    pub(crate) async fn send_with_stored_attachments_inner(
+    pub(crate) async fn send_stored_attachments_inner(
         &self,
         thread_id: String,
         parent_id: Option<String>,
@@ -145,7 +146,7 @@ impl InProcessEngine {
         stored_attachments: Vec<bistre_protocol::StoredAttachment>,
         origin: crate::agent::RunApprovalPolicy,
     ) -> BistreResult<NodeRecord> {
-        self.send_with_stored_attachments_and_context_inner(
+        self.send_stored_files_context_inner(
             thread_id,
             parent_id,
             trimmed_content,
@@ -156,7 +157,7 @@ impl InProcessEngine {
         .await
     }
 
-    async fn send_with_stored_attachments_and_context_inner(
+    async fn send_stored_files_context_inner(
         &self,
         thread_id: String,
         parent_id: Option<String>,

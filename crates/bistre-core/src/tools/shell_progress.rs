@@ -89,7 +89,7 @@ pub(crate) async fn tool_shell_with_progress(
     timeout_secs: u64,
     progress: Option<mpsc::Sender<Vec<u8>>>,
 ) -> bistre_protocol::BistreResult<crate::tools::ToolExecutionOutput> {
-    tool_shell_with_progress_and_env(
+    tool_shell_with_progress_env(
         workspace_root,
         command_str,
         timeout_secs,
@@ -103,7 +103,7 @@ pub(crate) async fn tool_shell_with_progress(
 /// Runs a bounded workspace shell command with optional extra environment variables
 /// (e.g. `CARGO_BUILD_JOBS`, `CARGO_TARGET_DIR` for isolated subagent workers) and
 /// cooperative cancellation.
-pub(crate) async fn tool_shell_with_progress_and_env(
+pub(crate) async fn tool_shell_with_progress_env(
     workspace_root: &std::path::Path,
     command_str: &str,
     timeout_secs: u64,
@@ -111,7 +111,7 @@ pub(crate) async fn tool_shell_with_progress_and_env(
     extra_env: &[(&str, &std::ffi::OsStr)],
     cancel: Option<&crate::mcp::mcp_cancel::CancellationToken>,
 ) -> bistre_protocol::BistreResult<crate::tools::ToolExecutionOutput> {
-    if crate::tools::secret_paths::shell_command_targets_secret_path(command_str) {
+    if crate::tools::secret_paths::shell_cmd_targets_secret_path(command_str) {
         return Err(crate::tool_spill::err_tier("tier3_shell_blocked"));
     }
 
@@ -352,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn append_progress_tail_caps_capacity_after_oversized_burst() {
+    fn append_progress_tail_caps_cap() {
         let mut tail = Vec::new();
         let mut burst = vec![b'a'; SHELL_PROGRESS_TAIL * 8];
         if let Some(last) = burst.last_mut() {
@@ -370,7 +370,7 @@ mod tests {
 
     #[cfg(feature = "desktop-host")]
     #[test]
-    fn sanitize_terminal_output_strips_ansi_collapses_carriage_returns() {
+    fn clean_terminal_out_strips_ansi() {
         assert_eq!(sanitize_terminal_output("plain line\n"), "plain line\n");
         assert_eq!(
             sanitize_terminal_output("\x1b[31mred\x1b[0m\r\nnext\r"),

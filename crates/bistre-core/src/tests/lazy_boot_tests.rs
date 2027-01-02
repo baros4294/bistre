@@ -3,8 +3,7 @@ use bistre_protocol::ThreadMode;
 use bistre_storage::BOOT_THREADS_PAGE_SIZE;
 
 #[tokio::test]
-async fn open_boot_snapshot_keep_non_boot_subsystems_uninitialized()
--> Result<(), Box<dyn std::error::Error>> {
+async fn open_boot_snap_keep_non_boot() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
 
@@ -37,8 +36,7 @@ async fn open_boot_snapshot_keep_non_boot_subsystems_uninitialized()
 }
 
 #[tokio::test]
-async fn boot_snapshot_hydrates_single_boot_page_list_threads_page()
--> Result<(), Box<dyn std::error::Error>> {
+async fn boot_snap_hydrates_one_boot_page() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
     let total = 45_usize;
@@ -78,13 +76,12 @@ async fn boot_snapshot_hydrates_single_boot_page_list_threads_page()
 }
 
 #[tokio::test]
-async fn open_defers_boot_housekeeping_completes_before_first_run()
--> Result<(), Box<dyn std::error::Error>> {
+async fn open_defers_boot_housekeeping() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     {
         let storage = bistre_storage::StorageHandle::open(&db_path)?;
-        let _res = storage.reserve_wallet_spend_with_chat_cap(
+        let _res = storage.reserve_wallet_spend_chat_cap(
             None,
             "openai".to_owned(),
             "test-chat-model".to_owned(),

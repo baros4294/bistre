@@ -29,14 +29,10 @@ pub(super) type TimerCb = unsafe extern "C" fn(*mut CurlMulti, c_long, *mut c_vo
 pub(super) struct CurlLib {
     pub(super) easy_init: unsafe extern "C" fn() -> *mut CurlEasy,
     pub(super) easy_cleanup: unsafe extern "C" fn(*mut CurlEasy),
-    pub(super) easy_setopt_ptr: unsafe extern "C" fn(*mut CurlEasy, c_int, *const c_void) -> c_int,
-    pub(super) easy_setopt_long: unsafe extern "C" fn(*mut CurlEasy, c_int, c_long) -> c_int,
-    pub(super) easy_setopt_i64: unsafe extern "C" fn(*mut CurlEasy, c_int, i64) -> c_int,
-    pub(super) easy_setopt_write_cb: unsafe extern "C" fn(*mut CurlEasy, c_int, WriteCb) -> c_int,
+    pub(super) easy_setopt: unsafe extern "C" fn(*mut CurlEasy, c_int, ...) -> c_int,
     pub(super) easy_perform: unsafe extern "C" fn(*mut CurlEasy) -> c_int,
     pub(super) easy_pause: unsafe extern "C" fn(*mut CurlEasy, c_int) -> c_int,
-    pub(super) easy_getinfo_socket:
-        unsafe extern "C" fn(*mut CurlEasy, c_int, *mut CurlSocket) -> c_int,
+    pub(super) easy_getinfo: unsafe extern "C" fn(*mut CurlEasy, c_int, ...) -> c_int,
     pub(super) easy_recv:
         unsafe extern "C" fn(*mut CurlEasy, *mut c_void, usize, *mut usize) -> c_int,
     pub(super) easy_send:
@@ -48,12 +44,7 @@ pub(super) struct CurlLib {
     pub(super) multi_cleanup: unsafe extern "C" fn(*mut CurlMulti) -> c_int,
     pub(super) multi_add_handle: unsafe extern "C" fn(*mut CurlMulti, *mut CurlEasy) -> c_int,
     pub(super) multi_remove_handle: unsafe extern "C" fn(*mut CurlMulti, *mut CurlEasy) -> c_int,
-    pub(super) multi_setopt_ptr:
-        unsafe extern "C" fn(*mut CurlMulti, c_int, *const c_void) -> c_int,
-    pub(super) multi_setopt_long: unsafe extern "C" fn(*mut CurlMulti, c_int, c_long) -> c_int,
-    pub(super) multi_setopt_socket_cb:
-        unsafe extern "C" fn(*mut CurlMulti, c_int, SocketCb) -> c_int,
-    pub(super) multi_setopt_timer_cb: unsafe extern "C" fn(*mut CurlMulti, c_int, TimerCb) -> c_int,
+    pub(super) multi_setopt: unsafe extern "C" fn(*mut CurlMulti, c_int, ...) -> c_int,
     pub(super) multi_socket_action:
         unsafe extern "C" fn(*mut CurlMulti, CurlSocket, c_int, *mut c_int) -> c_int,
     pub(super) multi_info_read: unsafe extern "C" fn(*mut CurlMulti, *mut c_int) -> *mut CurlMsg,
@@ -102,6 +93,7 @@ pub(super) const CURLOPT_HEADERDATA: c_int = 10_029;
 pub(super) const CURLOPT_CUSTOMREQUEST: c_int = 10_036;
 pub(super) const CURLOPT_NOBODY: c_int = 44;
 pub(super) const CURLOPT_FOLLOWLOCATION: c_int = 52;
+pub(super) const CURLOPT_POSTFIELDSIZE: c_int = 60;
 pub(super) const CURLOPT_SSL_VERIFYPEER: c_int = 64;
 pub(super) const CURLOPT_SSL_VERIFYHOST: c_int = 81;
 pub(super) const CURLOPT_HTTP_VERSION: c_int = 84;
@@ -113,6 +105,7 @@ pub(super) const CURLOPT_RESOLVE: c_int = 10_203;
 pub(super) const CURLOPT_TCP_KEEPALIVE: c_int = 213;
 pub(super) const CURLOPT_TCP_KEEPIDLE: c_int = 214;
 pub(super) const CURLOPT_TCP_KEEPINTVL: c_int = 215;
+pub(super) const CURLOPT_PIPEWAIT: c_int = 237;
 pub(super) const CURLOPT_SUPPRESS_CONNECT_HEADERS: c_int = 265;
 pub(super) const CURLOPT_MAXAGE_CONN: c_int = 288;
 pub(super) const CURLOPT_POSTFIELDSIZE_LARGE: c_int = 30_120;
@@ -172,7 +165,7 @@ mod tests {
     };
 
     #[test]
-    fn preferred_curl_http_version_uses_h2_for_https_only() {
+    fn preferred_curl_http_ver_uses_h2() {
         assert_eq!(preferred_curl_http_version(true), CURL_HTTP_VERSION_2TLS);
         assert_eq!(preferred_curl_http_version(false), CURL_HTTP_VERSION_1_1);
         assert_eq!(CURLMOPT_PIPELINING, 3);
@@ -180,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_poll_revents_respects_interest_error_flags() {
+    fn decode_poll_revents_obey() {
         assert_eq!(
             decode_poll_revents(libc::POLLIN, true, false),
             CURL_CSELECT_IN

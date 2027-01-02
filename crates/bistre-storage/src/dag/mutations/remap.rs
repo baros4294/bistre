@@ -175,7 +175,7 @@ fn remap_folded_run_roots_in_tx(
     Ok(())
 }
 
-pub(crate) fn remap_fold_tail_side_tables_in_tx(
+pub(crate) fn remap_fold_tail_side_tables_tx(
     tx: &Transaction<'_>,
     thread_id: &str,
     fold_node_id: NodeId,
@@ -208,7 +208,7 @@ pub(crate) fn remap_fold_tail_side_tables_in_tx(
     remap_kv_context_start_in_tx(tx, thread_id, &empty_removed, &id_map)
 }
 
-fn check_no_lingering_old_side_rows_set(
+fn check_no_lingering_old_side_rows(
     tx: &Transaction<'_>,
     thread_id: &str,
     moved_old: &HashSet<String>,
@@ -291,7 +291,7 @@ pub(crate) fn verify_fold_remap_lineage_in_tx(
     if moved_old.is_empty() && folded_span_ids.is_empty() {
         return Ok(());
     }
-    check_no_lingering_old_side_rows_set(tx, thread_id, &moved_old, folded_span_ids)?;
+    check_no_lingering_old_side_rows(tx, thread_id, &moved_old, folded_span_ids)?;
     if moved_old.is_empty() {
         return Ok(());
     }

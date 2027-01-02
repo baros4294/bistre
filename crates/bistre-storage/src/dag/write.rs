@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use bistre_protocol::dag::compute_node_id_and_json;
+use bistre_protocol::dag::compute_node_id_json;
 use bistre_protocol::{
     BistreError, BistreResult, DagNode, DagRef, DiagnosticKey, NodeId, NodePayload,
 };
@@ -48,7 +48,7 @@ pub(crate) fn insert_dag_node_in_tx(
     fts_active: bool,
 ) -> BistreResult<bool> {
     let (expected_id, payload_json) =
-        compute_node_id_and_json(&node.thread_id, node.kind, &node.parents, &node.payload)?;
+        compute_node_id_json(&node.thread_id, node.kind, &node.parents, &node.payload)?;
     if expected_id != node.id {
         return Err(err_detail(
             DiagnosticKey::InvalidInput,
@@ -152,21 +152,12 @@ pub(super) fn build_multi_values_sql(
     sql
 }
 
-fn insert_nodes_chunk(
-    tx: &Transaction<'_>,
+fn bind_exec_nodes_stmt(
+    stmt: &mut rusqlite::Statement<'_>,
     chunk: &[(DagNode, String)],
     collect_rowids: bool,
     rowids_out: &mut Vec<i64>,
 ) -> BistreResult<()> {
-    let sql = build_multi_values_sql(
-        "INSERT INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms) VALUES ",
-        9,
-        chunk.len(),
-        "",
-    );
-    let mut stmt = tx
-        .prepare_cached(&sql)
-        .map_err(crate::durability::map_sqlite_err)?;
     let mut idx = 1_usize;
     for (node, payload_json) in chunk {
         let id_hex = node.id.to_hex();
@@ -192,30 +183,52 @@ fn insert_nodes_chunk(
             .map_err(crate::durability::map_sqlite_err)?;
         idx += 9;
     }
-    stmt.raw_execute()
-        .map_err(crate::durability::map_sqlite_err)?;
-    if collect_rowids && !chunk.is_empty() {
-        let last_rowid = tx.last_insert_rowid();
-        let count = i64::try_from(chunk.len()).unwrap_or(0);
-        let first_rowid = last_rowid - count + 1;
-        rowids_out.extend(first_rowid..=last_rowid);
+    if collect_rowids {
+        let mut rows = stmt.raw_query();
+        while let Some(row) = rows.next().map_err(crate::durability::map_sqlite_err)? {
+            rowids_out.push(row.get(0).map_err(crate::durability::map_sqlite_err)?);
+        }
+    } else {
+        stmt.raw_execute()
+            .map_err(crate::durability::map_sqlite_err)?;
     }
     Ok(())
 }
 
-fn insert_edges_chunk(
+fn insert_nodes_chunk(
     tx: &Transaction<'_>,
+    chunk: &[(DagNode, String)],
+    collect_rowids: bool,
+    rowids_out: &mut Vec<i64>,
+) -> BistreResult<()> {
+    let suffix = if collect_rowids {
+        " RETURNING rowid"
+    } else {
+        ""
+    };
+    let sql = build_multi_values_sql(
+        "INSERT INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms) VALUES ",
+        9,
+        chunk.len(),
+        suffix,
+    );
+    if chunk.len() == NODE_BATCH_CHUNK {
+        let mut stmt = tx
+            .prepare_cached(&sql)
+            .map_err(crate::durability::map_sqlite_err)?;
+        bind_exec_nodes_stmt(&mut stmt, chunk, collect_rowids, rowids_out)
+    } else {
+        let mut stmt = tx
+            .prepare(&sql)
+            .map_err(crate::durability::map_sqlite_err)?;
+        bind_exec_nodes_stmt(&mut stmt, chunk, collect_rowids, rowids_out)
+    }
+}
+
+fn bind_exec_edges_stmt(
+    stmt: &mut rusqlite::Statement<'_>,
     chunk: &[(&str, NodeId, NodeId, i64)],
 ) -> BistreResult<()> {
-    let sql = build_multi_values_sql(
-        "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES ",
-        4,
-        chunk.len(),
-        "",
-    );
-    let mut stmt = tx
-        .prepare_cached(&sql)
-        .map_err(crate::durability::map_sqlite_err)?;
     let mut idx = 1_usize;
     for &(thread_id, child_id, parent_id, ord) in chunk {
         let child_hex = child_id.to_hex();
@@ -235,16 +248,33 @@ fn insert_edges_chunk(
     Ok(())
 }
 
-fn insert_cjk_chunk(tx: &Transaction<'_>, chunk: &[(i64, String)]) -> BistreResult<()> {
+fn insert_edges_chunk(
+    tx: &Transaction<'_>,
+    chunk: &[(&str, NodeId, NodeId, i64)],
+) -> BistreResult<()> {
     let sql = build_multi_values_sql(
-        "INSERT INTO nodes_fts_cjk (rowid, content) VALUES ",
-        2,
+        "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES ",
+        4,
         chunk.len(),
         "",
     );
-    let mut stmt = tx
-        .prepare_cached(&sql)
-        .map_err(crate::durability::map_sqlite_err)?;
+    if chunk.len() == EDGE_BATCH_CHUNK {
+        let mut stmt = tx
+            .prepare_cached(&sql)
+            .map_err(crate::durability::map_sqlite_err)?;
+        bind_exec_edges_stmt(&mut stmt, chunk)
+    } else {
+        let mut stmt = tx
+            .prepare(&sql)
+            .map_err(crate::durability::map_sqlite_err)?;
+        bind_exec_edges_stmt(&mut stmt, chunk)
+    }
+}
+
+fn bind_exec_cjk_stmt(
+    stmt: &mut rusqlite::Statement<'_>,
+    chunk: &[(i64, String)],
+) -> BistreResult<()> {
     let mut idx = 1_usize;
     for (rowid, tokens) in chunk {
         stmt.raw_bind_parameter(idx, *rowid)
@@ -258,10 +288,30 @@ fn insert_cjk_chunk(tx: &Transaction<'_>, chunk: &[(i64, String)]) -> BistreResu
     Ok(())
 }
 
+fn insert_cjk_chunk(tx: &Transaction<'_>, chunk: &[(i64, String)]) -> BistreResult<()> {
+    let sql = build_multi_values_sql(
+        "INSERT INTO nodes_fts_cjk (rowid, content) VALUES ",
+        2,
+        chunk.len(),
+        "",
+    );
+    if chunk.len() == CJK_BATCH_CHUNK {
+        let mut stmt = tx
+            .prepare_cached(&sql)
+            .map_err(crate::durability::map_sqlite_err)?;
+        bind_exec_cjk_stmt(&mut stmt, chunk)
+    } else {
+        let mut stmt = tx
+            .prepare(&sql)
+            .map_err(crate::durability::map_sqlite_err)?;
+        bind_exec_cjk_stmt(&mut stmt, chunk)
+    }
+}
+
 /// Inserts a topologically ordered batch of freshly constructed `(DagNode, payload_json)` pairs
 /// into a brand-new thread inside `tx`, using phase-separated multi-row inserts so FTS5 flushes
 /// once per batch instead of once per node.
-pub(crate) fn insert_verified_dag_nodes_batch_in_tx(
+pub(crate) fn insert_verified_dag_nodes_batch(
     tx: &Transaction<'_>,
     nodes: &[(DagNode, String)],
     fts_active: bool,

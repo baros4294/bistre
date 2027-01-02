@@ -74,7 +74,7 @@ pub fn compute_node_id_from_digest(
 
 /// Computes both the deterministic thread-scoped content-addressed [`NodeId`] and its canonical
 /// JSON payload in a single zero-DOM serialization pass.
-pub fn compute_node_id_and_json(
+pub fn compute_node_id_json(
     thread_id: &str,
     kind: NodeKind,
     parents: &[NodeId],
@@ -120,7 +120,7 @@ pub(super) fn compute_payload_digest_into(
     Ok(*blake3::hash(buf).as_bytes())
 }
 
-pub(super) fn compute_node_id_with_prefix_digest(
+pub(super) fn compute_node_id_prefix_digest(
     buf: &mut Vec<u8>,
     prefix_len: usize,
     kind: NodeKind,
@@ -151,7 +151,7 @@ pub(super) fn write_single_parent_kind_prefix(
 }
 
 #[inline]
-pub(super) fn compute_single_parent_node_id_with_kind_prefix(
+pub(super) fn compute_one_par_node_id_kind_pfx(
     buf: &mut Vec<u8>,
     kind_prefix_len: usize,
     parent: &NodeId,
@@ -178,7 +178,7 @@ pub fn compute_node_id(
     with_encode_scratch(|buf| {
         let payload_digest = compute_payload_digest_into(buf, payload)?;
         let prefix_len = write_thread_prefix(buf, thread_id);
-        Ok(compute_node_id_with_prefix_digest(
+        Ok(compute_node_id_prefix_digest(
             buf,
             prefix_len,
             kind,

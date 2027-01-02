@@ -66,7 +66,7 @@ fn read_resolve_catalog_for_thread(thread_id: &str) -> usize {
 
 pub(crate) fn note_append_agent_prompt_context() {}
 
-pub(crate) fn note_append_agent_prompt_for_thread(thread_id: &str) {
+pub(crate) fn note_append_agent_prompt_thread(thread_id: &str) {
     let mut map = bistre_protocol::lock_or_recover(
         &APPEND_AGENT_PROMPT_BY_THREAD,
         "append_agent_prompt_by_thread",
@@ -74,7 +74,7 @@ pub(crate) fn note_append_agent_prompt_for_thread(thread_id: &str) {
     *map.entry(thread_id.to_owned()).or_insert(0) += 1;
 }
 
-fn reset_append_agent_prompt_for_thread(thread_id: &str) {
+fn reset_append_agent_prompt_thread(thread_id: &str) {
     bistre_protocol::lock_or_recover(
         &APPEND_AGENT_PROMPT_BY_THREAD,
         "append_agent_prompt_by_thread",
@@ -82,7 +82,7 @@ fn reset_append_agent_prompt_for_thread(thread_id: &str) {
     .remove(thread_id);
 }
 
-fn read_append_agent_prompt_for_thread(thread_id: &str) -> usize {
+fn read_append_agent_prompt_thread(thread_id: &str) -> usize {
     bistre_protocol::lock_or_recover(
         &APPEND_AGENT_PROMPT_BY_THREAD,
         "append_agent_prompt_by_thread",
@@ -92,7 +92,7 @@ fn read_append_agent_prompt_for_thread(thread_id: &str) -> usize {
     .unwrap_or(0)
 }
 
-pub(crate) fn note_resolve_turn_tool_catalog_strict() {
+pub(crate) fn note_res_turn_tool_catalog() {
     ACTIVE_CATALOG_THREAD_ID.with(|cell| {
         if let Some(tid) = cell.borrow().as_deref() {
             let mut map = bistre_protocol::lock_or_recover(
@@ -128,7 +128,7 @@ pub(crate) fn note_schema_tokens_scan() {
     });
 }
 
-fn reset_step_token_counts_for_thread(thread_id: &str) {
+fn reset_step_token_counts_thread(thread_id: &str) {
     bistre_protocol::lock_or_recover(
         &FULL_BRANCH_TOKENS_BY_THREAD,
         "full_branch_tokens_by_thread",
@@ -138,7 +138,7 @@ fn reset_step_token_counts_for_thread(thread_id: &str) {
         .remove(thread_id);
 }
 
-fn read_full_branch_tokens_for_thread(thread_id: &str) -> usize {
+fn read_full_branch_tokens_thread(thread_id: &str) -> usize {
     bistre_protocol::lock_or_recover(
         &FULL_BRANCH_TOKENS_BY_THREAD,
         "full_branch_tokens_by_thread",
@@ -282,6 +282,7 @@ impl StepTestHarness {
             turn_snapshot: None,
             wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
             last_wal_backpressure_warn: Mutex::new(None),
+            wal_fallback_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             pending_tool_ctx: None,
             #[cfg(feature = "desktop-host")]
             pending_speculative_prefetch: None,
@@ -382,13 +383,13 @@ async fn prepare_ready(
 }
 
 #[tokio::test]
-async fn multi_step_prepare_step_benchmark_counts() -> Result<(), Box<dyn std::error::Error>> {
+async fn multi_step_prepare_step_bench() -> Result<(), Box<dyn std::error::Error>> {
     let harness = StepTestHarness::new(40, 12)?;
     let mut run = harness.durable_run();
     let _warmup = crate::compaction::estimate_tokens_for_text("warmup");
-    reset_append_agent_prompt_for_thread(&harness.thread_id);
+    reset_append_agent_prompt_thread(&harness.thread_id);
     reset_resolve_catalog_for_thread(&harness.thread_id);
-    reset_step_token_counts_for_thread(&harness.thread_id);
+    reset_step_token_counts_thread(&harness.thread_id);
     let mut first_prompt = String::new();
     for step_idx in 0..10 {
         let prepared = prepare_ready(&mut run).await?;
@@ -399,22 +400,21 @@ async fn multi_step_prepare_step_benchmark_counts() -> Result<(), Box<dyn std::e
         }
     }
     assert_ne!(first_prompt, "");
-    assert_eq!(read_append_agent_prompt_for_thread(&harness.thread_id), 1);
+    assert_eq!(read_append_agent_prompt_thread(&harness.thread_id), 1);
     assert_eq!(read_resolve_catalog_for_thread(&harness.thread_id), 1);
-    assert_eq!(read_full_branch_tokens_for_thread(&harness.thread_id), 0);
+    assert_eq!(read_full_branch_tokens_thread(&harness.thread_id), 0);
     assert_eq!(read_schema_tokens_for_thread(&harness.thread_id), 10);
     Ok(())
 }
 
 #[tokio::test]
-async fn thread_mode_switch_rebuilds_frozen_prompt_base_tokens()
--> Result<(), Box<dyn std::error::Error>> {
+async fn th_mode_switch_bld_frozen_prm() -> Result<(), Box<dyn std::error::Error>> {
     let harness = StepTestHarness::new(4, 2)?;
     let mut run = harness.durable_run();
-    reset_append_agent_prompt_for_thread(&harness.thread_id);
+    reset_append_agent_prompt_thread(&harness.thread_id);
     let step1 = prepare_ready(&mut run).await?;
     let act_tokens = crate::compaction::estimate_tokens_for_text(&step1.effective_system_prompt);
-    assert_eq!(read_append_agent_prompt_for_thread(&harness.thread_id), 1);
+    assert_eq!(read_append_agent_prompt_thread(&harness.thread_id), 1);
     assert_eq!(
         run.frozen_prefix
             .system_prompt
@@ -423,9 +423,9 @@ async fn thread_mode_switch_rebuilds_frozen_prompt_base_tokens()
         Some((ThreadMode::Act, act_tokens))
     );
 
-    reset_append_agent_prompt_for_thread(&harness.thread_id);
+    reset_append_agent_prompt_thread(&harness.thread_id);
     let step2 = prepare_ready(&mut run).await?;
-    assert_eq!(read_append_agent_prompt_for_thread(&harness.thread_id), 0);
+    assert_eq!(read_append_agent_prompt_thread(&harness.thread_id), 0);
     assert_eq!(step2.effective_system_prompt, step1.effective_system_prompt);
 
     harness.storage.update_thread(
@@ -435,10 +435,10 @@ async fn thread_mode_switch_rebuilds_frozen_prompt_base_tokens()
             ..ThreadPatch::default()
         },
     )?;
-    reset_append_agent_prompt_for_thread(&harness.thread_id);
+    reset_append_agent_prompt_thread(&harness.thread_id);
     let step3 = prepare_ready(&mut run).await?;
     let plan_tokens = crate::compaction::estimate_tokens_for_text(&step3.effective_system_prompt);
-    assert_eq!(read_append_agent_prompt_for_thread(&harness.thread_id), 1);
+    assert_eq!(read_append_agent_prompt_thread(&harness.thread_id), 1);
     assert_ne!(step3.effective_system_prompt, step1.effective_system_prompt);
     assert_eq!(
         run.frozen_prefix
@@ -451,8 +451,7 @@ async fn thread_mode_switch_rebuilds_frozen_prompt_base_tokens()
 }
 
 #[tokio::test]
-async fn history_open_available_matches_compacted_non_compacted()
--> Result<(), Box<dyn std::error::Error>> {
+async fn hist_open_available_mch() -> Result<(), Box<dyn std::error::Error>> {
     let harness = StepTestHarness::new(1, 0)?;
     let append_masked =
         |parent: Option<String>, cid: &str| -> Result<String, Box<dyn std::error::Error>> {
@@ -496,7 +495,7 @@ async fn history_open_available_matches_compacted_non_compacted()
 }
 
 #[tokio::test]
-async fn auto_branch_fold_projects_renders_unfolds() -> Result<(), Box<dyn std::error::Error>> {
+async fn auto_br_fold_projects_renders() -> Result<(), Box<dyn std::error::Error>> {
     use bistre_protocol::dag::{NodeId, unfold_branch};
     use bistre_protocol::{NodeKind, NodePayload, RenderProjectionRequest, RenderRowKind};
 
@@ -615,7 +614,7 @@ async fn auto_branch_fold_projects_renders_unfolds() -> Result<(), Box<dyn std::
 }
 
 #[tokio::test]
-async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::error::Error>> {
+async fn folded_th_paginated_keeps_banner() -> Result<(), Box<dyn std::error::Error>> {
     use bistre_protocol::dag::NodeId;
     use bistre_protocol::{DagNode, NodePayload, RenderProjectionRequest, RenderRowKind};
 
@@ -716,8 +715,7 @@ async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::
 }
 
 #[tokio::test]
-async fn reserve_step_budget_enforces_thread_cap_priority_multiplier()
--> Result<(), Box<dyn std::error::Error>> {
+async fn reserve_step_budget_keeps_th_cap() -> Result<(), Box<dyn std::error::Error>> {
     use crate::provider_prefs::ProviderAdvancedPrefs;
     use crate::registry::ModelRates;
     use bistre_protocol::{DiagnosticKey, MoneyMicros, ServiceTier};
@@ -752,17 +750,15 @@ async fn reserve_step_budget_enforces_thread_cap_priority_multiplier()
     )?;
 
     // Base 100k tokens * $2/M * 2x = 400k; schema 50k * $2/M * 2x = 200k; search 10k + code 30k = 640k total.
-    let (base_res, extra_res, total_est) = run
+    let (res, total_est) = run
         .reserve_step_budget(&prov_adv, &[], &catalog, (100_000, 50_000), false)
         .await
         .map_err(|(err, _)| err)?;
     assert_eq!(total_est, 150_000);
-    assert!(base_res.is_some());
-    assert!(extra_res.is_some());
+    assert!(res.is_some());
     let reserved = harness.storage.sum_wallet_spend_since_micros(0)?;
     assert_eq!(reserved, MoneyMicros::from_micros(640_000));
-    drop(extra_res);
-    drop(base_res);
+    drop(res);
     for _ in 0..200 {
         if harness.storage.sum_wallet_spend_since_micros(0)? == MoneyMicros::ZERO {
             break;
@@ -799,8 +795,7 @@ async fn reserve_step_budget_enforces_thread_cap_priority_multiplier()
 }
 
 #[tokio::test]
-async fn ensure_turn_snapshot_rebuilds_base_catalog_after_policy()
--> Result<(), Box<dyn std::error::Error>> {
+async fn ensure_turn_snap_bld_base() -> Result<(), Box<dyn std::error::Error>> {
     let harness = StepTestHarness::new(2, 0)?;
     harness.storage.save_settings(AppSettings {
         trust_preset: TrustPreset::GuidedCraft,
@@ -868,8 +863,7 @@ async fn ensure_turn_snapshot_rebuilds_base_catalog_after_policy()
 }
 
 #[tokio::test]
-async fn update_thread_mode_change_revokes_inflight_act_tokens()
--> Result<(), Box<dyn std::error::Error>> {
+async fn upd_th_mode_change_revokes_fly() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let engine = InProcessEngine::open(dir.path(), None)?;
     let ws = dir.path().join("ws");
@@ -952,8 +946,7 @@ async fn update_thread_mode_change_revokes_inflight_act_tokens()
 }
 
 #[tokio::test]
-async fn resume_paused_survives_prepare_step_clears_end_turn_or()
--> Result<(), Box<dyn std::error::Error>> {
+async fn resume_paused_live_prepare_step() -> Result<(), Box<dyn std::error::Error>> {
     let harness = StepTestHarness::new(2, 0)?;
     let mut run = harness.durable_run();
     let state = RunMachineState::new(RunMachineConfig {
@@ -1017,8 +1010,7 @@ async fn resume_paused_survives_prepare_step_clears_end_turn_or()
 }
 
 #[tokio::test]
-async fn transient_screenshot_survives_transport_retry_overflow_compaction()
--> Result<(), Box<dyn std::error::Error>> {
+async fn transient_screenshot_live() -> Result<(), Box<dyn std::error::Error>> {
     use crate::engine::run_machine::RunEvent;
     use crate::test_support::{MockServer, Scripted};
 
@@ -1046,7 +1038,7 @@ async fn transient_screenshot_survives_transport_retry_overflow_compaction()
     harness
         .services
         .host_actions
-        .queue_transient_screenshot_for_test(run.run_id, png_b64.to_owned());
+        .queue_transient_screenshot_test(run.run_id, png_b64.to_owned());
     let state = RunMachineState::new(RunMachineConfig {
         run_id: run.run_id.to_owned(),
         thread_id: run.thread_id.to_owned(),

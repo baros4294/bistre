@@ -58,7 +58,7 @@ pub(super) fn format_video_note(name: &str, frames: usize, audio_tr: Option<&str
     }
 }
 
-fn resolve_and_prepare_dir(data_dir: &Path, dir: &Path, att: &StoredAttachment) -> Option<PathBuf> {
+fn resolve_prepare_dir(data_dir: &Path, dir: &Path, att: &StoredAttachment) -> Option<PathBuf> {
     let src = resolve_blob_path(data_dir, att)?;
     if std::fs::create_dir_all(dir).is_err() {
         return None;
@@ -205,7 +205,7 @@ pub(super) async fn extract_video_keyframes_cached(
             return Some(CacheLookup::Hit(existing));
         }
         Some(
-            match resolve_and_prepare_dir(&data_dir_owned, &dir_owned, &att_owned) {
+            match resolve_prepare_dir(&data_dir_owned, &dir_owned, &att_owned) {
                 Some(src_path) => CacheLookup::Miss(src_path),
                 None => CacheLookup::Unavailable,
             },
@@ -316,7 +316,7 @@ pub(super) async fn extract_video_audio_cached(
             return Some(CacheLookup::Hit(existing));
         }
         Some(
-            match resolve_and_prepare_dir(&data_dir_owned, &dir_owned, &att_owned) {
+            match resolve_prepare_dir(&data_dir_owned, &dir_owned, &att_owned) {
                 Some(src_path) => CacheLookup::Miss(src_path),
                 None => CacheLookup::Unavailable,
             },
@@ -385,8 +385,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn streaming_blake3_matches_direct_hash_rejects_oversized_or_empty()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn strm_blake3_mch_direct_hash_rej() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let payload: Vec<u8> = (0..(HASH_STREAM_BUF_BYTES + 123))
             .map(|i| u8::try_from(i % 251).unwrap_or(0))

@@ -15,15 +15,15 @@ use serde_json::value::RawValue;
 use tokio::sync::Semaphore;
 
 use super::attachment_upload::join_all_ordered;
-use crate::attachments::{dialect_supports_attachment_natively, parse_node_attachments};
+use crate::attachments::{dialect_supports_file_natively, parse_node_attachments};
 use crate::privacy_policy::FallbackPolicy;
 use crate::registry::{Modality, ModalitySet};
 #[cfg(test)]
 pub(crate) use audio_stt::transcribe_ephemeral_wav;
 pub(crate) use audio_stt::{
-    PreparedStt, transcribe_local_ephemeral_wav, transcribe_prepared_ephemeral_wav,
+    PreparedStt, transcribe_local_ephemeral_wav, transcribe_prepared_temp_wav,
 };
-use audio_stt::{SttRunner, load_fallback_policy_and_stt, transcribe_audio_cached};
+use audio_stt::{SttRunner, load_fallback_policy_stt, transcribe_audio_cached};
 
 #[cfg(all(test, unix))]
 pub(crate) use video_extract::override_ffmpeg_for_test;
@@ -66,7 +66,7 @@ struct FallbackPlanCfg {
 impl FallbackPlanCfg {
     fn classify(self, att: &StoredAttachment) -> Option<FallbackMediaKind> {
         if att.blake3_hex.is_empty()
-            || dialect_supports_attachment_natively(att, self.dialect, self.openrouter, self.reads)
+            || dialect_supports_file_natively(att, self.dialect, self.openrouter, self.reads)
         {
             return None;
         }
@@ -101,7 +101,7 @@ pub(crate) async fn prepare_history_media_fallbacks(
     fallback_audio_provider: Option<(&ProviderProfile, &str)>,
     history: &mut [NodeRecord],
 ) -> MediaFallbackOutcome {
-    let Some((policy, stt)) = load_fallback_policy_and_stt(storage, fallback_audio_provider).await
+    let Some((policy, stt)) = load_fallback_policy_stt(storage, fallback_audio_provider).await
     else {
         return MediaFallbackOutcome::default();
     };

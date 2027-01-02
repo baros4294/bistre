@@ -65,7 +65,7 @@ void _walkDirectory(Directory dir, List<String> out, Set<String> seen) {
   }
 }
 
-/// Runs all 11 `bistre_lints` rules across [targetPaths] using parallel worker
+/// Runs all registered `bistre_lints` rules across [targetPaths] using parallel worker
 /// isolates that parse each Dart file once for Pass-1 `ValueNotifier` discovery
 /// and Pass-2 single-pass AST linting.
 Future<List<LintViolation>> runBistreLintsOnPaths(
@@ -91,13 +91,17 @@ Future<List<LintViolation>> runBistreLintsOnPaths(
   final parsed = <(String, CompilationUnit)>[];
   final summaries = <NotifierDeclSummary>[];
   for (final path in paths) {
+    final rel = repoRelativePath(path);
+    if (!isBistreAppFilePath(rel) && !isCatchEnforcedPath(rel)) {
+      continue;
+    }
     final unit = parseString(
       content: File(path).readAsStringSync(),
       path: path,
       throwIfDiagnostics: false,
     ).unit;
     parsed.add((path, unit));
-    if (isBistreAppLibPath(path)) {
+    if (isBistreAppLibPath(rel)) {
       summaries.add(extractNotifierDeclSummary(unit));
     }
   }

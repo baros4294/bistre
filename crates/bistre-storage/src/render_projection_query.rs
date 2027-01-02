@@ -244,7 +244,7 @@ fn load_before_or_default_raw(
     }
 }
 
-pub(crate) fn load_render_projection_snapshot_batched_on(
+pub(crate) fn load_render_proj_snap_batched(
     snap: SnapshotConn<'_>,
     thread_id: &str,
     before_node_id: Option<&str>,

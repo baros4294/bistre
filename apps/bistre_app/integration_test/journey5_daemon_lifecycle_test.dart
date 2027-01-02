@@ -31,7 +31,7 @@ Future<EngineProvider> _configureLoopbackProvider(
   return provider;
 }
 
-Future<bool> _waitForAssistantAndIdle(
+Future<bool> _waitAssistantIdle(
   FrbBistreEngineGateway gateway,
   String threadId,
   String expectedSubstring,
@@ -57,7 +57,7 @@ void main() {
     'Journey 5: fresh dataDir auto-spawns daemon with WAL active, zero',
     () async {
       final tmpDir = openIsolatedFfiDir(gateway, prefix: 'bistre_j5_cold_');
-      final snap = await gateway.initAndLoadBootSnapshot(tmpDir.path);
+      final snap = await gateway.openBootSnapshot(tmpDir.path);
       expect(snap.health.statusKey, 'diag.ok');
       expect(snap.health.walModeActive, isTrue);
       expect(snap.health.activeRuns, 0);
@@ -117,7 +117,7 @@ void main() {
       await ctrl2.lifecycleController.bootstrap(tmpDir.path);
 
       expect(
-        await _waitForAssistantAndIdle(
+        await _waitAssistantIdle(
           gateway,
           threadId,
           'completed while app was closed.',
@@ -198,7 +198,7 @@ void main() {
         isTrue,
       );
       expect(
-        await _waitForAssistantAndIdle(
+        await _waitAssistantIdle(
           gateway,
           threadId,
           'Recovered after reattached cancel.',
@@ -262,7 +262,7 @@ void main() {
         isTrue,
       );
       expect(
-        await _waitForAssistantAndIdle(
+        await _waitAssistantIdle(
           gateway,
           threadId,
           'Turn succeeded after daemon restart.',

@@ -20,7 +20,7 @@ fn sample_item(id: &str, token: &str, label: &str, desc: &str) -> ActionItemInpu
 }
 
 #[test]
-fn parse_action_trigger_routes_slash_mention_palette() {
+fn parse_action_trigger_routes() {
     let slash = parse_action_trigger("  /comp", None);
     assert_eq!(slash.trigger, ActionTriggerKind::Slash);
     assert_eq!(slash.prefix, "/");
@@ -44,7 +44,7 @@ fn parse_action_trigger_routes_slash_mention_palette() {
 }
 
 #[test]
-fn parse_action_trigger_supports_unicode_mentions_and_utf16_spans() {
+fn parse_action_trigger_has_unicode() {
     // Latin diacritics & Vietnamese
     let vi = parse_action_trigger("xem @file:báo_cáo_quý.md", None);
     assert_eq!(vi.trigger, ActionTriggerKind::Mention);
@@ -81,7 +81,7 @@ fn parse_action_trigger_supports_unicode_mentions_and_utf16_spans() {
 }
 
 #[test]
-fn parse_action_trigger_respects_mid_message_cursor_and_surrogate_clamping() {
+fn parse_action_trigger_obey_mid() {
     // Mid-message Unicode mention with trailing text
     let text = "check @file:báo_cáo before merge";
     let caret = "check @file:báo_cáo".encode_utf16().count();
@@ -127,7 +127,7 @@ fn parse_action_trigger_respects_mid_message_cursor_and_surrogate_clamping() {
 }
 
 #[test]
-fn query_action_stream_ranks_exact_prefix_fuzzy_usage() {
+fn qry_action_strm_ranks_exact_pfx() {
     let mut skill_hi = sample_item("p1", "/skill:1", "Compare drafts", "Skill body");
     skill_hi.source = ActionSourceKind::Skill;
     skill_hi.usage_count = 12;
@@ -156,7 +156,7 @@ fn query_action_stream_ranks_exact_prefix_fuzzy_usage() {
 }
 
 #[test]
-fn fuzzy_acronym_unicode_queries_match_deterministically() {
+fn fuzzy_acronym_unicode_queries() {
     let mut a1 = sample_item("a1", "new_chat", "New Folio", "Create chat");
     a1.trigger = ActionTriggerKind::Palette;
     a1.source = ActionSourceKind::BuiltinCommand;
@@ -191,7 +191,7 @@ fn fuzzy_acronym_unicode_queries_match_deterministically() {
 }
 
 #[test]
-fn unknown_action_enums_round_trip_reject_bad_tags() -> Result<(), Box<dyn std::error::Error>> {
+fn unknown_action_enums_round_trip() -> Result<(), Box<dyn std::error::Error>> {
     let proj = ActionStreamProjection {
         schema_version: ACTION_STREAM_SCHEMA_VERSION,
         route: ActionTriggerRoute {

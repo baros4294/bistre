@@ -85,11 +85,9 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
                     .openSettings(SettingsTab.providers),
               ).constrain(maxWidth: 960)
             : ReadingColumn(
-                child: RepaintBoundary(
-                  child: _FolioWelcomeCanvas(
-                    controller: widget.controller,
-                    compact: compact,
-                  ),
+                child: _FolioWelcomeCanvas(
+                  controller: widget.controller,
+                  compact: compact,
                 ),
               );
         final scroll = SingleChildScrollView(
@@ -159,7 +157,10 @@ class _FolioWelcomeCanvas extends StatelessWidget {
     );
     final colophonLabel = roleSubtitle.isNotEmpty
         ? roleSubtitle
-        : assistantLabel;
+        : (assistantLabel.toLowerCase() == headline.toLowerCase()
+              ? ''
+              : assistantLabel);
+    final showColophonRow = colophonLabel.isNotEmpty || workspace.isNotEmpty;
 
     return FocusTraversalGroup(
       child: Column(
@@ -204,43 +205,46 @@ class _FolioWelcomeCanvas extends StatelessWidget {
               isHeader: true,
             ),
           ),
-          const SizedBox(height: BistreSpacing.s12),
-          FolioFadeSlide(
-            beginOffset: const Offset(0, 0.04),
-            fade: true,
-            duration: BistreMotion.arriving,
-            delay: const Duration(milliseconds: 55),
-            reduceMotionOverride: reduce,
-            child: bistreWrap(
-              [
-                InkText(
-                  colophonLabel,
-                  role: InkTextRole.sectionEyebrow,
-                  color: theme.inkSecondary,
-                  singleLine: true,
-                ),
-                if (workspace.isNotEmpty) ...[
-                  ColoredBox(
-                    color: hairline,
-                    child: const SizedBox(width: 1, height: 11),
-                  ),
-                  bistreRow([
-                    BistreUiIcon.folder.glyph(12, theme.inkMuted),
-                    InkText.caption(
-                      workspace,
-                      color: theme.inkMuted,
+          if (showColophonRow) ...[
+            const SizedBox(height: BistreSpacing.s12),
+            FolioFadeSlide(
+              beginOffset: const Offset(0, 0.04),
+              fade: true,
+              duration: BistreMotion.arriving,
+              delay: const Duration(milliseconds: 55),
+              reduceMotionOverride: reduce,
+              child: bistreWrap(
+                [
+                  if (colophonLabel.isNotEmpty)
+                    InkText(
+                      colophonLabel,
+                      role: InkTextRole.sectionEyebrow,
+                      color: theme.inkSecondary,
                       singleLine: true,
-                      textDirection: TextDirection.ltr,
-                    ).flexible,
-                  ], spacing: 5),
+                    ),
+                  if (colophonLabel.isNotEmpty && workspace.isNotEmpty)
+                    ColoredBox(
+                      color: hairline,
+                      child: const SizedBox(width: 1, height: 11),
+                    ),
+                  if (workspace.isNotEmpty)
+                    bistreRow([
+                      BistreUiIcon.folder.glyph(12, theme.inkMuted),
+                      InkText.caption(
+                        workspace,
+                        color: theme.inkMuted,
+                        singleLine: true,
+                        textDirection: TextDirection.ltr,
+                      ).flexible,
+                    ], spacing: 5),
                 ],
-              ],
-              spacing: BistreSpacing.s8,
-              runSpacing: BistreSpacing.s4,
-              alignment: WrapAlignment.center,
-              center: true,
+                spacing: BistreSpacing.s8,
+                runSpacing: BistreSpacing.s4,
+                alignment: WrapAlignment.center,
+                center: true,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

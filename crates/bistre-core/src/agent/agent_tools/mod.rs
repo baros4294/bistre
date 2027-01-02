@@ -23,7 +23,7 @@ use crate::context_breakdown::schema_name;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
 #[cfg(test)]
 pub(crate) use crate::tool_batch::execute_tool_batch;
-pub(crate) use crate::tool_batch::execute_tool_batch_from_parent_with_speculative;
+pub(crate) use crate::tool_batch::execute_tool_batch_par;
 #[cfg(any(test, feature = "desktop-host"))]
 pub(crate) use dispatch::dispatch_single_tool;
 pub(crate) use dispatch::dispatch_with_progress;
@@ -291,11 +291,20 @@ pub(crate) fn parse_tool_arguments(raw: &str) -> Option<Value> {
 }
 
 pub(crate) fn load_enabled_mcp_servers(storage: &StorageHandle) -> Vec<McpServerConfig> {
-    let Ok(Some(raw)) = storage.get_kv_meta("agent.mcp_servers") else {
-        return Vec::new();
+    let raw = match storage.get_kv_meta("agent.mcp_servers") {
+        Ok(Some(raw)) => raw,
+        Ok(None) => return Vec::new(),
+        Err(err) => {
+            tracing::warn!(%err, "failed to load agent.mcp_servers from kv_meta");
+            return Vec::new();
+        }
     };
-    let Ok(servers) = serde_json::from_str::<Vec<McpServerConfig>>(&raw) else {
-        return Vec::new();
+    let servers = match serde_json::from_str::<Vec<McpServerConfig>>(&raw) {
+        Ok(servers) => servers,
+        Err(err) => {
+            tracing::warn!(%err, "malformed agent.mcp_servers json in kv_meta");
+            return Vec::new();
+        }
     };
     servers.into_iter().filter(|s| s.enabled).collect()
 }
@@ -304,8 +313,13 @@ pub(crate) fn load_cached_mcp_tools(
     storage: &StorageHandle,
     server_id: &str,
 ) -> Vec<McpDiscoveredTool> {
-    let Ok(Some(raw)) = storage.get_kv_meta(&format!("mcp.tools_cache:{server_id}")) else {
-        return Vec::new();
+    let raw = match storage.get_kv_meta(&format!("mcp.tools_cache:{server_id}")) {
+        Ok(Some(raw)) => raw,
+        Ok(None) => return Vec::new(),
+        Err(err) => {
+            tracing::warn!(%err, server_id, "failed to load cached mcp tools from kv_meta");
+            return Vec::new();
+        }
     };
     serde_json::from_str::<Vec<McpDiscoveredTool>>(&raw).unwrap_or_else(|err| {
         tracing::warn!(%err, server_id, "malformed cached mcp tools json");
@@ -393,7 +407,7 @@ pub(crate) fn resolve_active_tool_catalog(
         });
     }
 
-    let workspace_roots = crate::agent_context::workspace_roots_for_with_override(
+    let workspace_roots = crate::agent_context::workspace_roots_override(
         storage,
         thread_id,
         ov.and_then(|o| o.workspace_root.as_deref()),

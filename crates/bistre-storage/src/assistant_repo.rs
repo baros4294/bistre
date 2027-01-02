@@ -80,6 +80,12 @@ impl StorageHandle {
         list_assistants_on(&*self.open_reader()?)
     }
 
+    /// Loads one assistant persona by primary key without scanning other prompts.
+    pub fn get_assistant(&self, id: &str) -> BistreResult<Option<AssistantRecord>> {
+        let reader = self.open_reader()?;
+        crate::query_opt(&reader, ASSISTANT_BY_ID_SQL, params![id], map_assistant_row)
+    }
+
     /// Creates a new user-owned assistant persona persisted in SQLite.
     pub fn create_assistant(
         &self,

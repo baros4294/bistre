@@ -14,11 +14,11 @@ use super::client::{HttpError, TransportConfig, TransportRequest, TransportRespo
 use super::curl_ffi::{
     CURL_HTTP_VERSION_1_1, CURL_HTTP_VERSION_2TLS, CURL_WRITEFUNC_PAUSE, CURLOPT_CONNECTTIMEOUT_MS,
     CURLOPT_CUSTOMREQUEST, CURLOPT_FOLLOWLOCATION, CURLOPT_HTTP_VERSION, CURLOPT_HTTPHEADER,
-    CURLOPT_MAXAGE_CONN, CURLOPT_NOBODY, CURLOPT_NOSIGNAL, CURLOPT_PROXY, CURLOPT_PROXYUSERPWD,
-    CURLOPT_RESOLVE, CURLOPT_SSL_VERIFYHOST, CURLOPT_SSL_VERIFYPEER,
-    CURLOPT_SUPPRESS_CONNECT_HEADERS, CURLOPT_TCP_KEEPALIVE, CURLOPT_TCP_KEEPIDLE,
-    CURLOPT_TCP_KEEPINTVL, CURLOPT_TCP_NODELAY, CURLOPT_URL, CurlLib, CurlTransferSink,
-    MAX_RESPONSE_HEADER_BYTES, MAX_RESPONSE_HEADERS, OwnedSlist, SafeEasy,
+    CURLOPT_MAXAGE_CONN, CURLOPT_NOBODY, CURLOPT_NOSIGNAL, CURLOPT_PIPEWAIT, CURLOPT_POSTFIELDSIZE,
+    CURLOPT_PROXY, CURLOPT_PROXYUSERPWD, CURLOPT_RESOLVE, CURLOPT_SSL_VERIFYHOST,
+    CURLOPT_SSL_VERIFYPEER, CURLOPT_SUPPRESS_CONNECT_HEADERS, CURLOPT_TCP_KEEPALIVE,
+    CURLOPT_TCP_KEEPIDLE, CURLOPT_TCP_KEEPINTVL, CURLOPT_TCP_NODELAY, CURLOPT_URL, CurlLib,
+    CurlTransferSink, MAX_RESPONSE_HEADER_BYTES, MAX_RESPONSE_HEADERS, OwnedSlist, SafeEasy,
     preferred_curl_http_version,
 };
 use super::transport_linux::{DriverCmd, send_cancel};
@@ -238,6 +238,9 @@ fn configure_easy(
     }
     if !req.body.is_empty() {
         easy.setopt_postfields(&req.body).map_err(HttpError::msg)?;
+    } else if matches!(req.method, Method::POST | Method::PUT | Method::PATCH) {
+        easy.setopt_long(CURLOPT_POSTFIELDSIZE, 0)
+            .map_err(HttpError::msg)?;
     }
     easy.setopt_slist(CURLOPT_HTTPHEADER, &headers_slist)
         .map_err(HttpError::msg)?;
@@ -300,6 +303,9 @@ fn apply_easy_policy_opts(
         } else {
             return Err(HttpError::msg(err));
         }
+    }
+    if is_https && let Err(err) = easy.setopt_long(CURLOPT_PIPEWAIT, 1) {
+        tracing::debug!(%err, "libcurl CURLOPT_PIPEWAIT unavailable");
     }
     easy.setopt_long(CURLOPT_NOSIGNAL, 1)
         .map_err(HttpError::msg)?;
@@ -364,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn process_header_line_enforces_byte_count_budgets() {
+    fn proc_hdr_line_keeps_byte_cnt() {
         let mut ctx = test_ctx();
         assert!(process_header_line(&mut ctx, b"HTTP/1.1 200 OK\r\n"));
         for i in 0..MAX_RESPONSE_HEADERS {

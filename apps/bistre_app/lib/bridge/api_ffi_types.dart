@@ -8,7 +8,7 @@ final class BistreBuf extends Struct {
   external int len;
 }
 
-/// Value-returned status and byte length from `bistre_stream_projector_push_into`.
+/// Value-returned status and byte length from `bistre_projector_push_into`.
 final class BistreStreamPushResult extends Struct {
   @Int32()
   external int status;

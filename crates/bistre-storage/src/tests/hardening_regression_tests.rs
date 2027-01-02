@@ -15,7 +15,7 @@ use crate::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn thread_snapshot_resolves_todos_from_active_head_not_last_node() -> TestResult {
+fn th_snap_res_todos_act_head_not() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("snapshot_head.sqlite"))?;
     let thread = storage.create_thread(None, "Branches", ThreadMode::Act, None, None)?;
@@ -77,7 +77,7 @@ fn thread_snapshot_resolves_todos_from_active_head_not_last_node() -> TestResult
 }
 
 #[test]
-fn delete_node_delete_from_node_maintain_agent_runs_root_node_id() -> TestResult {
+fn del_node_del_node_maintain_agent() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("dag_root_node.sqlite"))?;
     let thread = storage.create_thread(None, "DAG", ThreadMode::Act, None, None)?;
@@ -147,7 +147,7 @@ fn delete_node_delete_from_node_maintain_agent_runs_root_node_id() -> TestResult
 }
 
 #[test]
-fn recovery_interrupts_empty_tool_name_orphaned_terminal_run_steps() -> TestResult {
+fn recov_interrupts_nil_tool_name() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("recovery_steps.sqlite"))?;
     let thread = storage.create_thread(None, "Recovery", ThreadMode::Act, None, None)?;
@@ -237,7 +237,7 @@ fn recovery_interrupts_empty_tool_name_orphaned_terminal_run_steps() -> TestResu
 }
 
 #[test]
-fn remove_sqlite_sidecars_deletes_clean_marker() -> TestResult {
+fn rm_sqlite_sidecars_deletes_ok() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let clean_path = dir.path().join("bistre.sqlite.clean");
@@ -252,7 +252,7 @@ fn remove_sqlite_sidecars_deletes_clean_marker() -> TestResult {
 }
 
 #[test]
-fn storage_reads_fail_closed_on_unknown_enum_strings() -> TestResult {
+fn db_reads_fail_closed_unknown() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("fail_closed.sqlite"))?;
     let thread = storage.create_thread(None, "Closed", ThreadMode::Act, None, None)?;

@@ -78,7 +78,7 @@ impl HostActionBroker {
     }
 
     #[cfg(test)]
-    pub(crate) fn queue_transient_screenshot_for_test(&self, run_id: &str, b64: String) {
+    pub(crate) fn queue_transient_screenshot_test(&self, run_id: &str, b64: String) {
         lock_or_recover(&self.transient_screenshots, "transient_screenshots")
             .entry(run_id.to_owned())
             .or_default()

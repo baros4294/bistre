@@ -6,7 +6,7 @@ use bistre_runtime::errors::err_blocked;
 use bistre_runtime::errors::err_invalid;
 
 /// Parses an `http(s)` URL and rejects embedded userinfo credentials.
-pub fn parse_http_url_without_credentials(
+pub fn parse_http_url_credentials(
     raw: &str,
     invalid_detail: &str,
     scheme_key: DiagnosticKey,
@@ -46,19 +46,19 @@ pub fn is_windows_unc_path(raw: &str) -> bool {
 mod tests {
     use super::{
         BistreResult, DiagnosticKey, is_loopback_url, is_windows_unc_path,
-        parse_http_url_without_credentials,
+        parse_http_url_credentials,
     };
 
     #[test]
-    fn parse_http_url_rejects_bad_scheme_partial_or_full_credentials() -> BistreResult<()> {
-        let parsed = parse_http_url_without_credentials(
+    fn parse_http_url_rej_bad_scheme() -> BistreResult<()> {
+        let parsed = parse_http_url_credentials(
             "  https://example.com/v1  ",
             "bad_url",
             DiagnosticKey::InvalidInput,
             "bad_scheme",
         )?;
         assert_eq!(parsed.as_str(), "https://example.com/v1");
-        let http_parsed = parse_http_url_without_credentials(
+        let http_parsed = parse_http_url_credentials(
             "http://127.0.0.1:8080/v1",
             "bad_url",
             DiagnosticKey::InvalidInput,
@@ -66,7 +66,7 @@ mod tests {
         )?;
         assert_eq!(http_parsed.as_str(), "http://127.0.0.1:8080/v1");
 
-        let invalid = parse_http_url_without_credentials(
+        let invalid = parse_http_url_credentials(
             "not a url",
             "bad_url",
             DiagnosticKey::NetworkDestinationBlocked,
@@ -78,7 +78,7 @@ mod tests {
                 && err.detail_code.as_deref() == Some("bad_url")
         ));
 
-        let bad_scheme = parse_http_url_without_credentials(
+        let bad_scheme = parse_http_url_credentials(
             "ftp://example.com/v1",
             "bad_url",
             DiagnosticKey::NetworkDestinationBlocked,
@@ -95,7 +95,7 @@ mod tests {
             "https://user@example.com/v1",
             "https://:pass@example.com/v1",
         ] {
-            let blocked = parse_http_url_without_credentials(
+            let blocked = parse_http_url_credentials(
                 with_creds,
                 "bad_url",
                 DiagnosticKey::InvalidInput,
@@ -114,7 +114,7 @@ mod tests {
     }
 
     #[test]
-    fn unc_detection_covers_both_slash_styles() {
+    fn unc_detection_covers_slash() {
         for blocked in [
             r"\\attacker\share\font.ttf",
             "//attacker/share/font.ttf",
@@ -141,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn loopback_is_decided_by_parsed_host() {
+    fn loopback_decided_parsed_host() {
         for ok in [
             "http://localhost:11434/v1",
             "http://LOCALHOST",
@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn iana_special_purpose_ranges_are_blocked() {
+    fn iana_special_purpose_ranges() {
         let ip = |s: &str| {
             s.parse::<std::net::IpAddr>()
                 .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))

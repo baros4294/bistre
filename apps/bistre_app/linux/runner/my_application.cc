@@ -230,7 +230,7 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
-void my_application_configure_renderer() {
+void configure_app_renderer() {
   if (!should_use_software_renderer()) {
     return;
   }
@@ -376,6 +376,7 @@ static void create_main_window(MyApplication* self) {
   }
   GtkApplication* application = GTK_APPLICATION(self);
   GtkWindow* window = GTK_WINDOW(gtk_application_window_new(application));
+  gtk_window_set_default_icon_name("bistre");
   self->window = window;
   gtk_window_set_default_size(window, 1280, 720);
 
@@ -437,9 +438,9 @@ static void my_application_activate(GApplication* application) {
 }
 
 // Implements GApplication::local_command_line.
-static gboolean my_application_local_command_line(GApplication* application,
-                                                  gchar*** arguments,
-                                                  int* exit_status) {
+static gboolean my_application_local_cmdline(GApplication* application,
+                                             gchar*** arguments,
+                                             int* exit_status) {
   MyApplication* self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
@@ -482,7 +483,7 @@ static void my_application_dispose(GObject* object) {
 static void my_application_class_init(MyApplicationClass* klass) {
   G_APPLICATION_CLASS(klass)->activate = my_application_activate;
   G_APPLICATION_CLASS(klass)->local_command_line =
-      my_application_local_command_line;
+      my_application_local_cmdline;
   G_APPLICATION_CLASS(klass)->startup = my_application_startup;
   G_APPLICATION_CLASS(klass)->shutdown = my_application_shutdown;
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;

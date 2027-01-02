@@ -9,7 +9,8 @@ use crate::io_util::{dir_file_sizes, file_size_bytes};
 /// Maximum number of largest files reported when a directory is over budget or fails.
 pub const TOP_FILES_LIMIT: usize = 15;
 
-/// Committed desktop artifact budgets (bytes).
+/// Default desktop artifact budgets (bytes) used when `.guard/size_baseline.json` is absent
+/// in an isolated synthetic test directory.
 pub const DESKTOP_DAEMON_BUDGET_BYTES: u64 = 5_888 * 1024; // 5.75 MiB
 pub const DESKTOP_DAEMON_HARD_FAIL_BYTES: u64 = 6_144 * 1024; // 6.0 MiB
 pub const DESKTOP_FFI_BUDGET_BYTES: u64 = 2_048 * 1024; // 2.0 MiB
@@ -18,6 +19,91 @@ pub const DESKTOP_APP_SO_BUDGET_BYTES: u64 = 8_192 * 1024; // 8.0 MiB
 pub const DESKTOP_APP_SO_HARD_FAIL_BYTES: u64 = 8_704 * 1024; // 8.5 MiB
 pub const DESKTOP_BUNDLE_BUDGET_BYTES: u64 = 33 * 1024 * 1024; // 33.0 MiB
 pub const DESKTOP_BUNDLE_HARD_FAIL_BYTES: u64 = 38 * 1024 * 1024; // 38.0 MiB
+
+#[derive(Debug, Deserialize)]
+struct ArtifactBaselineEntry {
+    budget_bytes: u64,
+    hard_fail_bytes: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct SizeBaselineFile {
+    #[serde(default)]
+    linux: std::collections::BTreeMap<String, ArtifactBaselineEntry>,
+    #[serde(default)]
+    windows: std::collections::BTreeMap<String, ArtifactBaselineEntry>,
+    #[serde(default)]
+    android: std::collections::BTreeMap<String, ArtifactBaselineEntry>,
+}
+
+fn parse_baseline_file(path: &Path) -> Result<Option<SizeBaselineFile>, String> {
+    let Some(raw) = crate::io_util::read_string_opt(path) else {
+        return Ok(None);
+    };
+    serde_json::from_str::<SizeBaselineFile>(&raw)
+        .map(Some)
+        .map_err(|err| format!("invalid {}: {err}", path.display()))
+}
+
+fn find_baseline_from_cwd() -> Result<Option<SizeBaselineFile>, String> {
+    let Ok(mut dir) = std::env::current_dir() else {
+        return Ok(None);
+    };
+    for _ in 0..6 {
+        let candidate = dir.join(".guard/size_baseline.json");
+        if let Some(parsed) = parse_baseline_file(&candidate)? {
+            return Ok(Some(parsed));
+        }
+        if !dir.pop() {
+            break;
+        }
+    }
+    Ok(None)
+}
+
+fn apply_desktop_map(
+    budgets: &mut [SizeBudget; 4],
+    parsed: &SizeBaselineFile,
+    platform: TargetPlatform,
+) {
+    let map = match platform {
+        TargetPlatform::Linux => &parsed.linux,
+        TargetPlatform::Windows => &parsed.windows,
+    };
+    for b in budgets {
+        if let Some(entry) = map.get(b.name) {
+            b.budget_bytes = entry.budget_bytes;
+            b.hard_fail_bytes = entry.hard_fail_bytes;
+        }
+    }
+}
+
+/// Loads `.guard/size_baseline.json` overrides for `platform` when present under `repo_root`.
+pub fn load_desktop_budgets(
+    repo_root: &Path,
+    platform: TargetPlatform,
+) -> Result<[SizeBudget; 4], String> {
+    let mut budgets = desktop_budgets(platform);
+    let path = repo_root.join(".guard/size_baseline.json");
+    if let Some(parsed) = parse_baseline_file(&path)? {
+        apply_desktop_map(&mut budgets, &parsed, platform);
+    }
+    Ok(budgets)
+}
+
+/// Applies an optional `.guard/size_baseline.json` `android.<name>` override when invoked from
+/// inside the repository tree, failing closed if the baseline JSON is malformed.
+pub(crate) fn apply_android_baseline_override(
+    mut budget: SizeBudget,
+) -> Result<SizeBudget, String> {
+    if let Some(parsed) = find_baseline_from_cwd()?
+        && let Some(entry) = parsed.android.get(budget.name)
+    {
+        budget.budget_bytes = entry.budget_bytes;
+        budget.hard_fail_bytes = entry.hard_fail_bytes;
+    }
+    Ok(budget)
+}
 
 /// Target desktop platform for artifact resolution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,9 +291,10 @@ fn select_top_files(entries: &mut Vec<(String, u64)>, limit: usize) -> Vec<FileS
         .collect()
 }
 
-/// Measures all desktop release artifacts under `repo_root` for `platform`.
+/// Measures all desktop release artifacts under `repo_root` for `platform`, loading
+/// `.guard/size_baseline.json` when present.
 pub fn run_size_check(repo_root: &Path, platform: TargetPlatform) -> Result<SizeReport, String> {
-    let budgets = desktop_budgets(platform);
+    let budgets = load_desktop_budgets(repo_root, platform)?;
     let mut measurements = Vec::with_capacity(budgets.len());
     let mut failures = 0_usize;
 
@@ -311,7 +398,10 @@ pub fn run_size_check_bundle(
     bundle_dir: &Path,
     platform: TargetPlatform,
 ) -> Result<SizeReport, String> {
-    let budgets = staged_bundle_budgets(platform);
+    let mut budgets = staged_bundle_budgets(platform);
+    if let Some(parsed) = find_baseline_from_cwd()? {
+        apply_desktop_map(&mut budgets, &parsed, platform);
+    }
     let excluded_bins = [budgets[0].relative_path, budgets[1].relative_path];
     let mut measurements = Vec::with_capacity(budgets.len());
     let mut failures = 0_usize;

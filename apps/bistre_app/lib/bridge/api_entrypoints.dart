@@ -45,17 +45,16 @@ Uint8List? tryTakePrewarmedBootSnapshotBin({
   return bytes;
 }
 
-Future<Uint8List> initAndBootSnapshotBin({
+Future<Uint8List> initBootSnapshotBin({
   required String dataDir,
   Uint8List? vaultKey,
   int nodeWindowLimit = 24,
 }) async {
-  final res = await BistreNativeBridge.ensureInitialized()
-      .initAndBootSnapshotBin(
-        dataDir: dataDir,
-        vaultKey: vaultKey,
-        nodeWindowLimit: nodeWindowLimit,
-      );
+  final res = await BistreNativeBridge.ensureInitialized().initBootSnapshotBin(
+    dataDir: dataDir,
+    vaultKey: vaultKey,
+    nodeWindowLimit: nodeWindowLimit,
+  );
   BistreNativeBridge._runtimeInitialized = true;
   return res;
 }
@@ -160,7 +159,7 @@ Uint8List? streamProjectorPushBinOrNull(int handle, String delta) =>
 void streamProjectorResetIfAvailable(int handle) =>
     BistreNativeBridge.tryInstance()?.streamProjectorReset(handle);
 
-void streamProjectorDestroyIfAvailable(int handle) =>
+void destroyProjectorIfAvailable(int handle) =>
     BistreNativeBridge.tryInstance()?.streamProjectorDestroy(handle);
 
 Uint8List? parseActionTriggerBinOrNull(String rawInput, {int? cursorUtf16}) =>

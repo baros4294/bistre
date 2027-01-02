@@ -284,7 +284,7 @@ impl BinaryRpcPayload {
         }
     }
 
-    pub(crate) fn wire_tag_and_bytes(&self) -> (u8, &[u8]) {
+    pub(crate) fn wire_tag_bytes(&self) -> (u8, &[u8]) {
         match self {
             Self::ProjectedNodesBytes(b) => (2, b),
             Self::ThreadsBytes(b) => (3, b),

@@ -26,7 +26,7 @@ async fn wait_for(alive: bool, endpoint: &str) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn daemon_starts_serves_exits_when_idle() -> TestResult {
+async fn daemon_starts_serves_exits_idle() -> TestResult {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
     let endpoint = daemon_ipc_endpoint(dir.path());
@@ -65,7 +65,7 @@ async fn daemon_starts_serves_exits_when_idle() -> TestResult {
 /// Req #7 (`D5-5`): `bistre-daemon --stop` triggers authenticated graceful shutdown, draining
 /// in-flight RPCs and checkpointing/truncating SQLite WAL cleanly on Windows & Unix.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn daemon_stop_flag_drains_rpc_checkpoints() -> TestResult {
+async fn daemon_stop_flag_drain_rpc_ckpts() -> TestResult {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
     let endpoint = daemon_ipc_endpoint(dir.path());
@@ -139,7 +139,7 @@ async fn daemon_stop_flag_drains_rpc_checkpoints() -> TestResult {
 /// Req #7 (`D5-5`, Unix): `SIGTERM` gracefully stops the resident daemon and truncates WAL.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn unix_sigterm_drains_checkpoints_wal() -> TestResult {
+async fn unix_sigterm_drains_ckpts_wal() -> TestResult {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
     let endpoint = daemon_ipc_endpoint(dir.path());
@@ -160,7 +160,7 @@ async fn unix_sigterm_drains_checkpoints_wal() -> TestResult {
     Ok(())
 }
 
-async fn assert_cli_rejected_without_side_effects(exe: &Path, args: &[&str]) -> TestResult {
+async fn assert_cli_rejected_side_effects(exe: &Path, args: &[&str]) -> TestResult {
     let xdg_dir = tempfile::tempdir()?;
     let work_dir = tempfile::tempdir()?;
 
@@ -213,7 +213,7 @@ async fn cli_rejects_malformed_data_dir() -> TestResult {
         &["--data-dir", &valid_str, "--data-dir"],
     ];
     for args in cases {
-        assert_cli_rejected_without_side_effects(&exe, args).await?;
+        assert_cli_rejected_side_effects(&exe, args).await?;
     }
     assert_eq!(
         std::fs::read_dir(valid_dir.path())?.count(),
@@ -224,7 +224,7 @@ async fn cli_rejects_malformed_data_dir() -> TestResult {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn cli_rejects_invalid_seed_synthetic() -> TestResult {
+async fn cli_rej_invalid_seed_synthetic() -> TestResult {
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
     let cases: &[&[&str]] = &[
         &["--seed-synthetic"],
@@ -234,7 +234,7 @@ async fn cli_rejects_invalid_seed_synthetic() -> TestResult {
         &["--seed-synthetic", "-5"],
     ];
     for args in cases {
-        assert_cli_rejected_without_side_effects(&exe, args).await?;
+        assert_cli_rejected_side_effects(&exe, args).await?;
     }
     Ok(())
 }
@@ -262,7 +262,7 @@ fn production_layout_paths(root: &Path) -> (PathBuf, PathBuf, &'static str) {
 /// desktop app's production data directory layout on both Unix and Windows without creating
 /// stray legacy `bistre` or `Bistre\data` directories.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn bare_cli_targets_production_data_dir() -> TestResult {
+async fn bare_cli_targets_production_data() -> TestResult {
     use tokio::io::AsyncReadExt;
 
     let root = tempfile::tempdir()?;
@@ -351,7 +351,7 @@ async fn bare_cli_targets_production_data_dir() -> TestResult {
 /// `daemon.lock`.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn unix_blocked_socket_exits_nonzero() -> TestResult {
+async fn unix_blocked_socket_exits() -> TestResult {
     use std::io::Write as _;
     use std::process::Stdio;
     use tokio::io::AsyncReadExt as _;
@@ -408,7 +408,7 @@ async fn unix_blocked_socket_exits_nonzero() -> TestResult {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn concurrent_cold_start_mux_boot_shares_single_daemon() -> TestResult {
+async fn parallel_cold_start_mux_boot() -> TestResult {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
     let endpoint = daemon_ipc_endpoint(dir.path());
@@ -458,7 +458,7 @@ async fn concurrent_cold_start_mux_boot_shares_single_daemon() -> TestResult {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn single_pass_bootstrap_runs_erase_on_start_under_lock() -> TestResult {
+async fn one_pass_bootstrap_runs_erase() -> TestResult {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
     let stale_file = dir.path().join("stale-before-wipe.txt");

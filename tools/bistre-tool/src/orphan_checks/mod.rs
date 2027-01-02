@@ -105,7 +105,7 @@ pub(crate) fn is_crate_root_path(rel: &str) -> bool {
     crate_src_root(rel).is_some_and(|src_rel| is_crate_root(&src_rel, rel))
 }
 
-pub(crate) fn collect_referenced_files_with_mods(
+pub(crate) fn collect_referenced_files_mods(
     parent_rel: &str,
     mod_decls: &ExternalModDecls,
     ast: &syn::File,

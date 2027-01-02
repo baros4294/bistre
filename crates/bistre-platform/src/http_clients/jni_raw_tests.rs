@@ -334,7 +334,7 @@ fn with_fake_vm(f: impl FnOnce(RawJavaVm)) {
 }
 
 #[test]
-fn attach_detach_raii_refs_roundtrip() {
+fn attach_detach_raii_refs() {
     assert!(RawJavaVm::from_raw(ptr::null_mut()).is_none());
     assert!(JniEnv::from_raw(ptr::null_mut()).is_none());
 
@@ -381,7 +381,7 @@ fn attach_detach_raii_refs_roundtrip() {
 }
 
 #[test]
-fn method_dispatch_object_array_roundtrip() {
+fn method_dispatch_object_array() {
     with_fake_vm(|vm| {
         let res = vm.attach_current_thread(|env| {
             let cls = env.find_class(c"java/lang/Object")?;
@@ -423,7 +423,7 @@ fn method_dispatch_object_array_roundtrip() {
 }
 
 #[test]
-fn null_pointers_negative_indices_fail_closed() {
+fn null_pointers_negative_indices() {
     with_fake_vm(|vm| {
         let res = vm.attach_current_thread(|env| {
             assert_eq!(
@@ -478,7 +478,7 @@ fn null_pointers_negative_indices_fail_closed() {
 }
 
 #[test]
-fn checked_jni_len_rejects_negative_oversized_counts() {
+fn checked_jni_len_rej_negative() {
     use super::super::jni_raw_types::{
         MAX_JNI_BYTE_ARRAY_LEN, MAX_JNI_STRING_UNITS, checked_jni_len,
     };

@@ -31,7 +31,7 @@ struct AttachmentMetaRef<'a> {
 /// Validates that every attachment metadata entry in `raw_meta` stays strictly inside
 /// `<data_dir>/attachments/<single-segment>` with zero traversal, UNC/drive prefixes, or
 /// symlinks (`D3-05`), and inserts each normalized `blob_rel_path` into `referenced`.
-pub fn validate_and_collect_attachments_meta<S: std::hash::BuildHasher>(
+pub fn validate_collect_files_meta<S: std::hash::BuildHasher>(
     data_dir: Option<&Path>,
     raw_meta: Option<&str>,
     referenced: &mut HashSet<String, S>,
@@ -55,13 +55,13 @@ pub fn validate_and_collect_attachments_meta<S: std::hash::BuildHasher>(
                 "import_attachment_path_denied",
             ));
         };
-        validate_single_attachment_rel_path(data_dir, &att.blob_rel_path)?;
+        validate_single_file_rel_path(data_dir, &att.blob_rel_path)?;
         referenced.insert(att.blob_rel_path.replace('\\', "/"));
     }
     Ok(())
 }
 
-fn validate_single_attachment_rel_path(data_dir: Option<&Path>, raw_rel: &str) -> BistreResult<()> {
+fn validate_single_file_rel_path(data_dir: Option<&Path>, raw_rel: &str) -> BistreResult<()> {
     let denied = || {
         BistreError::with_detail(
             DiagnosticKey::ToolPathDenied,
@@ -132,6 +132,9 @@ pub fn stage_referenced_zip_attachments<S: std::hash::BuildHasher>(
         let Some((hash, _)) = file_name.split_once('.') else {
             return Err(invalid("zip_file_changed"));
         };
+        if meta.uncompressed_size() > max_entry_bytes {
+            return Err(invalid("attachment_too_large"));
+        }
         let bytes = zip
             .read_entry_bounded(i, max_entry)
             .map_err(|_| invalid("zip_unreadable"))?;

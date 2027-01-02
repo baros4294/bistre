@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn empty_minimal_inputs_are_deterministic() {
+fn empty_minimal_inputs_det() {
     assert!(is_initialized());
     assert_eq!(count_tokens(""), 0);
     assert_eq!(count_tokens_for_model("", Some("test-chat-model")), 0);
@@ -11,7 +11,7 @@ fn empty_minimal_inputs_are_deterministic() {
 }
 
 #[test]
-fn english_prose_is_calibrated_to_bpe_range() {
+fn english_prose_calibrated_bpe() {
     // Real BPE (cl100k / o200k): 10 tokens.
     let pangram = "The quick brown fox jumps over the lazy dog.";
     let pangram_toks = count_tokens(pangram);
@@ -24,7 +24,7 @@ fn english_prose_is_calibrated_to_bpe_range() {
 }
 
 #[test]
-fn rust_js_json_tool_schemas_weight_syntax_accurately() {
+fn rust_js_json_tool_schemas_weight() {
     // Real BPE (cl100k ~20, o200k ~18).
     let json = r#"{"name":"read_file","arguments":{"path":"src/main.rs","limit":100}}"#;
     let json_toks = count_tokens(json);
@@ -47,7 +47,7 @@ fn rust_js_json_tool_schemas_weight_syntax_accurately() {
 }
 
 #[test]
-fn uuids_dense_numbers_cost_more_than_prose_of_same_length() {
+fn uuids_dense_numbers_cost_more() {
     // Real BPE (cl100k / o200k): 19-21 tokens for a 36-char UUID.
     let uuid = "550e8400-e29b-41d4-a716-446655440000";
     let prose = "this sentence has thirty six letters";
@@ -69,7 +69,7 @@ fn uuids_dense_numbers_cost_more_than_prose_of_same_length() {
 }
 
 #[test]
-fn whitespace_indentation_runs_are_weighted_distinctly() {
+fn ws_indent_runs_weighted() {
     let compact = "let x = 1;\nlet y = 2;";
     let indented = "        let x = 1;\n        let y = 2;";
     let compact_toks = count_tokens(compact);
@@ -79,7 +79,7 @@ fn whitespace_indentation_runs_are_weighted_distinctly() {
 }
 
 #[test]
-fn vietnamese_latin_extended_diacritics_are_calibrated() {
+fn vietnamese_latin_extended() {
     // Real BPE: o200k ~17, cl100k ~20-22.
     let vi = "Xin chào thế giới, đây là một câu tiếng Việt có dấu.";
     let vi_toks = count_tokens(vi);
@@ -91,7 +91,7 @@ fn vietnamese_latin_extended_diacritics_are_calibrated() {
 }
 
 #[test]
-fn cjk_chinese_japanese_korean_scripts_are_calibrated() {
+fn cjk_chinese_japanese_korean() {
     // 6 Han chars -> ~5-7 tokens in BPE.
     let zh = "你好世界测试";
     let zh_toks = count_tokens(zh);
@@ -109,7 +109,7 @@ fn cjk_chinese_japanese_korean_scripts_are_calibrated() {
 }
 
 #[test]
-fn arabic_cyrillic_devanagari_thai_hebrew_are_calibrated() {
+fn arabic_cyrillic_devanagari_thai() {
     // Real BPE for 55-char Arabic sentence: o200k ~18, cl100k ~28.
     let ar = "مرحبا بالعالم، هذا اختبار لتقدير الرموز باللغة العربية.";
     let ar_toks = count_tokens(ar);
@@ -133,7 +133,7 @@ fn arabic_cyrillic_devanagari_thai_hebrew_are_calibrated() {
 }
 
 #[test]
-fn emoji_single_modifiers_zwj_clusters_are_calibrated() {
+fn emoji_one_modifiers_zwj_clusters() {
     let single = count_tokens("😀");
     assert!((1..=3).contains(&single), "got {single}");
 
@@ -150,7 +150,7 @@ fn emoji_single_modifiers_zwj_clusters_are_calibrated() {
 }
 
 #[test]
-fn fallback_estimator_is_neutral_across_model_identifiers() {
+fn fb_estimator_neutral_mdl() {
     let sample = "Local-first software keeps user data on the device. 你好世界测试 مرحبا بالعالم";
     let baseline = count_tokens(sample);
     for id in [

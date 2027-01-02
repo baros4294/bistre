@@ -182,7 +182,7 @@ impl SubagentFixture {
 }
 
 #[test]
-fn edit_off_excludes_edit_write_read_only_modes_stay_read_only() {
+fn edit_off_excludes_edit_write() {
     let mut catalog = ActiveToolCatalog::default();
     catalog
         .permissions
@@ -210,7 +210,7 @@ fn edit_off_excludes_edit_write_read_only_modes_stay_read_only() {
 }
 
 #[tokio::test]
-async fn worker_subagent_strict_ask_triggers_approval_unattended_skip() -> TestResult {
+async fn wrk_sub_strict_ask_trig_approval() -> TestResult {
     let server = MockServer::start(vec![
         tool_turn(
             "sub_1",
@@ -296,7 +296,7 @@ async fn worker_subagent_strict_ask_triggers_approval_unattended_skip() -> TestR
 }
 
 #[tokio::test]
-async fn pre_tool_use_workspace_hook_blocks_subagent_tool_call() -> TestResult {
+async fn pre_tool_use_ws_hook_blk_sub() -> TestResult {
     let server = MockServer::start(vec![
         tool_turn(
             "sub_h1",
@@ -358,7 +358,7 @@ async fn pre_tool_use_workspace_hook_blocks_subagent_tool_call() -> TestResult {
 }
 
 #[tokio::test]
-async fn daily_wallet_ceiling_zero_halts_subagent_before_llm_request() -> TestResult {
+async fn daily_wallet_ceiling_zero_halts() -> TestResult {
     let server = MockServer::start(vec![text_turn("should never be called")]).await?;
     let fx = SubagentFixture::open(&server, Some("paid.test")).await?;
     fx.engine.pricing().publish(vec![CatalogEntry {
@@ -388,7 +388,7 @@ async fn daily_wallet_ceiling_zero_halts_subagent_before_llm_request() -> TestRe
 }
 
 #[tokio::test]
-async fn cancelling_during_subagent_shell_sleep_aborts_promptly() -> TestResult {
+async fn cancelling_sub_shell_sleep() -> TestResult {
     let sleep_cmd = if cfg!(windows) {
         "ping -n 30 127.0.0.1 >nul"
     } else {
@@ -432,7 +432,7 @@ async fn cancelling_during_subagent_shell_sleep_aborts_promptly() -> TestResult 
 }
 
 #[tokio::test]
-async fn approval_wait_timeout_cleans_up_pending_approval_restores() -> TestResult {
+async fn approval_wait_tmo_cleans_up_pend() -> TestResult {
     let server = MockServer::start(vec![
         tool_turn(
             "sub_timeout_1",
@@ -470,7 +470,7 @@ async fn approval_wait_timeout_cleans_up_pending_approval_restores() -> TestResu
         run_stepper: None,
     };
 
-    let res = super::dispatch_spawn_subagent_with_timeout(
+    let res = super::dispatch_spawn_subagent_timeout(
         &fx.engine.storage,
         &services,
         &catalog,
@@ -496,7 +496,7 @@ async fn approval_wait_timeout_cleans_up_pending_approval_restores() -> TestResu
 }
 
 #[tokio::test]
-async fn subagent_spills_oversized_tool_output_before_appending_history() -> TestResult {
+async fn sub_spills_oversized_tool_out() -> TestResult {
     let server = MockServer::start(vec![
         tool_turn(
             "sub_big_read",
@@ -536,7 +536,7 @@ async fn subagent_spills_oversized_tool_output_before_appending_history() -> Tes
 }
 
 #[tokio::test]
-async fn cancelled_subagent_stream_returns_cancelled_error() -> TestResult {
+async fn canceled_sub_strm_ret_canceled() -> TestResult {
     let sent = Arc::new(Notify::new());
     let delta = json!({ "type": "response.output_text.delta", "delta": "partial reply" });
     let server = MockServer::start(vec![
@@ -562,7 +562,7 @@ async fn cancelled_subagent_stream_returns_cancelled_error() -> TestResult {
 }
 
 #[tokio::test]
-async fn subagent_shell_timeout_kills_child() -> TestResult {
+async fn sub_shell_timeout_kills_child() -> TestResult {
     let sleep_cmd = if cfg!(windows) {
         "ping -n 30 127.0.0.1 >nul"
     } else {
@@ -605,7 +605,7 @@ async fn subagent_shell_timeout_kills_child() -> TestResult {
         run_stepper: None,
     };
 
-    let res = super::dispatch_spawn_subagent_with_timeout(
+    let res = super::dispatch_spawn_subagent_timeout(
         &fx.engine.storage,
         &services,
         &catalog,
@@ -680,7 +680,7 @@ fn batch_call(
 }
 
 #[tokio::test]
-async fn worker_approval_stop_halts_parent_batch() -> TestResult {
+async fn wrk_approval_stop_halts_par() -> TestResult {
     let server = MockServer::start(vec![
         tool_turn(
             "sub_stop_1",
@@ -817,7 +817,7 @@ async fn worker_approval_stop_halts_parent_batch() -> TestResult {
 }
 
 #[tokio::test]
-async fn subagent_approval_timeout_keeps_parent_running() -> TestResult {
+async fn sub_approval_tmo_keeps_par_run() -> TestResult {
     let server = MockServer::start(vec![
         tool_turn(
             "sub_to_live",
@@ -863,7 +863,7 @@ async fn subagent_approval_timeout_keeps_parent_running() -> TestResult {
             run_policy: &RunApprovalPolicy::INTERACTIVE,
             run_stepper: Some(&stepper),
         };
-        let res = super::dispatch_spawn_subagent_with_timeout(
+        let res = super::dispatch_spawn_subagent_timeout(
             &fx.engine.storage,
             &services,
             &catalog,
@@ -897,7 +897,7 @@ async fn subagent_approval_timeout_keeps_parent_running() -> TestResult {
 }
 
 #[tokio::test]
-async fn subagent_capability_narrowing_blocks_widening_rejects_missing() -> TestResult {
+async fn sub_capability_narrowing_blk() -> TestResult {
     let server = MockServer::start(vec![text_turn("never called")]).await?;
     let fx = SubagentFixture::open(&server, None).await?;
     fx.engine.storage.save_settings(AppSettings {
@@ -1011,7 +1011,7 @@ async fn subagent_capability_narrowing_blocks_widening_rejects_missing() -> Test
 }
 
 #[tokio::test]
-async fn dispatch_spawn_subagent_rejects_symlink_workspace_subpath_escape() -> TestResult {
+async fn dispatch_spawn_sub_rej_symlink() -> TestResult {
     let server = MockServer::start(vec![text_turn("never called")]).await?;
     let fx = SubagentFixture::open(&server, None).await?;
     let outside = tempdir()?;
@@ -1072,7 +1072,7 @@ async fn dispatch_spawn_subagent_rejects_symlink_workspace_subpath_escape() -> T
 }
 
 #[tokio::test]
-async fn subagent_interactive_approval_reissues_monotonically_without() -> TestResult {
+async fn sub_interactive_approval() -> TestResult {
     let server = MockServer::start(vec![
         tool_turn(
             "sub_w1",
@@ -1233,7 +1233,7 @@ async fn subagent_interactive_approval_reissues_monotonically_without() -> TestR
 }
 
 #[tokio::test]
-async fn subagent_multi_step_max_spend_micros_halts_before_second_step() -> TestResult {
+async fn sub_multi_step_max_spend_micros() -> TestResult {
     let step1_sse = concat!(
         "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_s1\",",
         "\"type\":\"function\",\"function\":{\"name\":\"read\",",
@@ -1362,7 +1362,7 @@ fn build_text_free_subagent_history() -> Vec<bistre_protocol::NodeRecord> {
 }
 
 #[test]
-fn text_free_subagent_tool_turn_replays_valid_anthropic_openai() -> TestResult {
+fn text_free_sub_tool_turn_replays() -> TestResult {
     let normalized = build_text_free_subagent_history();
     assert_eq!(normalized.len(), 4);
     assert_eq!(normalized.first().map(|n| n.role), Some(NodeRole::User));
@@ -1371,7 +1371,7 @@ fn text_free_subagent_tool_turn_replays_valid_anthropic_openai() -> TestResult {
     assert_eq!(normalized.get(3).map(|n| n.role), Some(NodeRole::Tool));
 
     let empty_refs: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    let anth = crate::wire_history::build_anthropic_messages_with_opts(
+    let anth = crate::wire_history::build_anthropic_messages_opts(
         &normalized,
         None,
         &empty_refs,
@@ -1415,7 +1415,7 @@ fn text_free_subagent_tool_turn_replays_valid_anthropic_openai() -> TestResult {
         Some(true)
     );
 
-    let oai = crate::wire_history::build_openai_responses_input_with_opts(
+    let oai = crate::wire_history::build_openai_resps_input_opts(
         &normalized,
         None,
         &empty_refs,
@@ -1440,7 +1440,7 @@ fn text_free_subagent_tool_turn_replays_valid_anthropic_openai() -> TestResult {
         oai.get(4).and_then(|m| m.get("call_id"))
     );
 
-    let gem = crate::wire_history_gemini::build_gemini_generate_contents_with_opts(
+    let gem = crate::wire_history_gemini::bld_gemini_generate_contents(
         &normalized,
         None,
         &empty_refs,
@@ -1467,7 +1467,7 @@ fn text_free_subagent_tool_turn_replays_valid_anthropic_openai() -> TestResult {
 }
 
 #[tokio::test]
-async fn anthropic_multi_step_subagent_without_preamble_text_sends() -> TestResult {
+async fn anthropic_multi_step_sub() -> TestResult {
     let step1_sse = concat!(
         "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"read\",\"input\":{}}}\n\n",
         "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"note.txt\\\"}\"}}\n\n",
@@ -1591,14 +1591,14 @@ where
 
         assert!(
             matches!(first_poll, std::task::Poll::Pending),
-            "dispatch_spawn_subagent_with_timeout must offload load_provider_advanced to the blocking pool"
+            "dispatch_spawn_subagent_timeout must offload load_provider_advanced to the blocking pool"
         );
         Ok(fut.await)
     })
 }
 
 #[test]
-fn dispatch_spawn_subagent_offloads_provider_prefs_to_blocking_pool() -> TestResult {
+fn dispatch_spawn_sub_offloads_prov() -> TestResult {
     let dir = tempdir()?;
     let engine = crate::InProcessEngine::open(
         dir.path(),
@@ -1652,7 +1652,7 @@ fn dispatch_spawn_subagent_offloads_provider_prefs_to_blocking_pool() -> TestRes
     let args = json!({ "task": "check offload", "mode": "explore" });
 
     let outcome = assert_subagent_offloaded(|| {
-        super::dispatch_spawn_subagent_with_timeout(
+        super::dispatch_spawn_subagent_timeout(
             &engine.storage,
             &services,
             &catalog,

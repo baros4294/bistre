@@ -2,7 +2,7 @@
 //! and service-tier surcharges.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{BistreResult, MoneyMicros, ServiceTier, lock_or_recover};
@@ -18,7 +18,7 @@ const BREAKDOWN_CACHE_MAX_ENTRIES: usize = 16;
 const BREAKDOWN_CACHE_TTL: Duration = Duration::from_secs(10);
 
 pub(crate) type BreakdownCacheKey = (String, String, u64);
-type CacheEntry = (Arc<InvariantBreakdown>, Arc<RateTable>, Instant);
+type CacheEntry = (Arc<InvariantBreakdown>, Weak<RateTable>, Instant);
 
 /// Pre-resolved pricing inputs for cheap per-draft cost estimation.
 #[derive(Debug, Clone)]
@@ -57,8 +57,7 @@ impl InvariantBreakdown {
             out.categories.insert(pos, row);
         }
         let sent = self.base.total_sent().saturating_add(draft_tokens);
-        out.estimated_request_cost_micros =
-            estimate_request_cost_from_context(&self.cost_ctx, sent);
+        out.estimated_request_cost_micros = estimate_request_cost_context(&self.cost_ctx, sent);
         out
     }
 }
@@ -77,7 +76,11 @@ impl InvariantBreakdownCache {
     ) -> Option<Arc<InvariantBreakdown>> {
         let mut map = lock_or_recover(&self.entries, "breakdown_cache");
         let (snap, table, ts) = map.get(key)?;
-        if ts.elapsed() < BREAKDOWN_CACHE_TTL && Arc::ptr_eq(table, rate_table) {
+        if ts.elapsed() < BREAKDOWN_CACHE_TTL
+            && table
+                .upgrade()
+                .is_some_and(|live| Arc::ptr_eq(&live, rate_table))
+        {
             return Some(Arc::clone(snap));
         }
         map.remove(key);
@@ -87,7 +90,7 @@ impl InvariantBreakdownCache {
     pub(crate) fn insert(
         &self,
         key: BreakdownCacheKey,
-        rate_table: Arc<RateTable>,
+        rate_table: &Arc<RateTable>,
         snapshot: Arc<InvariantBreakdown>,
     ) {
         let now = Instant::now();
@@ -99,7 +102,13 @@ impl InvariantBreakdownCache {
         {
             map.remove(&old);
         }
-        map.insert(key, (snapshot, rate_table, now));
+        map.insert(key, (snapshot, Arc::downgrade(rate_table), now));
+    }
+
+    pub(crate) fn clear(&self) {
+        let mut map = lock_or_recover(&self.entries, "breakdown_cache");
+        map.clear();
+        map.shrink_to_fit();
     }
 }
 
@@ -144,7 +153,7 @@ pub(crate) fn resolve_request_cost_context(
 /// Estimates the pre-send cost for `total_sent` input tokens from pre-resolved rates,
 /// paid server tools, and service-tier surcharges. Returns `None` for unpriced models.
 #[must_use]
-pub(crate) fn estimate_request_cost_from_context(
+pub(crate) fn estimate_request_cost_context(
     ctx: &RequestCostContext,
     total_sent: u64,
 ) -> Option<MoneyMicros> {
@@ -169,7 +178,7 @@ mod tests {
     };
     use bistre_storage::StorageHandle;
 
-    use super::{RequestCostContext, context_limit, estimate_request_cost_from_context};
+    use super::{RequestCostContext, context_limit, estimate_request_cost_context};
     use crate::context_breakdown::branch_context_breakdown;
     use crate::paid_tools::PaidTools;
     use crate::provider_prefs::{ModelOverride, ProviderAdvancedPrefs};
@@ -200,8 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn priced_unpriced_models_estimate_request_cost_micros()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn priced_unpriced_mdls_estimate() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("cost.sqlite"))?;
         let (tid, uid) = seed_cost_thread(&storage, None, "hello world ".repeat(200))?;
@@ -227,8 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn request_cost_includes_paid_tool_service_tier_surcharges()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn req_cost_includes_paid_tool_svc() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("surcharge.sqlite"))?;
         let provider = storage.create_provider(
@@ -265,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn cost_helper_scales_tokens_override_limit() {
+    fn cost_helper_scales_toks_override() {
         let rates = ModelRates {
             input_per_mtok: 2_000_000,
             context_tokens: Some(128_000),
@@ -301,8 +308,8 @@ mod tests {
             },
             service_tier: ServiceTier::Priority,
         };
-        let small = estimate_request_cost_from_context(&ctx, 1_000);
-        let large = estimate_request_cost_from_context(&ctx, 2_000);
+        let small = estimate_request_cost_context(&ctx, 1_000);
+        let large = estimate_request_cost_context(&ctx, 2_000);
         assert_eq!(small, Some(MoneyMicros::from_micros(4_000 + 10_000)));
         assert_eq!(large, Some(MoneyMicros::from_micros(8_000 + 10_000)));
         let unpriced = RequestCostContext {
@@ -310,6 +317,6 @@ mod tests {
             paid_tools: PaidTools::default(),
             service_tier: ServiceTier::Auto,
         };
-        assert_eq!(estimate_request_cost_from_context(&unpriced, 1_000), None);
+        assert_eq!(estimate_request_cost_context(&unpriced, 1_000), None);
     }
 }

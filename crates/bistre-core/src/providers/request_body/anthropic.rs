@@ -13,7 +13,7 @@ use crate::agent_tools::WireTool;
 use crate::capability_cache::CachedCapability;
 use crate::context::parsed_history::WireHistoryPrep;
 use crate::context::wire_history::{
-    AnthropicCacheControl, AnthropicContent, AnthropicMessage, append_anthropic_transient_images,
+    AnthropicCacheControl, AnthropicContent, AnthropicMessage, append_anthropic_transient,
     build_anthropic_messages,
 };
 use crate::paid_tools::is_replaced_by_paid_search;
@@ -337,7 +337,7 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
         options.reads,
         keep_wire_tools,
     );
-    append_anthropic_transient_images(&mut messages, options.transient_images_b64);
+    append_anthropic_transient(&mut messages, options.transient_images_b64);
     if let Some(prefill) = trimmed_reply_prefill(options.reply_prefill.as_deref()) {
         messages.push(AnthropicMessage {
             role: "assistant",

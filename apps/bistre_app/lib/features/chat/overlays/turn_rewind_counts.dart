@@ -72,54 +72,17 @@ Map<String, int> precomputeTurnFileCounts({
     return found;
   }
 
-  final byTurn = <String, List<String>>{}, legacy = <EngineCheckpoint>[];
+  final byTurn = <String, List<String>>{};
   for (final cp in checkpoints) {
     if (cp.nodeId case final nid?) {
       if (ownerOf(nid) case final o?) (byTurn[o] ??= []).add(cp.filePath);
-    } else {
-      legacy.add(cp);
     }
   }
-  return _foldTurnCounts(turns, byTurn, legacy, byId);
-}
-
-Map<String, int> _foldTurnCounts(
-  List<EngineNode> turns,
-  Map<String, List<String>> byTurn,
-  List<EngineCheckpoint> legacy,
-  Map<String, EngineNode> byId,
-) {
   final counts = <String, int>{}, active = <String>{};
-  var monotonic = true, idx = 0;
-  if (legacy.isNotEmpty) {
-    legacy.sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
-    int? prev;
-    for (final t in turns) {
-      final ms = byId[t.id]?.createdAtMs;
-      if (ms == null || (prev != null && ms < prev)) {
-        monotonic = false;
-        break;
-      }
-      prev = ms;
-    }
-  }
   for (var i = turns.length - 1; i >= 0; i--) {
-    final id = turns[i].id, targetMs = byId[id]?.createdAtMs;
+    final id = turns[i].id;
     if (byTurn[id] case final added?) active.addAll(added);
-    if (monotonic) {
-      while (idx < legacy.length && legacy[idx].createdAtMs >= targetMs!) {
-        active.add(legacy[idx++].filePath);
-      }
-      counts[id] = active.length;
-    } else {
-      counts[id] = targetMs == null
-          ? active.length
-          : {
-              ...active,
-              for (final cp in legacy)
-                if (cp.createdAtMs >= targetMs) cp.filePath,
-            }.length;
-    }
+    counts[id] = active.length;
   }
   return counts;
 }

@@ -160,7 +160,7 @@ impl InProcessEngine {
         }
         let events_rx = self.events_tx.subscribe();
         if let Err(err) = self
-            .send_with_stored_attachments_inner(
+            .send_stored_attachments_inner(
                 thread_id.clone(),
                 None,
                 job.prompt.clone(),

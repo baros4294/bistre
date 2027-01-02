@@ -4,6 +4,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/folio_activity_indicators.dart'
@@ -15,6 +16,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart'
     show
         Folio3DBevelOverlay,
+        folioBorderColor,
+        folioCardPressedShadows,
         folioCardSurfaceGradient,
         folioKeycapShadows,
         satinBronzeOrbGradient;
@@ -26,9 +29,9 @@ import '../markdown/markdown_folio_view.dart';
 import 'activity_timeline_helpers.dart';
 import 'activity_timeline_rows.dart';
 import 'disclosure_activity_rows.dart' show ToolResultImages;
+import 'thinking_tool_drawer_body.dart';
 import 'tool_approval_preview.dart' show ToolApprovalRiskLevel;
 import 'turn_timeline.dart';
-import 'unified_thinking_tool_drawer_body.dart';
 
 export 'disclosure_activity_rows.dart' show ToolResultImages;
 
@@ -446,54 +449,73 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             reduceMotionOverride: widget.reduceMotionOverride,
           ),
         if (!isWarmPill) const Spacer(),
-        if (widget.hasSignature)
-          bistreRow([
-            BistreUiIcon.shield.glyph(11, _t.inkMuted),
-            InkText.caption(
-              _l.t(L10nKey.chatPeekSignatureVerified),
-              singleLine: true,
-              tabularFigures: true,
-            ),
-          ], spacing: 3),
       ],
       spacing: 6,
       max: !isWarmPill,
     );
-    final row = ActivityRowTap(
-      semanticsLabel: label,
-      expanded: open,
-      onPressed: pendingRisk != null ? null : () => _setExpanded(!open),
-      child: PressFeedback(
-        pressScale: kRowPressScale,
-        hoverScale: 1,
-        child: isWarmPill
-            ? Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: _t.reducedEffects ? pillFill : null,
-                    gradient: folioCardSurfaceGradient(
-                      _t,
-                      base: _t.isDark ? _t.bgElevated : pillFill,
+    final Widget row = isWarmPill
+        ? Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: AdaptiveTapTarget(
+              compact: true,
+              child: BistreInteractive(
+                semanticsLabel: label,
+                expanded: open,
+                pressScale: 0.982,
+                hoverScale: 1.008,
+                onTap: () => _setExpanded(!open),
+                stateBuilder: (_, hovered, _, pressed) {
+                  final faceBase = oklchSurfaceState(
+                    _t.isDark ? _t.bgElevated : pillFill,
+                    _t,
+                    hovered: hovered,
+                    pressed: pressed,
+                  );
+                  final border = hovered || open
+                      ? (_t.reducedEffects
+                            ? _t.borderControl
+                            : BistreHsv.blendOver(
+                                _t.accentBrass.withValues(
+                                  alpha: _t.isDark ? 0.34 : 0.24,
+                                ),
+                                folioBorderColor(_t),
+                              ))
+                      : pillBorder;
+                  return DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: _t.reducedEffects ? faceBase : null,
+                      gradient: folioCardSurfaceGradient(_t, base: faceBase),
+                      borderRadius: BistreRadius.control,
+                      border: Border.all(color: border),
+                      boxShadow: _t.reducedEffects
+                          ? null
+                          : (pressed
+                                ? folioCardPressedShadows(_t)
+                                : folioKeycapShadows(_t)),
                     ),
-                    borderRadius: BistreRadius.control,
-                    border: Border.all(color: pillBorder),
-                    boxShadow: _t.reducedEffects
-                        ? null
-                        : folioKeycapShadows(_t),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BistreRadius.control,
-                    child: Folio3DBevelOverlay(
-                      radius: BistreRadius.control,
-                      child: BistreSpacing.xy(10, 4.5).pad(pillContent),
+                    child: ClipRRect(
+                      borderRadius: BistreRadius.control,
+                      child: Folio3DBevelOverlay(
+                        radius: BistreRadius.control,
+                        child: BistreSpacing.xy(10, 4.5).pad(pillContent),
+                      ),
                     ),
-                  ),
-                ),
-              )
-            : BistreSpacing.symV(isLiveToolCard ? 2 : 3).pad(pillContent),
-      ),
-    );
+                  );
+                },
+              ),
+            ),
+          )
+        : ActivityRowTap(
+            semanticsLabel: label,
+            expanded: open,
+            onPressed: pendingRisk != null ? null : () => _setExpanded(!open),
+            child: PressFeedback(
+              pressScale: kRowPressScale,
+              hoverScale: 1,
+              child: BistreSpacing.symV(isLiveToolCard ? 2 : 3)
+                  .pad(pillContent),
+            ),
+          );
     if (pendingRisk == null || hasLiveStatus) return row;
     return Semantics(
       liveRegion: true,

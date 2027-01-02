@@ -41,6 +41,7 @@ analyzer:
     valid_regexps: error
     void_checks: error
   exclude:
+    - apps/bistre_app/lib/l10n/l10n_catalogs.g.dart
     - apps/bistre_app/lib/l10n/l10n_keys.g.dart
     - "**/build/**"
 

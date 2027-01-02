@@ -60,7 +60,7 @@ mod tests {
     use bistre_platform::process_util::ShellKind;
 
     #[test]
-    fn harness_prompt_is_purely_descriptive_under_token_budget() {
+    fn harness_prm_purely_descriptive() {
         let roots = vec![PathBuf::from("C:/work/repo")];
         let prompt = build_harness_prompt(ThreadMode::Act, &roots, ShellKind::Pwsh);
         assert!(prompt.contains(std::env::consts::OS), "{prompt}");
@@ -93,8 +93,7 @@ mod tests {
     }
 
     #[test]
-    fn append_agent_prompt_context_injects_runtime_only_tools_active()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn append_agent_prm_ctx_injects() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("harness.sqlite"))?;
         let thread = storage.create_thread(None, "code", ThreadMode::Act, None, None)?;

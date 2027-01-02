@@ -14,7 +14,7 @@ proptest! {
     /// Any arbitrary `u32` header either fails closed with `ipc_invalid_frame_len` or yields
     /// a bounded non-zero length `<= MAX_INLINE_IPC_FRAME_BYTES` with valid finality flags.
     #[test]
-    fn decode_frame_header_never_panics_and_enforces_invariants(raw in any::<u32>()) {
+    fn decode_frame_hdr_never_panics(raw in any::<u32>()) {
         let chunked = (raw & IPC_CHUNKED_FLAG) != 0;
         let final_flag = (raw & IPC_CHUNK_FINAL_FLAG) != 0;
         let len = (raw & IPC_FRAME_LEN_MASK) as usize;
@@ -36,7 +36,7 @@ proptest! {
     /// Arbitrary streaming delta strings round-trip identically through `write_ipc_frame` and
     /// `read_ipc_frame_within`.
     #[test]
-    fn inline_ipc_frame_roundtrips_arbitrary_strings(payload in ".*") {
+    fn inl_ipc_frame_roundtrips(payload in ".*") {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .build()
@@ -64,7 +64,7 @@ proptest! {
     /// Arbitrary raw byte streams (truncated headers, bad lengths, malformed binary) never panic
     /// in `read_ipc_frame_within` and always terminate cleanly.
     #[test]
-    fn read_ipc_frame_handles_arbitrary_untrusted_bytes(raw in prop::collection::vec(any::<u8>(), 0..512)) {
+    fn read_ipc_frame_runs_arbitrary(raw in prop::collection::vec(any::<u8>(), 0..512)) {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .build()

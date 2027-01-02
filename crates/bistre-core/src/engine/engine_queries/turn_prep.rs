@@ -23,10 +23,7 @@ pub(crate) fn find_assistant(
         return Ok(None);
     }
     let validated = validate_query_id(assistant_id, "assistant_id")?;
-    Ok(storage
-        .list_assistants()?
-        .into_iter()
-        .find(|a| a.id == validated))
+    storage.get_assistant(validated)
 }
 
 /// Loads a thread and its configured assistant, rejecting empty or malformed thread IDs.

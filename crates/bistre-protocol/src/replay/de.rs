@@ -157,7 +157,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn replay_tagged_enums_round_trip_accept_out_of_order_keys() -> Result<(), serde_json::Error> {
+    fn replay_tagged_enums_round_trip() -> Result<(), serde_json::Error> {
         let term = ExchangeTerminal::HttpError {
             status: 503,
             diagnostic_key: DiagnosticKey::InvalidInput,

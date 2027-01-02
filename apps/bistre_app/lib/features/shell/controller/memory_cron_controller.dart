@@ -23,7 +23,7 @@ class MemoryCronController {
   List<EngineSkillStateEntry> get skillsState => _cat.skillsState;
   List<EngineCronJob> get cronJobs => _cat.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron() => refreshAgentWorkspace(_folio);
+  Future<void> refreshWorkspaceCaches() => refreshAgentWorkspace(_folio);
 
   Future<void> refreshDiscoveredSkills() =>
       _folio.nonFatalVoid('skills_discover', () async {

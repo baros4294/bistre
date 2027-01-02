@@ -207,7 +207,7 @@ fn extract_prefix(body: &Value) -> Value {
 }
 
 #[tokio::test]
-async fn multi_step_prefix_stable_across_deltas() -> Result<(), Box<dyn std::error::Error>> {
+async fn multi_step_prefix_stable_deltas() -> Result<(), Box<dyn std::error::Error>> {
     for dialect in [
         ProviderDialect::Anthropic,
         ProviderDialect::OpenAi,
@@ -253,7 +253,7 @@ async fn multi_step_prefix_stable_across_deltas() -> Result<(), Box<dyn std::err
 
         let mut rx = engine.subscribe_events();
         engine
-            .send_and_stream_reply(thread.id.clone(), None, "Save a note.".to_owned())
+            .stream_reply(thread.id.clone(), None, "Save a note.".to_owned())
             .await?;
         wait_run_finish(&mut rx, &thread.id).await?;
         engine.shutdown().await?;

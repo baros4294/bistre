@@ -72,7 +72,7 @@ class GalleryGateway extends RecordingStubGateway {
   }
 
   void _registerOverrides() {
-    on<EngineBootSnapshot>('initAndLoadBootSnapshot', (_) {
+    on<EngineBootSnapshot>('openBootSnapshot', (_) {
       if (failInitTimes > 0) {
         failInitTimes--;
         throw StateError('diag.storage.unavailable');

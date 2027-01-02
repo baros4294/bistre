@@ -6,7 +6,9 @@ use std::time::Instant;
 use bistre_protocol::DiagnosticKey;
 use bistre_protocol::{BistreResult, ProviderDialect};
 
-use super::lifecycle::{resume_epoch, stalled_across_resume, until_cancelled};
+use super::lifecycle::{
+    resume_epoch, stalled_across_resume_on, subscribe_resume_watch, until_cancelled,
+};
 use super::stream::StreamCompletionRequest;
 use crate::providers::idle_timeout::StreamIdleTracker;
 use crate::replay_policy::StoredToolCall;
@@ -80,9 +82,12 @@ pub(super) async fn read_sse_stream(
         req.options.raw_request_id,
         req.options.private_requests,
     );
+    let mut resume_rx = subscribe_resume_watch();
     let mut epoch = resume_epoch();
     let mut last_byte = Instant::now();
     let mut emitted_tool_calls = state.out.tool_calls.len();
+    let cancel_fut = until_cancelled(req.cancel_flag);
+    tokio::pin!(cancel_fut);
     loop {
         if req.cancel_flag.is_stopped() {
             state.out.disposition = StreamDisposition::Cancelled;
@@ -90,8 +95,8 @@ pub(super) async fn read_sse_stream(
         }
         let outcome = tokio::select! {
             biased;
-            () = until_cancelled(req.cancel_flag) => StreamWaitOutcome::Cancelled,
-            () = stalled_across_resume(epoch, last_byte) => {
+            () = &mut cancel_fut => StreamWaitOutcome::Cancelled,
+            () = stalled_across_resume_on(&mut resume_rx, epoch, last_byte) => {
                 StreamWaitOutcome::Failure(StreamFailureKind::ResumeStall)
             }
             r = idle_tracker.next_chunk(resp.chunk()) => match r {

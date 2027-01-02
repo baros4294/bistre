@@ -42,7 +42,7 @@ pub(crate) fn preview_workspace_rewind(
     target: &RewindTarget,
     active_run_blocking: bool,
 ) -> BistreResult<RewindPreview> {
-    preview_workspace_rewind_with_case_fold(
+    preview_ws_rewind_case_fold(
         storage,
         workspace_roots,
         thread_id,
@@ -52,7 +52,7 @@ pub(crate) fn preview_workspace_rewind(
     )
 }
 
-pub(super) fn preview_workspace_rewind_with_case_fold(
+pub(super) fn preview_ws_rewind_case_fold(
     storage: &StorageHandle,
     workspace_roots: &[PathBuf],
     thread_id: &str,
@@ -115,7 +115,7 @@ pub(crate) fn execute_workspace_rewind_tracked(
     overwrite_conflicts: &HashSet<String>,
     skip_paths: &HashSet<String>,
 ) -> (BistreResult<RewindExecutionResult>, Vec<String>) {
-    execute_workspace_rewind_tracked_with_case_fold(
+    execute_ws_rewind_tracked_case(
         storage,
         workspace_roots,
         thread_id,
@@ -126,7 +126,7 @@ pub(crate) fn execute_workspace_rewind_tracked(
     )
 }
 
-pub(super) fn execute_workspace_rewind_tracked_with_case_fold(
+pub(super) fn execute_ws_rewind_tracked_case(
     storage: &StorageHandle,
     workspace_roots: &[PathBuf],
     thread_id: &str,

@@ -93,7 +93,7 @@ class HostHandoffController {
         _folio.attachmentController.attachLocalFile(result.path);
       case AndroidPickerKind.folder:
         unawaited(
-          _folio.threadWorkspaceController.addAndActivateWorkspaceFolder(
+          _folio.threadWorkspaceController.activateNewWorkspaceFolder(
             result.path,
           ),
         );
@@ -225,8 +225,8 @@ class HostHandoffController {
     await _syncAndroidPower(state, tag);
   }
 
-  Future<void> requestAndroidBatteryUnrestricted() => _requestAndroidPowerPerm(
-    BistrePowerGuardHost.requestIgnoreBatteryOptimizations,
+  Future<void> requestAndroidBatteryExempt() => _requestAndroidPowerPerm(
+    BistrePowerGuardHost.requestBatteryExemption,
     'android_battery_state',
   );
 
@@ -238,7 +238,7 @@ class HostHandoffController {
     if (enabled &&
         BistrePowerGuardHost.isAndroid &&
         !_ses.chatState.androidPowerState.notificationsEnabled) {
-      await requestAndroidNotificationPermission();
+      await requestAndroidNotifPermission();
     }
     await syncAndroidService();
     _folio.notify(StoreMask.session);
@@ -259,11 +259,10 @@ class HostHandoffController {
     await _syncAndroidPower(power, 'android_power_sync');
   }
 
-  Future<void> requestAndroidNotificationPermission() =>
-      _requestAndroidPowerPerm(
-        BistrePowerGuardHost.requestNotificationPermission,
-        'android_notif_perm',
-      );
+  Future<void> requestAndroidNotifPermission() => _requestAndroidPowerPerm(
+    BistrePowerGuardHost.requestNotificationPermission,
+    'android_notif_perm',
+  );
 
   Future<AndroidTermuxPermissionResult> requestAndroidTermuxPermission() async {
     final res = await BistrePowerGuardHost.requestTermuxPermission();

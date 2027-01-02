@@ -424,7 +424,7 @@ fn inspect_sse_event(
 /// Validates an MCP HTTP URL: rejects embedded credentials, scoped zones, and private
 /// RFC1918 addresses. Loopback is allowed only when `allow_loopback` is true (never remote registry).
 pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> BistreResult<Url> {
-    let parsed = bistre_platform::net::parse_http_url_without_credentials(
+    let parsed = bistre_platform::net::parse_http_url_credentials(
         raw,
         "invalid_mcp_url",
         DiagnosticKey::InvalidInput,

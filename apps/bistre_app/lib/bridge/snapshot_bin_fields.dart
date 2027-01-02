@@ -65,7 +65,7 @@ const List<String> _kRiskTiers = <String>[
 
 String _normalizeTheme(String raw) => switch (raw) {
   'system' => 'system',
-  'night' || 'pure_black' => 'night',
+  'night' => 'night',
   _ => 'day',
 };
 

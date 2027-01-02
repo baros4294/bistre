@@ -3,14 +3,12 @@
 use super::*;
 use crate::providers::StreamRequestOptions;
 use crate::replay_policy::{ReplayContext, TurnOriginMeta, blake3_short_hash};
-use crate::wire_history_gemini::{
-    build_gemini_generate_contents_with_opts, build_gemini_interactions_input_with_opts,
-};
+use crate::wire_history_gemini::{bld_gemini_generate_contents, bld_gemini_interactions_inp_opts};
 use bistre_protocol::ProviderDialect;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-pub(crate) fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
+pub(crate) fn bld_gemini_interactions_inp_ctx<S: std::hash::BuildHasher>(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,
@@ -21,51 +19,44 @@ pub(crate) fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher
         replay_ctx,
         ..Default::default()
     };
-    build_gemini_interactions_input_with_opts(
-        history,
-        data_dir,
-        gemini_uris,
-        chain_skip,
-        true,
-        &opts,
-    )
+    bld_gemini_interactions_inp_opts(history, data_dir, gemini_uris, chain_skip, true, &opts)
 }
 
-pub(crate) fn build_gemini_generate_contents_with_ctx<S: std::hash::BuildHasher>(
+pub(crate) fn bld_gemini_generate_contents_ctx<S: std::hash::BuildHasher>(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,
     replay_ctx: Option<&ReplayContext>,
 ) -> Vec<Value> {
-    build_gemini_generate_contents_with_opts(history, data_dir, gemini_uris, replay_ctx, None, true)
+    bld_gemini_generate_contents(history, data_dir, gemini_uris, replay_ctx, None, true)
 }
 
-pub(crate) fn build_openai_responses_input_with_ctx(
+pub(crate) fn build_openai_responses_input_ctx(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     replay_ctx: Option<&ReplayContext>,
 ) -> Vec<Value> {
     let empty: HashMap<String, String> = HashMap::new();
-    build_openai_responses_input_with_opts(history, data_dir, &empty, replay_ctx, 0, None, true)
+    build_openai_resps_input_opts(history, data_dir, &empty, replay_ctx, 0, None, true)
 }
 
-pub(crate) fn build_anthropic_messages_with_ctx(
+pub(crate) fn build_anthropic_messages_ctx(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     replay_ctx: Option<&ReplayContext>,
 ) -> Vec<Value> {
     let empty: HashMap<String, String> = HashMap::new();
-    build_anthropic_messages_with_opts(history, data_dir, &empty, replay_ctx, None, true)
+    build_anthropic_messages_opts(history, data_dir, &empty, replay_ctx, None, true)
 }
 
-pub(crate) fn build_openai_compat_messages_with_ctx(
+pub(crate) fn build_openai_compat_messages_ctx(
     history: &[NodeRecord],
     data_dir: Option<&Path>,
     replay_ctx: Option<&ReplayContext>,
     openrouter: bool,
     reads: Option<crate::registry::ModalitySet>,
 ) -> Vec<Value> {
-    build_openai_compat_messages_with_opts(history, data_dir, replay_ctx, openrouter, reads, true)
+    build_openai_compat_msgs_opts(history, data_dir, replay_ctx, openrouter, reads, true)
 }
 
 fn rec(id: &str, role: NodeRole, content: &str, meta: Option<Value>, at: i64) -> NodeRecord {
@@ -89,7 +80,7 @@ fn at<'a>(items: &'a [Value], idx: usize, ptr: &str) -> &'a Value {
 
 /// Null fields in a stored reasoning item are never sent back.
 #[test]
-fn replayed_reasoning_items_carry_no_null_fields() {
+fn replayed_think_items_carry_no() {
     let origin = TurnOriginMeta {
         dialect: ProviderDialect::OpenAi,
         provider_id: "p1".to_owned(),
@@ -112,14 +103,14 @@ fn replayed_reasoning_items_carry_no_null_fields() {
         rec("u2", NodeRole::User, "Next", None, 3),
     ];
     let ctx = ReplayContext::new(ProviderDialect::OpenAi, "p1", "m", "", "", Some("t1"));
-    let items = build_openai_responses_input_with_ctx(&history, None, Some(&ctx));
+    let items = build_openai_responses_input_ctx(&history, None, Some(&ctx));
     let text = Value::Array(items).to_string();
     assert!(text.contains("\"encrypted_content\":\"enc\""), "{text}");
     assert!(!text.contains("null"), "{text}");
 }
 
 #[test]
-fn replays_anthropic_thinking_signature_only_prefix_matches() {
+fn replays_anthropic_thinking_sig() {
     let origin = TurnOriginMeta {
         dialect: ProviderDialect::Anthropic,
         provider_id: "p1".to_owned(),
@@ -175,7 +166,7 @@ fn replays_anthropic_thinking_signature_only_prefix_matches() {
         "",
         Some("t1"),
     );
-    let msgs = build_anthropic_messages_with_ctx(&history, None, Some(&same));
+    let msgs = build_anthropic_messages_ctx(&history, None, Some(&same));
     assert_eq!(at(&msgs, 1, "/content/0/type"), "thinking");
     assert_eq!(at(&msgs, 1, "/content/0/signature"), "sig_123");
     assert_eq!(at(&msgs, 1, "/content/1/type"), "redacted_thinking");
@@ -190,7 +181,7 @@ fn replays_anthropic_thinking_signature_only_prefix_matches() {
         "",
         Some("t1"),
     );
-    let msgs_mut = build_anthropic_messages_with_ctx(&history, None, Some(&changed_sys));
+    let msgs_mut = build_anthropic_messages_ctx(&history, None, Some(&changed_sys));
     assert_eq!(at(&msgs_mut, 1, "/content"), "Hello");
 
     // Switched to OpenAI mid-chat -> zero Anthropic signatures leaked; 8k handoff included!
@@ -202,7 +193,7 @@ fn replays_anthropic_thinking_signature_only_prefix_matches() {
         "",
         Some("t1"),
     );
-    let oai_in = build_openai_responses_input_with_ctx(&history, None, Some(&oai_ctx));
+    let oai_in = build_openai_responses_input_ctx(&history, None, Some(&oai_ctx));
     let serialized = Value::Array(oai_in).to_string();
     assert!(!serialized.contains("sig_123"));
     assert!(!serialized.contains("redacted_9"));
@@ -210,7 +201,7 @@ fn replays_anthropic_thinking_signature_only_prefix_matches() {
 }
 
 #[test]
-fn orphan_tool_call_without_result_pruned_before_wire_serialization() {
+fn orph_tool_call_res_pruned_wire() {
     let meta = json!({
         "tool_calls": [{ "call_id": "call_orphan", "name": "read", "arguments_json": "{}" }]
     })
@@ -244,14 +235,14 @@ fn orphan_tool_call_without_result_pruned_before_wire_serialization() {
             created_at_ms: 3,
         },
     ];
-    let anth = build_anthropic_messages_with_ctx(&history, None, None);
+    let anth = build_anthropic_messages_ctx(&history, None, None);
     assert!(!Value::Array(anth).to_string().contains("call_orphan"));
-    let oai = build_openai_responses_input_with_ctx(&history, None, None);
+    let oai = build_openai_responses_input_ctx(&history, None, None);
     assert!(!Value::Array(oai).to_string().contains("call_orphan"));
 }
 
 #[test]
-fn image_retention_evicts_oldest_images_past_window_to_text_notes() {
+fn image_retention_drop_oldest() {
     let history: Vec<NodeRecord> = (0..10)
         .map(|i| NodeRecord {
             id: format!("u{i}"),
@@ -275,7 +266,7 @@ fn image_retention_evicts_oldest_images_past_window_to_text_notes() {
             created_at_ms: i,
         })
         .collect();
-    let oai = build_openai_responses_input_with_ctx(&history, None, None);
+    let oai = build_openai_responses_input_ctx(&history, None, None);
     let first_text = at(&oai, 0, "/content").as_str().unwrap_or("");
     let second_text = at(&oai, 1, "/content").as_str().unwrap_or("");
     let third_text = at(&oai, 2, "/content").as_str().unwrap_or("");
@@ -291,7 +282,7 @@ fn no_uris() -> HashMap<String, String> {
 /// Arguments the model sent as broken JSON go back raw, next to the error result, never as a
 /// call it made with no arguments.
 #[test]
-fn invalid_tool_arguments_are_replayed_raw_never_as_empty_objects() {
+fn bad_tool_arguments_replayed_raw() {
     let raw = r#"{"path": "#;
     let calls = json!({"tool_calls":[{"call_id":"c1","name":"read","arguments_json":raw}]});
     let result = json!({"tool_result":{"call_id":"c1","name":"read","is_error":true}});
@@ -301,12 +292,11 @@ fn invalid_tool_arguments_are_replayed_raw_never_as_empty_objects() {
         rec("r1", NodeRole::Tool, "invalid arguments", Some(result), 3),
     ];
     let want = json!({ "INVALID_JSON": raw });
-    let anth = build_anthropic_messages_with_ctx(&history, None, None);
+    let anth = build_anthropic_messages_ctx(&history, None, None);
     assert_eq!(at(&anth, 1, "/content/0/input"), &want);
-    let generate = build_gemini_generate_contents_with_ctx(&history, None, &no_uris(), None);
+    let generate = bld_gemini_generate_contents_ctx(&history, None, &no_uris(), None);
     assert_eq!(at(&generate, 1, "/parts/0/functionCall/args"), &want);
-    let interactions =
-        build_gemini_interactions_input_with_ctx(&history, None, &no_uris(), None, 0);
+    let interactions = bld_gemini_interactions_inp_ctx(&history, None, &no_uris(), None, 0);
     assert_eq!(at(&interactions, 1, "/type"), "function_call");
     assert_eq!(at(&interactions, 1, "/arguments"), &want);
 }
@@ -315,7 +305,7 @@ fn invalid_tool_arguments_are_replayed_raw_never_as_empty_objects() {
 /// needs unique ids, each call and its result get the same new id, distinct per turn. A
 /// unique valid id is sent as stored.
 #[test]
-fn reused_call_ids_across_turns_are_remapped_as_pairs() {
+fn reused_call_ids_turns_remapped() {
     let call =
         |id: &str| json!({"tool_calls":[{"call_id":id,"name":"read","arguments_json":"{}"}]});
     let res = |id: &str| json!({"tool_result":{"call_id":id,"name":"read"}});
@@ -329,7 +319,7 @@ fn reused_call_ids_across_turns_are_remapped_as_pairs() {
         rec("r3", NodeRole::Tool, "three", Some(res("toolu_01")), 7),
         rec("u2", NodeRole::User, "b", None, 8),
     ];
-    let msgs = build_anthropic_messages_with_ctx(&history, None, None);
+    let msgs = build_anthropic_messages_ctx(&history, None, None);
     let use_id = |i: usize| {
         at(&msgs, i, "/content/0/id")
             .as_str()
@@ -347,7 +337,7 @@ fn reused_call_ids_across_turns_are_remapped_as_pairs() {
     assert_ne!(use_id(1), use_id(3));
     assert_eq!(use_id(5), "toolu_01");
     assert_eq!(res_id(6), "toolu_01");
-    let again = build_anthropic_messages_with_ctx(&history, None, None);
+    let again = build_anthropic_messages_ctx(&history, None, None);
     assert_eq!(again, msgs, "the remap is deterministic");
 }
 
@@ -355,7 +345,7 @@ fn reused_call_ids_across_turns_are_remapped_as_pairs() {
 /// made them; after a model switch only the unsigned, unencrypted entries go; and no other
 /// target ever receives the field.
 #[test]
-fn openrouter_reasoning_details_replay_only_to_openrouter() {
+fn openrouter_think_details_replay() {
     let origin = TurnOriginMeta {
         dialect: ProviderDialect::CustomOpenAi,
         provider_id: "openrouter".to_owned(),
@@ -389,29 +379,23 @@ fn openrouter_reasoning_details_replay_only_to_openrouter() {
             Some("t1"),
         )
     };
-    let same =
-        build_openai_compat_messages_with_ctx(&history, None, Some(&ctx("v/m1")), true, None);
+    let same = build_openai_compat_messages_ctx(&history, None, Some(&ctx("v/m1")), true, None);
     assert_eq!(at(&same, 1, "/reasoning_details"), &details);
     assert_eq!(
         at(&same, 1, "/tool_calls/0/id"),
         "c1",
         "linked ids are kept"
     );
-    let switched =
-        build_openai_compat_messages_with_ctx(&history, None, Some(&ctx("v/m2")), true, None);
+    let switched = build_openai_compat_messages_ctx(&history, None, Some(&ctx("v/m2")), true, None);
     assert_eq!(
         at(&switched, 1, "/reasoning_details"),
         &json!([{"type":"reasoning.summary","summary":"sum"}])
     );
     let elsewhere =
-        build_openai_compat_messages_with_ctx(&history, None, Some(&ctx("v/m1")), false, None);
+        build_openai_compat_messages_ctx(&history, None, Some(&ctx("v/m1")), false, None);
     assert!(at(&elsewhere, 1, "/reasoning_details").is_null());
     let anth = ReplayContext::new(ProviderDialect::Anthropic, "a", "m", "", "", Some("t1"));
-    let text = Value::Array(build_anthropic_messages_with_ctx(
-        &history,
-        None,
-        Some(&anth),
-    ));
+    let text = Value::Array(build_anthropic_messages_ctx(&history, None, Some(&anth)));
     assert!(!text.to_string().contains("reasoning.encrypted"), "{text}");
 }
 
@@ -419,7 +403,7 @@ fn openrouter_reasoning_details_replay_only_to_openrouter() {
 /// every turn whatever key order the model streamed: `serde_json` maps are sorted, and this
 /// pins it (no `preserve_order`).
 #[test]
-fn a_replayed_tool_call_serializes_the_same_bytes_every_turn() {
+fn a_replayed_tool_call_serializes() {
     let call = |args: &str| json!({ "tool_calls": [{ "call_id": "c1", "name": "read", "arguments_json": args }] });
     let result = json!({ "tool_result": { "call_id": "c1", "name": "read" } });
     let turn = |args: &str| {
@@ -430,7 +414,7 @@ fn a_replayed_tool_call_serializes_the_same_bytes_every_turn() {
         ]
     };
     let anthropic = |history: &[NodeRecord]| {
-        Value::Array(build_anthropic_messages_with_ctx(history, None, None)).to_string()
+        Value::Array(build_anthropic_messages_ctx(history, None, None)).to_string()
     };
     let streamed = anthropic(&turn(r#"{"path":"a.md","limit":5}"#));
     assert_eq!(streamed, anthropic(&turn(r#"{"limit":5,"path":"a.md"}"#)));
@@ -441,7 +425,7 @@ fn a_replayed_tool_call_serializes_the_same_bytes_every_turn() {
 }
 
 #[test]
-fn transient_screenshots_attach_to_all_provider_dialects() {
+fn transient_screenshots_attach() {
     let imgs = vec!["iVBORw0KGgo=".to_owned()];
 
     let mut compat = Vec::new();
@@ -471,7 +455,7 @@ fn transient_screenshots_attach_to_all_provider_dialects() {
     assert_eq!(at(&gemini_ix, 0, "/content/1/data"), "iVBORw0KGgo=");
 
     let mut gemini_gc = Vec::new();
-    append_transient_images_gemini_gc(&mut gemini_gc, &imgs);
+    append_transient_images_gemini(&mut gemini_gc, &imgs);
     assert_eq!(gemini_gc.len(), 1);
     assert_eq!(
         at(&gemini_gc, 0, "/parts/1/inlineData/data"),
@@ -480,7 +464,7 @@ fn transient_screenshots_attach_to_all_provider_dialects() {
 }
 
 #[test]
-fn gemini_interactions_function_call_omits_thought_signature() {
+fn gemini_interactions_function() {
     use crate::error_policy::{
         FailureKind, Http400Heal, apply_next_heal_for_dialect, classify_http_failure,
     };
@@ -516,7 +500,7 @@ fn gemini_interactions_function_call_omits_thought_signature() {
             .collect()
     };
     let ctx = ReplayContext::new(ProviderDialect::GoogleGemini, "g", "m", "", "", Some("t"));
-    let steps = build_gemini_interactions_input_with_ctx(&history, None, &no_uris(), Some(&ctx), 0);
+    let steps = bld_gemini_interactions_inp_ctx(&history, None, &no_uris(), Some(&ctx), 0);
     // Native step_list: verified signature goes on a preceding `thought` step, never on `function_call`.
     assert_eq!(
         step_types(&steps),
@@ -526,7 +510,7 @@ fn gemini_interactions_function_call_omits_thought_signature() {
     assert!(at(&steps, 2, "/thought_signature").is_null());
 
     // Without replay_ctx (or without a signature), never emit the generateContent bypass sentinel.
-    let no_ctx = build_gemini_interactions_input_with_ctx(&history, None, &no_uris(), None, 0);
+    let no_ctx = bld_gemini_interactions_inp_ctx(&history, None, &no_uris(), None, 0);
     assert_eq!(at(&no_ctx, 1, "/type"), "function_call");
     assert!(at(&no_ctx, 1, "/thought_signature").is_null());
 
@@ -608,8 +592,7 @@ async fn run_gemini_stream(
 }
 
 #[tokio::test]
-async fn gemini_interactions_sends_native_step_list_exits_keep_alive()
--> Result<(), Box<dyn std::error::Error>> {
+async fn gemini_interactions_sends_native() -> Result<(), Box<dyn std::error::Error>> {
     use crate::test_support::{MockServer, Scripted, ScriptedBody};
     use std::time::{Duration, Instant};
 
@@ -650,8 +633,7 @@ async fn gemini_interactions_sends_native_step_list_exits_keep_alive()
 }
 
 #[tokio::test]
-async fn gemini_step_list_400_never_silently_downgrades_while_404()
--> Result<(), Box<dyn std::error::Error>> {
+async fn gemini_step_list_400_never() -> Result<(), Box<dyn std::error::Error>> {
     use crate::test_support::{MockServer, Scripted, ScriptedBody};
     use std::time::{Duration, Instant};
 
@@ -707,7 +689,7 @@ async fn gemini_step_list_400_never_silently_downgrades_while_404()
 }
 
 #[test]
-fn structured_context_attachments_inject_wire_messages_without() {
+fn structured_ctx_files_inject_wire() {
     let user = rec(
         "u1",
         NodeRole::User,
@@ -725,7 +707,7 @@ fn structured_context_attachments_inject_wire_messages_without() {
         10,
     );
     assert!(!user.content.contains("<context"));
-    let openai = build_openai_responses_input_with_ctx(std::slice::from_ref(&user), None, None);
+    let openai = build_openai_responses_input_ctx(std::slice::from_ref(&user), None, None);
     let sent = at(&openai, 0, "/content").as_str().unwrap_or_default();
     assert!(
         sent.contains("<context kind=\"file\" target=\"src/lib.rs\" label=\"@file:src/lib.rs\">")
@@ -758,7 +740,7 @@ fn assert_strict_alternation(items: &[Value], user_role: &str, model_role: &str)
 }
 
 #[test]
-fn consecutive_user_turns_merge_in_gemini_gc_anthropic() {
+fn consecutive_user_turns_merge() {
     let fold = rec(
         "f0",
         NodeRole::System,
@@ -798,8 +780,7 @@ fn consecutive_user_turns_merge_in_gemini_gc_anthropic() {
     let empty: HashMap<String, String> = HashMap::new();
 
     for has_tools in [true, false] {
-        let gc =
-            build_gemini_generate_contents_with_opts(&history, None, &empty, None, None, has_tools);
+        let gc = bld_gemini_generate_contents(&history, None, &empty, None, None, has_tools);
         assert_strict_alternation(&gc, "user", "model");
         assert_eq!(gc.len(), 3);
         let serialized = Value::Array(gc).to_string();
@@ -810,7 +791,7 @@ fn consecutive_user_turns_merge_in_gemini_gc_anthropic() {
         assert!(serialized.contains("Summarize both"));
     }
 
-    let anth = build_anthropic_messages_with_opts(&history, None, &empty, None, None, true);
+    let anth = build_anthropic_messages_opts(&history, None, &empty, None, None, true);
     assert_strict_alternation(&anth, "user", "assistant");
     assert_eq!(anth.len(), 3);
     assert_eq!(at(&anth, 2, "/content/0/type"), "tool_result");
@@ -819,7 +800,7 @@ fn consecutive_user_turns_merge_in_gemini_gc_anthropic() {
 }
 
 #[test]
-fn chained_requests_preserve_server_owned_reused_call_id() {
+fn chained_reqs_preserve_srv_owned() {
     let call_meta = || {
         json!({
             "tool_calls": [
@@ -842,14 +823,13 @@ fn chained_requests_preserve_server_owned_reused_call_id() {
     let empty: HashMap<String, String> = HashMap::new();
     let chain_skip = 4;
 
-    let openai = build_openai_responses_input_with_opts(
-        &history, None, &empty, None, chain_skip, None, true,
-    );
+    let openai =
+        build_openai_resps_input_opts(&history, None, &empty, None, chain_skip, None, true);
     assert_eq!(openai.len(), 1);
     assert_eq!(at(&openai, 0, "/type"), "function_call_output");
     assert_eq!(at(&openai, 0, "/call_id"), "call_0");
 
-    let gemini = build_gemini_interactions_input_with_ctx(&history, None, &empty, None, chain_skip);
+    let gemini = bld_gemini_interactions_inp_ctx(&history, None, &empty, None, chain_skip);
     assert_eq!(gemini.len(), 1);
     assert_eq!(at(&gemini, 0, "/type"), "function_result");
     assert_eq!(at(&gemini, 0, "/call_id"), "call_0");
@@ -922,7 +902,7 @@ fn build_all_five_dialects(
     [
         (
             "openai_responses",
-            build_openai_responses_input_with_opts(
+            build_openai_resps_input_opts(
                 history,
                 Some(data_dir),
                 &empty,
@@ -934,47 +914,19 @@ fn build_all_five_dialects(
         ),
         (
             "anthropic",
-            build_anthropic_messages_with_opts(
-                history,
-                Some(data_dir),
-                &empty,
-                None,
-                reads,
-                has_tools,
-            ),
+            build_anthropic_messages_opts(history, Some(data_dir), &empty, None, reads, has_tools),
         ),
         (
             "openai_compat",
-            build_openai_compat_messages_with_opts(
-                history,
-                Some(data_dir),
-                None,
-                false,
-                reads,
-                has_tools,
-            ),
+            build_openai_compat_msgs_opts(history, Some(data_dir), None, false, reads, has_tools),
         ),
         (
             "gemini_interactions",
-            build_gemini_interactions_input_with_opts(
-                history,
-                Some(data_dir),
-                &empty,
-                0,
-                has_tools,
-                &opts,
-            ),
+            bld_gemini_interactions_inp_opts(history, Some(data_dir), &empty, 0, has_tools, &opts),
         ),
         (
             "gemini_generate_content",
-            build_gemini_generate_contents_with_opts(
-                history,
-                Some(data_dir),
-                &empty,
-                None,
-                reads,
-                has_tools,
-            ),
+            bld_gemini_generate_contents(history, Some(data_dir), &empty, None, reads, has_tools),
         ),
     ]
 }
@@ -988,8 +940,7 @@ fn contains_binary_image_payload(wire_json: &str) -> bool {
 }
 
 #[test]
-fn build_tool_result_meta_stores_media_only_under_tool_result()
--> Result<(), Box<dyn std::error::Error>> {
+fn bld_tool_res_meta_stores_media() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let att = store_test_png(dir.path(), "capture.png")?;
     let node = tool_media_node("t1", "call_1", "screenshot", "captured", &[att], 10);
@@ -1007,8 +958,7 @@ fn build_tool_result_meta_stores_media_only_under_tool_result()
 }
 
 #[test]
-fn tool_media_text_only_model_switch_omits_binary_payloads()
--> Result<(), Box<dyn std::error::Error>> {
+fn tool_media_text_mdl_switch_omits() -> Result<(), Box<dyn std::error::Error>> {
     use crate::registry::{Modality, ModalitySet};
     let dir = tempfile::tempdir()?;
     let att = store_test_png(dir.path(), "shot.png")?;
@@ -1046,8 +996,7 @@ fn tool_media_text_only_model_switch_omits_binary_payloads()
 }
 
 #[test]
-fn mixed_user_tool_image_cap_evicts_older_media_across_all_five()
--> Result<(), Box<dyn std::error::Error>> {
+fn mixed_user_tool_image_cap_drop() -> Result<(), Box<dyn std::error::Error>> {
     use crate::registry::{Modality, ModalitySet};
     let dir = tempfile::tempdir()?;
     let mut history = Vec::new();
@@ -1121,8 +1070,7 @@ fn mixed_user_tool_image_cap_evicts_older_media_across_all_five()
 }
 
 #[test]
-fn openai_compat_tool_media_emits_omission_note_preserves_plain()
--> Result<(), Box<dyn std::error::Error>> {
+fn openai_compat_tool_media_emit() -> Result<(), Box<dyn std::error::Error>> {
     use crate::registry::{Modality, ModalitySet};
     let dir = tempfile::tempdir()?;
     let att = store_test_png(dir.path(), "cap.png")?;
@@ -1144,28 +1092,16 @@ fn openai_compat_tool_media_emits_omission_note_preserves_plain()
         tool_media_node("t2", "c2", "read", "ok-plain", &[], 4),
     ];
     let vision = Some(ModalitySet::of(&[Modality::Text, Modality::Image]));
-    let with_tools = build_openai_compat_messages_with_opts(
-        &history,
-        Some(dir.path()),
-        None,
-        false,
-        vision,
-        true,
-    );
+    let with_tools =
+        build_openai_compat_msgs_opts(&history, Some(dir.path()), None, false, vision, true);
     assert_eq!(
         at(&with_tools, 2, "/content"),
         "[Attachment omitted: tool result media not supported in chat completions (cap.png)]\nok-media"
     );
     assert_eq!(at(&with_tools, 3, "/content"), "ok-plain");
 
-    let no_tools = build_openai_compat_messages_with_opts(
-        &history,
-        Some(dir.path()),
-        None,
-        false,
-        vision,
-        false,
-    );
+    let no_tools =
+        build_openai_compat_msgs_opts(&history, Some(dir.path()), None, false, vision, false);
     assert_eq!(
         at(&no_tools, 2, "/content"),
         "[Tool result (screenshot)]\nok-media"
@@ -1178,7 +1114,7 @@ fn openai_compat_tool_media_emits_omission_note_preserves_plain()
 }
 
 #[test]
-fn anthropic_reasoning_compaction_blocks_borrow_without_cloning() {
+fn anthropic_think_compact_blk() {
     use super::anthropic::AnthropicBlock;
     use crate::context::parsed_history::WireHistoryPrep;
     use crate::replay_policy::ReasoningBlock;
@@ -1250,7 +1186,7 @@ fn anthropic_reasoning_compaction_blocks_borrow_without_cloning() {
 }
 
 #[test]
-fn openai_responses_reasoning_borrows_clean_summary_strips_dirty() {
+fn openai_resps_think_borrows_ok() {
     use super::openai::OpenAiReasoningSummary;
     use crate::context::parsed_history::WireHistoryPrep;
     use crate::replay_policy::ReasoningBlock;
@@ -1343,7 +1279,7 @@ fn openai_responses_reasoning_borrows_clean_summary_strips_dirty() {
 }
 
 #[test]
-fn openai_compat_openrouter_reasoning_details_borrow_without() {
+fn openai_compat_openrouter_think() {
     use crate::context::parsed_history::WireHistoryPrep;
     use crate::replay_policy::ReasoningBlock;
 
@@ -1408,7 +1344,7 @@ fn openai_compat_openrouter_reasoning_details_borrow_without() {
 }
 
 #[test]
-fn gemini_generate_content_reasoning_blocks_borrow_without_cloning() {
+fn gemini_generate_content_think() {
     use crate::context::parsed_history::WireHistoryPrep;
     use crate::replay_policy::ReasoningBlock;
     use crate::wire_history_gemini::{GeminiPart, build_gemini_generate_contents};
@@ -1467,8 +1403,7 @@ fn gemini_generate_content_reasoning_blocks_borrow_without_cloning() {
 }
 
 #[test]
-fn gemini_interactions_thought_uri_mime_borrow_without_cloning()
--> Result<(), Box<dyn std::error::Error>> {
+fn gemini_interactions_thought_uri() -> Result<(), Box<dyn std::error::Error>> {
     use crate::context::parsed_history::WireHistoryPrep;
     use crate::replay_policy::ReasoningBlock;
     use crate::wire_history_gemini::{

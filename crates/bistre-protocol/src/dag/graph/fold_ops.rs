@@ -5,11 +5,9 @@ use std::sync::Arc;
 
 use crate::{BistreError, BistreResult, DiagnosticKey};
 
-use super::super::encoding::{
-    compute_single_parent_node_id_with_kind_prefix, write_single_parent_kind_prefix,
-};
+use super::super::encoding::{compute_one_par_node_id_kind_pfx, write_single_parent_kind_prefix};
 use super::super::{DagNode, NodeId, NodeKind, NodeParents};
-use super::{InMemoryDag, NO_PARENT_IDX, SlotMeta, SummaryLine32, slot_meta_and_summary_for};
+use super::{InMemoryDag, NO_PARENT_IDX, SlotMeta, SummaryLine32, slot_meta_summary_for};
 
 impl InMemoryDag {
     #[inline]
@@ -52,7 +50,7 @@ impl InMemoryDag {
     }
 
     #[inline]
-    pub(in super::super) fn insert_fold_node_with_known_parents(
+    pub(in super::super) fn insert_fold_node_known_parents(
         &mut self,
         node: DagNode,
         fold_ancestor_slot: Option<u32>,
@@ -80,7 +78,7 @@ impl InMemoryDag {
                 }
                 _ => {
                     let primary = self.validate_parents(&node)?;
-                    let (meta, summary_line) = slot_meta_and_summary_for(&node, primary);
+                    let (meta, summary_line) = slot_meta_summary_for(&node, primary);
                     let (idx, _) =
                         self.push_slot_with_meta(node, meta, summary_line, payload_digest)?;
                     return Ok(idx);
@@ -140,12 +138,8 @@ impl InMemoryDag {
                 len
             }
         };
-        let new_id = compute_single_parent_node_id_with_kind_prefix(
-            buf,
-            kind_prefix_len,
-            &parent_id,
-            &payload_digest,
-        );
+        let new_id =
+            compute_one_par_node_id_kind_pfx(buf, kind_prefix_len, &parent_id, &payload_digest);
         if parent_id == new_id {
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,

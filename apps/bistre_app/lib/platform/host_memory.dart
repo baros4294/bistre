@@ -48,9 +48,9 @@ void configureImageCacheCap({
 }
 
 /// GPU resource cache caps tuned to host memory and activity:
-/// 10 MiB active on normal hosts, 8 MiB active on `< 4 GiB` hosts, and 1 MiB while idle.
-const int kGpuResourceCacheNormalBytes = 10 * 1024 * 1024;
-const int kGpuResourceCacheLowMemoryBytes = 8 * 1024 * 1024;
+/// 24 MiB active on normal hosts, 16 MiB active on `< 4 GiB` hosts, and 1 MiB while backgrounded.
+const int kGpuResourceCacheNormalBytes = 24 * 1024 * 1024;
+const int kGpuResourceCacheLowMemoryBytes = 16 * 1024 * 1024;
 const int kGpuResourceCacheIdleBytes = 1024 * 1024;
 
 /// Read-only and eviction handle for a bounded cache registered with [IdleMemoryManager].

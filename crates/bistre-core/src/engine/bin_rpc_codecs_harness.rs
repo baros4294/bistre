@@ -309,7 +309,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn skill_state_entry_bin_omits_removed_policy_flags() -> BistreResult<()> {
+    fn skill_st_ent_bin_omits_removed() -> BistreResult<()> {
         let entry = SkillStateEntry {
             slug: "s".to_owned(),
             name: "n".to_owned(),

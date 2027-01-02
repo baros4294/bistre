@@ -49,7 +49,7 @@ pub unsafe extern "C" fn bistre_project_diff_frame_bin(
 /// `md_ptr` must be valid for `md_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_project_markdown_plain_text(
+pub unsafe extern "C" fn bistre_project_markdown_text(
     md_ptr: *const u8,
     md_len: usize,
 ) -> BistreBuf {
@@ -68,10 +68,10 @@ pub extern "C" fn bistre_stream_projector_create() -> u64 {
     catch_unwind(api::stream_projector_create).unwrap_or(0)
 }
 
-/// Result returned by value from [`bistre_stream_projector_push_into`].
+/// Result returned by value from [`bistre_projector_push_into`].
 ///
 /// `status` is `0` on success (`len` holds bytes written), `1` when `out_cap` is too small
-/// (`len` holds required capacity for [`bistre_stream_projector_read_last_out`]), or `-1` on error.
+/// (`len` holds required capacity for [`bistre_projector_read_last`]), or `-1` on error.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BistreStreamPushResult {
@@ -84,14 +84,14 @@ pub struct BistreStreamPushResult {
 ///
 /// Returns [`BistreStreamPushResult`] by value with `status == 0` on success (`len` = bytes
 /// written), `status == 1` when `out_cap` is too small (`len` = required capacity for
-/// [`bistre_stream_projector_read_last_out`]), or `status == -1` on error.
+/// [`bistre_projector_read_last`]), or `status == -1` on error.
 ///
 /// # Safety
 /// `delta_ptr` must be valid for `delta_len` bytes and `out_ptr` valid for `out_cap` writable
 /// bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_stream_projector_push_into(
+pub unsafe extern "C" fn bistre_projector_push_into(
     handle: u64,
     delta_ptr: *const u8,
     delta_len: usize,
@@ -121,14 +121,14 @@ pub unsafe extern "C" fn bistre_stream_projector_push_into(
     .unwrap_or(BistreStreamPushResult { status: -1, len: 0 })
 }
 
-/// Copies the cached encoded delta payload from the previous `bistre_stream_projector_push_into`
+/// Copies the cached encoded delta payload from the previous `bistre_projector_push_into`
 /// call into `out_ptr[..out_cap]`, returning the number of bytes written.
 ///
 /// # Safety
 /// `out_ptr` must be valid for `out_cap` writable bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_stream_projector_read_last_out(
+pub unsafe extern "C" fn bistre_projector_read_last(
     handle: u64,
     out_ptr: *mut u8,
     out_cap: usize,
@@ -210,7 +210,7 @@ pub unsafe extern "C" fn bistre_query_action_stream_bin(
 /// `req_ptr` must be valid for `req_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_project_branch_compare_bin(
+pub unsafe extern "C" fn bistre_branch_compare_bin(
     req_ptr: *const u8,
     req_len: usize,
 ) -> BistreBuf {

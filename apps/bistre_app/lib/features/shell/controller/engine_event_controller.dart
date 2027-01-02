@@ -102,7 +102,7 @@ class EngineEventController {
     final activeTid = _ts.activeThread?.id;
     await Future.wait<void>(<Future<void>>[
       _folio.toolApprovalController.restorePendingApprovals(),
-      _folio.agentRunController.refreshRunsAndPower(),
+      _folio.agentRunController.refreshRunsPower(),
       if (activeTid != null) _folio.reloadActiveNodes(activeTid),
       if (activeTid != null)
         _folio.nonFatalVoid(
@@ -127,7 +127,7 @@ class EngineEventController {
           event.nodeId,
         );
       case RunStateChangedEvent() || PowerStatusChangedEvent():
-        unawaited(_folio.agentRunController.refreshRunsAndPower());
+        unawaited(_folio.agentRunController.refreshRunsPower());
       case RunFinishedEvent():
         _onRunFinished(event);
       case SteeringQueueChangedEvent():
@@ -186,7 +186,7 @@ class EngineEventController {
     }
     unawaited(_folio.hostHandoffController.syncAndroidService());
     unawaited(
-      _folio.agentRunController.refreshRunsAndPower(preserveStarted: true),
+      _folio.agentRunController.refreshRunsPower(preserveStarted: true),
     );
     _folio.notify(StoreMask.run);
   }

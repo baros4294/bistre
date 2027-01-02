@@ -238,12 +238,12 @@ fn encode_cold_event_bin(
                 w.write_str(action_json)
             })()
         }
-        other => return encode_cold_voice_and_run_bin(w, other, event_seq, daemon_epoch),
+        other => return encode_cold_voice_run_bin(w, other, event_seq, daemon_epoch),
     };
     Some(res)
 }
 
-fn encode_cold_voice_and_run_bin(
+fn encode_cold_voice_run_bin(
     w: &mut BinWriter<'_>,
     event: &EngineEvent,
     event_seq: Option<u64>,

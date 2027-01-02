@@ -166,7 +166,7 @@ impl ThreadRunRegistry {
     }
 
     /// Cancels and wakes the active run on `thread_id`, returning `true` if one existed.
-    pub(crate) fn cancel_and_wake(&self, thread_id: &str) -> bool {
+    pub(crate) fn cancel_wake(&self, thread_id: &str) -> bool {
         let slots = lock_or_recover(&self.slots, "run_registry");
         let Some(slot) = slots.get(thread_id) else {
             return false;
@@ -177,7 +177,7 @@ impl ThreadRunRegistry {
     }
 
     /// Cancels and wakes every active run across all threads (used during shutdown).
-    pub(crate) fn cancel_and_wake_all(&self) {
+    pub(crate) fn cancel_wake_all(&self) {
         let slots = lock_or_recover(&self.slots, "run_registry");
         for slot in slots.values() {
             crate::providers::trigger_cancel(&slot.stop_signal);
@@ -187,7 +187,7 @@ impl ThreadRunRegistry {
 
     /// Atomically cancels, wakes, and returns a completion receiver for `thread_id`
     /// if an unfinished run is active on that thread.
-    pub(crate) fn cancel_wake_and_waiter(&self, thread_id: &str) -> Option<watch::Receiver<bool>> {
+    pub(crate) fn cancel_wake_waiter(&self, thread_id: &str) -> Option<watch::Receiver<bool>> {
         let slots = lock_or_recover(&self.slots, "run_registry");
         let slot = slots.get(thread_id)?;
         if *slot.done_rx.borrow() {

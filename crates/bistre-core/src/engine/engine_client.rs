@@ -77,9 +77,9 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent Bin fn list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary>;
             Reply Idempotent Bin fn list_threads_page(workspace_id: Option<String>, limit: usize, offset: usize) -> Vec<ThreadSummary>;
             Reply Mutating Bin fn append_node(thread_id: String, parent_id: Option<String>, role: NodeRole, content: String, provider_meta_json: Option<String>) -> NodeRecord;
-            Work Mutating Bin fn send_and_stream_reply(thread_id: String, parent_id: Option<String>, user_content: String) -> NodeRecord;
-            Work Mutating Bin fn send_and_stream_reply_with_attachments(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>) -> NodeRecord;
-            Work Mutating Bin fn send_and_stream_reply_with_context(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> NodeRecord;
+            Work Mutating Bin fn stream_reply(thread_id: String, parent_id: Option<String>, user_content: String) -> NodeRecord;
+            Work Mutating Bin fn stream_reply_with_files(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>) -> NodeRecord;
+            Work Mutating Bin fn stream_reply_with_context(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> NodeRecord;
             Work Mutating Json fn import_threads_json(raw_json: String) -> u32;
             Reply Idempotent Json fn export_settings_json() -> String;
             Reply Mutating Bin fn import_settings_json(raw_json: String, allow_loosening: bool) -> AppSettings;
@@ -90,7 +90,7 @@ macro_rules! with_engine_rpc_table {
             Work Mutating Json fn start_live_voice_session(provider_id: String, model_id: String, voice: String, system_prompt: String) -> String;
             Reply Mutating Json fn stop_live_voice_session(session_id: String) -> ();
             Work Mutating Json fn regenerate_reply(thread_id: String, user_node_id: String) -> String;
-            Work Mutating Bin fn edit_user_node_and_stream(thread_id: String, node_id: String, new_content: String) -> NodeRecord;
+            Work Mutating Bin fn stream_edited_user_node(thread_id: String, node_id: String, new_content: String) -> NodeRecord;
             Reply Mutating Json fn delete_node(thread_id: String, node_id: String) -> ();
             Work Mutating Bin fn fork_thread(thread_id: String, node_id: String) -> ThreadSummary;
             Reply Mutating Json fn set_node_excluded(thread_id: String, node_id: String, excluded: bool) -> Vec<String>;

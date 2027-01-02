@@ -92,6 +92,9 @@ impl BootHousekeepingGate {
         let work_ref = Arc::clone(&self.work);
         let done_ref = Arc::clone(&self.done_tx);
         crate::task_spawn::spawn_on_erased(&handle, async move {
+            // Defer background housekeeping past the cold-boot snapshot window so
+            // startup stays on 1 SQLite reader; `wait()` still runs work eagerly.
+            tokio::time::sleep(std::time::Duration::from_millis(180)).await;
             let Some(task_work) =
                 bistre_protocol::lock_or_recover(&work_ref, "boot_housekeeping").take()
             else {
@@ -206,7 +209,7 @@ impl Drop for PostIntegrityReclaim<'_> {
     }
 }
 
-pub(super) fn run_background_integrity_with_reclaim(
+pub(super) fn run_background_integrity_reclaim(
     storage: &StorageHandle,
 ) -> BistreResult<bistre_storage::BackgroundIntegrityOutcome> {
     let _reclaim = PostIntegrityReclaim(storage);
@@ -296,7 +299,7 @@ fn spawn_deferred_integrity_check(
             return;
         }
         match crate::task_spawn::spawn_blocking_erased(move || {
-            run_background_integrity_with_reclaim(&storage)
+            run_background_integrity_reclaim(&storage)
         })
         .await
         {

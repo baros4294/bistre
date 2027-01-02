@@ -204,7 +204,7 @@ pub const TOOL_CALL_DID_NOT_RUN: &str = "This tool call did not run (the reply w
 #[must_use]
 pub fn answer_dangling_tool_calls(history: Vec<NodeRecord>) -> Vec<NodeRecord> {
     let parsed = crate::context::parsed_history::ParsedHistory::from_vec(history);
-    crate::context::parsed_history::answer_dangling_tool_calls_parsed(parsed)
+    crate::context::parsed_history::answer_dangling_parsed_calls(parsed)
         .into_parts()
         .0
 }
@@ -362,7 +362,7 @@ pub fn gemini_function_call_signature<'a>(
 /// providers/models mid-conversation, preserving key reasoning context without ever leaking
 /// opaque cryptographic signatures.
 #[must_use]
-pub fn cross_provider_reasoning_handoff_for_node(
+pub fn cross_prov_think_handoff_node(
     meta: &ParsedTurnWireMeta,
     target: &ReplayContext,
     is_latest_assistant: bool,
@@ -379,7 +379,7 @@ pub fn cross_provider_reasoning_handoff_for_node(
         return None;
     }
     let raw = meta.thinking_text.as_deref()?;
-    let handoff = crate::compaction::format_cross_provider_reasoning_handoff(raw);
+    let handoff = crate::compaction::format_cross_prov_think_handoff(raw);
     if handoff.is_empty() {
         None
     } else {

@@ -1,13 +1,11 @@
 //! Cross-crate test-support fixtures and seeders gated behind `cfg(feature = "test-support")`.
 
-use std::path::Path;
-
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use rusqlite::params;
 use uuid::Uuid;
 
 use crate::thread_repo::exec_cached;
-use crate::{CURRENT_SCHEMA_VERSION, StorageHandle, now_unix_ms};
+use crate::{StorageHandle, now_unix_ms};
 
 /// Test-only snapshot of the lazy SQLite writer lifecycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,23 +16,6 @@ pub enum WriterLifecycleState {
     Running { deferred_open: bool },
     /// Writer has shut down.
     Stopped,
-}
-
-/// Builds a genuine historical SQLite database at `target_version` (`1..CURRENT_SCHEMA_VERSION`).
-///
-/// Under unified Schema v1 (`CURRENT_SCHEMA_VERSION == 1`), no historical schema versions exist,
-/// so any request returns `InvalidInput(invalid_fixture_version)`.
-pub fn build_legacy_schema_fixture(_db_path: &Path, target_version: u32) -> BistreResult<()> {
-    if target_version == 0 || target_version >= CURRENT_SCHEMA_VERSION {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_fixture_version",
-        ));
-    }
-    Err(BistreError::with_detail(
-        DiagnosticKey::InvalidInput,
-        "invalid_fixture_version",
-    ))
 }
 
 impl StorageHandle {
@@ -64,10 +45,7 @@ impl StorageHandle {
     }
 
     /// Reads full legacy `attachments` rows (`(count, total_bytes)`) via SQL for projection benchmarks.
-    pub fn read_legacy_attachments_bytes_for_test(
-        &self,
-        thread_id: &str,
-    ) -> BistreResult<(usize, usize)> {
+    pub fn read_legacy_files_bytes_test(&self, thread_id: &str) -> BistreResult<(usize, usize)> {
         let rows = crate::query_all(
             &*self.open_reader()?,
             "SELECT id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",

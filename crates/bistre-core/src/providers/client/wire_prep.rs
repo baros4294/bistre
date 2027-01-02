@@ -14,7 +14,7 @@ use crate::privacy_policy::{StreamRequestOptions, WireRequest};
 use crate::registry::ModalitySet;
 use crate::replay_policy::ReplayContext;
 use crate::request_body::{
-    StreamFallbackInput, build_stream_fallback_request_full, build_stream_request_full, chain_skip,
+    StreamFallbackInput, build_stream_fb_request_full, build_stream_request_full, chain_skip,
     has_legacy_fallback,
 };
 
@@ -197,7 +197,7 @@ pub(super) async fn prepare_attachment_metadata(
     let dir = dir.to_path_buf();
     let refs = uploaded_refs.clone();
     crate::off_worker::blocking(move || {
-        let unsent = crate::attachments::unsent_attachment_names_for_target(
+        let unsent = crate::attachments::unsent_attachment_names_target(
             &dir,
             &attachment_nodes,
             &refs,
@@ -277,7 +277,7 @@ impl<'a, 'o> LazyFallbackBuilder<'a, 'o> {
             self.effective_opts,
             true,
         ) {
-            return Ok(build_stream_fallback_request_full(&StreamFallbackInput {
+            return Ok(build_stream_fb_request_full(&StreamFallbackInput {
                 dialect: self.req.provider.dialect,
                 base: self.prepared.base,
                 model: self.prepared.clean_model,
@@ -292,7 +292,7 @@ impl<'a, 'o> LazyFallbackBuilder<'a, 'o> {
         let inputs = OwnedWireInputs::from_stream(self.req, self.prepared, self.effective_opts);
         crate::off_worker::blocking(move || {
             let opts = inputs.opt_buffers.apply(inputs.base_opts);
-            Ok(build_stream_fallback_request_full(&StreamFallbackInput {
+            Ok(build_stream_fb_request_full(&StreamFallbackInput {
                 dialect: inputs.dialect,
                 base: &inputs.base,
                 model: &inputs.clean_model,
@@ -311,7 +311,7 @@ impl<'a, 'o> LazyFallbackBuilder<'a, 'o> {
 /// Builds the primary dialect-specific [`WireRequest`] inline when no active turn can read disk
 /// attachments, or on Tokio's blocking pool when attachment I/O is possible, then records raw
 /// exchanges.
-pub(super) async fn build_and_record_wire(
+pub(super) async fn build_record_wire(
     req: &StreamCompletionRequest<'_, '_>,
     prepared: &PreparedStream<'_>,
     effective_opts: &StreamRequestOptions<'_>,

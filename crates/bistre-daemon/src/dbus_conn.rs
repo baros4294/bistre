@@ -365,8 +365,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[tokio::test]
-    async fn dbus_conn_releases_idle_read_buf_after_drain() -> Result<(), Box<dyn std::error::Error>>
-    {
+    async fn dbus_conn_free_idle_read_buf() -> Result<(), Box<dyn std::error::Error>> {
         let (client_stream, mut peer) = UnixStream::pair()?;
         let (send_sig_tx, send_sig_rx) = tokio::sync::oneshot::channel::<()>();
         let server = bistre_core::task_spawn::spawn_erased_value(async move {

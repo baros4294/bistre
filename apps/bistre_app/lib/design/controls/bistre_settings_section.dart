@@ -98,34 +98,22 @@ class BistreSettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final section = RepaintBoundary(
-      child: bistreColumn([
-        if (title.isNotEmpty) _buildSectionHeading(theme, title, subtitle),
-        if (children.isNotEmpty)
-          FolioSurface(
-            tone: FolioTone.elevated,
-            padding: EdgeInsetsDirectional.zero,
-            borderRadius: BistreRadius.r12,
-            boxShadow: folioCardShadows(theme),
-            child: ClipRRect(
-              borderRadius: const BorderRadius.all(
-                Radius.circular(BistreRadius.r12 - 1),
-              ),
-              child: Padding(
-                padding: flush
-                    ? EdgeInsetsDirectional.zero
-                    : BistreSpacing.xy(12, 2),
-                child: bistreColumn([
-                  for (var i = 0; i < children.length; i++) ...[
-                    if (i > 0) const FolioDivider(),
-                    children[i],
-                  ],
-                ]),
-              ),
-            ),
-          ),
-      ], spacing: BistreSpacing.s8),
-    );
+    final section = bistreColumn([
+      if (title.isNotEmpty) _buildSectionHeading(theme, title, subtitle),
+      if (children.isNotEmpty)
+        FolioSurface(
+          tone: FolioTone.elevated,
+          padding: flush ? EdgeInsetsDirectional.zero : BistreSpacing.xy(12, 2),
+          borderRadius: BistreRadius.r12,
+          boxShadow: folioCardShadows(theme),
+          child: bistreColumn([
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) const FolioDivider(),
+              children[i],
+            ],
+          ]),
+        ),
+    ], spacing: BistreSpacing.s8);
     return anchorKey == null
         ? section
         : BistreSettingAnchor(

@@ -41,7 +41,6 @@ struct StreamOkJob {
     estimated_input_tokens: u64,
     step_rec_id: Option<String>,
     reservation: Option<SpendReservation>,
-    surcharge_reservation: Option<SpendReservation>,
     combined: providers::StreamOutcome,
     step_incomplete: Option<IncompleteReason>,
     strip_unexecuted_tools: bool,
@@ -90,7 +89,6 @@ impl DurableRun<'_> {
             estimated_input_tokens: step.estimated_input_tokens,
             step_rec_id: step_rec_id.map(str::to_owned),
             reservation: step.reservation.take(),
-            surcharge_reservation: step.surcharge_reservation.take(),
             combined,
             step_incomplete,
             strip_unexecuted_tools: will_gate || is_cancelled,
@@ -373,7 +371,6 @@ fn emit_finish_diagnostics_sync(
 }
 
 fn complete_stream_ok_sync(mut job: StreamOkJob) -> StreamOkResult {
-    drop(job.surcharge_reservation.take());
     crate::turn_context::finalize_step_metrics(
         &job.commit.storage,
         &job.commit.services,

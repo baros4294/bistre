@@ -202,7 +202,7 @@ mod tests {
     use crate::{BistreResult, DiagnosticKey};
 
     #[test]
-    fn validate_json_object_or_empty_accepts_objects_rejects_non() -> BistreResult<()> {
+    fn validate_json_object_or_nil_ok() -> BistreResult<()> {
         assert_eq!(validate_json_object_or_empty("   ", "bad_obj")?, "");
         assert_eq!(
             validate_json_object_or_empty(r#" {"x":1,"nested":[true,null]} "#, "bad_obj")?,
@@ -219,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_custom_theme_json_validates_tokens_rejects_bad_shapes() {
+    fn apply_custom_theme_json_2() {
         let mut prefs = UiPrefsRecord::default();
         assert!(
             apply_custom_theme_json(

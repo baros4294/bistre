@@ -2,7 +2,7 @@
 
 use bistre_protocol::dag::{
     FoldBranchRequest, FoldBudget, FoldOutcome, FoldProjection, NodeId, default_dag_node_tokens,
-    deterministic_fold_summary, fold_and_project_branch_in_dag, project_folded_context,
+    deterministic_fold_summary, fold_project_branch_in_dag, project_folded_context,
 };
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use bistre_storage::StorageHandle;
@@ -116,7 +116,7 @@ fn fold_active_branch_with_budget(
                 ..
             },
         projected_slots,
-    } = fold_and_project_branch_in_dag(
+    } = fold_project_branch_in_dag(
         &mut dag,
         &req,
         deterministic_fold_summary,
@@ -161,7 +161,7 @@ mod tests {
     };
 
     #[test]
-    fn compute_fold_budget_clamps_underflow_switches_on_branch_depth() {
+    fn compute_fold_budget_clamps_unf() {
         let default_budget = compute_fold_budget(None, 0, 10);
         assert_eq!(
             default_budget.max_context_tokens,

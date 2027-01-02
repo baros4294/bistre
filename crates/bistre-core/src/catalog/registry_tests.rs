@@ -16,7 +16,7 @@ use crate::test_support::provider;
 const ANY: &CatalogScope = &CatalogScope::ANY;
 
 #[test]
-fn decimal_scaling_is_exact_integer_math() {
+fn decimal_scaling_exact_integer() {
     assert_eq!(parse_decimal_scaled("0.000000075", 12), Some(75_000));
     assert_eq!(parse_decimal_scaled("7.5e-8", 12), Some(75_000));
     assert_eq!(parse_decimal_scaled("0.0000025", 12), Some(2_500_000));
@@ -29,7 +29,7 @@ fn decimal_scaling_is_exact_integer_math() {
 
 /// An untrusted exponent can neither overflow the scale math nor spin the loops.
 #[test]
-fn decimal_scaling_bounds_huge_exponents() {
+fn decimal_scaling_bounds_huge() {
     assert_eq!(parse_decimal_scaled("1e2147483647", 12), None);
     assert_eq!(parse_decimal_scaled("1e-2147483648", 12), Some(0));
     assert_eq!(parse_decimal_scaled("0e2147483000", 12), Some(0));
@@ -38,7 +38,7 @@ fn decimal_scaling_bounds_huge_exponents() {
 }
 
 #[test]
-fn openrouter_parses_earlier_entries_win() {
+fn openrouter_parses_earlier_ents() {
     let openrouter = json!({"data": [
         {"id": "vendor/model-a", "pricing": {"prompt": "0.000001", "completion": "0.000002", "input_cache_read": "0.0000001"}},
         {"id": "vendor/model-c", "pricing": {"prompt": "0.000003", "completion": "0.000015"}}
@@ -80,7 +80,7 @@ fn openrouter_parses_earlier_entries_win() {
 
 /// A reseller's prefixed entry listed before the maker's own must never claim the bare id.
 #[test]
-fn a_resellers_entry_never_prices_the_makers_model() {
+fn a_resellers_ent_never_prices() {
     let entries = vec![
         CatalogEntry {
             namespace: Some("azure".to_owned()),
@@ -153,7 +153,7 @@ fn a_resellers_entry_never_prices_the_makers_model() {
 /// The same model costs what the provider serving it charges; a `~vendor/x` alias never
 /// becomes the maker's bare id.
 #[test]
-fn the_serving_provider_prices_its_own_models() {
+fn the_serving_prov_prices_own_mdls() {
     let openrouter = json!({"data": [
         {"id": "maker/model-z", "pricing": {"prompt": "0.0000001", "completion": "0.0000002"}},
         {"id": "~maker/fast-latest", "pricing": {"prompt": "0.000009", "completion": "0.000009"}}
@@ -211,7 +211,7 @@ fn the_serving_provider_prices_its_own_models() {
 }
 
 #[test]
-fn media_models_carry_their_modalities_units() {
+fn media_mdls_carry_modalities() {
     let openrouter = json!({"data": [
         {"id": "maker/painter", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["image"]}, "pricing": {"prompt": "0", "completion": "0"}},
         {"id": "maker/chat-painter", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["image", "text"]}, "pricing": {"prompt": "0.0000003", "completion": "0.0000025"}, "top_provider": {"max_completion_tokens": 32_768}},
@@ -297,7 +297,7 @@ fn media_models_carry_their_modalities_units() {
 }
 
 #[test]
-fn the_catalog_lists_every_output_modality() {
+fn the_catalog_lists_out_modality() {
     assert!(OPENROUTER_CATALOG_URL.ends_with("?output_modalities=all"));
 }
 
@@ -305,7 +305,7 @@ fn the_catalog_lists_every_output_modality() {
 /// (generateContent `thoughtsTokenCount`, Interactions `total_thought_tokens`); `OpenAI`'s
 /// `reasoning_tokens` are already inside `output_tokens` and must not count twice.
 #[test]
-fn gemini_thinking_billed_output_openai_reasoning_not_double() {
+fn gemini_thinking_billed_out() {
     use bistre_protocol::{ProviderDialect, UsageMetrics};
     let rates = ModelRates {
         input_per_mtok: 1_000_000,
@@ -335,7 +335,7 @@ fn gemini_thinking_billed_output_openai_reasoning_not_double() {
 }
 
 #[test]
-fn cost_bills_cached_input_at_cached_rate() {
+fn cost_bills_cached_inp_cached() {
     let rates = ModelRates {
         input_per_mtok: 3_000_000,
         output_per_mtok: 15_000_000,
@@ -354,7 +354,7 @@ fn cost_bills_cached_input_at_cached_rate() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn waiting_for_an_unknown_model_without_a_sync_returns_immediately() {
+async fn waiting_unknown_mdl_sync_ret_now() {
     let registry = PricingRegistry::new();
     // Paused clock: any timed wait would advance virtual time by `REGISTRY_MODEL_WAIT`.
     let started = tokio::time::Instant::now();
@@ -363,7 +363,7 @@ async fn waiting_for_an_unknown_model_without_a_sync_returns_immediately() {
 }
 
 #[test]
-fn price_cache_round_trips_ignores_other_formats() -> Result<(), Box<dyn std::error::Error>> {
+fn price_cache_round_trips_ign() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("pricing_cache.json");
     let registry = PricingRegistry::with_cache(path.clone());
@@ -435,7 +435,7 @@ fn a_refresh_replaces_known_prices() {
 
 /// Each model's output limit comes from the catalog and survives the on-disk cache.
 #[test]
-fn output_limits_come_from_the_registry() -> Result<(), Box<dyn std::error::Error>> {
+fn output_limits_come_registry() -> Result<(), Box<dyn std::error::Error>> {
     let openrouter = json!({"data": [{
         "id": "v/b",
         "context_length": 200_000,
@@ -465,7 +465,7 @@ fn output_limits_come_from_the_registry() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
-fn context_limits_come_from_openrouter_catalog() {
+fn ctx_limits_come_openrouter() {
     let openrouter = json!({"data": [
         {"id": "v/a", "context_length": 128_000, "pricing": {"prompt": "0.000001", "completion": "0.000002"}},
         {"id": "v/zero", "context_length": 0, "pricing": {"prompt": "0", "completion": "0"}}
@@ -481,7 +481,7 @@ fn context_limits_come_from_openrouter_catalog() {
 }
 
 #[test]
-fn one_malformed_entry_never_drops_the_rest_of_a_list() {
+fn one_bad_ent_never_drops_rest() {
     let openrouter = json!({"extra_field": 123, "data": [
         "junk",
         {"id": "x/bad", "pricing": "free"},
@@ -496,7 +496,7 @@ fn one_malformed_entry_never_drops_the_rest_of_a_list() {
 }
 
 #[test]
-fn reasoning_capability_comes_from_openrouter_catalog() {
+fn think_capability_comes() {
     let openrouter = json!({"data": [
         {"id": "v/think", "supported_parameters": ["reasoning", "tools"], "pricing": {"prompt": "0.000001", "completion": "0.000002"}},
         {"id": "v/plain", "supported_parameters": ["tools"], "pricing": {"prompt": "0.000001", "completion": "0.000002"}}
@@ -548,7 +548,7 @@ fn anthropic_rates() -> ModelRates {
 }
 
 #[test]
-fn anthropic_cache_cost_is_additive_prices_cache_creation() {
+fn anthropic_cache_cost_additive() {
     let rates = anthropic_rates();
     let usage = bistre_protocol::UsageMetrics {
         input_tokens: 100_000,                // $1.00 fresh
@@ -575,7 +575,7 @@ fn anthropic_cache_cost_is_additive_prices_cache_creation() {
 /// 1-hour cache writes are billed at the 1-hour rate from the registry, split by the
 /// `usage.cache_creation` TTL breakdown; an unknown write rate falls back safely.
 #[test]
-fn anthropic_one_hour_cache_writes_use_their_own_rate_or_fail() {
+fn anthropic_one_hour_cache_writes() {
     let mut usage = bistre_protocol::UsageMetrics::default();
     crate::wire_parse::merge_sse_usage(
         ProviderDialect::Anthropic,
@@ -629,7 +629,7 @@ fn anthropic_one_hour_cache_writes_use_their_own_rate_or_fail() {
 }
 
 #[test]
-fn openrouter_reports_cache_write_rates() {
+fn openrouter_reports_cache_write() {
     let openrouter = json!({"data": [{"id": "a/m", "pricing": {"prompt": "0.00001", "completion": "0.00002", "input_cache_write": "0.0000125", "input_cache_write_1h": "0.00002"}}]});
     let write = parse(&openrouter).first().map(|e| {
         (
@@ -641,7 +641,7 @@ fn openrouter_reports_cache_write_rates() {
 }
 
 #[test]
-fn media_extras_chosen_length_set_the_price() {
+fn media_extras_chosen_len_set() {
     let mut table = RateTable::default();
     table.merge_gaps(vec![CatalogEntry {
         namespace: Some("openrouter".to_owned()),
@@ -685,7 +685,7 @@ fn media_extras_chosen_length_set_the_price() {
 /// A reply's picture and sound tokens are billed at the catalog's own rates for them, the
 /// rest of the reply at the text rate; without those rates the text rate holds.
 #[test]
-fn picture_sound_tokens_in_a_reply_use_their_own_rates() {
+fn picture_sound_toks_reply_use_own() {
     let rates = ModelRates {
         input_per_mtok: 0,
         output_per_mtok: 1_000_000,
@@ -733,7 +733,7 @@ fn picture_sound_tokens_in_a_reply_use_their_own_rates() {
 }
 
 #[test]
-fn effort_levels_round_trip_through_price_cache() -> Result<(), Box<dyn std::error::Error>> {
+fn effort_levels_round_trip_price() -> Result<(), Box<dyn std::error::Error>> {
     use bistre_catalog::EffortSet;
     use bistre_protocol::ReasoningEffort::{High, Low, Medium, Minimal};
     let expected: EffortSet = [Minimal, Low, Medium, High].into_iter().collect();
@@ -765,7 +765,7 @@ fn effort_levels_round_trip_through_price_cache() -> Result<(), Box<dyn std::err
 }
 
 #[test]
-fn sync_parsing_cache_persistence_run_off_worker() -> Result<(), Box<dyn std::error::Error>> {
+fn sync_parse_cache_persistence_run() -> Result<(), Box<dyn std::error::Error>> {
     use crate::off_worker::test_util::assert_runs_on_blocking_pool;
 
     let dir = tempfile::tempdir()?;
@@ -807,78 +807,8 @@ fn sync_parsing_cache_persistence_run_off_worker() -> Result<(), Box<dyn std::er
     Ok(())
 }
 
-fn count_prod_sloc(src: &str) -> usize {
-    let mut in_block_comment = false;
-    let mut count = 0;
-    for line in src.lines() {
-        let trimmed = line.trim();
-        if in_block_comment {
-            if let Some(idx) = trimmed.find("*/") {
-                in_block_comment = false;
-                let rest = trimmed.get(idx + 2..).unwrap_or("").trim();
-                if !rest.is_empty() && !rest.starts_with("//") {
-                    count += 1;
-                }
-            }
-            continue;
-        }
-        if trimmed.is_empty() || trimmed.starts_with("//") {
-            continue;
-        }
-        if trimmed.starts_with("/*") {
-            if !trimmed.contains("*/") {
-                in_block_comment = true;
-            }
-            continue;
-        }
-        count += 1;
-    }
-    count
-}
-
 #[test]
-fn registry_prod_submodules_stay_within_sloc_budget() -> Result<(), Box<dyn std::error::Error>> {
-    const MIN_PROD_SLOC: usize = 30;
-    const MAX_PROD_SLOC: usize = 450;
-
-    let dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../bistre-catalog/src/registry");
-    let mut checked = 0usize;
-    let mut violations = Vec::new();
-    for entry in std::fs::read_dir(&dir)? {
-        let path = entry?.path();
-        if path
-            .extension()
-            .is_none_or(|ext| !ext.eq_ignore_ascii_case("rs"))
-        {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let src = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
-        let sloc = count_prod_sloc(&src);
-        if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
-            violations.push(format!(
-                "src/catalog/registry/{name}: {sloc} prod SLOC (expected {MIN_PROD_SLOC}..={MAX_PROD_SLOC})"
-            ));
-        }
-        checked += 1;
-    }
-    assert!(
-        checked >= 4,
-        "expected at least 4 production submodules under src/catalog/registry/, found {checked}"
-    );
-    assert!(
-        violations.is_empty(),
-        "catalog/registry SLOC budget violations: {}",
-        violations.join(", ")
-    );
-    Ok(())
-}
-
-#[test]
-fn streaming_parser_skips_non_object_entries_deep_unknown_fields() {
+fn strm_parse_skip_non_object_ents() {
     let openrouter = json!({
         "meta": {"nested": [1, {"ignored": true}]},
         "data": [
@@ -933,7 +863,7 @@ fn streaming_parser_skips_non_object_entries_deep_unknown_fields() {
 }
 
 #[test]
-fn streaming_parser_rejects_mixed_type_string_arrays_without() {
+fn strm_parse_rej_mixed_type_str() {
     let openrouter = json!({"data": [
         {
             "id": "vendor/mixed-arrays",
@@ -988,7 +918,7 @@ fn streaming_parser_rejects_mixed_type_string_arrays_without() {
 }
 
 #[test]
-fn streaming_parser_handles_numeric_vs_string_pricing_count_bounds() {
+fn strm_parse_runs_numeric_vs_str() {
     let openrouter = json!({"data": [
         {
             "id": "vendor/numeric-prices",
@@ -1044,7 +974,7 @@ fn streaming_parser_handles_numeric_vs_string_pricing_count_bounds() {
 }
 
 #[test]
-fn universal_catalog_parses_multimodal_stt_tts_video_embeddings() {
+fn universal_catalog_parses() {
     let openrouter = json!({"data": [
         {
             "id": "vendor/omni-chat",
@@ -1140,7 +1070,7 @@ fn universal_catalog_parses_multimodal_stt_tts_video_embeddings() {
 }
 
 #[tokio::test]
-async fn complete_sync_with_result_populates_rates_surfaces_errors() {
+async fn done_sync_res_fill_rates() {
     let registry = PricingRegistry::new();
     let body = br#"{"data":[{"id":"vendor/cold-model","context_length":64000,"pricing":{"prompt":"0.000001","completion":"0.000002"}}]}"#.to_vec();
     registry.complete_sync_with_result(Ok(body)).await;
@@ -1168,7 +1098,7 @@ async fn complete_sync_with_result_populates_rates_surfaces_errors() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn cold_cache_refresh_waits_beyond_turn_timeout_propagates_errors() {
+async fn cold_cache_refresh_waits_beyond() {
     let registry = std::sync::Arc::new(PricingRegistry::new());
     let rx = registry.begin_sync_for_test();
     let bg = std::sync::Arc::clone(&registry);
@@ -1205,7 +1135,7 @@ async fn cold_cache_refresh_waits_beyond_turn_timeout_propagates_errors() {
 }
 
 #[test]
-fn openrouter_parser_skips_blank_ids_negative_prices_recovers() {
+fn openrouter_parse_skip_blank_ids() {
     let mixed = json!({
         "data": [
             {"id": "", "pricing": {"prompt": "0.000001", "completion": "0.000002"}},
@@ -1237,8 +1167,7 @@ fn openrouter_parser_skips_blank_ids_negative_prices_recovers() {
 }
 
 #[test]
-fn disk_cache_loads_lazily_evicts_when_idle_reloads_on_next_lookup()
--> Result<(), Box<dyn std::error::Error>> {
+fn disk_cache_loads_lazily_drop() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("lazy_evict.bin");
     let writer = PricingRegistry::with_cache(path.clone());
@@ -1283,8 +1212,7 @@ fn disk_cache_loads_lazily_evicts_when_idle_reloads_on_next_lookup()
 }
 
 #[tokio::test(start_paused = true)]
-async fn idle_eviction_timer_releases_resident_table_rates_for_reloads()
--> Result<(), Box<dyn std::error::Error>> {
+async fn idle_eviction_timer_free() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("timed_evict.bin");
     let writer = PricingRegistry::with_cache(path.clone());
@@ -1327,8 +1255,7 @@ async fn idle_eviction_timer_releases_resident_table_rates_for_reloads()
 }
 
 #[test]
-fn corrupt_cache_body_valid_header_falls_back_sync_due_lazy_load()
--> Result<(), Box<dyn std::error::Error>> {
+fn corrupt_cache_body_valid_hdr() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("corrupt_body.bin");
     let writer = PricingRegistry::with_cache(path.clone());

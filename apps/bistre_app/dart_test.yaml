@@ -2,11 +2,21 @@ tags:
   ffi:
   gallery:
     skip: Gallery captures run only via `-P gallery` or `--tags gallery --run-skipped`.
+  demo:
+    skip: Demo captures run only via `-P demo` or `--tags demo --run-skipped`.
+  icon_render:
+    skip: Brand icon rasterization runs only via `just sync-icons` (`-P icon_render`).
   perf:
 
 presets:
   gallery:
     include_tags: gallery
+    run_skipped: true
+  demo:
+    include_tags: demo
+    run_skipped: true
+  icon_render:
+    include_tags: icon_render
     run_skipped: true
   perf:
     include_tags: perf

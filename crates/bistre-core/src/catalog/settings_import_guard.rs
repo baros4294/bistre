@@ -84,7 +84,7 @@ pub(crate) fn bundle_requires_confirmation(
 ) -> bool {
     loosens_app_safety(current, &bundle.settings)
         || ui_prefs_enables_high_risk(storage, bundle.ui_prefs.as_ref())
-        || tool_permissions_changed_or_loosened(storage, bundle.agent.tool_permissions.as_ref())
+        || tool_perms_changed_or_loosened(storage, bundle.agent.tool_permissions.as_ref())
         || web_search_changed(storage, bundle.agent.web_search.as_deref())
         || assistants_changed(storage, current, &bundle.assistants)
         || memories_changed(storage, &bundle.memories)
@@ -173,10 +173,7 @@ fn ui_prefs_enables_high_risk(storage: &StorageHandle, ui_prefs: Option<&RawJson
     }
 }
 
-fn tool_permissions_changed_or_loosened(
-    storage: &StorageHandle,
-    incoming_val: Option<&RawJson>,
-) -> bool {
+fn tool_perms_changed_or_loosened(storage: &StorageHandle, incoming_val: Option<&RawJson>) -> bool {
     let Some(val) = incoming_val else {
         return false;
     };

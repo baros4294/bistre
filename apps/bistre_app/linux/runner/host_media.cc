@@ -190,7 +190,7 @@ void start_progress_timer() {
   }
 }
 
-gboolean apply_seek_and_rate(gint64 position_ms, gdouble rate) {
+gboolean apply_playback_seek_rate(gint64 position_ms, gdouble rate) {
   if (!player.loaded || player.playbin == nullptr) return FALSE;
   const gint64 clamped_ms = position_ms < 0 ? 0 : position_ms;
   const gdouble safe_rate = clamp_rate(rate);
@@ -250,7 +250,7 @@ void on_async_done(gpointer, gpointer, gpointer) {
   if (!player.initial_seek_applied &&
       (player.pending_start_ms > 0 || std::abs(player.playback_rate - 1.0) > 0.001)) {
     player.initial_seek_applied = TRUE;
-    apply_seek_and_rate(player.pending_start_ms, player.playback_rate);
+    apply_playback_seek_rate(player.pending_start_ms, player.playback_rate);
   }
   emit_progress(player.is_playing);
 }
@@ -319,7 +319,7 @@ void on_probe_handoff(gpointer, gpointer buffer, gpointer, gpointer user_data) {
   }
 }
 
-std::vector<double> bucket_and_normalize(const std::vector<double>& chunks, int bar_count) {
+std::vector<double> normalize_waveform_buckets(const std::vector<double>& chunks, int bar_count) {
   std::vector<double> peaks(static_cast<size_t>(bar_count), 0.16);
   if (chunks.empty()) return peaks;
   double max_val = 0.0;
@@ -431,7 +431,7 @@ gpointer probe_thread_main(gpointer data) {
           job->duration_ms = (acc.total_samples * 1000LL) / 8000LL;
         }
         if (job->duration_ms > 0) {
-          job->peaks = bucket_and_normalize(acc.chunks, job->bar_count);
+          job->peaks = normalize_waveform_buckets(acc.chunks, job->bar_count);
           job->ok = TRUE;
         } else {
           job->error_message = "Audio stream contained no decodable duration";
@@ -536,7 +536,7 @@ gboolean host_media_seek(gint64 position_ms) {
   if (!player.loaded || player.playbin == nullptr) return FALSE;
   player.pending_start_ms = position_ms > 0 ? position_ms : 0;
   player.initial_seek_applied = TRUE;
-  if (!apply_seek_and_rate(player.pending_start_ms, player.playback_rate)) {
+  if (!apply_playback_seek_rate(player.pending_start_ms, player.playback_rate)) {
     return FALSE;
   }
   emit_progress(player.is_playing);
@@ -548,7 +548,7 @@ gboolean host_media_set_rate(gdouble rate) {
   if (!player.loaded || player.playbin == nullptr) return TRUE;
   gint64 pos_ms = 0;
   query_times_ms(&pos_ms, nullptr);
-  if (!apply_seek_and_rate(pos_ms, player.playback_rate)) {
+  if (!apply_playback_seek_rate(pos_ms, player.playback_rate)) {
     return FALSE;
   }
   emit_progress(player.is_playing);

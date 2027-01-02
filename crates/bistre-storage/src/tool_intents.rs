@@ -55,7 +55,7 @@ pub(crate) fn load_active_tool_intents_batch(
 
 /// Fails `pending` intents whose owning run is no longer resumable or halted (for example
 /// Wallet Shield blocked, orphaned `WaitingApproval`, interrupted subagent, or terminal runs).
-pub(crate) fn fail_non_resumable_pending_intents_in_tx(
+pub(crate) fn fail_non_resumable_pend_intents(
     tx: &Transaction<'_>,
     now_ms: i64,
 ) -> BistreResult<usize> {

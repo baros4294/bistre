@@ -8,7 +8,7 @@ pub(crate) mod vm_service;
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus};
 use std::sync::mpsc;
 use std::thread;
@@ -20,7 +20,7 @@ use crate::io_util::{read_string_opt, sleep_ms, spawn_piped, stop_child, warn_st
 use crate::size_check::TargetPlatform;
 
 pub use interactive::{
-    CombinedMemoryFootprint, append_combined_footprint_metrics, evaluate_interactive_metrics,
+    CombinedMemoryFootprint, append_combined_footprint, evaluate_interactive_metrics,
 };
 pub use process::{
     LinuxRssBreakdown, LinuxSmapsRollup, ProcessMemory, normalize_windows_match_path,
@@ -28,13 +28,9 @@ pub use process::{
     parse_linux_smaps_rollup, parse_windows_cim_memory_json, parse_windows_daemon_cim_json,
 };
 pub use report::{
-    DAEMON_IDLE_PRIVATE_BUDGET_MIB, DAEMON_IDLE_PRIVATE_HARD_FAIL_MIB, DAEMON_IDLE_RSS_BUDGET_MIB,
-    DAEMON_IDLE_RSS_HARD_FAIL_MIB, DART_VM_IDLE_HEAP_BUDGET_MIB, DART_VM_IDLE_HEAP_HARD_FAIL_MIB,
-    DESKTOP_CHAT_READY_BUDGET_MS, DESKTOP_CHAT_READY_HARD_FAIL_MS, DESKTOP_FIRST_FRAME_BUDGET_MS,
-    DESKTOP_FIRST_FRAME_HARD_FAIL_MS, LINUX_IDLE_PRIVATE_BUDGET_MIB,
-    LINUX_IDLE_PRIVATE_HARD_FAIL_MIB, MetricStatus, PerfMarkers, PerfMetric, PerfReport,
-    WINDOWS_IDLE_PRIVATE_BUDGET_MIB, WINDOWS_IDLE_PRIVATE_HARD_FAIL_MIB,
-    WINDOWS_IDLE_RSS_BUDGET_MIB, WINDOWS_IDLE_RSS_HARD_FAIL_MIB, collect_release_diagnostics,
+    BASELINE_FAIL_PCT, BASELINE_MIB_MIN_FAIL_DELTA, BASELINE_MIB_MIN_WARN_DELTA,
+    BASELINE_MS_MIN_FAIL_DELTA, BASELINE_MS_MIN_WARN_DELTA, BASELINE_WARN_PCT, MetricStatus,
+    PerfMarkers, PerfMetric, PerfReport, apply_relative_baseline, collect_release_diagnostics,
     evaluate_metric, evaluate_profile_metrics, evaluate_release_metrics, evaluate_smoke_metrics,
     format_linux_rss_breakdown, format_perf_report, median_u64, parse_perf_markers, parse_probe_kv,
 };
@@ -82,6 +78,7 @@ pub struct PerfOptions {
     pub mode: PerfMode,
     pub runs: usize,
     pub settle_secs: u64,
+    pub baseline_path: Option<PathBuf>,
 }
 
 impl Default for PerfOptions {
@@ -90,11 +87,13 @@ impl Default for PerfOptions {
             mode: PerfMode::All,
             runs: 3,
             settle_secs: 10,
+            baseline_path: None,
         }
     }
 }
 
-/// Runs desktop release and/or profile performance probes and enforces committed budgets.
+/// Runs desktop release and/or profile performance probes; enforces relative-delta regression
+/// caps only when `opts.baseline_path` points to a saved same-machine baseline JSON report.
 pub fn run_perf(repo_root: &Path, opts: &PerfOptions) -> Result<PerfReport, String> {
     let platform = TargetPlatform::current();
     let mut metrics = Vec::new();
@@ -117,6 +116,18 @@ pub fn run_perf(repo_root: &Path, opts: &PerfOptions) -> Result<PerfReport, Stri
     }
     if opts.mode == PerfMode::Smoke {
         metrics.extend(run_smoke_perf(repo_root, platform)?);
+    }
+
+    if let Some(base_path) = &opts.baseline_path {
+        let raw = read_string_opt(base_path)
+            .ok_or_else(|| format!("failed to read perf baseline `{}`", base_path.display()))?;
+        let base_report: PerfReport = serde_json::from_str(&raw).map_err(|err| {
+            format!(
+                "failed to parse perf baseline `{}`: {err}",
+                base_path.display()
+            )
+        })?;
+        apply_relative_baseline(&mut metrics, &base_report);
     }
 
     let failures = metrics
@@ -293,9 +304,13 @@ fn run_app_pass(
     let mut idle_daemon_mem = None;
     if sample_mode != SampleMode::None && first_frame_ms.is_some() && chat_ready_ms.is_some() {
         if settle_secs > 0 {
-            sleep_ms(settle_secs.saturating_mul(1000));
+            if sample_mode == SampleMode::Full {
+                idle_app_mem = settle_until_memory_converges(pid, platform, settle_secs);
+            } else {
+                sleep_ms(settle_secs.saturating_mul(1000));
+            }
         }
-        if sample_mode == SampleMode::Full {
+        if sample_mode == SampleMode::Full && idle_app_mem.is_none() {
             idle_app_mem = capture_process_memory(pid, platform);
         }
         idle_daemon_mem = capture_daemon_memory(data_dir, platform);
@@ -314,6 +329,42 @@ fn run_app_pass(
         idle_app_mem,
         idle_daemon_mem,
     })
+}
+
+fn settle_until_memory_converges(
+    pid: u32,
+    platform: TargetPlatform,
+    max_settle_secs: u64,
+) -> Option<ProcessMemory> {
+    const CONVERGE_BAND_BYTES: u64 = 1024 * 1024; // 1 MiB stability band
+    const STABLE_SAMPLES_REQUIRED: usize = 3;
+    let warmup_ms = max_settle_secs.min(2).saturating_mul(1000);
+    if warmup_ms > 0 {
+        sleep_ms(warmup_ms);
+    }
+    let deadline = Instant::now() + Duration::from_secs(max_settle_secs.saturating_sub(2));
+    let mut prev_priv: Option<u64> = None;
+    let mut stable_streak = 0_usize;
+    let mut last_mem: Option<ProcessMemory> = None;
+    loop {
+        if let Some(mem) = capture_process_memory(pid, platform) {
+            let cur = mem.private_bytes.unwrap_or(mem.working_set_bytes);
+            if prev_priv.is_some_and(|p| cur.abs_diff(p) <= CONVERGE_BAND_BYTES) {
+                stable_streak += 1;
+            } else {
+                stable_streak = 0;
+            }
+            prev_priv = Some(cur);
+            last_mem = Some(mem);
+            if stable_streak >= STABLE_SAMPLES_REQUIRED {
+                return last_mem;
+            }
+        }
+        if Instant::now() >= deadline {
+            return last_mem;
+        }
+        sleep_ms(500);
+    }
 }
 
 fn wait_for_app_markers(
@@ -371,7 +422,7 @@ fn drain_early_exit(
     combined: &mut String,
     stderr_tail: &mut VecDeque<String>,
 ) -> String {
-    for (stream, line) in collectors.join_and_drain() {
+    for (stream, line) in collectors.join_drain() {
         interactive::push_pipe_line(stream, line, combined, stderr_tail);
     }
     let tail = interactive::format_stderr_tail(stderr_tail);
@@ -410,7 +461,7 @@ impl PipeCollectors {
         }
     }
 
-    pub(super) fn join_and_drain(self) -> Vec<(PipeStream, String)> {
+    pub(super) fn join_drain(self) -> Vec<(PipeStream, String)> {
         let Self { rx, handles } = self;
         for handle in handles {
             if handle.join().is_err() {

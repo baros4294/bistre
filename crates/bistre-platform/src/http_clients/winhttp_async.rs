@@ -220,23 +220,35 @@ unsafe extern "system" fn async_status_callback(
         if dw_context == 0 {
             return;
         }
-        // SAFETY: `dw_context` holds an `Arc::into_raw` reference valid until `HANDLE_CLOSING`.
-        let ctx = unsafe { &*(dw_context as *const AsyncOpContext) };
+        let ctx_ptr = dw_context as *const AsyncOpContext;
         if dw_internet_status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING {
+            // SAFETY: `HANDLE_CLOSING` fires exactly once as the final callback for this handle;
+            // reclaim the handle's `Arc` ownership immediately so it drops after waking.
+            let ctx = unsafe { Arc::from_raw(ctx_ptr) };
             let waker = {
                 let mut state = lock_or_recover(&ctx.state, "winhttp_async_state");
                 state.handle = ptr::null_mut();
                 state.core.mark_closed()
             };
+            drop(ctx);
             if let Some(w) = waker {
                 w.wake();
             }
-            // SAFETY: `HANDLE_CLOSING` fires exactly once as the final callback for this handle.
-            drop(unsafe { Arc::from_raw(dw_context as *const AsyncOpContext) });
             return;
         }
+        // SAFETY: For all non-`HANDLE_CLOSING` callbacks, WinHTTP guarantees `ctx_ptr` is alive
+        // on entry; increment refcount so `ctx_guard` stays valid even if `WinHttpCloseHandle`
+        // inside `handle_connected_status` triggers `HANDLE_CLOSING` synchronously or on another thread.
+        let ctx_guard = unsafe {
+            Arc::increment_strong_count(ctx_ptr);
+            Arc::from_raw(ctx_ptr)
+        };
         if dw_internet_status == WINHTTP_CALLBACK_STATUS_CONNECTED_TO_SERVER {
-            handle_connected_status(ctx, lpv_status_information, dw_status_information_length);
+            handle_connected_status(
+                &ctx_guard,
+                lpv_status_information,
+                dw_status_information_length,
+            );
             return;
         }
         if let Some(ev) = decode_callback_event(
@@ -245,7 +257,7 @@ unsafe extern "system" fn async_status_callback(
             dw_status_information_length,
         ) {
             let waker = {
-                let mut state = lock_or_recover(&ctx.state, "winhttp_async_state");
+                let mut state = lock_or_recover(&ctx_guard.state, "winhttp_async_state");
                 state.core.push_event(ev)
             };
             if let Some(w) = waker {
@@ -265,7 +277,7 @@ unsafe extern "system" fn async_status_callback(
 /// `WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING` (which would deadlock `WinHttpCloseHandle`).
 pub(super) struct AsyncWinHttpRequest {
     ctx: Arc<AsyncOpContext>,
-    conn: Option<WinHttpHandle>,
+    conn: Option<Arc<WinHttpHandle>>,
     session: Option<Arc<WinHttpHandle>>,
 }
 
@@ -282,7 +294,7 @@ impl AsyncWinHttpRequest {
     )]
     pub(super) fn attach(
         session: Arc<WinHttpHandle>,
-        conn: WinHttpHandle,
+        conn: Arc<WinHttpHandle>,
         request: WinHttpHandle,
         body: Bytes,
         require_public_ip: bool,
@@ -339,7 +351,9 @@ impl AsyncWinHttpRequest {
         })
     }
 
-    pub(super) fn close_and_take_parents(&mut self) -> Option<(WinHttpHandle, Arc<WinHttpHandle>)> {
+    pub(super) fn close_take_parents(
+        &mut self,
+    ) -> Option<(Arc<WinHttpHandle>, Arc<WinHttpHandle>)> {
         self.ctx.close_handle();
         match (self.conn.take(), self.session.take()) {
             (Some(conn), Some(session)) => Some((conn, session)),
@@ -421,17 +435,17 @@ impl AsyncWinHttpRequest {
 
     #[expect(
         unsafe_code,
-        reason = "Calls asynchronous WinHttpQueryDataAvailable with null output pointer."
+        reason = "Calls asynchronous WinHttpQueryDataAvailable so incremental SSE chunks deliver immediately."
     )]
-    pub(super) async fn query_data_available(&self) -> Result<u32, HttpError> {
+    pub(super) async fn query_data_available(&self) -> Result<usize, HttpError> {
         let handle = self.ctx.prepare_op()?;
-        // SAFETY: In async mode, `lpdwNumberOfBytesAvailable` MUST be null.
+        // SAFETY: `handle` completed `WinHttpReceiveResponse`; `lpdwNumberOfBytesAvailable` MUST be null in async mode.
         let ok = unsafe { WinHttpQueryDataAvailable(handle, ptr::null_mut()) };
         if ok == 0 {
             return Err(winhttp_last_error("winhttp_query_data_failed"));
         }
         match self.ctx.wait_event("winhttp_query_data_failed").await? {
-            AsyncEvent::DataAvailable(avail) => Ok(avail),
+            AsyncEvent::DataAvailable(avail) => Ok(usize::try_from(avail).unwrap_or(READ_BUF_CAP)),
             _ => Err(HttpError::msg("winhttp_unexpected_data_event")),
         }
     }

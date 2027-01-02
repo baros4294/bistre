@@ -73,7 +73,7 @@ pub(crate) mod test_util {
     }
 
     /// Runs `f` on a `current_thread` Tokio runtime with a single blocking-pool thread so tests
-    /// with async fixture setup can call [`assert_future_runs_on_blocking_pool`] deterministically.
+    /// with async fixture setup can call [`assert_future_runs_blocking_pool`] deterministically.
     pub(crate) fn run_with_single_blocking_thread<T, Fut>(
         f: impl FnOnce() -> Fut,
     ) -> Result<T, Box<dyn std::error::Error>>
@@ -90,18 +90,18 @@ pub(crate) mod test_util {
     /// Proves `fut` dispatches onto Tokio's blocking pool by occupying the sole blocking thread of
     /// a `max_blocking_threads(1)` runtime and asserting the first poll returns `Poll::Pending`
     /// until the async side releases the blocking pool.
-    pub(crate) async fn assert_future_runs_on_blocking_pool<T, Fut>(
+    pub(crate) async fn assert_future_runs_blocking_pool<T, Fut>(
         fut: Fut,
     ) -> Result<T, Box<dyn std::error::Error>>
     where
         Fut: Future<Output = T>,
     {
-        assert_future_runs_on_blocking_pool_with_check(fut, || Ok(())).await
+        assert_future_runs_blk_pool(fut, || Ok(())).await
     }
 
-    /// Like [`assert_future_runs_on_blocking_pool`], while also running `while_blocked` after the
+    /// Like [`assert_future_runs_blocking_pool`], while also running `while_blocked` after the
     /// first poll and before releasing the sole blocking-pool thread.
-    pub(crate) async fn assert_future_runs_on_blocking_pool_with_check<T, Fut>(
+    pub(crate) async fn assert_future_runs_blk_pool<T, Fut>(
         fut: Fut,
         while_blocked: impl FnOnce() -> TestResult,
     ) -> Result<T, Box<dyn std::error::Error>>
@@ -124,7 +124,7 @@ pub(crate) mod test_util {
         Ok(fut.await)
     }
 
-    /// Synchronous wrapper around [`assert_future_runs_on_blocking_pool`] that creates a dedicated
+    /// Synchronous wrapper around [`assert_future_runs_blocking_pool`] that creates a dedicated
     /// `current_thread` runtime with `max_blocking_threads(1)`.
     pub(crate) fn assert_runs_on_blocking_pool<T, Fut>(
         make_fut: impl FnOnce() -> Fut,
@@ -132,12 +132,12 @@ pub(crate) mod test_util {
     where
         Fut: Future<Output = T>,
     {
-        assert_runs_on_blocking_pool_with_check(make_fut, || Ok(()))
+        assert_runs_blocking_pool_check(make_fut, || Ok(()))
     }
 
-    /// Synchronous wrapper around [`assert_future_runs_on_blocking_pool_with_check`] that creates
+    /// Synchronous wrapper around [`assert_future_runs_blk_pool`] that creates
     /// a dedicated `current_thread` runtime with `max_blocking_threads(1)`.
-    pub(crate) fn assert_runs_on_blocking_pool_with_check<T, Fut>(
+    pub(crate) fn assert_runs_blocking_pool_check<T, Fut>(
         make_fut: impl FnOnce() -> Fut,
         while_blocked: impl FnOnce() -> TestResult,
     ) -> Result<T, Box<dyn std::error::Error>>
@@ -145,14 +145,14 @@ pub(crate) mod test_util {
         Fut: Future<Output = T>,
     {
         run_with_single_blocking_thread(|| async move {
-            assert_future_runs_on_blocking_pool_with_check(make_fut(), while_blocked).await
+            assert_future_runs_blk_pool(make_fut(), while_blocked).await
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::test_util::{assert_future_runs_on_blocking_pool, run_with_single_blocking_thread};
+    use super::test_util::{assert_future_runs_blocking_pool, run_with_single_blocking_thread};
     use super::*;
     use bistre_protocol::{BistreError, DiagnosticKey};
     use std::sync::mpsc;
@@ -161,7 +161,7 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     #[tokio::test(flavor = "current_thread")]
-    async fn long_storage_calls_leave_the_async_worker_free() -> TestResult {
+    async fn long_db_calls_leave_async_wrk() -> TestResult {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
         // The storage job waits for a signal that only the async side can send. Run inline on
@@ -182,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn offloaded_rpcs_keep_worker_responsive() -> TestResult {
+    fn offloaded_rpcs_keep_wrk() -> TestResult {
         use bistre_protocol::{NodeRole, SystemPowerEvent, ThreadMode};
 
         run_with_single_blocking_thread(|| async {
@@ -208,30 +208,30 @@ mod tests {
             ));
             std::io::Write::write_all(&mut std::fs::File::create(&blob_path)?, b"spilled output")?;
 
-            let threads = assert_future_runs_on_blocking_pool(engine.list_threads(None)).await??;
+            let threads = assert_future_runs_blocking_pool(engine.list_threads(None)).await??;
             let breakdown =
-                assert_future_runs_on_blocking_pool(engine.wallet_spend_breakdown(0)).await??;
-            let stats = assert_future_runs_on_blocking_pool(engine.storage_stats()).await??;
-            let runs = assert_future_runs_on_blocking_pool(engine.list_agent_runs(None, false, 20))
-                .await??;
-            let steps = assert_future_runs_on_blocking_pool(
+                assert_future_runs_blocking_pool(engine.wallet_spend_breakdown(0)).await??;
+            let stats = assert_future_runs_blocking_pool(engine.storage_stats()).await??;
+            let runs =
+                assert_future_runs_blocking_pool(engine.list_agent_runs(None, false, 20)).await??;
+            let steps = assert_future_runs_blocking_pool(
                 engine.list_run_steps("nonexistent-run".to_owned()),
             )
             .await??;
             let memories =
-                assert_future_runs_on_blocking_pool(engine.list_memory_entries(None)).await??;
-            let crons = assert_future_runs_on_blocking_pool(engine.list_cron_jobs()).await??;
-            let window = assert_future_runs_on_blocking_pool(engine.list_nodes_window(
+                assert_future_runs_blocking_pool(engine.list_memory_entries(None)).await??;
+            let crons = assert_future_runs_blocking_pool(engine.list_cron_jobs()).await??;
+            let window = assert_future_runs_blocking_pool(engine.list_nodes_window(
                 thread.id.clone(),
                 None,
                 50,
             ))
             .await??;
-            let power = assert_future_runs_on_blocking_pool(
+            let power = assert_future_runs_blocking_pool(
                 engine.notify_power_event(SystemPowerEvent::DidResume),
             )
             .await??;
-            assert_future_runs_on_blocking_pool(engine.delete_thread(thread.id.clone())).await??;
+            assert_future_runs_blocking_pool(engine.delete_thread(thread.id.clone())).await??;
 
             assert_eq!(
                 (threads.len(), stats.thread_count, window.len(), power),
@@ -255,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn workspace_hooks_rpcs_keep_current_thread_worker_responsive() -> TestResult {
+    fn ws_hooks_rpcs_keep_cur_th_wrk() -> TestResult {
         use std::io::Write as _;
 
         run_with_single_blocking_thread(|| async {
@@ -270,22 +270,20 @@ mod tests {
 
             let engine = crate::InProcessEngine::open(dir.path(), None)?;
 
-            let status = assert_future_runs_on_blocking_pool(
-                engine.workspace_hooks_status(root_str.clone()),
-            )
-            .await??
-            .ok_or("expected workspace hooks status")?;
+            let status =
+                assert_future_runs_blocking_pool(engine.workspace_hooks_status(root_str.clone()))
+                    .await??
+                    .ok_or("expected workspace hooks status")?;
             assert!(!status.approved);
 
-            assert_future_runs_on_blocking_pool(
+            assert_future_runs_blocking_pool(
                 engine.approve_workspace_hooks(root_str.clone(), status.digest.clone()),
             )
             .await??;
 
-            let after =
-                assert_future_runs_on_blocking_pool(engine.workspace_hooks_status(root_str))
-                    .await??
-                    .ok_or("expected approved workspace hooks status")?;
+            let after = assert_future_runs_blocking_pool(engine.workspace_hooks_status(root_str))
+                .await??
+                .ok_or("expected approved workspace hooks status")?;
             assert!(after.approved);
             engine.shutdown().await?;
             Ok(())
@@ -293,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn inspect_exact_token_count_keep_current_thread_worker_responsive() -> TestResult {
+    fn inspect_exact_tok_cnt_keep_cur() -> TestResult {
         use bistre_protocol::{NodeRole, ProviderDialect, ThreadMode};
         use std::io::Write as _;
 
@@ -339,7 +337,7 @@ mod tests {
                 )
                 .await?;
 
-            let inspected = assert_future_runs_on_blocking_pool(
+            let inspected = assert_future_runs_blocking_pool(
                 engine.inspect_next_request(thread.id.clone(), "preview draft".to_owned()),
             )
             .await??;
@@ -350,7 +348,7 @@ mod tests {
                     .contains("Keep async workers responsive.")
             );
 
-            let exact = assert_future_runs_on_blocking_pool(engine.count_exact_tokens_for_branch(
+            let exact = assert_future_runs_blocking_pool(engine.count_exact_tokens_for_branch(
                 &thread.id,
                 &node.id,
                 "preview draft",
@@ -364,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn blocking_panic_maps_to_internal_error_drop_cancels_queued_job() -> TestResult {
+    fn blk_panic_maps_int_err_drop() -> TestResult {
         use std::sync::atomic::{AtomicBool, Ordering};
 
         run_with_single_blocking_thread(|| async {

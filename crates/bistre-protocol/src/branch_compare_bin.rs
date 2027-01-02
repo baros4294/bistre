@@ -8,7 +8,7 @@ use crate::branch_compare::{
 };
 use crate::{BistreError, BistreResult, DiagnosticKey};
 
-const BIN_WIRE_VERSION: u8 = 2;
+const BIN_WIRE_VERSION: u8 = 1;
 
 #[cold]
 #[inline(never)]
@@ -97,7 +97,7 @@ fn read_diff_row(r: &mut BinReader<'_>) -> WireResult<BranchDiffRow> {
     })
 }
 
-fn write_branch_compare_request_wire(
+fn write_branch_compare_req_wire(
     w: &mut BinWriter<'_>,
     req: &BranchCompareRequest,
 ) -> WireResult<()> {
@@ -112,11 +112,11 @@ fn write_branch_compare_request_wire(
 pub fn encode_branch_compare_request(req: &BranchCompareRequest) -> BistreResult<Vec<u8>> {
     let mut out = Vec::with_capacity(256);
     let mut w = BinWriter::new(&mut out);
-    write_branch_compare_request_wire(&mut w, req).map_err(|_| frame_len_err())?;
+    write_branch_compare_req_wire(&mut w, req).map_err(|_| frame_len_err())?;
     Ok(out)
 }
 
-fn decode_branch_compare_request_wire(bytes: &[u8]) -> WireResult<BranchCompareRequest> {
+fn decode_branch_compare_req_wire(bytes: &[u8]) -> WireResult<BranchCompareRequest> {
     let mut r = BinReader::new(bytes);
     if r.u8()? != BIN_WIRE_VERSION {
         return Err(WireErr);
@@ -136,7 +136,7 @@ fn decode_branch_compare_request_wire(bytes: &[u8]) -> WireResult<BranchCompareR
 
 /// Decodes a [`BranchCompareRequest`] from compact little-endian binary bytes.
 pub fn decode_branch_compare_request(bytes: &[u8]) -> BistreResult<BranchCompareRequest> {
-    decode_branch_compare_request_wire(bytes).map_err(|_| decode_err())
+    decode_branch_compare_req_wire(bytes).map_err(|_| decode_err())
 }
 
 fn write_branch_compare_frame_wire(

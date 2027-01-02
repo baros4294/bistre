@@ -19,7 +19,7 @@ use crate::tool_spill::{self, err_invalid, err_not_found};
 use crate::tools::ReadLedger;
 use crate::tools::{ToolExecutionOutput, tool_web_fetch};
 
-pub(super) async fn dispatch_goal_complete_with_event(
+pub(super) async fn dispatch_goal_complete_event(
     storage: &Arc<StorageHandle>,
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
@@ -211,7 +211,7 @@ async fn run_shell_with_optional_cancel(
     cancel: Option<&CancellationToken>,
 ) -> BistreResult<ToolExecutionOutput> {
     if let Some(token) = cancel {
-        return crate::shell_progress::tool_shell_with_progress_and_env(
+        return crate::shell_progress::tool_shell_with_progress_env(
             root_path,
             cmd,
             timeout,
@@ -315,6 +315,6 @@ async fn dispatch_workspace_builtin(
     }
     #[cfg(not(feature = "desktop-host"))]
     {
-        ac::run_workspace_file_tool_unsupported()
+        ac::run_ws_file_tool_unsupported()
     }
 }

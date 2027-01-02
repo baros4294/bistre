@@ -40,13 +40,13 @@ impl StreamState {
         {
             self.out.disposition = StreamDisposition::Interrupted;
         }
-        self.finalize_pending_blocks_and_tools();
-        self.finalize_media_and_reasoning();
-        self.finalize_xml_and_dedup_tools(dialect);
+        self.finalize_pending_blocks_tools();
+        self.finalize_media_reasoning();
+        self.finalize_xml_dedup_tools(dialect);
         self.finalize_timing_at(Instant::now());
     }
 
-    fn finalize_pending_blocks_and_tools(&mut self) {
+    fn finalize_pending_blocks_tools(&mut self) {
         let is_completed = self.out.disposition.is_completed();
         match &mut self.dialect {
             DialectAccumulator::Anthropic(acc) => {
@@ -109,7 +109,7 @@ impl StreamState {
         }
     }
 
-    fn finalize_media_and_reasoning(&mut self) {
+    fn finalize_media_reasoning(&mut self) {
         let media = core::mem::take(&mut self.media);
         if media.dropped {
             tracing::warn!(
@@ -136,7 +136,7 @@ impl StreamState {
         }
     }
 
-    fn finalize_xml_and_dedup_tools(&mut self, dialect: ProviderDialect) {
+    fn finalize_xml_dedup_tools(&mut self, dialect: ProviderDialect) {
         if self.out.disposition.is_completed()
             && self.out.tool_calls.is_empty()
             && dialect == ProviderDialect::CustomOpenAi

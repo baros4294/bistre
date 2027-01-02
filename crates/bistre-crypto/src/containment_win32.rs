@@ -103,9 +103,71 @@ fn prepare_win_stdio(
     Ok((child_end, Some(file)))
 }
 
-/// Spawns `cmd` suspended via `CreateProcessW`, assigns `hProcess` to `job`, and resumes
-/// `hThread` directly via `ResumeThread` (no thread-snapshot scans). Terminates the suspended
-/// process without resuming if job assignment fails.
+/// RAII owner for a Win32 `PROC_THREAD_ATTRIBUTE_LIST` restricting handle inheritance strictly
+/// to the child's stdio handles (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`).
+struct ProcThreadHandleList {
+    // Kept alive as heap-pinned backing storage while the attribute list references it.
+    _buf: Box<[usize]>,
+    list: win_th::LPPROC_THREAD_ATTRIBUTE_LIST,
+}
+
+impl ProcThreadHandleList {
+    fn new(handles: &mut [win_fd::HANDLE; 3]) -> std::io::Result<Self> {
+        let mut bytes_needed: usize = 0;
+        // SAFETY: Querying required size for a 1-attribute list returns `0` with `ERROR_INSUFFICIENT_BUFFER`.
+        let _size_probe = unsafe {
+            win_th::InitializeProcThreadAttributeList(
+                core::ptr::null_mut(),
+                1,
+                0,
+                &raw mut bytes_needed,
+            )
+        };
+        if bytes_needed == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let words = bytes_needed.div_ceil(size_of::<usize>());
+        let mut buf = vec![0_usize; words].into_boxed_slice();
+        let list =
+            buf.as_mut_ptr().cast::<core::ffi::c_void>() as win_th::LPPROC_THREAD_ATTRIBUTE_LIST;
+        // SAFETY: `buf` is aligned to `usize` and has at least `bytes_needed` bytes.
+        if unsafe { win_th::InitializeProcThreadAttributeList(list, 1, 0, &raw mut bytes_needed) }
+            == 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        let guard = Self { _buf: buf, list };
+        // SAFETY: `handles` remains alive across `CreateProcessW` in the caller stack frame.
+        let ok = unsafe {
+            win_th::UpdateProcThreadAttribute(
+                guard.list,
+                0,
+                usize::try_from(win_th::PROC_THREAD_ATTRIBUTE_HANDLE_LIST).unwrap_or(0x0002_0002),
+                handles.as_mut_ptr().cast(),
+                size_of::<[win_fd::HANDLE; 3]>(),
+                core::ptr::null_mut(),
+                core::ptr::null(),
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(guard)
+    }
+}
+
+impl Drop for ProcThreadHandleList {
+    fn drop(&mut self) {
+        // SAFETY: `self.list` was initialized by `InitializeProcThreadAttributeList`.
+        unsafe {
+            win_th::DeleteProcThreadAttributeList(self.list);
+        }
+    }
+}
+
+/// Spawns `cmd` suspended via `CreateProcessW` with `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`
+/// (limiting inheritance strictly to stdio handles), assigns `hProcess` to `job`, and resumes
+/// `hThread` directly via `ResumeThread`. Terminates without resuming if job assignment fails.
 pub fn spawn_contained_windows_process(
     cmd: &std::process::Command,
     stdio: [bool; 3],
@@ -117,19 +179,29 @@ pub fn spawn_contained_windows_process(
     let (child_in, parent_in) = prepare_win_stdio(stdio[0], false)?;
     let (child_out, parent_out) = prepare_win_stdio(stdio[1], true)?;
     let (child_err, parent_err) = prepare_win_stdio(stdio[2], true)?;
-    // SAFETY: zeroed STARTUPINFOW and PROCESS_INFORMATION are valid POD structs.
-    let (mut si, mut pi): (win_th::STARTUPINFOW, win_th::PROCESS_INFORMATION) =
-        unsafe { (core::mem::zeroed(), core::mem::zeroed()) };
-    si.cb = u32::try_from(size_of::<win_th::STARTUPINFOW>()).unwrap_or(0);
-    si.dwFlags = win_th::STARTF_USESTDHANDLES;
-    (si.hStdInput, si.hStdOutput, si.hStdError) = (
+    let mut inherit_handles = [
         child_in.0 as win_fd::HANDLE,
         child_out.0 as win_fd::HANDLE,
         child_err.0 as win_fd::HANDLE,
-    );
-    let flags = creation_flags | win_th::CREATE_SUSPENDED | win_th::CREATE_UNICODE_ENVIRONMENT;
+    ];
+    let attr_list = ProcThreadHandleList::new(&mut inherit_handles)?;
+    // SAFETY: zeroed STARTUPINFOEXW and PROCESS_INFORMATION are valid POD structs.
+    let (mut si_ex, mut pi): (win_th::STARTUPINFOEXW, win_th::PROCESS_INFORMATION) =
+        unsafe { (core::mem::zeroed(), core::mem::zeroed()) };
+    si_ex.StartupInfo.cb = u32::try_from(size_of::<win_th::STARTUPINFOEXW>()).unwrap_or(0);
+    si_ex.StartupInfo.dwFlags = win_th::STARTF_USESTDHANDLES;
+    (
+        si_ex.StartupInfo.hStdInput,
+        si_ex.StartupInfo.hStdOutput,
+        si_ex.StartupInfo.hStdError,
+    ) = (inherit_handles[0], inherit_handles[1], inherit_handles[2]);
+    si_ex.lpAttributeList = attr_list.list;
+    let flags = creation_flags
+        | win_th::CREATE_SUSPENDED
+        | win_th::CREATE_UNICODE_ENVIRONMENT
+        | win_th::EXTENDED_STARTUPINFO_PRESENT;
     let cwd_ptr = cwd_wide.as_ref().map_or(core::ptr::null(), Vec::as_ptr);
-    // SAFETY: buffers and stdio handles live across the `CreateProcessW` call.
+    // SAFETY: buffers, `inherit_handles`, `attr_list`, and stdio handles live across `CreateProcessW`.
     let ok = unsafe {
         win_th::CreateProcessW(
             core::ptr::null(),
@@ -140,10 +212,11 @@ pub fn spawn_contained_windows_process(
             flags,
             env_block.as_ptr().cast(),
             cwd_ptr,
-            &raw const si,
+            (&raw const si_ex).cast::<win_th::STARTUPINFOW>(),
             &raw mut pi,
         )
     };
+    drop(attr_list);
     drop((child_in, child_out, child_err));
     if ok == 0 {
         return Err(std::io::Error::last_os_error());
@@ -426,7 +499,7 @@ pub fn spawn_detached_daemon(
 }
 
 /// Launches `bistre-daemon` detached on Windows with a session-scoped readiness event.
-pub fn spawn_detached_daemon_with_readiness(
+pub fn spawn_detached_with_readiness(
     exe: &std::path::Path,
     data_dir: &std::path::Path,
 ) -> std::io::Result<DaemonReadiness> {

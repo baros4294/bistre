@@ -211,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn resolve_branch_todos_respects_creation_rewind_anchors() {
+    fn res_br_todos_obey_creation() {
         let items = vec![
             sample_todo("global", TodoStatus::Pending, None, None),
             sample_todo(

@@ -29,7 +29,7 @@ class BistreColorContrastLedger extends StatelessWidget {
   final double? apcaLc;
   final bool isDarkSurface, compact;
 
-  (String, Color) _gradeAndTone(BistreThemeData theme) {
+  (String, Color) _gradeTone(BistreThemeData theme) {
     if (ratio >= 7.0) return ('AAA', theme.statusOk);
     if (ratio >= 4.5) return ('AA', theme.statusOk);
     if (ratio >= 3.0) return ('AA+', theme.statusWarn);
@@ -45,7 +45,7 @@ class BistreColorContrastLedger extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final (grade, tone) = _gradeAndTone(theme);
+    final (grade, tone) = _gradeTone(theme);
     final lc = apcaLc?.abs();
     return Directionality(
       textDirection: TextDirection.ltr,

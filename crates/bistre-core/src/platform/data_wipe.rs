@@ -89,7 +89,7 @@ mod tests {
     /// A pending erase removes the folder's contents once and keeps the writer lock; with no
     /// request nothing is touched.
     #[test]
-    fn an_erase_runs_once_keeps_the_writer_lock() -> TestResult {
+    fn an_erase_runs_once_keeps_writer() -> TestResult {
         let dir = tempdir()?;
         bistre_protocol::atomic_write_bytes(&dir.path().join("bistre.sqlite"), b"db")?;
         std::fs::create_dir_all(dir.path().join("attachments"))?;

@@ -23,7 +23,7 @@ fn matches_core_constructs_flags() -> Result<(), ()> {
 }
 
 #[test]
-fn matches_bounded_repetitions_word_boundaries() -> Result<(), ()> {
+fn mch_bnd_repetitions_word() -> Result<(), ()> {
     assert!(MiniRegex::new("^a{3}$")?.is_match("aaa"));
     assert!(!MiniRegex::new("^a{3}$")?.is_match("aa"));
     assert!(MiniRegex::new("^a{2,4}$")?.is_match("aaa"));
@@ -44,7 +44,7 @@ fn matches_bounded_repetitions_word_boundaries() -> Result<(), ()> {
 }
 
 #[test]
-fn rejects_malformed_syntax_excessive_bounds() {
+fn rej_bad_syntax_excessive_bounds() {
     let bad_patterns = [
         "(",
         ")",
@@ -83,7 +83,7 @@ fn rejects_malformed_syntax_excessive_bounds() {
 }
 
 #[test]
-fn adversarial_linear_time_pattern_completes_fast() -> Result<(), ()> {
+fn adversarial_linear_time_pattern() -> Result<(), ()> {
     let pattern = format!("{}{}", "a?".repeat(30), "a".repeat(30));
     let re = MiniRegex::new(&pattern)?;
     assert!(re.is_match(&"a".repeat(30)));
@@ -94,7 +94,7 @@ fn adversarial_linear_time_pattern_completes_fast() -> Result<(), ()> {
 }
 
 #[test]
-fn scratch_reuse_avoids_reallocation_across_lines() -> Result<(), ()> {
+fn scratch_reuse_avoids() -> Result<(), ()> {
     let re = MiniRegex::new("\\b(error|warn)\\s+code=\\d{2,4}\\b")?;
     let mut scratch = MiniRegexScratch::new();
     assert!(re.is_match_with("error code=404", &mut scratch));
@@ -122,7 +122,7 @@ fn scratch_reuse_avoids_reallocation_across_lines() -> Result<(), ()> {
 }
 
 #[test]
-fn differential_parity_with_regex_lite() -> Result<(), String> {
+fn differential_parity_regex_lite() -> Result<(), String> {
     let patterns = [
         "",
         "abc",

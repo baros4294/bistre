@@ -166,7 +166,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extract_changelog_section_ignores_headings_inside_fenced_code() {
+    fn extract_changelog_section_ign() {
         let md = "\
 ## v2.9.0
 

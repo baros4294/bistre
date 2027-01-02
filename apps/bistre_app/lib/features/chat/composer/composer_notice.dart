@@ -71,7 +71,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     super.dispose();
   }
 
-  Future<void> _switchModelAndRetry(
+  Future<void> _switchModelRetry(
     FolioController ctrl,
     String providerId,
     String modelId, {
@@ -80,7 +80,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     final tid = ctrl.activeThread?.id;
     if (tid == null || ctrl.isThreadStreaming(tid)) return;
     final updated = await ctrl.providerCatalogController
-        .setActiveProviderAndModel(providerId, modelId, forOpenChat: true);
+        .selectActiveProviderModel(providerId, modelId, forOpenChat: true);
     if (!updated || !mounted || ctrl.activeThread?.id != tid) return;
     if (retryInterrupted && ctrl.agentRunController.interruptedRun != null) {
       await ctrl.agentRunController.retryInterruptedRun();
@@ -136,7 +136,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       anchorKey: _modelPickerKey,
       onDismiss: _modelPickerCtrl.hide,
       onModelSelected: (providerId, modelId) => unawaited(
-        _switchModelAndRetry(
+        _switchModelRetry(
           ctrl,
           providerId,
           modelId,
@@ -344,7 +344,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       'diag.wallet.price_unknown' => button(
         L10nKey.chatFixAllowUnpricedOnce,
         () => unawaited(
-          ctrl.messageMutationController.allowUnpricedOnceAndRetry(),
+          ctrl.messageMutationController.retryAllowingUnpricedOnce(),
         ),
       ),
       _ => null,

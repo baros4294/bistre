@@ -158,7 +158,7 @@ mod tests {
     use super::{AnthropicBlock, AnthropicCacheControl, AnthropicContent, AnthropicMessage};
 
     #[test]
-    fn trailing_cache_control_skips_empty_text_thinking_blocks() {
+    fn trailing_cache_control_skip_nil() {
         let cc = AnthropicCacheControl {
             kind: "ephemeral",
             ttl: None,
@@ -199,13 +199,13 @@ mod tests {
     }
 
     #[test]
-    fn anthropic_messages_recover_malformed_tool_input_drop_orphan() {
+    fn anthropic_msgs_recover_bad_tool() {
         use std::collections::HashMap;
 
         use bistre_protocol::{NodeRecord, NodeRole};
         use serde_json::json;
 
-        use super::super::anthropic::build_anthropic_messages_with_opts;
+        use super::super::anthropic::build_anthropic_messages_opts;
 
         let refs: HashMap<String, String> = HashMap::new();
         let mk =
@@ -241,7 +241,7 @@ mod tests {
                 Some(json!({"tool_result": {"call_id": "ghost", "name": "ls", "is_error": false}})),
             ),
         ];
-        let msgs = build_anthropic_messages_with_opts(&history, None, &refs, None, None, true);
+        let msgs = build_anthropic_messages_opts(&history, None, &refs, None, None, true);
         assert_eq!(msgs.len(), 3);
         let input = msgs
             .get(1)

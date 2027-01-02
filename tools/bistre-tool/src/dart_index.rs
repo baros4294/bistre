@@ -159,7 +159,7 @@ pub(crate) fn index_dart_file(src: &str) -> DartFileIndex {
                     let prev = start.checked_sub(1).and_then(|p| bytes.get(p).copied());
                     let eligible = ident == "t" || prev != Some(b'.');
                     if eligible {
-                        let after = skip_ws_and_comments(bytes, i);
+                        let after = skip_ws_comments(bytes, i);
                         if bytes.get(after) == Some(&b'(') {
                             idx.t_call_spans.push((start, after));
                         }
@@ -191,7 +191,7 @@ fn scan_ident_end(bytes: &[u8], start: usize) -> usize {
     i
 }
 
-fn skip_ws_and_comments(bytes: &[u8], mut i: usize) -> usize {
+fn skip_ws_comments(bytes: &[u8], mut i: usize) -> usize {
     while i < bytes.len() {
         if bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
             i += 1;

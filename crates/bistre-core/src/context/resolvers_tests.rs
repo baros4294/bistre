@@ -10,7 +10,7 @@ use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn assert_offloaded_to_blocking_pool<T, Fut>(
+fn assert_offloaded_blocking_pool<T, Fut>(
     make_fut: impl FnOnce() -> Fut,
 ) -> Result<T, Box<dyn std::error::Error>>
 where
@@ -65,7 +65,7 @@ async fn init_git_repo_with_file(root: &Path, rel: &str, initial: &[u8]) -> Test
 }
 
 #[tokio::test]
-async fn resolves_file_memory_thread_mentions_wrapped_as_untrusted() -> TestResult {
+async fn res_file_mem_th_mentions_wrapped() -> TestResult {
     let dir = tempfile::tempdir()?;
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;
@@ -129,7 +129,7 @@ async fn resolves_file_memory_thread_mentions_wrapped_as_untrusted() -> TestResu
 }
 
 #[tokio::test]
-async fn resolves_files_diffs_across_secondary_roots_blocks_secrets() -> TestResult {
+async fn res_files_diffs_secondary_roots() -> TestResult {
     let dir = tempfile::tempdir()?;
     let root_a = dir.path().join("alpha");
     let root_b = dir.path().join("beta");
@@ -210,7 +210,7 @@ async fn resolves_files_diffs_across_secondary_roots_blocks_secrets() -> TestRes
 }
 
 #[tokio::test]
-async fn diff_mention_in_non_git_directory_fails_with_git_diff_failed() -> TestResult {
+async fn diff_mention_non_git_dir_fails() -> TestResult {
     let dir = tempfile::tempdir()?;
     let non_git = dir.path().join("plain_dir");
     std::fs::create_dir_all(&non_git)?;
@@ -237,7 +237,7 @@ async fn diff_mention_in_non_git_directory_fails_with_git_diff_failed() -> TestR
 }
 
 #[test]
-fn batched_off_worker_preserves_mixed_kind_order_across_all_kinds() -> TestResult {
+fn batched_off_wrk_keeps_mixed_kind() -> TestResult {
     let dir = tempfile::tempdir()?;
     let ws = dir.path().join("repo");
     let init_rt = tokio::runtime::Builder::new_current_thread()
@@ -313,7 +313,7 @@ fn batched_off_worker_preserves_mixed_kind_order_across_all_kinds() -> TestResul
         },
     ];
 
-    let resp = assert_offloaded_to_blocking_pool(|| {
+    let resp = assert_offloaded_blocking_pool(|| {
         resolve_context_mentions(&storage, &thread.id, mentions)
     })??;
 
@@ -370,7 +370,7 @@ fn batched_off_worker_preserves_mixed_kind_order_across_all_kinds() -> TestResul
 }
 
 #[tokio::test]
-async fn resolve_context_mentions_caps_at_max_mentions_per_call() -> TestResult {
+async fn res_ctx_mentions_caps_max() -> TestResult {
     let dir = tempfile::tempdir()?;
     let ws = dir.path().join("cap_ws");
     std::fs::create_dir_all(&ws)?;

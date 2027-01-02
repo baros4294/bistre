@@ -35,7 +35,6 @@ Widget buildQuickSetupBrandHeader(
         child: BistreBrandMark(
           semanticsLabel: l10n.t(L10nKey.appTitle),
           size: markSize,
-          framed: false,
         ),
       ),
       SizedBox(height: compact ? 14 : 18),

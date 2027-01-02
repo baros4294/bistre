@@ -280,7 +280,7 @@ pub(crate) fn close_all_http_sessions(
 
 /// Reconciles live MCP sessions, vault bearer tokens, and stdio env secrets after `import_settings_json`
 /// changes `agent.mcp_servers`.
-pub(crate) fn reconcile_mcp_servers_after_import(
+pub(crate) fn reconcile_mcp_servers_import(
     previous: &[McpServerConfig],
     next: &[McpServerConfig],
     vault: &LocalSecretVault,

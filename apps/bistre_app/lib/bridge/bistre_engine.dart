@@ -92,7 +92,7 @@ class FrbBistreEngineGateway
   }
 
   @override
-  Future<EngineBootSnapshot> initAndLoadBootSnapshot(
+  Future<EngineBootSnapshot> openBootSnapshot(
     String dataDir, {
     int nodeWindowLimit = 24,
   }) async {
@@ -111,7 +111,7 @@ class FrbBistreEngineGateway
         );
         _libInitialized = true;
       }
-      final bytes = await ffi_api.initAndBootSnapshotBin(
+      final bytes = await ffi_api.initBootSnapshotBin(
         dataDir: dataDir,
         vaultKey: key,
         nodeWindowLimit: nodeWindowLimit,

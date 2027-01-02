@@ -165,7 +165,7 @@ pub(super) fn cleanup_stale_runtime_dirs(
 }
 
 /// Downloads, SHA-256-verifies, and atomically installs `spec` into `<data_dir>/models/stt/runtimes/<sha256_prefix>/`.
-pub(super) async fn download_and_install_runtime(
+pub(super) async fn download_install_runtime(
     data_dir: &Path,
     http: &HttpClient,
     spec: &LocalSttRuntimeSpec,
@@ -219,7 +219,7 @@ pub(super) async fn download_and_install_runtime(
         )));
     }
 
-    if let Err(err) = stream_and_verify_runtime(&mut resp, file, spec, cancel_rx).await {
+    if let Err(err) = stream_verify_runtime(&mut resp, file, spec, cancel_rx).await {
         cleanup_dir_quiet(&staging_dir).await;
         return Err(err);
     }
@@ -229,7 +229,7 @@ pub(super) async fn download_and_install_runtime(
     let part_owned = part_path.clone();
     let spec_copy = *spec;
     let commit_res = crate::task_spawn::spawn_blocking_erased(move || {
-        extract_and_commit_runtime(&data_dir_owned, &staging_owned, &part_owned, &spec_copy)
+        extract_commit_runtime(&data_dir_owned, &staging_owned, &part_owned, &spec_copy)
     })
     .await
     .map_err(|_| LocalSttError::Io("runtime_extract_aborted".to_owned()))?;
@@ -243,7 +243,7 @@ pub(super) async fn download_and_install_runtime(
     }
 }
 
-fn extract_and_commit_runtime(
+fn extract_commit_runtime(
     data_dir: &Path,
     staging_dir: &Path,
     part_path: &Path,
@@ -362,7 +362,7 @@ fn prepare_runtime_part_file(
         .map_err(|err| LocalSttError::Io(err.to_string()))
 }
 
-async fn stream_and_verify_runtime(
+async fn stream_verify_runtime(
     resp: &mut HttpResponse,
     mut file: File,
     spec: &LocalSttRuntimeSpec,
@@ -462,7 +462,7 @@ fn extract_zip_archive(archive_path: &Path, bin_dir: &Path) -> Result<Vec<String
                 "archive_symlink_rejected".to_owned(),
             ));
         }
-        let Some(file_name) = validate_and_flatten_archive_entry(&meta.name)? else {
+        let Some(file_name) = validate_flatten_archive_entry(&meta.name)? else {
             continue;
         };
         if !is_runtime_payload_file(&file_name) {
@@ -527,7 +527,7 @@ fn extract_tar_gz_archive(
         let raw_link = next_link_override
             .take()
             .unwrap_or_else(|| parse_tar_cstr(&header[157..257]));
-        let flattened = validate_and_flatten_archive_entry(&raw_name)?;
+        let flattened = validate_flatten_archive_entry(&raw_name)?;
 
         match typeflag {
             0 | b'0' => {
@@ -543,7 +543,7 @@ fn extract_tar_gz_archive(
             b'1' | b'2' => {
                 skip_tar_bytes(&mut gz, size.saturating_add(pad))?;
                 if let Some(link_file) = flattened.filter(|f| is_runtime_payload_file(f)) {
-                    let target_file = validate_and_flatten_archive_entry(&raw_link)?
+                    let target_file = validate_flatten_archive_entry(&raw_link)?
                         .filter(|f| is_runtime_payload_file(f))
                         .ok_or_else(|| {
                             LocalSttError::RuntimeUnavailable("archive_symlink_rejected".to_owned())
@@ -789,7 +789,7 @@ fn materialize_deferred_links(
 
 /// Validates an archive entry path against traversal, absolute paths, and reserved names,
 /// flattening any nested directory prefix (e.g. `Release/`, `bin/`, `lib/`) to its leaf filename.
-pub(crate) fn validate_and_flatten_archive_entry(
+pub(crate) fn validate_flatten_archive_entry(
     raw_name: &str,
 ) -> Result<Option<String>, LocalSttError> {
     if raw_name.is_empty() || raw_name.bytes().any(|b| b < 0x20 || b == 0x7f) {

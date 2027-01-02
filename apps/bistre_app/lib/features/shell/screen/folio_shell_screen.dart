@@ -15,7 +15,6 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
-import '../../../design/theme/lazy_font_gate.dart' show CodeHighlightGate;
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/folio_composer.dart';
@@ -58,7 +57,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   bool Function()? _settingsBackHandler;
   bool _hadConfiguredProvider = false,
       _wasSettingsOpen = false,
-      _branchesRailDismissed = false;
+      _branchesRailDismissed = false,
+      _modalOverlaysMounted = false;
   String? _branchesRailThreadId;
   String _globalSearchInitialQuery = '';
 
@@ -123,7 +123,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       case 'sidebar':
         _nav.toggleSidebar(c);
       case 'find_in_chat':
-        _openSearchAndFocus();
+        _openSearchFocused();
       case 'search':
         _toggleGlobalSearch();
       case 'stop_reply':
@@ -139,14 +139,19 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   }
 
   late Listenable _modalGateListenable;
+  late Listenable _desktopDockListenable;
 
   static Listenable _buildModalGateListenable(FolioController c) =>
-      Listenable.merge(<Listenable>[CodeHighlightGate.ready, c.stores.modal]);
+      c.stores.modal;
+
+  static Listenable _buildDesktopDockListenable(FolioController c) =>
+      Listenable.merge(<Listenable>[c.sidebarOpenNotifier, c.stores.workspace]);
 
   @override
   void initState() {
     super.initState();
     _modalGateListenable = _buildModalGateListenable(widget.controller);
+    _desktopDockListenable = _buildDesktopDockListenable(widget.controller);
     _setControllerListeners(widget.controller, attach: true);
     _hadConfiguredProvider = widget.controller.hasConfiguredProvider;
     _detachHostListeners = attachShellHostListeners(
@@ -177,6 +182,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     super.didUpdateWidget(old);
     if (old.controller == widget.controller) return;
     _modalGateListenable = _buildModalGateListenable(widget.controller);
+    _desktopDockListenable = _buildDesktopDockListenable(widget.controller);
     _setControllerListeners(old.controller, attach: false);
     _setControllerListeners(widget.controller, attach: true);
     _hadConfiguredProvider = widget.controller.hasConfiguredProvider;
@@ -250,7 +256,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     if (mounted && !widget.controller.searchPanelOpen) _inlineFind.dispose();
   }
 
-  void _openSearchAndFocus() {
+  void _openSearchFocused() {
     final ctrl = widget.controller, sc = ctrl.settingsController;
     _inlineFind.ensure(animate: !ctrl.searchPanelOpen);
     ctrl.searchPanelOpen ? sc.closeSettings() : sc.toggleSearchPanel();
@@ -403,15 +409,19 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             final canDock = ViewportLayoutScope.canDockInspectorOf(context);
             return ListenableSelector<bool>(
               listenable: _modalGateListenable,
-              selector: () =>
-                  CodeHighlightGate.isReady ||
-                  hasShellModalOverlayOpen(ctrl) ||
-                  (!canDock && ctrl.settingsController.workbenchOpen),
+              selector: () {
+                if (!_modalOverlaysMounted &&
+                    (hasShellModalOverlayOpen(ctrl) ||
+                        (!canDock && ctrl.settingsController.workbenchOpen))) {
+                  _modalOverlaysMounted = true;
+                }
+                return _modalOverlaysMounted;
+              },
               builder: (_, mountedOverlays, _) => mountedOverlays
                   ? buildFolioModalOverlays(
                       controller: ctrl,
                       canDockInspector: canDock,
-                      onTriggerFindInChat: _openSearchAndFocus,
+                      onTriggerFindInChat: _openSearchFocused,
                       onTriggerSearch: _toggleGlobalSearch,
                       onToggleSidebar: () => _nav.toggleSidebar(ctrl),
                       onSelectGlobalSearchHit: _handleSelectGlobalSearchHit,

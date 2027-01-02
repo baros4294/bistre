@@ -171,12 +171,12 @@ pub fn compute_stitch_trim_bytes(prefix: &str, incoming: &str) -> usize {
     }
     let fence = open_fence_at_end(prefix);
     let tail = trailing_chars(prefix, PREFIX_TAIL_CHARS);
-    compute_stitch_trim_bytes_with_fence(fence, tail, incoming)
+    compute_stitch_trim_bytes_fence(fence, tail, incoming)
 }
 
 /// Same as [`compute_stitch_trim_bytes`] using precomputed `open_fence` and `prefix_tail`.
 #[must_use]
-pub fn compute_stitch_trim_bytes_with_fence(
+pub fn compute_stitch_trim_bytes_fence(
     open_fence: Option<OpenFence>,
     prefix_tail: &str,
     incoming: &str,
@@ -287,8 +287,7 @@ impl HopLeadingEdgeBuffer {
 
     fn drain_resolved(&mut self) -> String {
         self.resolved = true;
-        let skip =
-            compute_stitch_trim_bytes_with_fence(self.open_fence, &self.prefix_tail, &self.buf);
+        let skip = compute_stitch_trim_bytes_fence(self.open_fence, &self.prefix_tail, &self.buf);
         let emitted = self.buf.get(skip..).unwrap_or("").to_owned();
         self.buf.clear();
         emitted
@@ -450,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_tool_batch_signature_matches_serde_dom_objects() -> Result<(), serde_json::Error> {
+    fn canon_tool_batch_sig_mch_serde() -> Result<(), serde_json::Error> {
         let raw =
             r#" { "b": [ { "y": 1e2, "x": "\u0041\/b" }, true, null ], "a\"k": "v\n1", "a": -0 } "#;
         let dom_val: serde_json::Value = serde_json::from_str(raw)?;

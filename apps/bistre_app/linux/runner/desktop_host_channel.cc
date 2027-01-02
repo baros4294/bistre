@@ -168,7 +168,7 @@ FlMethodResponse* handle_sync_host_method(DesktopHostChannel* host, GtkWindow* w
     return bistre_linux::desktop_host_copy_picture(args);
   }
   if (FlMethodResponse* window_response =
-          bistre_linux::desktop_host_handle_window_method(window, method, args, has_map)) {
+          bistre_linux::desktop_host_window_method(window, method, args, has_map)) {
     return window_response;
   }
   if (g_strcmp0(method, "consumePendingHandoffs") == 0) {
@@ -240,7 +240,7 @@ void drag_data_received_cb(GtkWidget* widget, GdkDragContext* context, gint x,
   auto* host = static_cast<DesktopHostChannel*>(user_data);
   FlMethodChannel* channel = host != nullptr ? host->channel.get() : nullptr;
   guint count = 0;
-  g_autoptr(FlValue) paths = bistre_linux::desktop_host_extract_dropped_files(data, &count);
+  g_autoptr(FlValue) paths = bistre_linux::desktop_host_dropped_files(data, &count);
   if (count > 0 && channel != nullptr) {
     fl_method_channel_invoke_method(channel, "onFilesDropped", paths, nullptr, nullptr, nullptr);
   }

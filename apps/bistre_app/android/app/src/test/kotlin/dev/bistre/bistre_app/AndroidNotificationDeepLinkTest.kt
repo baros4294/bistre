@@ -71,7 +71,7 @@ class AndroidNotificationDeepLinkTest {
     }
 
     @Test
-    fun showNotificationRouterForwardsUrgencyAndThreadId() {
+    fun showNotifRouteFwdUrgencyThreadId() {
         grantNotifications()
         val activity = Robolectric.buildActivity(MainActivity::class.java).get()
         val handlers = mutableMapOf<String, BinaryMessenger.BinaryMessageHandler>()
@@ -127,7 +127,7 @@ class AndroidNotificationDeepLinkTest {
     }
 
     @Test
-    fun urgencyPriorityAndThreadScopedPendingIntentsAreDistinct() {
+    fun urgencyPriorityThScopedPend() {
         grantNotifications()
         val activity = Robolectric.buildActivity(MainActivity::class.java).get()
 
@@ -174,7 +174,7 @@ class AndroidNotificationDeepLinkTest {
     }
 
     @Test
-    fun showCompletionNotificationFailsClosedWithoutPostNotificationsPermission() {
+    fun showReplyNotifFailsClosedPost() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         Shadows.shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val activity = Robolectric.buildActivity(MainActivity::class.java).get()
@@ -193,7 +193,7 @@ class AndroidNotificationDeepLinkTest {
     }
 
     @Test
-    fun coldStartOpenThreadIntentBuffersHandoffUntilConsumed() {
+    fun coldStartOpenThIntentBufsHandoff() {
         val launchIntent = Intent().putExtra(
             AndroidHostContract.EXTRA_OPEN_THREAD_ID,
             "thread-cold-1",
@@ -216,7 +216,7 @@ class AndroidNotificationDeepLinkTest {
     }
 
     @Test
-    fun warmStartNewIntentEmitsOnOpenThreadAndClearsPendingOnAck() {
+    fun warmStartNewIntentEmitOpenTh() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).get()
         val recorded = mutableListOf<RecordedCall>()
         activity.setHostChannelForTest(

@@ -183,7 +183,7 @@ fn build_test_zip(entries: &[(&str, &[u8], bool)], zip64: bool) -> Result<Vec<u8
 }
 
 #[test]
-fn elf_verify_accepts_16k_aligned_rejects_4k() {
+fn elf_verify_ok_16k_aligned_rej_4k() {
     let ok = crate::elf::verify_elf_bytes("ok.so", &build_test_elf(0x4000, 0x4000, 0x8000));
     assert!(ok.is_valid(), "expected 16 KiB ELF to pass: {ok:?}");
 
@@ -195,7 +195,7 @@ fn elf_verify_accepts_16k_aligned_rejects_4k() {
 }
 
 #[test]
-fn elf_verify_apk_reads_stored_deflated_entries() -> Result<(), String> {
+fn elf_verify_apk_reads_stored() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_apk_elf_test")?;
     let apk = root.join("sample.apk");
     let ok_elf = build_test_elf(0x4000, 0x4000, 0x8000);
@@ -235,7 +235,7 @@ fn elf_verify_apk_reads_stored_deflated_entries() -> Result<(), String> {
 }
 
 #[test]
-fn elf_verify_apk_rejects_missing_so_corrupt_archives() -> Result<(), String> {
+fn elf_verify_apk_rej_missing_so() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_apk_corrupt_test")?;
 
     let empty_apk = root.join("no_so.apk");
@@ -284,7 +284,7 @@ fn elf_verify_apk_rejects_missing_so_corrupt_archives() -> Result<(), String> {
 }
 
 #[test]
-fn elf_verify_apk_supports_zip64_headers() -> Result<(), String> {
+fn elf_verify_apk_has_zip64_headers() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_apk_zip64_test")?;
     let apk = root.join("zip64.apk");
     let ok_elf = build_test_elf(0x4000, 0x4000, 0x8000);
@@ -304,7 +304,7 @@ fn elf_verify_apk_supports_zip64_headers() -> Result<(), String> {
 }
 
 #[test]
-fn verify_apk_archive_accepts_valid_rejects_oversized_unstripped() -> Result<(), String> {
+fn verify_apk_arc_ok_valid_rej() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_verify_apk_merged")?;
     let good_elf = build_test_elf(0x4000, 0x4000, 0x4000);
     let bad_elf = build_test_elf(0x1000, 0x4000, 0x4000);
@@ -374,7 +374,7 @@ fn verify_apk_archive_accepts_valid_rejects_oversized_unstripped() -> Result<(),
         )?,
     )?;
     let big_report = crate::verify_apk::verify_apk_archive_only(&big_apk)?;
-    let ci_fast_report = crate::verify_apk::verify_apk_archive_only_with_mode(&big_apk, true)?;
+    let ci_fast_report = crate::verify_apk::verify_apk_archive_mode(&big_apk, true)?;
     let _cleanup = std::fs::remove_dir_all(&dir);
     assert!(big_report.errors.iter().any(|e| e.contains("25.0 MiB")));
     assert!(big_report.errors.iter().any(|e| e.contains("4.0 MiB")));
@@ -399,7 +399,7 @@ fn version_parse_bump() -> Result<(), String> {
 }
 
 #[test]
-fn release_prepare_infers_bump_from_conventional_commits() {
+fn release_prepare_infers_bump() {
     use crate::version::{ReleaseBump, infer_release_bump};
 
     let maintenance = vec![
@@ -427,7 +427,7 @@ fn release_prepare_infers_bump_from_conventional_commits() {
 }
 
 #[test]
-fn release_prepare_renders_prepends_changelog_without_em_dash() {
+fn release_prepare_renders_prepends() {
     use crate::version::{prepend_changelog_section, render_changelog_section};
 
     let em = char::from_u32(0x2014).unwrap_or('-');
@@ -462,7 +462,7 @@ fn release_prepare_renders_prepends_changelog_without_em_dash() {
 }
 
 #[test]
-fn release_prepare_infers_major_bump_from_breaking_commits() {
+fn release_prepare_infers_major() {
     use crate::version::{ReleaseBump, infer_release_bump};
 
     assert_eq!(ReleaseBump::Major.as_str(), "major");
@@ -504,7 +504,7 @@ fn release_prepare_infers_major_bump_from_breaking_commits() {
 }
 
 #[test]
-fn release_prepare_renders_breaking_changes_before_added_without() {
+fn release_prepare_renders_breaking() {
     use crate::version::render_changelog_section;
 
     let em = char::from_u32(0x2014).unwrap_or('-');
@@ -564,7 +564,7 @@ fn init_release_test_repo(prefix: &str) -> Result<std::path::PathBuf, String> {
 }
 
 #[test]
-fn release_prepare_supports_bump_version_overrides_mutual_exclusion() -> Result<(), String> {
+fn release_prepare_has_bump_ver() -> Result<(), String> {
     use crate::version::{ReleaseBump, ReleasePrepareOptions, prepare_release};
 
     let root = init_release_test_repo("bistre_release_prepare_overrides")?;
@@ -707,7 +707,7 @@ fn write_version_sync_fixture(root: &std::path::Path, version: &str) -> Result<(
 }
 
 #[test]
-fn version_bump_updates_all_surfaces_atomically_is_idempotent() -> Result<(), String> {
+fn ver_bump_updates_surfaces_atomic() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_version_atomic_bump")?;
     write_version_sync_fixture(&root, "2.8.0")?;
 
@@ -768,7 +768,7 @@ fn version_bump_updates_all_surfaces_atomically_is_idempotent() -> Result<(), St
 }
 
 #[test]
-fn version_sync_catches_drift_in_iss_metainfo_readme() -> Result<(), String> {
+fn ver_sync_hit_drift_iss_metainfo() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_version_sync_drift")?;
     write_version_sync_fixture(&root, "2.9.0")?;
 

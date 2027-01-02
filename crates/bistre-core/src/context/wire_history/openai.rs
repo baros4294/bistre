@@ -148,7 +148,7 @@ pub(crate) fn build_openai_responses_input<'a, S: std::hash::BuildHasher>(
                 });
             }
             NodeRole::Assistant => {
-                push_openai_responses_assistant_items(&mut out, prep, idx, replay_ctx, has_tools);
+                push_openai_resps_asst_items(&mut out, prep, idx, replay_ctx, has_tools);
             }
             NodeRole::Tool => {
                 if let Some(res) = meta.tool_result.as_ref() {
@@ -189,7 +189,7 @@ pub(crate) fn build_openai_responses_input<'a, S: std::hash::BuildHasher>(
     out
 }
 
-fn push_openai_responses_assistant_items<'a>(
+fn push_openai_resps_asst_items<'a>(
     out: &mut Vec<OpenAiResponsesItem<'a>>,
     prep: &'a WireHistoryPrep<'a>,
     idx: usize,
@@ -252,7 +252,7 @@ fn push_openai_responses_assistant_items<'a>(
     }
 }
 
-pub(crate) fn append_openai_responses_transient_images(
+pub(crate) fn append_openai_resps_transient(
     items: &mut Vec<OpenAiResponsesItem<'_>>,
     shots: &[String],
 ) {
@@ -428,7 +428,7 @@ fn write_without_null_fields(s: &str, depth: u8, out: &mut String) {
 }
 
 #[cfg(test)]
-pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
+pub(crate) fn build_openai_resps_input_opts<S: std::hash::BuildHasher>(
     history: &[bistre_protocol::NodeRecord],
     data_dir: Option<&Path>,
     remote_refs: &HashMap<String, String, S>,

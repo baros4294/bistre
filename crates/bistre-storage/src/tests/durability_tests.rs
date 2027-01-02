@@ -5,8 +5,8 @@ use rusqlite::{Connection, OpenFlags};
 use tempfile::tempdir;
 
 use crate::durability::{
-    StorageErrorKind, append_os_suffix, checkpoint_truncate_checked_with_pool,
-    classify_storage_error, clean_shutdown_sentinel_path, map_sqlite_err, open_writer_connection,
+    StorageErrorKind, append_os_suffix, checkpoint_truncate_checked_pool, classify_storage_error,
+    clean_shutdown_sentinel_path, map_sqlite_err, open_writer_connection,
     read_sqlite_change_counter, sqlite_cache_size, sqlite_mmap_size, sqlite_stmt_cache_cap,
 };
 use crate::read_pool::max_read_pool_size;
@@ -22,7 +22,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// Req #1: `user_version > CURRENT_SCHEMA_VERSION` fails closed with typed
 /// `StorageDowngradeUnsupported` (parameterized, never hardcoded).
 #[test]
-fn downgrade_version_fails_closed_typed() -> TestResult {
+fn downgrade_ver_fails_closed_typed() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("future.sqlite");
     {
@@ -46,14 +46,14 @@ fn downgrade_version_fails_closed_typed() -> TestResult {
 
 /// Req #1: Corrupt DB (FK violation) is rejected BEFORE committing a bumped `user_version`.
 #[test]
-fn corrupt_db_rejected_before_version_bump() -> TestResult {
+fn corrupt_db_rejected_version_bump() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("corrupt_fk.sqlite");
     {
         let conn = open_writer_connection(&db_path, true)?;
         conn.pragma_update(None, "foreign_keys", "OFF")?;
         conn.execute_batch(SCHEMA_V1_SQL)?;
-        conn.pragma_update(None, "user_version", 1_u32)?;
+        // Leave `user_version = 0` so `run_migrations` executes and rolls back before v1 commit.
         // Insert a dangling node whose thread_id does not exist (FK violation).
         conn.execute(
             "INSERT INTO nodes (id, thread_id, parent_id, role, content, payload_json, created_at_ms)
@@ -70,17 +70,17 @@ fn corrupt_db_rejected_before_version_bump() -> TestResult {
         StorageErrorKind::StorageCorrupt
     );
 
-    // `user_version` MUST remain 1 because integrity check failed before commit.
+    // `user_version` MUST remain 0 because integrity check failed before commit.
     let check = open_writer_connection(&db_path, false)?;
     let ver: u32 = check.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    assert_eq!(ver, 1);
+    assert_eq!(ver, 0);
     Ok(())
 }
 
 /// Req #2: Pre-migration backup succeeds cleanly outside `BEGIN IMMEDIATE`, failed backup unlinks
 /// partial outputs, and `SQLITE_FULL` / `SQLITE_READONLY` / `SQLITE_CORRUPT` map to typed errors.
 #[test]
-fn pre_migration_backup_outside_tx_cleanup() -> TestResult {
+fn pre_migration_bak_outside_tx() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("dir#hash").join("backup_hygiene.sqlite");
     {
@@ -140,7 +140,7 @@ fn pre_migration_backup_outside_tx_cleanup() -> TestResult {
 /// Req #3: `v3->v4` handles PK collision + FK-linked child rows cleanly under `foreign_keys = ON`.
 /// Req #4: Role-aware PRAGMAs (`ReadWrite` vs `ReadOnly`) enforce durability without `SQLITE_READONLY`.
 #[test]
-fn role_pragmas_enforce_durability_readonly() -> TestResult {
+fn role_pragmas_enforce_durability() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("roles.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -207,7 +207,7 @@ fn role_pragmas_enforce_durability_readonly() -> TestResult {
 /// Req #4: `delete_thread` scrubs deleted plaintext from `-wal`, FTS5 shadow tables, and
 /// `.pre-v*.bak` backups, and detects `busy != 0` when a reader snapshot blocks WAL truncation.
 #[test]
-fn delete_thread_scrubs_wal_fts5_backups() -> TestResult {
+fn del_th_scrubs_wal_fts5_backups() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("forensic.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -250,7 +250,7 @@ fn delete_thread_scrubs_wal_fts5_backups() -> TestResult {
     let _cnt: i64 = reader.query_row("SELECT COUNT(*) FROM nodes", [], |r| r.get(0))?;
     let t2 = storage.create_thread(None, "Held", ThreadMode::Act, None, None)?;
     storage.append_node(t2.id, None, NodeRole::User, "wal_frame".to_owned(), None)?;
-    let busy_res = checkpoint_truncate_checked_with_pool(&check_conn, 1, None);
+    let busy_res = checkpoint_truncate_checked_pool(&check_conn, 1, None);
     assert_eq!(
         busy_res.as_ref().err().map(|e| e.key),
         Some(DiagnosticKey::StorageBusy)
@@ -258,7 +258,7 @@ fn delete_thread_scrubs_wal_fts5_backups() -> TestResult {
     reader.execute_batch("COMMIT;")?;
     drop(reader);
     assert_eq!(
-        checkpoint_truncate_checked_with_pool(&check_conn, 2, None)?.busy,
+        checkpoint_truncate_checked_pool(&check_conn, 2, None)?.busy,
         0
     );
     Ok(())
@@ -266,7 +266,7 @@ fn delete_thread_scrubs_wal_fts5_backups() -> TestResult {
 
 /// Single-thread JSON export strips volatile signatures and opaque server state.
 #[test]
-fn export_thread_json_sanitizes_provider_meta() -> TestResult {
+fn exp_thread_json_clean_prov_meta() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("export.sqlite"))?;
     let thread = storage.create_thread(None, "Export", ThreadMode::Act, None, None)?;
@@ -293,7 +293,7 @@ fn export_thread_json_sanitizes_provider_meta() -> TestResult {
 }
 
 #[test]
-fn sanitize_portable_meta_scrubs_continuation() -> TestResult {
+fn clean_portable_meta_scrubs() -> TestResult {
     let raw = serde_json::json!({
         "thinking_text": "outer",
         "response_id": "resp_outer",
@@ -331,7 +331,7 @@ fn sanitize_portable_meta_scrubs_continuation() -> TestResult {
 /// Concurrent `ReadPool::checkout` succeeds during `delete_thread` commit (no full-tx quiesce),
 /// and the deferred scrub clears trigram/WAL canary plaintext and re-warms idle readers.
 #[test]
-fn delete_thread_concurrent_readers_rewarms() -> TestResult {
+fn del_th_parallel_readers_rewarms() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("concurrent_delete.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -427,7 +427,7 @@ fn map_sqlite_err_typed_diagnostics() -> TestResult {
 /// Clean shutdown writes a private `.clean` sidecar sentinel and skips sync boot verification;
 /// forced drop without `shutdown()` leaves the sentinel absent and rejects injected corruption.
 #[test]
-fn clean_shutdown_skips_scan_forced_drop_checks() -> TestResult {
+fn ok_stop_skip_scan_forced_drop() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("clean_gate.sqlite");
     let sentinel = clean_shutdown_sentinel_path(&db_path);
@@ -477,7 +477,7 @@ fn clean_shutdown_skips_scan_forced_drop_checks() -> TestResult {
 
 /// A corrupt `.clean` sidecar sentinel triggers full synchronous integrity checking and is unlinked.
 #[test]
-fn invalid_clean_marker_runs_sync_integrity() -> TestResult {
+fn bad_clean_marker_runs_sync_intg() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("invalid_marker.sqlite");
     let sentinel = clean_shutdown_sentinel_path(&db_path);
@@ -512,7 +512,7 @@ fn invalid_clean_marker_runs_sync_integrity() -> TestResult {
 /// Opening a cleanly shut down database performs zero SQLite write transactions and leaves
 /// `<db_path>-wal` absent or 0 bytes.
 #[test]
-fn clean_open_performs_zero_writes_zero_wal() -> TestResult {
+fn ok_open_performs_zero_writes() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("zero_wal_open.sqlite");
     let sentinel = clean_shutdown_sentinel_path(&db_path);
@@ -554,7 +554,7 @@ fn clean_open_performs_zero_writes_zero_wal() -> TestResult {
 /// Mismatched SQLite header change counter or non-empty `-wal` sidecar fails closed and runs
 /// synchronous `verify_db_integrity`.
 #[test]
-fn clean_sentinel_rejects_mismatched_counter_nonempty_wal() -> TestResult {
+fn ok_sentinel_rej_mismatched() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("mismatch.sqlite");
     let sentinel = clean_shutdown_sentinel_path(&db_path);
@@ -573,7 +573,7 @@ fn clean_sentinel_rejects_mismatched_counter_nonempty_wal() -> TestResult {
              VALUES ('orphan-counter', 'missing-thread', NULL, 'user', 'bad', '{\"kind\":\"message\",\"role\":\"user\",\"content\":\"bad\"}', 1)",
             [],
         )?;
-        let _stats = checkpoint_truncate_checked_with_pool(&conn, 4, None)?;
+        let _stats = checkpoint_truncate_checked_pool(&conn, 4, None)?;
         drop(conn);
         let mut f = std::fs::OpenOptions::new()
             .read(true)
@@ -621,7 +621,7 @@ fn clean_sentinel_rejects_mismatched_counter_nonempty_wal() -> TestResult {
 /// Restoring a backup removes any `.clean` sidecar sentinel so a subsequent reopen runs
 /// `verify_db_integrity` instead of trusting a pre-restore sentinel.
 #[test]
-fn restore_removes_clean_shutdown_sentinel() -> TestResult {
+fn rst_removes_clean_stop_sentinel() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("restore_clean.sqlite");
     let backup_path = dir.path().join("backup.sqlite");
@@ -651,7 +651,7 @@ fn restore_removes_clean_shutdown_sentinel() -> TestResult {
 
 /// `ReadPool::quiesce` cancels background verification cleanly without stalling WAL truncation.
 #[test]
-fn quiesce_cancels_background_integrity_check() -> TestResult {
+fn quiesce_cancels_bg_intg_check() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("bg_quiesce.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -673,7 +673,7 @@ fn quiesce_cancels_background_integrity_check() -> TestResult {
 /// Zero-write clean shutdown skips WAL checkpointing while preserving `.clean` sentinel metadata
 /// (`latest_cursor`) and applying deferred writer PRAGMAs (`synchronous = FULL`) on the first write.
 #[test]
-fn zero_write_clean_shutdown_deferred_writer_pragmas() -> TestResult {
+fn zero_write_ok_stop_deferred() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("zero_write_clean.sqlite");
     let sentinel = clean_shutdown_sentinel_path(&db_path);
@@ -741,7 +741,7 @@ fn zero_write_clean_shutdown_deferred_writer_pragmas() -> TestResult {
 /// If an external writer populates `-wal` while a zero-write handle is open, clean shutdown still
 /// runs `PRAGMA wal_checkpoint(TRUNCATE)` instead of skipping it.
 #[test]
-fn external_wal_write_forces_checkpoint_on_zero_write_shutdown() -> TestResult {
+fn ext_wal_write_forces_ckpt_zero() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("external_wal_shutdown.sqlite");
     {
@@ -774,7 +774,7 @@ fn external_wal_write_forces_checkpoint_on_zero_write_shutdown() -> TestResult {
 /// commit ahead of shutdown or fail closed with `RuntimeNotInitialized`, and reopening cleanly
 /// restores `latest_event_cursor` matching `MAX(cursor)` in SQLite.
 #[test]
-fn concurrent_event_writes_shutdown_persist_authoritative_cursor() -> TestResult {
+fn parallel_ev_writes_stop_persist() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("concurrent_cursor_shutdown.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -842,7 +842,7 @@ fn concurrent_event_writes_shutdown_persist_authoritative_cursor() -> TestResult
 /// `shutdown_with_clean_marker(true)` persists `fts_stale = true` in `.clean` so reopening
 /// triggers `rebuild_stale_search_index` instead of trusting a pre-drain `false` atomic.
 #[test]
-fn concurrent_fts_stale_shutdown_triggers_rebuild_on_reopen() -> TestResult {
+fn parallel_fts_old_stop_trig() -> TestResult {
     let dir = tempdir()?;
     let mut verified = false;
     for attempt in 0..32_u32 {
@@ -917,7 +917,7 @@ fn concurrent_fts_stale_shutdown_triggers_rebuild_on_reopen() -> TestResult {
 /// If `apply_deferred_writer_pragmas` fails after a clean boot, the write fails closed without
 /// committing rows, leaving `deferred_pragmas` active and `has_written` false until it succeeds.
 #[test]
-fn deferred_writer_pragmas_failure_fails_closed() -> TestResult {
+fn deferred_writer_pragmas_failure() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("deferred_pragma_fail_closed.sqlite");
     {
@@ -974,7 +974,7 @@ fn deferred_writer_pragmas_failure_fails_closed() -> TestResult {
 /// `reclaim_idle_memory` drains idle pooled readers and shrinks writer memory without
 /// triggering writes or breaking clean-boot zero-write state.
 #[test]
-fn reclaim_idle_memory_drains_readers_preserves_clean_boot() -> TestResult {
+fn reclaim_idle_mem_drain_readers() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("reclaim_idle.sqlite");
     {
@@ -1004,7 +1004,7 @@ fn reclaim_idle_memory_drains_readers_preserves_clean_boot() -> TestResult {
 /// Reopening a non-empty database through `MigrationOutcome::MigratedNonEmpty` must preserve
 /// the persisted `engine_events_log` cursor and rebuild a stale FTS index on boot.
 #[test]
-fn non_empty_migration_preserves_latest_cursor_rebuilds_stale() -> TestResult {
+fn non_nil_migration_keeps_latest() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("migrated_non_empty.sqlite");
     let expected_cursor = {
@@ -1055,7 +1055,7 @@ fn non_empty_migration_preserves_latest_cursor_rebuilds_stale() -> TestResult {
 /// `O_NOFOLLOW`, unlink the symlink without touching its target, and run sync integrity checks.
 #[cfg(unix)]
 #[test]
-fn clean_sentinel_rejects_symlink_unlinks_it() -> TestResult {
+fn ok_sentinel_rej_symlink_unlinks() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("symlink_sentinel.sqlite");
     let sentinel = clean_shutdown_sentinel_path(&db_path);
@@ -1093,7 +1093,7 @@ fn clean_sentinel_rejects_symlink_unlinks_it() -> TestResult {
 /// A directory planted at `<db_path>.clean` fails closed and triggers synchronous integrity checks,
 /// and `StorageHandle` preserves `Send + Sync` guarantees with consolidated shared state.
 #[test]
-fn clean_sentinel_rejects_directory_handle_is_send_sync() -> TestResult {
+fn ok_sentinel_rej_dir_handle_send() -> TestResult {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<StorageHandle>();
 
@@ -1116,7 +1116,7 @@ fn clean_sentinel_rejects_directory_handle_is_send_sync() -> TestResult {
 }
 
 #[test]
-fn sqlite_lookaside_budgets_bound_android_desktop_connections() {
+fn sqlite_lookaside_budgets_bound() {
     assert_eq!(
         crate::durability::sqlite_lookaside_config(ConnectionRole::ReadOnly, true),
         (0, 0)
@@ -1138,7 +1138,7 @@ fn sqlite_lookaside_budgets_bound_android_desktop_connections() {
 /// Desktop and Android writer, reader, and clean-boot connections pin `mmap_size = 0`, and
 /// quiesce-triggered pooled reader eviction drains cleanly without leaving stranded handles.
 #[test]
-fn mmap_size_pinned_zero_quiesce_eviction_releases_readers() -> TestResult {
+fn mmap_size_pinned_zero_quiesce() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("mmap_zero.sqlite");
     {
@@ -1186,7 +1186,7 @@ fn mmap_size_pinned_zero_quiesce_eviction_releases_readers() -> TestResult {
 /// subsequent writes reopen with `synchronous = FULL`, and clean shutdown from an evicted
 /// writer preserves fresh cursor metadata in the `.clean` sentinel.
 #[test]
-fn reclaim_idle_memory_evicts_writer_preserves_reopen_clean() -> TestResult {
+fn reclaim_idle_mem_drop_writer() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("evict_writer.sqlite");
     {
@@ -1263,7 +1263,7 @@ fn reclaim_idle_memory_evicts_writer_preserves_reopen_clean() -> TestResult {
 /// `RuntimeNotInitialized` errors, persist 100% of accepted queued writes, evict cleanly once
 /// idle, and produce a valid `.clean` shutdown sentinel.
 #[test]
-fn concurrent_writes_queued_writes_reclaim_lose_zero_writes() -> TestResult {
+fn parallel_writes_q_writes_reclaim() -> TestResult {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Barrier};
 
@@ -1372,7 +1372,7 @@ fn concurrent_writes_queued_writes_reclaim_lose_zero_writes() -> TestResult {
 /// Deterministic barrier proof: a `try_write_queued` task enqueued while `reclaim_idle_memory`
 /// is waiting behind an active write executes before eviction completes.
 #[test]
-fn queued_write_behind_active_write_executes_before_eviction() -> TestResult {
+fn q_write_behind_act_write() -> TestResult {
     use std::sync::{Arc, mpsc};
 
     let dir = tempdir()?;
@@ -1428,7 +1428,7 @@ fn queued_write_behind_active_write_executes_before_eviction() -> TestResult {
 /// `shutdown_with_clean_marker` under load drains all queued tasks before checkpointing,
 /// transitions to `Stopped` once, and returns `RuntimeNotInitialized` for subsequent writes.
 #[test]
-fn shutdown_under_load_drains_queued_tasks_rejects_subsequent() -> TestResult {
+fn stop_load_drain_q_tasks_rej() -> TestResult {
     use std::sync::{Arc, mpsc};
 
     let dir = tempdir()?;
@@ -1536,7 +1536,7 @@ fn assert_hardened_connection(conn: &Connection, label: &str) -> TestResult {
 }
 
 #[test]
-fn all_connection_openers_enforce_defensive_and_untrusted_schema() -> TestResult {
+fn all_conn_openers_enforce() -> TestResult {
     use rusqlite::config::DbConfig;
     let dir = tempdir()?;
     let db_path = dir.path().join("hardened.sqlite");
@@ -1571,8 +1571,8 @@ fn all_connection_openers_enforce_defensive_and_untrusted_schema() -> TestResult
     assert_hardened_connection(&ro, "open_readonly_connection")?;
     drop(ro);
 
-    let quarantined = crate::durability::open_quarantined_readonly_connection(&db_path)?;
-    assert_hardened_connection(&quarantined, "open_quarantined_readonly_connection")?;
+    let quarantined = crate::durability::open_isolated_readonly_conn(&db_path)?;
+    assert_hardened_connection(&quarantined, "open_isolated_readonly_conn")?;
     assert!(!quarantined.db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER)?);
     assert!(!quarantined.db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_VIEW)?);
     let query_only: i64 = quarantined.pragma_query_value(None, "query_only", |r| r.get(0))?;

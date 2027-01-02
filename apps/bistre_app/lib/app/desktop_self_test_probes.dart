@@ -118,7 +118,7 @@ Future<DesktopSelfTestStep> runDaemonHealthStep(
   BistreEngineGateway gateway,
   String dataDir,
 ) => _timedStep('daemon_health', () async {
-  await gateway.initAndLoadBootSnapshot(dataDir, nodeWindowLimit: 1);
+  await gateway.openBootSnapshot(dataDir, nodeWindowLimit: 1);
   final health = await gateway.getHealth();
   final issues = <String>[
     if (health.statusKey != 'diag.ok') 'statusKey=${health.statusKey}',

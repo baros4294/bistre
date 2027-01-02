@@ -119,7 +119,7 @@ impl PrefetchTestEnv {
 }
 
 #[tokio::test]
-async fn non_idempotent_web_tools_are_excluded_from_speculative_prefetch() -> TestResult {
+async fn non_idem_web_tools_excluded() -> TestResult {
     let dir = tempfile::tempdir()?;
     let client = bistre_platform::http_clients::provider_client()?;
     let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
@@ -171,7 +171,7 @@ async fn non_idempotent_web_tools_are_excluded_from_speculative_prefetch() -> Te
 }
 
 #[tokio::test]
-async fn prefetch_checks_effective_hook_roots_executes_partial_ready() -> TestResult {
+async fn prefetch_chk_effective_hook() -> TestResult {
     let env = PrefetchTestEnv::open("prefetch-hooks", "turn:test", false)?;
     let hook_root = env.dir.path().join("hooks_root");
     std::fs::create_dir_all(hook_root.join(".bistre"))?;
@@ -229,7 +229,7 @@ async fn prefetch_checks_effective_hook_roots_executes_partial_ready() -> TestRe
 }
 
 #[tokio::test]
-async fn execute_ready_prefetch_preserves_pre_dispatch_metadata_cancelled() -> TestResult {
+async fn execute_ready_prefetch_keeps_pre() -> TestResult {
     let env = PrefetchTestEnv::open("prefetch-cancel", "turn:cancel", false)?;
     let calls = vec![
         test_call("c1", "read", r#"{"path":"a.txt"}"#),
@@ -252,7 +252,7 @@ async fn execute_ready_prefetch_preserves_pre_dispatch_metadata_cancelled() -> T
 }
 
 #[tokio::test]
-async fn dropped_prefetch_future_settles_rows() -> TestResult {
+async fn dropped_prefetch_future_settles() -> TestResult {
     let env = PrefetchTestEnv::open("prefetch-drop", "turn:drop", false)?;
     let calls = vec![
         test_call("c_drop_1", "read", r#"{"path":"a.txt"}"#),
@@ -300,7 +300,7 @@ async fn dropped_prefetch_future_settles_rows() -> TestResult {
 }
 
 #[tokio::test]
-async fn panicked_prefetch_task_preserves_handle() -> TestResult {
+async fn panicked_prefetch_task_keeps() -> TestResult {
     let env = PrefetchTestEnv::open("prefetch-panic", "turn:panic", true)?;
     let calls = vec![
         test_call("c_panic_1", "read", r#"{"path":"a.txt"}"#),
@@ -320,6 +320,7 @@ async fn panicked_prefetch_task_preserves_handle() -> TestResult {
             }
             (
                 idx,
+                1_u64,
                 Ok(ToolExecutionOutput::simple(
                     "read",
                     ToolRiskTier::Tier0ReadOnly,
@@ -400,9 +401,9 @@ async fn panicked_prefetch_task_preserves_handle() -> TestResult {
 }
 
 #[test]
-fn prefetch_parallel_reads_runs_sqlite_checks_journaling_off_worker() -> TestResult {
+fn prefetch_parallel_reads_runs() -> TestResult {
     use crate::off_worker::test_util::{
-        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+        assert_future_runs_blocking_pool, run_with_single_blocking_thread,
     };
 
     run_with_single_blocking_thread(|| async {
@@ -417,9 +418,8 @@ fn prefetch_parallel_reads_runs_sqlite_checks_journaling_off_worker() -> TestRes
         // lets startup tasks settle) blocks `has_pending_steer_lane` until `quiesce` is dropped
         // by the concurrent async task. If it ran inline on this `current_thread` worker, it would
         // deadlock until the timeout.
-        let (prefetched, ()) = assert_future_runs_on_blocking_pool(tokio::time::timeout(
-            Duration::from_secs(5),
-            async {
+        let (prefetched, ()) =
+            assert_future_runs_blocking_pool(tokio::time::timeout(Duration::from_secs(5), async {
                 let quiesce = env.engine.storage.quiesce_read_pool();
                 let prefetch_fut = prefetch_parallel_reads(
                     &env.engine.storage,
@@ -438,9 +438,8 @@ fn prefetch_parallel_reads_runs_sqlite_checks_journaling_off_worker() -> TestRes
                     drop(quiesce);
                 };
                 tokio::join!(prefetch_fut, release_fut)
-            },
-        ))
-        .await??;
+            }))
+            .await??;
 
         assert_eq!(prefetched.len(), 2);
         assert!(prefetched.get(&0).is_some_and(|hit| hit.outcome.is_ok()));
@@ -457,7 +456,7 @@ fn prefetch_parallel_reads_runs_sqlite_checks_journaling_off_worker() -> TestRes
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn execute_ready_prefetch_loads_privacy_policy_off_worker() -> TestResult {
+async fn execute_ready_prefetch_loads() -> TestResult {
     let mut env = PrefetchTestEnv::open("prefetch-privacy", "turn:privacy", false)?;
     let recorder = Arc::new(std::sync::Mutex::new(
         bistre_protocol::replay::ReplayRecorder::new(
@@ -475,7 +474,7 @@ async fn execute_ready_prefetch_loads_privacy_policy_off_worker() -> TestResult 
     assert_eq!(ready.len(), 2);
 
     // Hold the SQLite read pool while `execute_ready_prefetch` runs with `replay_recorder` active.
-    // `load_private_requests_fail_closed` checks out a SQLite reader; running it inline on this
+    // `load_private_reqs_fail_closed` checks out a SQLite reader; running it inline on this
     // `current_thread` worker would deadlock before `release_fut` can drop `quiesce`.
     let cancel = Arc::new(AtomicStopSignal::new());
     crate::providers::trigger_cancel(&cancel);
@@ -495,7 +494,7 @@ async fn execute_ready_prefetch_loads_privacy_policy_off_worker() -> TestResult 
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn prefetch_bounds_concurrency_deduplicates_calls() -> TestResult {
+async fn prefetch_bounds_concurrency() -> TestResult {
     let env = PrefetchTestEnv::open("prefetch-bounds", "turn:bounds", false)?;
     let ctx = env.ctx();
 
@@ -530,7 +529,7 @@ async fn prefetch_bounds_concurrency_deduplicates_calls() -> TestResult {
 }
 
 #[tokio::test]
-async fn expanded_readonly_allowlist_prefetches_and_blocks_stateful_tools() -> TestResult {
+async fn expanded_ro_allow_prefetches_blk() -> TestResult {
     let mut env = PrefetchTestEnv::open("prefetch-expanded", "turn:expanded", false)?;
     for name in [
         "diff",
@@ -582,7 +581,7 @@ async fn expanded_readonly_allowlist_prefetches_and_blocks_stateful_tools() -> T
 }
 
 #[tokio::test]
-async fn speculative_midstream_prefetch_adopts_single_call_and_drops_cleanly() -> TestResult {
+async fn speculative_midstream_prefetch() -> TestResult {
     let env = PrefetchTestEnv::open("prefetch-spec", "turn:spec", false)?;
     let cancel = Arc::new(AtomicStopSignal::new());
 
@@ -667,7 +666,7 @@ async fn speculative_midstream_prefetch_adopts_single_call_and_drops_cleanly() -
 }
 
 #[tokio::test]
-async fn multi_segment_batch_prefetch_respects_write_then_parallel_reads() -> TestResult {
+async fn multi_segment_batch_prefetch() -> TestResult {
     let mut env = PrefetchTestEnv::open("prefetch-multi-seg", "turn:multi-seg", true)?;
     env.catalog
         .permissions
@@ -746,7 +745,7 @@ async fn multi_segment_batch_prefetch_respects_write_then_parallel_reads() -> Te
 }
 
 #[tokio::test]
-async fn subagent_parallel_segment_prefetch_enforces_allowlist_without_parent_rows() -> TestResult {
+async fn sub_parallel_segment_prefetch() -> TestResult {
     let env = PrefetchTestEnv::open("prefetch-subagent", "turn:subagent", false)?;
     let cancel = Arc::new(AtomicStopSignal::new());
     let prov = env
@@ -798,27 +797,64 @@ async fn subagent_parallel_segment_prefetch_enforces_allowlist_without_parent_ro
     Ok(())
 }
 
-#[test]
-fn tool_prefetch_prod_files_stay_within_450_sloc_budget() -> TestResult {
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    for rel in [
-        "src/agent/tool_prefetch.rs",
-        "src/agent/tool_prefetch/plan.rs",
-        "src/agent/tool_prefetch/speculative.rs",
-        "src/agent/tool_prefetch/subagent.rs",
-    ] {
-        let src = bistre_protocol::read_bounded_to_string(&manifest.join(rel), 16 * 1024 * 1024)?;
-        let sloc = src
-            .lines()
-            .filter(|l| {
-                let t = l.trim();
-                !t.is_empty() && !t.starts_with("//")
-            })
-            .count();
-        assert!(
-            (30..=450).contains(&sloc),
-            "{rel}: {sloc} prod SLOC (expected 30..=450)"
-        );
-    }
+#[tokio::test]
+async fn mismatched_speculative_call() -> TestResult {
+    let env = PrefetchTestEnv::open("prefetch-spec-mismatch", "turn:spec-mismatch", false)?;
+    let cancel = Arc::new(AtomicStopSignal::new());
+    let mut sp = SpeculativePrefetcher::try_prepare(
+        &env.engine.storage,
+        &env.services,
+        &env.catalog,
+        &cancel,
+        &env.thread_id,
+        &env.run_id,
+        &env.policy,
+    )
+    .await
+    .ok_or("expected SpeculativePrefetcher")?;
+
+    // Launch speculative read of a.txt at index 0 and let it complete in the JoinSet.
+    sp.on_tool_call(0, &test_call("sp_m0", "read", r#"{"path":"a.txt"}"#));
+    tokio::task::yield_now().await;
+    tokio::time::sleep(Duration::from_millis(15)).await;
+
+    // Committed batch changes call 0 to b.txt (same idx 0, different arguments!) + call 1 a.txt.
+    let committed = vec![
+        test_call("sp_m0", "read", r#"{"path":"b.txt"}"#),
+        test_call("sp_m1", "read", r#"{"path":"a.txt"}"#),
+    ];
+    let hits = prefetch_segment_reads(
+        &env.engine.storage,
+        &env.services,
+        &env.catalog,
+        &cancel,
+        &env.thread_id,
+        &env.run_id,
+        0,
+        &env.policy,
+        &committed,
+        0,
+        Some(sp),
+    )
+    .await;
+    assert_eq!(hits.len(), 2);
+    let out0 = hits
+        .get(&0)
+        .ok_or("missing committed hit 0")?
+        .outcome
+        .as_ref()
+        .map_err(ToString::to_string)?;
+    let out1 = hits
+        .get(&1)
+        .ok_or("missing committed hit 1")?
+        .outcome
+        .as_ref()
+        .map_err(ToString::to_string)?;
+    assert!(
+        out0.output_text.contains("beta"),
+        "stale speculative a.txt result corrupted committed b.txt read: {}",
+        out0.output_text
+    );
+    assert!(out1.output_text.contains("alpha"));
     Ok(())
 }

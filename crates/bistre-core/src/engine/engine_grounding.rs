@@ -73,7 +73,7 @@ fn decode_grounding_field<'de, D: serde::Deserializer<'de>>(
 /// Parses `tool_calls`, `tool_result`, and `grounding` in one pass with zero `Value` DOM
 /// allocation, skipping JSON parsing when `meta_json` is empty or lacks those keys.
 #[must_use]
-pub(crate) fn parse_grounding_node_meta_with_hook(
+pub(crate) fn parse_grounding_node_meta_hook(
     meta_json: Option<&str>,
     on_parse: impl FnOnce(),
 ) -> GroundingNodeMeta {
@@ -89,7 +89,7 @@ pub(crate) fn parse_grounding_node_meta_with_hook(
     from_json_lenient(trimmed)
 }
 
-pub(crate) fn aggregate_grounding_nodes_with_counter(
+pub(crate) fn aggregate_grounding_with_hook(
     nodes: Vec<NodeRecord>,
     mut on_parse: impl FnMut(),
 ) -> Vec<NodeGrounding> {
@@ -106,7 +106,7 @@ pub(crate) fn aggregate_grounding_nodes_with_counter(
             continue;
         }
         let meta =
-            parse_grounding_node_meta_with_hook(node.provider_meta_json.as_deref(), &mut on_parse);
+            parse_grounding_node_meta_hook(node.provider_meta_json.as_deref(), &mut on_parse);
         if node.role == NodeRole::Tool {
             if let Some(res) = meta.tool_result
                 && matches!(res.name.as_str(), "web_fetch" | "web_search")
@@ -152,7 +152,7 @@ impl InProcessEngine {
     ) -> BistreResult<Vec<NodeGrounding>> {
         crate::off_worker::off_worker(&self.storage, move |s| {
             let nodes = s.list_grounding_candidate_nodes(&thread_id)?;
-            Ok(aggregate_grounding_nodes_with_counter(nodes, || {}))
+            Ok(aggregate_grounding_with_hook(nodes, || {}))
         })
         .await
     }

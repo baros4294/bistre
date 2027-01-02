@@ -234,6 +234,10 @@ fn read_bounded_wide_string(
     reason = "Audited Win32 SID-to-string FFI for owner-only protected DACLs."
 )]
 pub fn current_user_sid_string() -> io::Result<String> {
+    static CACHED_SID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if let Some(sid) = CACHED_SID.get() {
+        return Ok(sid.clone());
+    }
     let aligned = current_process_token_user()?;
     // SAFETY: `aligned` holds a valid, 8-byte-aligned `TOKEN_USER` written by `GetTokenInformation`.
     let user = unsafe { &*aligned.as_ptr().cast::<TOKEN_USER>() };
@@ -250,7 +254,7 @@ pub fn current_user_sid_string() -> io::Result<String> {
     if !text.starts_with("S-1-") || text.contains([';', '(', ')', '\0']) {
         return Err(io::Error::other("acl_sid_format"));
     }
-    Ok(text)
+    Ok(CACHED_SID.get_or_init(|| text).clone())
 }
 
 /// Applies an owner-only protected DACL to an already-open Windows file or directory handle.

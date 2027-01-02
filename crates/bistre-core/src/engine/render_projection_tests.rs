@@ -80,7 +80,7 @@ async fn seed_tool_turn(
 }
 
 #[tokio::test]
-async fn render_projection_groups_tool_turn() -> Result<(), Box<dyn std::error::Error>> {
+async fn render_proj_groups_tool_turn() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
     let th = engine
@@ -118,7 +118,7 @@ async fn render_projection_groups_tool_turn() -> Result<(), Box<dyn std::error::
 }
 
 #[tokio::test]
-async fn render_projection_branch_fold_stream() -> Result<(), Box<dyn std::error::Error>> {
+async fn render_proj_branch_fold_stream() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
     let th = engine
@@ -178,8 +178,7 @@ async fn render_projection_branch_fold_stream() -> Result<(), Box<dyn std::error
 }
 
 #[tokio::test]
-async fn render_projection_paginates_preserves_split_tool_turns()
--> Result<(), Box<dyn std::error::Error>> {
+async fn render_proj_paginates_keeps() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
     let th = engine
@@ -227,8 +226,7 @@ async fn render_projection_paginates_preserves_split_tool_turns()
 }
 
 #[tokio::test]
-async fn render_projection_cursor_retains_over_500_nodes() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn render_proj_cursor_keep_500() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
     let th = engine
@@ -269,8 +267,7 @@ async fn render_projection_cursor_retains_over_500_nodes() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
-async fn render_projection_from_cursor_aligns_turn_boundary()
--> Result<(), Box<dyn std::error::Error>> {
+async fn render_proj_cursor_aligns_turn() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
     let th = engine
@@ -303,8 +300,7 @@ async fn render_projection_from_cursor_aligns_turn_boundary()
 }
 
 #[tokio::test]
-async fn boot_thread_snapshots_embed_render_projection_metadata()
--> Result<(), Box<dyn std::error::Error>> {
+async fn boot_th_snaps_embed_render_proj() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
     let th = engine
@@ -384,7 +380,7 @@ fn make_dag_msg(
 }
 
 #[tokio::test]
-async fn unfold_branch_replays_nested_folds_in_order() -> Result<(), Box<dyn std::error::Error>> {
+async fn unfold_br_replays_nest_folds() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
     let th = engine
@@ -490,7 +486,7 @@ async fn unfold_branch_replays_nested_folds_in_order() -> Result<(), Box<dyn std
 }
 
 #[tokio::test]
-async fn unfold_branch_rejects_invalid_mismatched_ids() -> Result<(), Box<dyn std::error::Error>> {
+async fn unfold_br_rej_bad_mismatched_ids() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
     let th = engine
@@ -603,8 +599,7 @@ fn put_dag_fold(
 }
 
 #[tokio::test]
-async fn unfold_branch_stops_at_preserved_fold_ancestor() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn unfold_br_stops_kept_fold() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
     let th = engine
@@ -693,8 +688,7 @@ async fn unfold_branch_stops_at_preserved_fold_ancestor() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
-async fn unfold_branch_nested_fold_stops_at_outer_fold_ancestor()
--> Result<(), Box<dyn std::error::Error>> {
+async fn unfold_br_nest_fold_stops_outer() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
     let th = engine

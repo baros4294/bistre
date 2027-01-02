@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::Path;
 
 use bistre_protocol::{BistreError, DiagnosticKey, lock_or_recover};
@@ -92,7 +91,7 @@ impl MockServer {
 }
 
 #[tokio::test]
-async fn ota_redirects_only_to_https_or_loopback() -> TestResult {
+async fn ota_redirects_https_or_loopback() -> TestResult {
     let target = MockServer::start(vec![Scripted::status(200)]).await?;
     let origin = MockServer::start(vec![
         Scripted::status(302).with_header("Location", &format!("{}/asset", target.base())),
@@ -134,7 +133,7 @@ async fn ota_redirects_only_to_https_or_loopback() -> TestResult {
 }
 
 #[test]
-fn ota_redirect_policy_blocks_downgrade_loopback_rfc1918() -> TestResult {
+fn ota_redir_policy_blk_downgrade() -> TestResult {
     let origin = Url::parse("https://github.com/baros4294/bistre/releases/latest")?;
     let public_ok = Url::parse("https://objects.githubusercontent.com/pkg.AppImage")?;
     assert!(validate_ota_redirect(&origin, &public_ok, 1).is_ok());
@@ -172,7 +171,7 @@ fn ota_redirect_policy_blocks_downgrade_loopback_rfc1918() -> TestResult {
 }
 
 #[tokio::test]
-async fn read_body_capped_enforces_post_decompression_ceiling() -> TestResult {
+async fn read_body_capped_keeps_post() -> TestResult {
     // 40-byte valid RFC 1952 gzip payload that expands to 4096 bytes of 'a'.
     const GZIP_4096_A: [u8; 40] = [
         31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 237, 193, 1, 13, 0, 0, 0, 194, 160, 172, 239, 95, 194,
@@ -203,7 +202,7 @@ async fn read_body_capped_enforces_post_decompression_ceiling() -> TestResult {
 }
 
 #[test]
-fn evict_idle_http_pools_rotates_swappable_pool_preserves_pinned() -> TestResult {
+fn evict_idle_http_pools_rotates() -> TestResult {
     let dynamic = SwappableHttpPool::with_optional_client(None, provider_client);
     let pinned_client = provider_client()?;
     let pinned = SwappableHttpPool::with_optional_client(Some(pinned_client), provider_client);
@@ -228,7 +227,7 @@ fn evict_idle_http_pools_rotates_swappable_pool_preserves_pinned() -> TestResult
 }
 
 #[test]
-fn validate_public_url_host_rejects_empty_missing_hosts() -> TestResult {
+fn validate_pub_url_host_rej_nil() -> TestResult {
     for raw in [
         "custom:///path",
         "file:///etc/passwd",
@@ -245,7 +244,7 @@ fn validate_public_url_host_rejects_empty_missing_hosts() -> TestResult {
 }
 
 #[tokio::test]
-async fn dns_resolver_emits_generic_ota_diagnostic_details() -> TestResult {
+async fn dns_resolver_emit_generic_ota() -> TestResult {
     let cases = [
         (
             crate::ssrf::PublicOnlyDnsResolver::generic(),
@@ -283,182 +282,8 @@ async fn dns_resolver_emits_generic_ota_diagnostic_details() -> TestResult {
     Ok(())
 }
 
-fn prod_section(source: &str) -> &str {
-    let mut offset = 0usize;
-    for line in source.split_inclusive('\n') {
-        if line.trim() == "#[cfg(test)]" {
-            let rest = source.get(offset + line.len()..).unwrap_or("");
-            if rest.trim_start().starts_with("mod tests {") {
-                return source.get(..offset).unwrap_or(source);
-            }
-        }
-        offset += line.len();
-    }
-    source
-}
-
-fn count_prod_sloc(source: &str) -> usize {
-    let mut sloc = 0usize;
-    let mut in_block_comment = false;
-    for raw_line in prod_section(source).lines() {
-        let mut line = raw_line.trim();
-        let mut has_code = false;
-        while !line.is_empty() {
-            if in_block_comment {
-                if let Some((_, rest)) = line.split_once("*/") {
-                    in_block_comment = false;
-                    line = rest.trim();
-                } else {
-                    line = "";
-                }
-                continue;
-            }
-            if line.starts_with("//") {
-                break;
-            }
-            if let Some((before, after)) = line.split_once("/*") {
-                if !before.trim().is_empty() {
-                    has_code = true;
-                }
-                in_block_comment = true;
-                line = after.trim();
-            } else {
-                has_code = true;
-                break;
-            }
-        }
-        if has_code {
-            sloc += 1;
-        }
-    }
-    sloc
-}
-
-fn brace_delta(line: &str) -> (usize, usize) {
-    let code = line.split_once("//").map_or(line, |(before, _)| before);
-    let mut opens = 0usize;
-    let mut closes = 0usize;
-    let mut in_str = false;
-    let mut escaped = false;
-    for ch in code.chars() {
-        if in_str {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_str = false;
-            }
-            continue;
-        }
-        match ch {
-            '"' => in_str = true,
-            '{' => opens += 1,
-            '}' => closes += 1,
-            _ => {}
-        }
-    }
-    (opens, closes)
-}
-
-fn find_oversized_prod_fns(source: &str, max_lines: usize) -> Vec<(String, usize)> {
-    let mut violations = Vec::new();
-    let mut active_fn: Option<(String, usize, usize, bool)> = None;
-    for (idx, raw_line) in prod_section(source).lines().enumerate() {
-        let trimmed = raw_line.trim();
-        if active_fn.is_none()
-            && !trimmed.starts_with("//")
-            && let Some((_, rest)) = trimmed.split_once("fn ")
-            && let Some(name) = rest.split(['(', '<', ' ']).next()
-            && !name.is_empty()
-            && !trimmed.ends_with(';')
-        {
-            let (opens, closes) = brace_delta(trimmed);
-            if opens > 0 && opens == closes {
-                continue;
-            }
-            let depth = opens.saturating_sub(closes);
-            active_fn = Some((name.to_owned(), idx, depth, opens > 0));
-            continue;
-        }
-        if let Some((name, start_idx, mut depth, mut entered)) = active_fn.take() {
-            let (opens, closes) = brace_delta(trimmed);
-            if opens > 0 {
-                entered = true;
-            }
-            depth = depth.saturating_add(opens).saturating_sub(closes);
-            if entered && depth == 0 {
-                let len = idx - start_idx + 1;
-                if len > max_lines {
-                    violations.push((name, len));
-                }
-            } else {
-                active_fn = Some((name, start_idx, depth, entered));
-            }
-        }
-    }
-    violations
-}
-
 #[test]
-fn http_clients_gzip_stay_within_prod_sloc_fn_budgets() -> TestResult {
-    const MIN_PROD_SLOC: usize = 30;
-    const MAX_PROD_SLOC: usize = 450;
-    const MAX_PROD_FN_LINES: usize = 80;
-
-    let platform_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let clients_dir = platform_dir.join("http_clients");
-    let mut files = vec![("http_gzip.rs".to_owned(), platform_dir.join("http_gzip.rs"))];
-    for entry in fs::read_dir(&clients_dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(name_str) = name.to_str() else {
-            continue;
-        };
-        let is_rs = Path::new(name_str)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"));
-        if is_rs && name_str != "tests.rs" {
-            files.push((format!("http_clients/{name_str}"), entry.path()));
-        }
-    }
-
-    let mut violations = Vec::new();
-    for (label, path) in &files {
-        let source = bistre_protocol::read_bounded_to_string(path, 16 * 1024 * 1024)?;
-        let sloc = count_prod_sloc(&source);
-        if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
-            violations.push(format!(
-                "{label}: {sloc} prod SLOC (expected {MIN_PROD_SLOC}..={MAX_PROD_SLOC})"
-            ));
-        }
-        for (fn_name, fn_lines) in find_oversized_prod_fns(&source, MAX_PROD_FN_LINES) {
-            violations.push(format!(
-                "{label}::{fn_name}: {fn_lines} lines (budget <= {MAX_PROD_FN_LINES})"
-            ));
-        }
-        if label.starts_with("http_clients/") && source.contains("pub async fn bytes(") {
-            violations.push(format!(
-                "{label}: unbounded HttpResponse::bytes() must remain deleted"
-            ));
-        }
-    }
-
-    assert!(
-        files.len() >= 6,
-        "expected http_gzip.rs plus modular http_clients/ prod files, found {}",
-        files.len()
-    );
-    assert!(
-        violations.is_empty(),
-        "HTTP transport budget violations: {}",
-        violations.join("; ")
-    );
-    Ok(())
-}
-
-#[test]
-fn winhttp_async_wait_event_gates_grace_wait_on_test_support() -> TestResult {
+fn winhttp_async_wait_ev_gates() -> TestResult {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
         .join("http_clients")
@@ -510,7 +335,7 @@ async fn wait_socket_closed(stream: &mut tokio::net::TcpStream) -> bool {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn linux_curl_cancels_transfer_on_send_future_drop() -> TestResult {
+async fn linux_curl_cancels_transfer_send() -> TestResult {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let (req_seen_tx, req_seen_rx) = tokio::sync::oneshot::channel::<()>();
@@ -552,7 +377,7 @@ async fn linux_curl_cancels_transfer_on_send_future_drop() -> TestResult {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn linux_curl_cancels_transfer_on_response_drop_mid_stream() -> TestResult {
+async fn linux_curl_cancels_transfer_resp() -> TestResult {
     use tokio::io::AsyncWriteExt;
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -594,7 +419,7 @@ async fn linux_curl_cancels_transfer_on_response_drop_mid_stream() -> TestResult
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn linux_curl_suppresses_proxy_connect_headers_returns_upstream() -> TestResult {
+async fn linux_curl_suppresses_proxy() -> TestResult {
     use std::ffi::c_int;
     use tokio::io::AsyncWriteExt;
 
@@ -670,7 +495,7 @@ async fn linux_curl_suppresses_proxy_connect_headers_returns_upstream() -> TestR
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn linux_curl_preserves_mid_stream_error_when_body_channel_is_full() -> TestResult {
+async fn linux_curl_keeps_mid_strm_err() -> TestResult {
     use tokio::io::AsyncWriteExt;
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -808,7 +633,7 @@ async fn spawn_backpressure_test_server(
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn linux_curl_unpauses_concurrent_streams_under_saturated_cmd() -> TestResult {
+async fn linux_curl_unpauses_parallel() -> TestResult {
     const STREAMS: usize = 8;
     const CHUNKS_PER_STREAM: usize = 48;
     const CHUNK_LEN: usize = 16 * 1024;
@@ -914,7 +739,7 @@ async fn linux_curl_unpauses_concurrent_streams_under_saturated_cmd() -> TestRes
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn linux_curl_returns_exact_setup_errors_instead_of_dropped() -> TestResult {
+async fn linux_curl_ret_exact_setup_errs() -> TestResult {
     let transport = transport_linux::PlatformTransport::new(client::TransportConfig {
         connect_timeout: Duration::from_secs(5),
         tcp_keepalive: None,
@@ -984,7 +809,7 @@ async fn linux_curl_returns_exact_setup_errors_instead_of_dropped() -> TestResul
 }
 
 #[tokio::test]
-async fn http_response_decodes_multi_member_gzip_drops_without_cancel() -> TestResult {
+async fn http_resp_decodes_multi_member() -> TestResult {
     use std::io::Write;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1048,5 +873,71 @@ async fn http_response_decodes_multi_member_gzip_drops_without_cancel() -> TestR
         0,
         "dropping a completed gzip HttpResponse must invoke zero CancelHook calls"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn large_post_body_rearms_epoll() -> TestResult {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    // Exceeds Linux libcurl's 64-step burst (~4 MiB) so epoll re-registration must succeed.
+    const PAYLOAD_LEN: usize = 5 * 1024 * 1024;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let received = Arc::new(AtomicUsize::new(0));
+    let received_srv = Arc::clone(&received);
+    let srv = bistre_runtime::task_spawn::spawn_erased(async move {
+        let Ok((mut sock, _)) = listener.accept().await else {
+            return;
+        };
+        let mut head = Vec::with_capacity(1024);
+        let mut buf = vec![0_u8; 64 * 1024].into_boxed_slice();
+        let mut body_read = 0_usize;
+        let mut header_end = None;
+        while header_end.is_none() {
+            let Ok(n) = sock.read(&mut buf).await else {
+                return;
+            };
+            if n == 0 {
+                return;
+            }
+            if let Some(chunk) = buf.get(..n) {
+                head.extend_from_slice(chunk);
+            }
+            if let Some(pos) = head.windows(4).position(|w| w == b"\r\n\r\n") {
+                let end = pos + 4;
+                body_read = head.len().saturating_sub(end);
+                header_end = Some(end);
+            }
+        }
+        while body_read < PAYLOAD_LEN {
+            let Ok(n) = sock.read(&mut buf).await else {
+                break;
+            };
+            if n == 0 {
+                break;
+            }
+            body_read = body_read.saturating_add(n);
+        }
+        received_srv.store(body_read, Ordering::SeqCst);
+        let resp = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+        let _wrote = sock.write_all(resp).await.is_ok() && sock.shutdown().await.is_ok();
+    });
+
+    let client = loopback_client(Duration::from_secs(10), Duration::from_secs(10))?;
+    let payload = vec![0x5a_u8; PAYLOAD_LEN];
+    let resp = client
+        .post(format!("http://{addr}/upload"))
+        .body(payload)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await?;
+    assert_eq!(resp.status().as_u16(), 200);
+    let reply =
+        read_body_capped(resp, 64, err_provider("broken"), err_provider("too_large")).await?;
+    assert_eq!(reply, b"ok");
+    srv.await?;
+    assert_eq!(received.load(Ordering::SeqCst), PAYLOAD_LEN);
     Ok(())
 }

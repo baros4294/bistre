@@ -276,7 +276,7 @@ impl TrayBackend for RawDbusTrayBackend {
     }
 }
 
-fn mark_initial_online_if_not_offline(ws: &AtomicU8, tray_active: &watch::Sender<bool>) {
+fn mark_initial_online_if_not(ws: &AtomicU8, tray_active: &watch::Sender<bool>) {
     use Ordering::SeqCst;
     if ws
         .compare_exchange(WATCHER_UNREGISTERED, WATCHER_ONLINE, SeqCst, SeqCst)
@@ -312,7 +312,7 @@ async fn reconcile_tray_with<B: TrayBackend>(
     match crate::race_stop(stop, backend.spawn_tray(labels, Arc::clone(&ws))).await {
         Some(Ok(h)) => {
             *handle = Some(h);
-            mark_initial_online_if_not_offline(&ws, active);
+            mark_initial_online_if_not(&ws, active);
         }
         Some(Err(err)) => {
             tracing::warn!(error = %err, "Linux system tray unavailable on this session");

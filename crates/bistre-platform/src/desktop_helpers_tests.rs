@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn uri_list_open_file_restrict_to_safe_local_files() -> Result<(), Box<dyn std::error::Error>> {
+fn uri_list_open_file_restrict_safe() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let (file, note, script) = (
         dir.path().join("a b.png"),
@@ -37,7 +37,7 @@ fn uri_list_open_file_restrict_to_safe_local_files() -> Result<(), Box<dyn std::
 }
 
 #[test]
-fn clipboard_commands_mime_preference_wayland_fallback() {
+fn clipboard_cmds_mime_preference() {
     let (wl, args) = clipboard_command(true, Some("image/png"));
     assert_eq!(wl, "wl-paste");
     assert_eq!(args.last().map(String::as_str), Some("image/png"));
@@ -58,7 +58,7 @@ fn clipboard_commands_mime_preference_wayland_fallback() {
 }
 
 #[test]
-fn notification_commands_sanitize_arguments() {
+fn notif_cmds_sanitize_arguments() {
     let args = notification_args("--help", "-u critical\u{7}", true, "critical");
     let pos = args.iter().position(|a| a == "--");
     assert_eq!(pos, Some(args.len() - 3), "{args:?}");
@@ -79,7 +79,7 @@ fn notification_commands_sanitize_arguments() {
 }
 
 #[test]
-fn linux_quiet_output_parser_handles_gnome_dunst_unknown_tools() {
+fn linux_quiet_out_parse_runs_gnome() {
     assert!(parse_linux_quiet_output("gsettings", "false\n"));
     assert!(!parse_linux_quiet_output("gsettings", "true\n"));
     assert!(parse_linux_quiet_output("dunstctl", "true\n"));
@@ -89,7 +89,7 @@ fn linux_quiet_output_parser_handles_gnome_dunst_unknown_tools() {
 }
 
 #[test]
-fn speak_commands_end_options_before_text() {
+fn speak_commands_end_options_text() {
     let [a, b, c] = speak_commands("--rate=99 hello\u{7}", None);
     assert_eq!([a.0, b.0, c.0], ["spd-say", "espeak-ng", "espeak"]);
     assert_eq!(a.1, ["--wait", "--", "--rate=99 hello"]);
@@ -106,7 +106,7 @@ fn speak_commands_end_options_before_text() {
 }
 
 #[tokio::test]
-async fn open_folder_rejects_invalid_inputs() {
+async fn open_folder_rej_invalid_inputs() {
     for bad in ["relative/dir", "/definitely/not/a/bistre/dir"] {
         let key = open_folder(bad).await.err().map(|e| e.key);
         assert_eq!(key, Some(DiagnosticKey::InvalidInput), "{bad}");

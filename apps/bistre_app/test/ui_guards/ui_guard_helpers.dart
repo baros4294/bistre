@@ -164,10 +164,7 @@ bool _isColorizedAccentSide(BorderSide side) =>
 /// standalone colorized left-border blockquote/callout violations (bars with
 /// `width > 1.5 dp` or left-only/start-only colorized accents without a
 /// rounded-rectangle container).
-List<String> findStandaloneColorizedBlockquoteViolations(
-  WidgetTester tester,
-  Finder root,
-) {
+List<String> findBlockquoteBorderViolations(WidgetTester tester, Finder root) {
   final violations = <String>[];
   final rootEl = tester.element(root.first);
 
@@ -226,12 +223,12 @@ List<String> findStandaloneColorizedBlockquoteViolations(
 
 /// Guard 6: Asserts that [root] contains zero standalone colorized left-border
 /// blockquote/callout bars without a rounded-rectangle container.
-void expectNoStandaloneColorizedBlockquoteBars(
+void expectNoBlockquoteBorderBars(
   WidgetTester tester,
   Finder root, {
   String? reason,
 }) {
-  final violations = findStandaloneColorizedBlockquoteViolations(tester, root);
+  final violations = findBlockquoteBorderViolations(tester, root);
   expect(
     violations,
     isEmpty,

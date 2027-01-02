@@ -41,7 +41,7 @@ void main() {
 
 Future<void> _shootPopovers(GalleryShooter g) async {
   await g.shoot(
-    'popover-composer-tools-desktop-600h',
+    'popover-composer-tools-600h',
     size: GallerySize.desktop600,
     prepare: (s) async {
       await s.tap(find.byType(ComposerAddControl));
@@ -77,10 +77,10 @@ Future<void> _shootPopovers(GalleryShooter g) async {
     'popover-thinking-context-day-200',
     theme: 'day',
     textScale: 2.0,
-    fixtures: seedContextAndSkills,
-    prepare: (s) => s.ctrl.memoryCronController
-        .refreshMemorySkillsAndCron()
-        .then((_) => s.tap(find.byType(ContextGaugeRing))),
+    fixtures: seedContextSkills,
+    prepare: (s) => s.ctrl.memoryCronController.refreshWorkspaceCaches().then(
+      (_) => s.tap(find.byType(ContextGaugeRing)),
+    ),
   );
   await g.shoot(
     'overlay-command-palette-desktop',
@@ -109,10 +109,10 @@ Future<void> _shootCompositeSheets(
     g.outDir,
     g.written,
     g.problems,
-    'sheet-icons-and-split-diff.png',
+    'sheet-icons-split-diff.png',
     const Size(1160, 620),
     BistreThemeData.warmDark,
-    _buildIconsAndDiffSheet(),
+    _buildIconsDiffSheet(),
     afterPump: () async {
       await tester.tap(find.textContaining('process_util.rs').last);
       await tester.pumpAndSettle();
@@ -164,7 +164,7 @@ Future<void> _shootAsidesSheet(
     g.outDir,
     g.written,
     g.problems,
-    'sheet-asides-and-overlays.png',
+    'sheet-asides-overlays.png',
     const Size(1360, 1020),
     BistreThemeData.warmSepia,
     buildAsidesSheet(ctrl),
@@ -203,7 +203,7 @@ Future<void> _shootSettingsControlsSheet(
     g.outDir,
     g.written,
     g.problems,
-    'sheet-settings-pickers-subpages-modals.png',
+    'sheet-settings-pickers-modals.png',
     const Size(1380, 960),
     BistreThemeData.warmSepia,
     buildSettingsControlsSheet(
@@ -242,7 +242,7 @@ Future<void> _shootSettingsControlsSheet(
   await gw.shutdown();
 }
 
-Widget _buildIconsAndDiffSheet() => Column(
+Widget _buildIconsDiffSheet() => Column(
   crossAxisAlignment: CrossAxisAlignment.stretch,
   children: [
     for (final size in const <double>[22, 12])

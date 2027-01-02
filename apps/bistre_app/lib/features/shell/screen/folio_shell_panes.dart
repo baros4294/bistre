@@ -86,7 +86,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
     FolioController ctrl,
     Widget mainArea, {
     required bool firstRun,
-    required Animation<double> leadingProgress,
+    required bool sidebarOpen,
   }) => Builder(
     builder: (context) {
       final canDock = ViewportLayoutScope.canDockInspectorOf(context);
@@ -112,9 +112,11 @@ extension _FolioShellPanes on _FolioShellScreenState {
               textScaleOf(context) < kHeaderStackTextScale &&
               ctrl.threadStore.dagProjection.hasMultipleBranches;
           final trailingOpen = workbenchOpen || showBranchesRail;
+          final windowClass = ViewportLayoutScope.windowClassOf(context);
           final floatingSheet =
               !firstRun &&
-              MediaQuery.sizeOf(context).width >= BistreBreakpoints.expanded;
+              (windowClass == BistreWindowClass.expanded ||
+                  windowClass == BistreWindowClass.large);
           return SidebarDock(
             open: trailingOpen,
             trailing: true,
@@ -151,23 +153,16 @@ extension _FolioShellPanes on _FolioShellScreenState {
                       ),
                     ),
                   ),
-            childBuilder: (_, trailingProgress) => floatingSheet
-                ? AnimatedBuilder(
-                    animation: Listenable.merge([
-                      leadingProgress,
-                      trailingProgress,
-                    ]),
-                    child: mainArea,
-                    builder: (_, inner) => folioFloatingSheet(
-                      theme,
-                      padding: EdgeInsetsDirectional.fromSTEB(
-                        12.0 * (1.0 - leadingProgress.value),
-                        10.0,
-                        12.0 * (1.0 - trailingProgress.value),
-                        0.0,
-                      ),
-                      child: inner!,
+            child: floatingSheet
+                ? folioFloatingSheet(
+                    theme,
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      sidebarOpen ? 0.0 : 12.0,
+                      10.0,
+                      trailingOpen ? 0.0 : 12.0,
+                      0.0,
                     ),
+                    child: mainArea,
                   )
                 : mainArea,
           );
@@ -180,34 +175,38 @@ extension _FolioShellPanes on _FolioShellScreenState {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) => Builder(
-    builder: (context) => ShellSplitPane(
-      paneId: 'sidebar',
-      widthNotifier: _nav.sidebarWidth,
-      defaultWidth: math.min(
-        textScaledWidth(
-          context,
-          BistreSpacing.sidebarDefaultWidthFor(
-            MediaQuery.sizeOf(context).width,
+    builder: (context) {
+      final isLarge =
+          ViewportLayoutScope.windowClassOf(context) == BistreWindowClass.large;
+      return ShellSplitPane(
+        paneId: 'sidebar',
+        widthNotifier: _nav.sidebarWidth,
+        defaultWidth: math.min(
+          textScaledWidth(
+            context,
+            BistreSpacing.sidebarDefaultWidthFor(
+              isLarge ? BistreBreakpoints.large : BistreBreakpoints.expanded,
+            ),
+          ),
+          BistreSpacing.sidebarMaxWidth,
+        ),
+        minWidth: BistreSpacing.sidebarMinWidth,
+        maxWidth: BistreSpacing.sidebarMaxWidth,
+        paneSide: ResizePaneSide.leading,
+        hideIdleLine: true,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        semanticsLabel: l10n.t(L10nKey.shellResizeSidebar),
+        semanticsHint: l10n.t(L10nKey.shellResizeHint),
+        paneBuilder: (_, _) => ListenableBuilder(
+          listenable: ctrl.stores.sidebar,
+          builder: (_, _) => FolioSidebar(
+            controller: ctrl,
+            width: double.infinity,
+            onSelectThreadComplete: () {},
           ),
         ),
-        BistreSpacing.sidebarMaxWidth,
-      ),
-      minWidth: BistreSpacing.sidebarMinWidth,
-      maxWidth: BistreSpacing.sidebarMaxWidth,
-      paneSide: ResizePaneSide.leading,
-      hideIdleLine: true,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      semanticsLabel: l10n.t(L10nKey.shellResizeSidebar),
-      semanticsHint: l10n.t(L10nKey.shellResizeHint),
-      paneBuilder: (_, _) => ListenableBuilder(
-        listenable: ctrl.stores.sidebar,
-        builder: (_, _) => FolioSidebar(
-          controller: ctrl,
-          width: double.infinity,
-          onSelectThreadComplete: () {},
-        ),
-      ),
-    ),
+      );
+    },
   );
 
   Widget _buildBaseLayout(
@@ -223,16 +222,15 @@ extension _FolioShellPanes on _FolioShellScreenState {
         Widget? cachedSidebar;
         return BistrePaperAtmosphere(
           baseColor: theme.bgSurface,
-          child: ListenableBuilder(
-            listenable: Listenable.merge([
-              ctrl.sidebarOpenNotifier,
-              ctrl.stores.workspace,
-            ]),
-            child: mainArea,
-            builder: (context, child) {
+          child: ListenableSelector<(bool, bool)>(
+            listenable: _desktopDockListenable,
+            selector: () {
               final firstRun = _isFirstRun(ctrl);
-              final sidebarVisible =
-                  ctrl.sidebarOpenNotifier.value && !firstRun;
+              return (firstRun, ctrl.sidebarOpenNotifier.value && !firstRun);
+            },
+            child: mainArea,
+            builder: (context, dockState, child) {
+              final (firstRun, sidebarVisible) = dockState;
               return SidebarDock(
                 open: sidebarVisible,
                 reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -240,15 +238,14 @@ extension _FolioShellPanes on _FolioShellScreenState {
                 onDismissOverlay: ctrl.settingsController.dismissSidebarOverlay,
                 sidebarBuilder: (_) =>
                     cachedSidebar ??= _buildDesktopSidebar(l10n, ctrl),
-                childBuilder: (_, leadingProgress) =>
-                    _buildTrailingInspectorHost(
-                      theme,
-                      l10n,
-                      ctrl,
-                      child!,
-                      firstRun: firstRun,
-                      leadingProgress: leadingProgress,
-                    ),
+                child: _buildTrailingInspectorHost(
+                  theme,
+                  l10n,
+                  ctrl,
+                  child!,
+                  firstRun: firstRun,
+                  sidebarOpen: sidebarVisible,
+                ),
               );
             },
           ),
@@ -299,32 +296,30 @@ extension _FolioShellPanes on _FolioShellScreenState {
         !isWide &&
         (ViewportLayoutScope.isTightPhoneOf(context) || scale >= 1.5);
     final gap = tightPhone ? (scale >= 1.5 ? 2.0 : 4.0) : 6.0;
-    final leadingRow = RepaintBoundary(
-      child: bistreRow(
-        [
-          ValueListenableBuilder<bool>(
-            valueListenable: _nav.sidebarOpenListenable(ctrl, isWide: isWide),
-            builder: (_, open, _) => BistreIconButton(
-              icon: BistreUiIcon.sidebar,
-              dimension: tightPhone ? 30.0 : 34.0,
-              color: open ? theme.inkPrimary : theme.inkSecondary,
-              expanded: open,
-              semanticsLabel: toggleLabel,
-              tooltip: isWide
-                  ? formatHeaderTooltip(
-                      l10n,
-                      toggleLabel,
-                      ctrl.settingsController.shortcutFor('sidebar'),
-                    )
-                  : toggleLabel,
-              onPressed: () => _nav.toggleSidebar(ctrl, isWide: isWide),
-            ),
+    final leadingRow = bistreRow(
+      [
+        ValueListenableBuilder<bool>(
+          valueListenable: _nav.sidebarOpenListenable(ctrl, isWide: isWide),
+          builder: (_, open, _) => BistreIconButton(
+            icon: BistreUiIcon.sidebar,
+            dimension: tightPhone ? 30.0 : 34.0,
+            color: open ? theme.inkPrimary : theme.inkSecondary,
+            expanded: open,
+            semanticsLabel: toggleLabel,
+            tooltip: isWide
+                ? formatHeaderTooltip(
+                    l10n,
+                    toggleLabel,
+                    ctrl.settingsController.shortcutFor('sidebar'),
+                  )
+                : toggleLabel,
+            onPressed: () => _nav.toggleSidebar(ctrl, isWide: isWide),
           ),
-          HeaderTitleRow(active: ctrl.activeThread, controller: ctrl).exp,
-        ],
-        spacing: gap,
-        max: true,
-      ),
+        ),
+        HeaderTitleRow(active: ctrl.activeThread, controller: ctrl).exp,
+      ],
+      spacing: gap,
+      max: true,
     );
     final headerContent = ValueListenableBuilder<bool>(
       valueListenable: ctrl.sidebarOpenNotifier,

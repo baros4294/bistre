@@ -10,8 +10,7 @@ import '../theme/bistre_decorations.dart'
         folioBorderColor,
         folioCardPressedShadows,
         folioCardSurfaceGradient,
-        folioKeycapShadows,
-        folioTopRimOverlay;
+        folioKeycapShadows;
 import '../theme/bistre_theme.dart';
 import 'ink_text.dart';
 import 'ink_text_style.dart';
@@ -152,10 +151,7 @@ class FolioSurface extends StatelessWidget {
       child: is3DElevated
           ? ClipRRect(
               borderRadius: radius,
-              child: Folio3DBevelOverlay(
-                radius: resolvedRadius,
-                child: folioTopRimOverlay(theme, inset: 12, child: body),
-              ),
+              child: Folio3DBevelOverlay(radius: resolvedRadius, child: body),
             )
           : body,
     );

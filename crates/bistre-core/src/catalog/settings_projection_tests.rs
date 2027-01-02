@@ -14,7 +14,7 @@ fn open_test_engine()
 }
 
 #[tokio::test]
-async fn projection_mutation_roundtrip_persists_stores() -> TestResult {
+async fn proj_mutation_roundtrip_persists() -> TestResult {
     let (_dir, engine) = open_test_engine()?;
     let proj = engine.get_settings_projection().await?;
     assert_ne!(proj.sections.len(), 0);
@@ -41,7 +41,7 @@ async fn projection_mutation_roundtrip_persists_stores() -> TestResult {
 }
 
 #[tokio::test]
-async fn invalid_mutation_fails_closed_preserves_storage() -> TestResult {
+async fn bad_mutation_fails_closed_keeps() -> TestResult {
     let (_dir, engine) = open_test_engine()?;
     let before = engine.storage.load_settings()?;
 
@@ -59,7 +59,7 @@ async fn invalid_mutation_fails_closed_preserves_storage() -> TestResult {
 }
 
 #[tokio::test]
-async fn canonical_ui_prefs_project_preserve_unknown_keys() -> TestResult {
+async fn canon_ui_prefs_project_preserve() -> TestResult {
     let (_dir, engine) = open_test_engine()?;
     engine.storage.set_kv_meta(
         KV_UI_PREFS_KEY.to_owned(),
@@ -92,7 +92,7 @@ async fn canonical_ui_prefs_project_preserve_unknown_keys() -> TestResult {
 }
 
 #[tokio::test]
-async fn extended_app_settings_mutations_persist_atomically() -> TestResult {
+async fn extended_app_cfg_mutations() -> TestResult {
     let (_dir, engine) = open_test_engine()?;
     let cases = [
         (
@@ -164,7 +164,7 @@ async fn extended_app_settings_mutations_persist_atomically() -> TestResult {
 }
 
 #[tokio::test]
-async fn extended_ui_pref_mutations_persist_fail_closed() -> TestResult {
+async fn extended_ui_pref_mutations() -> TestResult {
     let (_dir, engine) = open_test_engine()?;
     engine
         .apply_setting_mutation(SettingMutation {

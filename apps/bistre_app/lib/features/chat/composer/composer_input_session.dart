@@ -218,7 +218,7 @@ class ComposerInputSession {
     if (focus) focusNode.requestFocus();
   }
 
-  void _setAndNotify(String next, {bool focus = true}) {
+  void _setSessionText(String next, {bool focus = true}) {
     textController.setTextCollapsed(next);
     _syncTriggerFromValue(textController.value);
     if (focus) focusNode.requestFocus();
@@ -231,10 +231,10 @@ class ComposerInputSession {
       final sep = cur.isNotEmpty && !cur.endsWith(' ') && !cur.endsWith('\n')
           ? ' '
           : '';
-      return _setAndNotify('$cur$sep$prefix');
+      return _setSessionText('$cur$sep$prefix');
     }
     if (cur.trim().isEmpty) {
-      _setAndNotify('/', focus: false);
+      _setSessionText('/', focus: false);
     } else if (cur.startsWith('/')) {
       _syncTriggerFromValue(textController.value, force: true);
     } else {
@@ -346,7 +346,7 @@ class ComposerInputSession {
       return;
     }
     final cur = textController.text.trimRight();
-    _setAndNotify(cur.isEmpty ? text : '$cur$sep$text', focus: focus);
+    _setSessionText(cur.isEmpty ? text : '$cur$sep$text', focus: focus);
   }
 
   Future<void> dictate() => _dictationSpan.dictate();

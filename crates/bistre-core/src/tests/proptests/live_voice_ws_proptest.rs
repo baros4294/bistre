@@ -50,7 +50,7 @@ fn to_hex(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn sha1_rfc6455_vectors_match_specifications() {
+fn sha1_rfc6455_vectors_match() {
     assert_eq!(
         to_hex(&sha1_digest(b"")),
         "da39a3ee5e6b4b0d3255bfef95601890afd80709"
@@ -72,7 +72,7 @@ fn sha1_rfc6455_vectors_match_specifications() {
 }
 
 #[tokio::test]
-async fn ws_handshake_enforces_header_size_limit_eof() {
+async fn ws_hshake_keeps_hdr_size_limit() {
     let (client, mut server) = tokio::io::duplex(MAX_WS_HANDSHAKE_HEADER_BYTES + 1024);
     let mut client = LiveByteStream::from_async_io(client);
     let srv_oversized = crate::task_spawn::spawn_erased(async move {
@@ -108,7 +108,7 @@ async fn ws_handshake_enforces_header_size_limit_eof() {
 }
 
 #[tokio::test]
-async fn decoder_rejects_unexpected_continuation_interleaved_data() {
+async fn dec_rej_unexpected_continuation() {
     let mut dec = WsFrameDecoder::default();
     let cont_frame = build_raw_frame(true, 0x0, None, b"orphan");
     let err = dec
@@ -155,7 +155,7 @@ proptest! {
     })]
 
     #[test]
-    fn sha1_accept_is_deterministic_28_chars_and_changes_on_input_mutation(
+    fn sha1_accept_det_28_chars_changes(
         key in "[A-Za-z0-9+/=]{1,48}",
         extra in "[A-Za-z0-9]{1,8}",
     ) {
@@ -168,7 +168,7 @@ proptest! {
     }
 
     #[test]
-    fn handshake_validation_accepts_valid_101_and_rejects_bad_status_or_headers(
+    fn hshake_check_ok_valid_101_rej(
         ws_key in "[A-Za-z0-9+/]{22}==",
         bad_status in (200_u16..=599),
         missing_which in 0_u8..=2,
@@ -200,7 +200,7 @@ proptest! {
     }
 
     #[test]
-    fn masked_frame_encode_decode_roundtrips_and_reassembles_fragments(
+    fn masked_frame_encode_decode(
         opcode in prop_oneof![Just(0x1_u8), Just(0x2_u8)],
         chunks in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..192), 1..=5),
         mask_key in any::<[u8; 4]>(),
@@ -249,7 +249,7 @@ proptest! {
     }
 
     #[test]
-    fn arbitrary_malformed_bytes_never_panic_ws_decoder(
+    fn arbitrary_bad_bytes_never_panic(
         raw in prop::collection::vec(any::<u8>(), 0..256),
     ) {
         let rt = tokio::runtime::Builder::new_current_thread()

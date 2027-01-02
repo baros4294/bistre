@@ -6,7 +6,7 @@ mod outputs;
 use bistre_protocol::ThinDeserialize;
 use bistre_protocol::finish::{
     OptCode, OptStr, OptU64, WireError, error_kind_from_parts, extract_error_message,
-    finish_from_chat_reason, finish_from_openai_incomplete_reason,
+    finish_from_chat_reason, finish_openai_incomplete_reason,
 };
 use serde_json::value::RawValue;
 
@@ -311,7 +311,7 @@ impl StreamState {
         }
         let pending = core::mem::take(&mut self.dialect.openai_mut().calls_by_slot);
         for (_, acc) in pending {
-            self.finalize_completed_openai_tool_call(&acc.call_id, acc.name, &acc.arguments, false);
+            self.finalize_done_openai_tool_call(&acc.call_id, acc.name, &acc.arguments, false);
         }
     }
 }
@@ -395,7 +395,7 @@ fn classify_openai_finish(
     };
     let finish = match kind {
         "response.completed" => Some(FinishKind::Stop),
-        "response.incomplete" => Some(finish_from_openai_incomplete_reason(
+        "response.incomplete" => Some(finish_openai_incomplete_reason(
             frame
                 .response
                 .as_ref()
@@ -406,7 +406,7 @@ fn classify_openai_finish(
         "" if frame.output.is_some() || frame.status.as_deref().is_some() => {
             match frame.status.as_deref() {
                 Some("completed") => Some(FinishKind::Stop),
-                Some("incomplete") => Some(finish_from_openai_incomplete_reason(
+                Some("incomplete") => Some(finish_openai_incomplete_reason(
                     frame
                         .incomplete_details
                         .as_ref()

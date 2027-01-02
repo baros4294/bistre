@@ -47,17 +47,15 @@ pub(super) fn apply_body_heal(heal: Http400Heal, body: &mut Value) -> bool {
         Http400Heal::ConvertGeminiTurnsToSteps => obj
             .get_mut("input")
             .and_then(Value::as_array_mut)
-            .is_some_and(crate::wire_history_gemini::convert_gemini_turn_list_to_step_list),
+            .is_some_and(crate::wire_history_gemini::convert_gemini_turn_list_step),
         Http400Heal::ConvertGeminiStepsToTurns => obj
             .get_mut("input")
             .and_then(Value::as_array_mut)
-            .is_some_and(crate::wire_history_gemini::convert_gemini_step_list_to_turn_list),
+            .is_some_and(crate::wire_history_gemini::convert_gemini_step_list_turn),
         Http400Heal::StripOpaqueThoughtSignatures => strip_opaque_thought_signatures(obj),
         Http400Heal::StripContextManagement => obj.remove("context_management").is_some(),
         Http400Heal::StripReplyPrefill => strip_reply_prefill(obj),
-        Http400Heal::DowngradeAnthropicTopLevelCacheToBlock => {
-            downgrade_anthropic_top_level_cache(obj)
-        }
+        Http400Heal::DowngradeAnthropicTopLevelCacheToBlock => downgrade_anthropic_top_level(obj),
         Http400Heal::StripPromptCacheControl => strip_prompt_cache_controls(obj),
         Http400Heal::StripGeminiApiRevision => false,
         Http400Heal::StripInclude => obj.remove("include").is_some(),
@@ -68,8 +66,8 @@ pub(super) fn apply_body_heal(heal: Http400Heal, body: &mut Value) -> bool {
             .get_mut("thinking")
             .and_then(Value::as_object_mut)
             .is_some_and(|t| t.remove("display").is_some()),
-        Http400Heal::StripAnthropicAdaptiveThinking => heal_anthropic_adaptive_and_budget(obj),
-        Http400Heal::GeminiThinkingLevelToBudget => heal_gemini_thinking_level_to_budget(obj),
+        Http400Heal::StripAnthropicAdaptiveThinking => heal_anthropic_adaptive_budget(obj),
+        Http400Heal::GeminiThinkingLevelToBudget => heal_gemini_thinking_level(obj),
         Http400Heal::StripStreamOptions => obj.remove("stream_options").is_some(),
         Http400Heal::ToggleMaxTokensField => toggle_max_tokens_field(obj),
         Http400Heal::StripBuiltinTools => strip_builtin_tools(obj),
@@ -158,7 +156,7 @@ fn strip_builtin_tools(obj: &mut serde_json::Map<String, Value>) -> bool {
 
 /// Converts Anthropic `thinking.type = "adaptive"` to `"enabled"` (or clamps an existing
 /// `budget_tokens`) while strictly enforcing `budget_tokens < max_tokens`.
-fn heal_anthropic_adaptive_and_budget(obj: &mut serde_json::Map<String, Value>) -> bool {
+fn heal_anthropic_adaptive_budget(obj: &mut serde_json::Map<String, Value>) -> bool {
     let max_budget = obj
         .get("max_tokens")
         .and_then(Value::as_u64)
@@ -210,7 +208,7 @@ fn level_to_gemini_budget(level: &Value) -> u64 {
 
 /// Rewrites both classic `generationConfig.thinkingConfig.thinkingLevel` AND Gemini Interactions
 /// `generation_config.thinking_level` into their corresponding numeric budget fields.
-fn heal_gemini_thinking_level_to_budget(obj: &mut serde_json::Map<String, Value>) -> bool {
+fn heal_gemini_thinking_level(obj: &mut serde_json::Map<String, Value>) -> bool {
     let rewrite = |map: &mut serde_json::Map<String, Value>, from: &str, to: &str| -> bool {
         let Some(level) = map.remove(from) else {
             return false;
@@ -325,7 +323,7 @@ fn strip_gemini_thought_signatures(obj: &mut serde_json::Map<String, Value>) -> 
 
 /// Replaces Anthropic top-level `cache_control` (rejected by Amazon Bedrock `bedrock-runtime`)
 /// with an explicit block-level `cache_control` on the trailing message content block.
-fn downgrade_anthropic_top_level_cache(obj: &mut serde_json::Map<String, Value>) -> bool {
+fn downgrade_anthropic_top_level(obj: &mut serde_json::Map<String, Value>) -> bool {
     let Some(cc) = obj.remove("cache_control") else {
         return false;
     };
@@ -397,7 +395,7 @@ fn strip_prompt_cache_controls(obj: &mut serde_json::Map<String, Value>) -> bool
 
 /// Replaces unsupported `input_file` parts in `OpenAI` Responses `input` with extracted file
 /// text when available, falling back to a readable notice otherwise.
-pub(crate) fn fallback_input_files_with_extracted<S: BuildHasher>(
+pub(crate) fn fallback_input_files_extracted<S: BuildHasher>(
     body: &mut Value,
     extracted_by_key: &HashMap<String, String, S>,
 ) -> bool {

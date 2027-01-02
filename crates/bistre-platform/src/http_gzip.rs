@@ -263,11 +263,11 @@ impl GzipStreamDecoder {
     }
 
     fn pump_deflate(&mut self, eof: bool) -> Result<Option<Bytes>, &'static str> {
-        let mut out = vec![0_u8; MAX_OUTPUT_CHUNK];
-        let input_slice = self.pending.make_contiguous();
-        if input_slice.is_empty() && !eof {
+        if self.pending.is_empty() && !eof {
             return Ok(None);
         }
+        let mut out = vec![0_u8; MAX_OUTPUT_CHUNK];
+        let input_slice = self.pending.make_contiguous();
         let before_in = self.decompress.total_in();
         let before_out = self.decompress.total_out();
         let flush = if eof {

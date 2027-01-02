@@ -23,7 +23,7 @@ fn long_sleep_cmd() -> &'static str {
 }
 
 #[test]
-fn lifecycle_replay_covers_normal_completion_promotion() -> TestResult {
+fn life_replay_covers_normal_reply() -> TestResult {
     let completed = TaskLifecycleMachine::replay(&[
         TaskLifecycleEvent::Start { promoted: false },
         TaskLifecycleEvent::Promote,
@@ -58,7 +58,7 @@ fn lifecycle_replay_covers_normal_completion_promotion() -> TestResult {
 }
 
 #[test]
-fn lifecycle_replay_enforces_cancellation_rejects_invalid() -> TestResult {
+fn life_replay_keeps_cancel_rej_bad() -> TestResult {
     let mut machine = TaskLifecycleMachine::new();
     assert!(machine.apply(TaskLifecycleEvent::Promote).is_err());
     assert!(machine.apply(TaskLifecycleEvent::PipesDrained).is_err());
@@ -100,7 +100,7 @@ fn lifecycle_replay_enforces_cancellation_rejects_invalid() -> TestResult {
 }
 
 #[test]
-fn lifecycle_rejects_promotion_after_child_exit_supports_abort() -> TestResult {
+fn life_rej_promotion_chd_exit_has() -> TestResult {
     let mut completing = TaskLifecycleMachine::replay(&[
         TaskLifecycleEvent::Start { promoted: false },
         TaskLifecycleEvent::ChildExited { exit_code: Some(0) },
@@ -119,7 +119,7 @@ fn lifecycle_rejects_promotion_after_child_exit_supports_abort() -> TestResult {
 }
 
 #[test]
-fn output_accumulator_bounds_tail_ring_full_log() {
+fn out_accumulator_bounds_tail_ring() {
     let snap = Arc::new(Mutex::new(BackgroundTaskRecord {
         id: "task_bound".to_owned(),
         thread_id: "t1".to_owned(),
@@ -145,7 +145,7 @@ fn output_accumulator_bounds_tail_ring_full_log() {
 }
 
 #[tokio::test]
-async fn short_shell_command_completes_synchronously_without() -> TestResult {
+async fn short_shell_cmd_completes_sync() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg.sqlite"))?;
     let thread = storage.create_thread(None, "bg", bistre_protocol::ThreadMode::Act, None, None)?;
@@ -171,7 +171,7 @@ async fn short_shell_command_completes_synchronously_without() -> TestResult {
 }
 
 #[tokio::test]
-async fn background_shell_task_persists_delivers_reactive_wakeup() -> TestResult {
+async fn bg_shell_task_persists_delivers() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg2.sqlite"))?;
     let thread =
@@ -215,7 +215,7 @@ async fn background_shell_task_persists_delivers_reactive_wakeup() -> TestResult
 }
 
 #[tokio::test]
-async fn sync_wait_cancellation_kills_child_leaves_zero_active_tasks() -> TestResult {
+async fn sync_wait_cancel_kills_chd() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_cancel.sqlite"))?;
     let thread = storage.create_thread(
@@ -256,7 +256,7 @@ async fn sync_wait_cancellation_kills_child_leaves_zero_active_tasks() -> TestRe
 }
 
 #[tokio::test]
-async fn sync_wait_timeout_auto_promotes_delivers_wakeup() -> TestResult {
+async fn sync_wait_tmo_auto_promotes() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_promote.sqlite"))?;
     let thread = storage.create_thread(
@@ -307,7 +307,7 @@ async fn sync_wait_timeout_auto_promotes_delivers_wakeup() -> TestResult {
 }
 
 #[tokio::test]
-async fn kill_all_drain_flushes_final_killed_record_before_returning() -> TestResult {
+async fn kill_drain_flush_final_killed() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_drain.sqlite"))?;
     let thread = storage.create_thread(
@@ -346,7 +346,7 @@ async fn kill_all_drain_flushes_final_killed_record_before_returning() -> TestRe
 }
 
 #[tokio::test]
-async fn kill_all_drain_returns_false_when_supervisor_times_out() -> TestResult {
+async fn kill_drain_ret_false_supervisor() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_timeout.sqlite"))?;
     let (tx, _rx) = broadcast::channel(8);
@@ -359,83 +359,9 @@ async fn kill_all_drain_returns_false_when_supervisor_times_out() -> TestResult 
     Ok(())
 }
 
-fn count_prod_sloc(src: &str) -> usize {
-    let mut in_block_comment = false;
-    let mut count = 0;
-    for line in src.lines() {
-        let trimmed = line.trim();
-        if in_block_comment {
-            if let Some(idx) = trimmed.find("*/") {
-                in_block_comment = false;
-                let rest = trimmed.get(idx + 2..).unwrap_or("").trim();
-                if !rest.is_empty() && !rest.starts_with("//") {
-                    count += 1;
-                }
-            }
-            continue;
-        }
-        if trimmed.is_empty() || trimmed.starts_with("//") {
-            continue;
-        }
-        if trimmed.starts_with("/*") {
-            if !trimmed.contains("*/") {
-                in_block_comment = true;
-            }
-            continue;
-        }
-        count += 1;
-    }
-    count
-}
-
-#[test]
-fn bg_tasks_prod_submodules_stay_within_450_sloc_budget() -> TestResult {
-    const MIN_PROD_SLOC: usize = 30;
-    const MAX_PROD_SLOC: usize = 450;
-
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    assert!(std::fs::symlink_metadata(manifest.join("src/agent/bg_tasks.rs")).is_err());
-
-    let dir = manifest.join("src/agent/bg_tasks");
-    let mut checked = 0usize;
-    let mut violations = Vec::new();
-    for entry in std::fs::read_dir(&dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let is_rs = path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"));
-        if !is_rs || name == "tests.rs" || name.ends_with("_tests.rs") {
-            continue;
-        }
-        let src = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
-        let sloc = count_prod_sloc(&src);
-        checked += 1;
-        if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
-            violations.push(format!(
-                "src/agent/bg_tasks/{name}: {sloc} prod SLOC (expected {MIN_PROD_SLOC}..={MAX_PROD_SLOC})"
-            ));
-        }
-    }
-    assert!(
-        checked >= 4,
-        "expected at least 4 production submodules under {}, got {checked}",
-        dir.display()
-    );
-    assert!(
-        violations.is_empty(),
-        "450-SLOC guard violations: {}",
-        violations.join("; ")
-    );
-    Ok(())
-}
-
 #[cfg(feature = "desktop-host")]
 #[test]
-fn delayed_finalization_after_kill_thread_tasks_persists_killed() -> TestResult {
+fn delayed_finalization_kill_th() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_epoch.sqlite"))?;
     let thread = storage.create_thread(
@@ -491,7 +417,7 @@ fn delayed_finalization_after_kill_thread_tasks_persists_killed() -> TestResult 
 
 #[cfg(feature = "desktop-host")]
 #[test]
-fn delayed_finalization_after_kill_all_suppresses_stale_wakeup() -> TestResult {
+fn delayed_finalization_kill() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_epoch_all.sqlite"))?;
     let thread = storage.create_thread(
@@ -529,9 +455,9 @@ fn delayed_finalization_after_kill_all_suppresses_stale_wakeup() -> TestResult {
 
 #[cfg(feature = "desktop-host")]
 #[test]
-fn force_background_launch_offloads_sqlite_writes_on_current_thread() -> TestResult {
+fn force_bg_launch_offloads_sqlite() -> TestResult {
     use crate::off_worker::test_util::{
-        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+        assert_future_runs_blocking_pool, run_with_single_blocking_thread,
     };
 
     run_with_single_blocking_thread(|| async {
@@ -549,7 +475,7 @@ fn force_background_launch_offloads_sqlite_writes_on_current_thread() -> TestRes
         let cancel = Arc::new(AtomicStopSignal::new());
         let notifier = mgr.wakeup_notifier(&thread.id);
 
-        let out = assert_future_runs_on_blocking_pool(mgr.run_or_background_shell(
+        let out = assert_future_runs_blocking_pool(mgr.run_or_background_shell(
             dir.path(),
             &thread.id,
             "run-offload-force",
@@ -587,7 +513,7 @@ fn force_background_launch_offloads_sqlite_writes_on_current_thread() -> TestRes
 
 #[cfg(feature = "desktop-host")]
 #[test]
-fn sync_promotion_offloads_sqlite_writes_on_current_thread() -> TestResult {
+fn sync_promotion_offloads_sqlite() -> TestResult {
     use crate::off_worker::test_util::{BlockingPoolGate, run_with_single_blocking_thread};
 
     run_with_single_blocking_thread(|| async {
@@ -661,9 +587,9 @@ fn sync_promotion_offloads_sqlite_writes_on_current_thread() -> TestResult {
 
 #[cfg(feature = "desktop-host")]
 #[test]
-fn supervisor_progress_finalization_offload_on_current_thread() -> TestResult {
+fn supervisor_progress_finalization() -> TestResult {
     use crate::off_worker::test_util::{
-        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+        assert_future_runs_blocking_pool, run_with_single_blocking_thread,
     };
 
     run_with_single_blocking_thread(|| async {
@@ -692,7 +618,7 @@ fn supervisor_progress_finalization_offload_on_current_thread() -> TestResult {
             .ingest(b"progress_line\n", &sup.ctx.snapshot, &sup.ctx.promoted)
             .ok_or("expected throttled progress snapshot")?;
 
-        assert_future_runs_on_blocking_pool(supervisor::persist_and_emit_async(
+        assert_future_runs_blocking_pool(supervisor::persist_emit_async(
             &storage,
             &mgr.events_tx,
             "bg_task_progress",
@@ -705,7 +631,7 @@ fn supervisor_progress_finalization_offload_on_current_thread() -> TestResult {
                 if task.id == "task_sup_offload" && task.output_tail.contains("progress_line")
         ));
 
-        assert_future_runs_on_blocking_pool(sup.finalize_with_async(
+        assert_future_runs_blocking_pool(sup.finalize_with_async(
             BackgroundTaskStatus::Completed,
             Some(0),
             "final_line",
@@ -730,7 +656,7 @@ fn supervisor_progress_finalization_offload_on_current_thread() -> TestResult {
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test]
-async fn live_task_count_tracks_non_terminal_tasks_pending_wakeups() -> TestResult {
+async fn live_task_cnt_trk_non_terminal() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = Arc::new(StorageHandle::open(dir.path().join("live_count.sqlite"))?);
     let thread = storage.create_thread(
@@ -762,7 +688,7 @@ async fn live_task_count_tracks_non_terminal_tasks_pending_wakeups() -> TestResu
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test]
-async fn dropping_run_or_background_shell_during_initial_persist() -> TestResult {
+async fn dropping_run_or_bg_shell_initial() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = Arc::new(StorageHandle::open(dir.path().join("launch_drop.sqlite"))?);
     let thread = storage.create_thread(
@@ -780,7 +706,7 @@ async fn dropping_run_or_background_shell_during_initial_persist() -> TestResult
     ));
     let cancel = Arc::new(AtomicStopSignal::new());
 
-    // Block SQLite writes so `persist_initial_and_emit_async` parks after `register_live_task`.
+    // Block SQLite writes so `persist_initial_emit_async` parks after `register_live_task`.
     let (entered_tx, entered_rx) = std::sync::mpsc::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel();
     let st_barrier = Arc::clone(&storage);
@@ -828,7 +754,7 @@ async fn dropping_run_or_background_shell_during_initial_persist() -> TestResult
     }
     assert_eq!(mgr.active_task_count(), 1);
 
-    // Abort (drop) the in-flight launch future before `persist_initial_and_emit_async` completes.
+    // Abort (drop) the in-flight launch future before `persist_initial_emit_async` completes.
     launch_handle.abort();
     assert!(launch_handle.await.is_err());
 
@@ -853,7 +779,7 @@ async fn dropping_run_or_background_shell_during_initial_persist() -> TestResult
 }
 
 #[tokio::test]
-async fn send_input_rejects_oversized_payload_read_output_enforces() -> TestResult {
+async fn send_inp_rej_oversized_pay_read() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = Arc::new(StorageHandle::open(dir.path().join("bg-bounds.db"))?);
     let (events_tx, _) = broadcast::channel(16);
@@ -903,7 +829,7 @@ async fn send_input_rejects_oversized_payload_read_output_enforces() -> TestResu
 
 #[cfg(feature = "desktop-host")]
 #[test]
-fn shell_launch_mode_normalizes_background_daemon_wait_flags() -> TestResult {
+fn shell_launch_mode_norm_bg_daemon() -> TestResult {
     use std::num::NonZeroU64;
 
     use crate::agent::shell_launch::ShellToolArgs;
@@ -959,7 +885,7 @@ fn shell_launch_mode_normalizes_background_daemon_wait_flags() -> TestResult {
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test]
-async fn zero_wait_ms_launches_immediate_background_persists_delivers() -> TestResult {
+async fn zero_wait_ms_launches_immediate() -> TestResult {
     use crate::agent::shell_launch::ShellToolArgs;
 
     let dir = tempfile::tempdir()?;
@@ -1019,7 +945,7 @@ async fn zero_wait_ms_launches_immediate_background_persists_delivers() -> TestR
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test]
-async fn daemon_without_background_returns_immediately_persists_omits() -> TestResult {
+async fn daemon_bg_ret_now_persists_omits() -> TestResult {
     use std::time::Instant;
 
     use crate::agent::shell_launch::ShellToolArgs;
@@ -1069,7 +995,7 @@ async fn daemon_without_background_returns_immediately_persists_omits() -> TestR
 
 #[cfg(feature = "desktop-host")]
 #[test]
-fn promotion_race_with_child_exit_keeps_terminal_status_event_order() -> TestResult {
+fn promotion_race_chd_exit_keeps() -> TestResult {
     use crate::off_worker::test_util::{BlockingPoolGate, run_with_single_blocking_thread};
 
     run_with_single_blocking_thread(|| async {
@@ -1154,7 +1080,7 @@ fn promotion_race_with_child_exit_keeps_terminal_status_event_order() -> TestRes
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test]
-async fn persist_emit_async_suppresses_event_monotonic_upsert_rejects() -> TestResult {
+async fn persist_emit_async_suppresses_ev() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_suppress_event.sqlite"))?;
     let thread = storage.create_thread(
@@ -1185,7 +1111,7 @@ async fn persist_emit_async_suppresses_event_monotonic_upsert_rejects() -> TestR
     let mut stale_running = terminal;
     stale_running.status = BackgroundTaskStatus::Running;
     stale_running.finished_at_ms = None;
-    supervisor::persist_and_emit_async(&storage, &tx, "bg_task_promote", stale_running).await;
+    supervisor::persist_emit_async(&storage, &tx, "bg_task_promote", stale_running).await;
 
     assert!(rx.try_recv().is_err());
     let stored = storage

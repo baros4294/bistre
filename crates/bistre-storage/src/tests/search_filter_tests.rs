@@ -42,7 +42,7 @@ fn first_hit(hits: &[SearchHit]) -> BistreResult<&SearchHit> {
 }
 
 #[test]
-fn filtered_search_hydrates_filters_project_role() -> BistreResult<()> {
+fn flt_srch_hydrates_filters() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("filtered_proj_role.db")?;
     let t_a = seed_project_thread(&store, "proj-a", "Alpha", "Design Notes")?;
     let t_b = seed_project_thread(&store, "proj-b", "Beta", "Release Plan")?;
@@ -102,7 +102,7 @@ fn filtered_search_hydrates_filters_project_role() -> BistreResult<()> {
 }
 
 #[test]
-fn filtered_search_applies_predicates_before_limit() -> BistreResult<()> {
+fn flt_srch_applies_predicates() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| io_err())?;
     let db_path = dir.path().join("filtered_pre_limit.db");
     let store = StorageHandle::open_test_ephemeral(&db_path)?;
@@ -161,7 +161,7 @@ fn filtered_search_applies_predicates_before_limit() -> BistreResult<()> {
 }
 
 #[test]
-fn filtered_search_works_across_scan_paths() -> BistreResult<()> {
+fn filtered_search_works_scan_paths() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("filtered_cjk_scan.db")?;
     let t_jp = seed_project_thread(&store, "proj-jp", "Tokyo", "設計メモ")?;
     let t_other = seed_project_thread(&store, "proj-other", "Other", "雑記")?;
@@ -195,7 +195,7 @@ fn filtered_search_works_across_scan_paths() -> BistreResult<()> {
 }
 
 #[test]
-fn search_nodes_mixed_latin_cjk_queries() -> BistreResult<()> {
+fn srch_nodes_mixed_latin_cjk() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("search_cjk.db")?;
     let t = store.create_thread(None, "CJK", ThreadMode::Act, None, None)?;
     for content in [
@@ -215,7 +215,7 @@ fn search_nodes_mixed_latin_cjk_queries() -> BistreResult<()> {
 }
 
 #[test]
-fn scoped_search_keeps_strict_conjunction() -> BistreResult<()> {
+fn scoped_srch_keeps_strict() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("scoped_and_no_or.db")?;
     let t = store.create_thread(None, "Scoped", ThreadMode::Act, None, None)?;
     let both = add_node(&store, &t.id, NodeRole::User, "cobalt lantern blueprint")?;
@@ -234,7 +234,7 @@ fn scoped_search_keeps_strict_conjunction() -> BistreResult<()> {
 }
 
 #[test]
-fn split_mixed_terms_latin_cjk_boundaries() {
+fn split_mixed_terms_latin_cjk() {
     assert_eq!(
         crate::search::split_mixed_terms("API設計"),
         vec!["API", "設計"]
@@ -278,7 +278,7 @@ fn assert_scoped_fallback_bounds(
 }
 
 #[test]
-fn scoped_history_fallback_enforces_privacy() -> BistreResult<()> {
+fn scoped_history_fb_keeps_privacy() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("scoped_scan_fallback.db")?;
     let mk = |title: &str, topic: Option<&str>| {
         store.create_thread(None, title, ThreadMode::Act, topic, None)
@@ -330,7 +330,7 @@ fn explain_plan_lines(
 }
 
 #[test]
-fn cjk_unigram_bigram_lifecycle_uses_index() -> BistreResult<()> {
+fn cjk_unigram_bigram_life_uses_idx() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("cjk_index_lifecycle.db")?;
     let t = seed_project_thread(&store, "proj-cjk", "CJK", "設計メモ")?;
     let n_cjk = add_node(&store, &t.id, NodeRole::User, "AI設計と「設計」の記録")?;
@@ -368,7 +368,7 @@ fn cjk_unigram_bigram_lifecycle_uses_index() -> BistreResult<()> {
 }
 
 #[test]
-fn cjk_corrupt_index_falls_back_rebuilds() -> BistreResult<()> {
+fn cjk_corrupt_index_falls_back_bld() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| io_err())?;
     let db_path = dir.path().join("cjk_rebuild.sqlite");
     let store = StorageHandle::open(&db_path)?;
@@ -443,7 +443,7 @@ fn cjk_query_plans_use_cjk_index() -> BistreResult<()> {
 }
 
 #[test]
-fn filtered_fallback_uses_created_at_index() -> BistreResult<()> {
+fn flt_fallback_uses_created_index() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("filter_plans.db")?;
     let t = store.create_thread(None, "Plans", ThreadMode::Act, None, None)?;
     for i in 0..40 {
@@ -528,27 +528,25 @@ fn cjk_bigram_search_fast_20k_nodes() -> BistreResult<()> {
         Ok(())
     })?;
 
+    // Deterministic index verification: CJK queries must use the FTS5 virtual table
+    // rather than scanning `nodes` linearly, regardless of host CPU speed.
+    let reader = store.open_reader()?;
     for (query, expected_hits) in [("設計", 5_usize), ("設", 5_usize), ("AI設計", 3_usize)] {
-        assert_eq!(store.search_nodes(query, None, 50)?.len(), expected_hits);
-        let mut samples_us = Vec::with_capacity(11);
-        for _ in 0..11 {
-            let start = std::time::Instant::now();
-            let hits = store.search_nodes(query, None, 50)?;
-            samples_us.push(start.elapsed().as_micros());
-            assert_eq!(hits.len(), expected_hits);
-        }
-        samples_us.sort_unstable();
-        let median_us = samples_us.get(samples_us.len() / 2).copied().unwrap_or(0);
-        assert!(
-            median_us < 25_000,
-            "20k-node CJK query {query:?} median exceeded 25ms: {median_us}us"
-        );
+        let hits = store.search_nodes(query, None, 50)?;
+        assert_eq!(hits.len(), expected_hits);
+        let fts_q = format!("\"{query}\"");
+        let plan_rows = explain_plan_lines(
+            &reader,
+            crate::search::SEARCH_CJK_ALL_SQL,
+            params![fts_q, 50_i64],
+        )?;
+        assert_plan_uses_index_no_scan(&plan_rows, query, "nodes_fts_cjk");
     }
     Ok(())
 }
 
 #[test]
-fn cjk_query_verify_scan_order_exact() {
+fn cjk_qry_verify_scan_order_exact() {
     let cases: [(&[&str], &str, &[&str]); 5] = [
         (&["設"], "\"設\"", &[]),
         (&["設計"], "\"設計\"", &[]),
@@ -592,7 +590,7 @@ fn cjk_query_verify_scan_order_exact() {
 }
 
 #[test]
-fn scoped_search_enforces_workspace_isolation() -> BistreResult<()> {
+fn scoped_search_enforces_ws_iso() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("scoped_ws_iso.db")?;
     let a1 = store.create_thread(Some("ws-alpha".into()), "A1", ThreadMode::Act, None, None)?;
     let a2 = store.create_thread(Some("ws-alpha".into()), "A2", ThreadMode::Act, None, None)?;
@@ -644,7 +642,7 @@ fn scoped_search_enforces_workspace_isolation() -> BistreResult<()> {
 }
 
 #[test]
-fn scoped_search_routes_cjk_mixed_queries() -> BistreResult<()> {
+fn scoped_srch_routes_cjk_mixed() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("scoped_cjk_fts.db")?;
     let alpha_one =
         store.create_thread(Some("ws-cjk-a".into()), "A1", ThreadMode::Act, None, None)?;
@@ -689,7 +687,7 @@ fn scoped_search_routes_cjk_mixed_queries() -> BistreResult<()> {
 }
 
 #[test]
-fn multi_term_fts_scan_center_emit_highlight_ranges_without() -> BistreResult<()> {
+fn multi_term_fts_scan_center_emit() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("multi_term_snippets.db")?;
     let t = seed_project_thread(&store, "proj-wal", "WAL", "Benchmark Report")?;
     let body = format!(

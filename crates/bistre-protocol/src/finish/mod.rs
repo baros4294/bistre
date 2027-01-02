@@ -10,9 +10,9 @@ mod wire_de;
 mod wire_error;
 
 pub use classify::{
-    finish_from_anthropic_stop_reason, finish_from_chat_reason,
-    finish_from_gemini_interaction_status, finish_from_gemini_reason,
-    finish_from_openai_incomplete_reason, finish_of_payload, finish_of_payload_with_event,
+    finish_anthropic_stop_reason, finish_from_chat_reason, finish_from_gemini_reason,
+    finish_gemini_interaction_status, finish_of_payload, finish_of_payload_with_event,
+    finish_openai_incomplete_reason,
 };
 pub use wire_de::{
     IsNonNull, OptBool, OptCode, OptStr, OptU64, de_is_non_null, de_opt_bool, de_opt_code,

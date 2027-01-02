@@ -121,6 +121,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
       (ctrl.sidebarFilterQuery, _onFilterQuery),
       (ctrl.threadStore.sidebarListRevision, _onSidebarListChanged),
       (ctrl.prefs, _onSidebarPrefsChanged),
+      (ctrl.prefs.sidebarTabNotifier, _onSidebarPrefsChanged),
+      (ctrl.prefs.sidebarThreadScopeNotifier, _onSidebarPrefsChanged),
     ];
     for (final (l, fn) in pairs) {
       attach ? l.addListener(fn) : l.removeListener(fn);
@@ -239,6 +241,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
       _mode = const SidebarBrowseMode();
     }
     _recomputeSidebarState();
+    if (mounted) setState(() {});
   }
 
   void _onFilterQuery() {

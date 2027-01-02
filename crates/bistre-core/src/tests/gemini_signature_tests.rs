@@ -28,7 +28,7 @@ fn parts(list: &Value) -> Value {
 
 /// A reply from Gemini 3 whose signature hangs on a trailing empty text part keeps it.
 #[test]
-fn the_signature_on_a_trailing_empty_part_is_kept() {
+fn the_sig_trailing_empty_part_kept() {
     let st = stream(&[parts(&json!([
         { "text": "Thinking", "thought": true, "thoughtSignature": "sig-thought" },
         { "text": "Answer." },
@@ -46,7 +46,7 @@ fn the_signature_on_a_trailing_empty_part_is_kept() {
 
 /// Parallel calls: only the first is signed, and the second must not borrow its signature.
 #[test]
-fn a_parallel_unsigned_call_does_not_borrow_a_signature() {
+fn a_parallel_unsigned_call_not() {
     let st = stream(&[parts(&json!([
         { "functionCall": { "name": "search_docs", "args": {} }, "thoughtSignature": "sig-search-docs" },
         { "functionCall": { "name": "fetch_markdown", "args": {} } }
@@ -104,12 +104,8 @@ fn replay_model_turn(content: &str, meta: &Value, with_results: &[&str]) -> Valu
     history.push(rec("u2", NodeRole::User, "Go on", None));
     let ctx = ReplayContext::new(ProviderDialect::GoogleGemini, "g", "m", "", "", Some("t"));
     let empty = std::collections::HashMap::<String, String>::new();
-    let contents = crate::wire_history::build_gemini_generate_contents_with_ctx(
-        &history,
-        None,
-        &empty,
-        Some(&ctx),
-    );
+    let contents =
+        crate::wire_history::bld_gemini_generate_contents_ctx(&history, None, &empty, Some(&ctx));
     contents
         .get(1)
         .and_then(|v| v.get("parts"))
@@ -119,7 +115,7 @@ fn replay_model_turn(content: &str, meta: &Value, with_results: &[&str]) -> Valu
 
 /// A stored text signature goes back on the text part it came with.
 #[test]
-fn a_stored_text_signature_is_replayed_on_the_text_part() {
+fn a_stored_text_sig_replayed_text() {
     let meta = json!({
         "origin": origin(),
         "reasoning_blocks": [{ "kind": "gemini_text_signature", "signature": "sig-stored" }]
@@ -132,7 +128,7 @@ fn a_stored_text_signature_is_replayed_on_the_text_part() {
 
 /// Parallel calls replay as one turn: the first signed, the second without a signature.
 #[test]
-fn parallel_calls_replay_with_only_the_first_signed() {
+fn parallel_calls_replay_first() {
     let meta = json!({
         "origin": origin(),
         "tool_calls": [
@@ -155,7 +151,7 @@ fn parallel_calls_replay_with_only_the_first_signed() {
 
 /// A detached signature part stays a separate part; it is not moved onto the call.
 #[test]
-fn a_detached_signature_stays_a_separate_part() {
+fn a_detached_sig_stays_separate() {
     let meta = json!({
         "origin": origin(),
         "tool_calls": [
@@ -177,7 +173,7 @@ fn a_detached_signature_stays_a_separate_part() {
 
 /// A picture part's signature is kept, one per picture in order, empty for an unsigned one.
 #[test]
-fn each_picture_part_keeps_its_signature() {
+fn each_picture_part_keeps_sig() {
     let st = stream(&[parts(&json!([
         { "text": "Here it is.", "thoughtSignature": "sig-text" },
         { "inlineData": { "mimeType": "image/png", "data": "iVBORw0K" }, "thoughtSignature": "sig-pic" },
@@ -198,7 +194,7 @@ fn each_picture_part_keeps_its_signature() {
 /// carries the reply's pictures for other models, leaves it out. For another model, or with
 /// an unsigned picture, the picture stays on the user message.
 #[test]
-fn a_signed_picture_is_replayed_as_the_models_own_part() -> Result<(), Box<dyn std::error::Error>> {
+fn a_signed_picture_replayed_as() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let picture = crate::attachments::store_attachment_bytes(
         dir.path(),
@@ -230,7 +226,7 @@ fn a_signed_picture_is_replayed_as_the_models_own_part() -> Result<(), Box<dyn s
             rec("u2", NodeRole::User, json!({ "attachments": [picture] })),
         ];
         let ctx = ReplayContext::new(ProviderDialect::GoogleGemini, "g", model, "", "", Some("t"));
-        crate::wire_history::build_gemini_generate_contents_with_ctx(
+        crate::wire_history::bld_gemini_generate_contents_ctx(
             &history,
             Some(dir.path()),
             &std::collections::HashMap::<String, String>::new(),

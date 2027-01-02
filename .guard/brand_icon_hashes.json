@@ -1,0 +1,10 @@
+{
+  "files": {
+    "apps/bistre_app/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_foreground.xml": "c87c2328c06862d70a0657e4f26b626861090d998b1110020b49b3a92944ad2e",
+    "apps/bistre_app/assets/icons/bistre-icon.svg": "209ded68fdda85eb0bbfef6ac02f5712faf96f6f8069d37e61f7d6f4e914cca9",
+    "apps/bistre_app/assets/icons/bistre_icon.vec": "2cf74dfa8c672155b3f4252ce00e65dd1b93016bd0363eb255837186ec63d431",
+    "apps/bistre_app/linux/assets/bistre.png": "8808932f7a3288e4b932ec293ed8f69893f7385e9705b5e629b6853bf82d9831",
+    "apps/bistre_app/windows/runner/resources/app_icon.ico": "3f995d11157c8e2505276c91536dd10579fae2c3439de93389e6069d8e52d862"
+  },
+  "format": 1
+}

@@ -15,14 +15,14 @@ use crate::{
 use bistre_protocol::BistreResult;
 
 pub(crate) use billing::{
-    PromptBudget, finalize_step_metrics, provider_tools_on, reserve_paid_request,
-    reserve_paid_request_sync, spending_capped,
+    PromptBudget, estimate_hist_file_tokens_sync, finalize_step_metrics, provider_tools_on,
+    reserve_paid_request, spending_capped,
 };
 pub(crate) use history_fold::{force_fold_active_branch, maybe_fold_active_branch};
 #[cfg(test)]
-pub(crate) use history_projection::project_turn_history_with_options;
+pub(crate) use history_projection::project_turn_history_options;
 pub(crate) use history_projection::{
-    TurnHistoryOptions, append_ephemeral_goal_reminder, append_ephemeral_trailing_context,
+    TurnHistoryOptions, append_ephemeral_goal_reminder, append_temp_trailing_context,
     build_frozen_system_prompt, has_goal_chain_drift, history_has_client_filter,
     history_open_permitted, is_human_user_turn, load_thread_mode, load_turn_context,
     normalize_sendable_history, project_turn_history, project_turn_history_with_mode,

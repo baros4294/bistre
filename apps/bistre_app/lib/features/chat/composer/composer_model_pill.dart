@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/press_feedback.dart' show oklchSurfaceState;
 import '../../../design/motion/sliding_rubric_rail.dart'
     show VSyncDisclosureChevron;
 import '../../../design/overlays/hover_hint.dart';
@@ -122,8 +123,15 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
             stateBuilder: (_, hovered, _, pressed) {
               final isDesktopDeckPill =
                   !widget.headerEmbedded && !widget.compact;
-              final wellFill = isDesktopDeckPill
-                  ? folioRecessedFill(theme, host: theme.bgElevated)
+              final baseFill = isDesktopDeckPill
+                  ? oklchSurfaceState(
+                      open
+                          ? theme.activeSelectionFill(theme.bgElevated)
+                          : theme.bgElevated,
+                      theme,
+                      hovered: hovered,
+                      pressed: pressed,
+                    )
                   : null;
               final pressedFill = theme.reducedEffects
                   ? theme.hoverTint
@@ -198,23 +206,41 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                           ),
                         ], spacing: widget.compact ? 4 : 6),
                       );
-              final useCarvedDeck =
-                  isDesktopDeckPill &&
-                  !open &&
-                  !hovered &&
-                  !pressed &&
-                  !theme.reducedEffects;
+              final isRaisedKeycap = isDesktopDeckPill && !theme.reducedEffects;
+              final keycapBorder = open
+                  ? theme.accentBrass
+                  : (hovered
+                        ? BistreHsv.blendOver(
+                            theme.accentBrass.withValues(
+                              alpha: theme.isDark ? 0.36 : 0.28,
+                            ),
+                            folioBorderColor(theme),
+                          )
+                        : folioBorderColor(theme));
               return Center(
                 widthFactor: 1.0,
                 heightFactor: 1.0,
                 child:
-                    (useCarvedDeck
-                            ? FolioCarvedWell(
-                                radius: BistreRadius.chip,
-                                fill: wellFill,
-                                borderColor: hairline,
-                                depth: 0.85,
-                                child: innerContent,
+                    (isRaisedKeycap
+                            ? DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: folioCardSurfaceGradient(
+                                    theme,
+                                    base: baseFill,
+                                  ),
+                                  borderRadius: BistreRadius.chip,
+                                  border: Border.all(color: keycapBorder),
+                                  boxShadow: pressed
+                                      ? folioCardPressedShadows(theme)
+                                      : folioKeycapShadows(theme),
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BistreRadius.chip,
+                                  child: Folio3DBevelOverlay(
+                                    radius: BistreRadius.chip,
+                                    child: innerContent,
+                                  ),
+                                ),
                               )
                             : buildComposerInteractivePill(
                                 theme,
@@ -222,7 +248,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                                 hovered: hovered,
                                 reducedMotion: reducedMotion,
                                 accent: theme.accentBrass,
-                                restFill: pressed ? pressedFill : wellFill,
+                                restFill: pressed ? pressedFill : baseFill,
                                 restBorder: isDesktopDeckPill ? hairline : null,
                                 bordered:
                                     isDesktopDeckPill ||

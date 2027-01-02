@@ -7,7 +7,7 @@
 
 // Creates a console for the process, and redirects stdout and stderr to
 // it for both the runner and the Flutter library.
-void CreateAndAttachConsole();
+void AttachDebugConsole();
 
 // Gets the command line arguments passed in as a std::vector<std::string>,
 // encoded in UTF-8. Returns an empty std::vector<std::string> on failure.

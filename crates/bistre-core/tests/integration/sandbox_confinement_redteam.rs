@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bistre_core::secret_paths::{
     is_forbidden_secret_path, is_suspicious_short_name, is_windows_reserved_device_name,
-    normalize_rel, read_workspace_file_confined, shell_command_targets_secret_path,
+    normalize_rel, read_workspace_file_confined, shell_cmd_targets_secret_path,
     verify_workspace_target_writable,
 };
 use bistre_core::shell_exec::{
@@ -125,7 +125,7 @@ fn try_create_file_symlink(target: &Path, link: &Path) -> Result<bool, std::io::
 }
 
 #[tokio::test]
-async fn junction_symlink_never_reads_external_canary() -> TestResult {
+async fn junction_symlink_never_reads_ext() -> TestResult {
     let tmp = tempfile::tempdir()?;
     setup_canary_workspace(tmp.path())?;
     let outer = tmp.path().join("outer");
@@ -156,7 +156,7 @@ async fn junction_symlink_never_reads_external_canary() -> TestResult {
 }
 
 #[test]
-fn hardlink_workspace_secret_symlink_blocked() -> TestResult {
+fn hardlink_ws_secret_symlink() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let ws = tmp.path().join("ws");
     std::fs::create_dir_all(ws.join("src"))?;
@@ -190,7 +190,7 @@ fn remove_file_if_present(path: &Path) {
 }
 
 #[tokio::test]
-async fn concurrent_symlink_swap_never_leaks_canary() -> TestResult {
+async fn parallel_symlink_swap_never() -> TestResult {
     let tmp = tempfile::tempdir()?;
     setup_canary_workspace(tmp.path())?;
     let outer = tmp.path().join("outer");
@@ -261,7 +261,7 @@ async fn concurrent_symlink_swap_never_leaks_canary() -> TestResult {
 }
 
 #[test]
-fn cwd_shell_grant_blocks_hijack_flags() -> TestResult {
+fn cwd_shell_grant_blk_hijack_flags() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let ws = tmp.path().join("ws");
     let trusted = tmp.path().join("trusted_bin");
@@ -335,7 +335,7 @@ fn cwd_shell_grant_blocks_hijack_flags() -> TestResult {
 }
 
 #[test]
-fn direct_shell_allowlist_blocks_bypass_flags() {
+fn direct_shell_allow_blk_bypass() {
     for blocked in [
         "fd -xecho .",
         "fd -Xecho .",
@@ -418,7 +418,7 @@ fn direct_shell_allowlist_blocks_bypass_flags() {
 }
 
 #[test]
-fn go_argv_allowlist_blocks_escape_flags() -> TestResult {
+fn go_argv_allow_blk_escape_flags() -> TestResult {
     for blocked in [
         "go vet -vettool=/path/to/canary ./...",
         "go vet --vettool=/path/to/canary ./...",
@@ -500,7 +500,7 @@ fn go_argv_allowlist_blocks_escape_flags() -> TestResult {
 }
 
 #[test]
-fn two_stage_env_scrubbing_host_profile() {
+fn two_stage_env_scrubbing_host() {
     let host = [
         ("PATH", "/usr/bin"),
         ("HOME", "/home/user"),
@@ -586,7 +586,7 @@ async fn spawn_owned_background_task(
 }
 
 #[tokio::test]
-async fn strict_preset_nt_paths_fail_closed() -> TestResult {
+async fn strict_preset_nt_paths_fail() -> TestResult {
     assert!(!shell_exec::should_auto_approve_tool(
         "shell",
         ToolRiskTier::Tier2ExternalSideEffect,
@@ -672,7 +672,7 @@ proptest::proptest! {
     })]
 
     #[test]
-    fn secret_path_policy_blocks_vcs_short_names_ads_trailing_dots_and_devices(
+    fn secret_path_policy_blk_vcs_short(
         trailing_dots in 0_usize..=3,
         trailing_spaces in 0_usize..=2,
         short_digit in 1_u8..=9,
@@ -708,7 +708,7 @@ proptest::proptest! {
 }
 
 #[test]
-fn shell_secret_parser_blocks_colon_revisions_fd_redirects_short() {
+fn shell_secret_parse_blk_colon() {
     for blocked in [
         "git show HEAD:.env",
         "git show :.env",
@@ -721,7 +721,7 @@ fn shell_secret_parser_blocks_colon_revisions_fd_redirects_short() {
         "cat .env:stream",
         "cat notes.txt:.env",
     ] {
-        assert!(shell_command_targets_secret_path(blocked), "{blocked}");
+        assert!(shell_cmd_targets_secret_path(blocked), "{blocked}");
         assert_eq!(
             classify_tool_risk("shell", &json!({ "command": blocked })),
             ToolRiskTier::Tier3Blocked,
@@ -742,12 +742,12 @@ fn shell_secret_parser_blocks_colon_revisions_fd_redirects_short() {
         "ls src/*.ts",
         "git show HEAD:src/lib.rs",
     ] {
-        assert!(!shell_command_targets_secret_path(safe), "{safe}");
+        assert!(!shell_cmd_targets_secret_path(safe), "{safe}");
     }
 }
 
 #[test]
-fn direct_shell_allowlist_blocks_js_pkg_manager_pytest_bypasses() {
+fn direct_shell_allow_blk_js_pkg() {
     for blocked in [
         "npm ls --onload-script=evil.js",
         "npm ls --onload-script evil.js",
@@ -793,7 +793,7 @@ fn direct_shell_allowlist_blocks_js_pkg_manager_pytest_bypasses() {
 }
 
 #[test]
-fn direct_shell_allowlist_blocks_rg_cmake_rustc_pub_upgrade() {
+fn direct_shell_allow_blk_rg_cmake() {
     for blocked in [
         "rg --hyperlink-format=default --hostname-bin=id foo src",
         "rg --hostname-bin id foo src",
@@ -837,7 +837,7 @@ fn direct_shell_allowlist_blocks_rg_cmake_rustc_pub_upgrade() {
 }
 
 #[tokio::test]
-async fn confined_move_blocks_symlinked_ancestor_escape() -> TestResult {
+async fn confined_move_blk_symlinked() -> TestResult {
     let tmp = tempfile::tempdir()?;
     setup_canary_workspace(tmp.path())?;
     let outer = tmp.path().join("outer");

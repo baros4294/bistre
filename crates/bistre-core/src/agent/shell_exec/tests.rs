@@ -4,7 +4,7 @@ use super::{is_script_shim_path, parse_direct_invocation_syntax, validate_bare_e
 use std::path::Path;
 
 #[test]
-fn direct_argv_blocks_dotnet_env_adapter_injection() {
+fn direct_argv_blk_dotnet_env() {
     assert!(parse_direct_invocation_syntax("dotnet test --no-build", false).is_some());
     for evil in [
         "dotnet test -e LD_PRELOAD=/tmp/x.so",
@@ -24,7 +24,7 @@ fn direct_argv_blocks_dotnet_env_adapter_injection() {
 }
 
 #[test]
-fn direct_argv_blocks_fd_exec_list_details_cargo_open() {
+fn direct_argv_blk_fd_exec_list() {
     assert!(parse_direct_invocation_syntax("fd main src", false).is_some());
     for evil in [
         "fd -l",
@@ -47,7 +47,7 @@ fn direct_argv_blocks_fd_exec_list_details_cargo_open() {
 }
 
 #[test]
-fn direct_argv_blocks_git_readonly_list_mutations_script_shims() {
+fn direct_argv_blk_git_ro_list() {
     assert!(parse_direct_invocation_syntax("git branch --list", false).is_some());
     assert!(parse_direct_invocation_syntax("git tag -l", false).is_some());
     for evil in [

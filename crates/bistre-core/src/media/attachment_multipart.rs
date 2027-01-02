@@ -163,7 +163,7 @@ pub(crate) async fn build_gemini_multipart_upload(
 
 /// Builds an `OpenAI`/Anthropic Files API `multipart/form-data` payload and authenticated
 /// headers, reading attachment bytes on Tokio's blocking pool.
-pub(crate) async fn build_provider_files_multipart_upload(
+pub(crate) async fn build_prov_files_multipart_ul(
     dialect: ProviderDialect,
     data_dir: &Path,
     att: &StoredAttachment,

@@ -25,7 +25,7 @@ use bistre_protocol::{
 
 #[cfg(feature = "markdown")]
 #[test]
-fn display_frame_delta_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+fn display_frame_delta_bin() -> Result<(), Box<dyn std::error::Error>> {
     let md = "# Heading\n\nHello **bold** *italic* `code` [link](https://example.com) $x^2$\n\n\
               > [!NOTE]\n> Callout text\n\n\
               | Col A | Col B |\n| :--- | ---: |\n| 1 | 2 |\n\n\
@@ -56,7 +56,7 @@ fn display_frame_delta_binary_roundtrip() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
-fn diff_display_frame_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+fn diff_display_frame_bin_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let diff =
         "--- a/foo.rs\n+++ b/foo.rs\n@@ -1,3 +1,3 @@\n fn a() {}\n-let x = 1;\n+let x = 2;\n";
     let frame = project_diff_frame(diff);
@@ -69,8 +69,7 @@ fn diff_display_frame_binary_roundtrip() -> Result<(), Box<dyn std::error::Error
 }
 
 #[test]
-fn render_projection_binary_roundtrip_preserves_branch_pager()
--> Result<(), Box<dyn std::error::Error>> {
+fn render_proj_bin_roundtrip_keeps() -> Result<(), Box<dyn std::error::Error>> {
     let mk_node =
         |id: &str, parent_id: Option<&str>, role: NodeRole, content: &str, ts: i64| NodeRecord {
             id: id.to_owned(),
@@ -136,7 +135,7 @@ fn render_projection_binary_roundtrip_preserves_branch_pager()
 }
 
 #[test]
-fn settings_projection_mutation_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+fn cfg_proj_mutation_bin_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let settings = AppSettings::default();
     let ui_prefs = UiPrefsRecord::default();
     let proj = project_settings(&settings, &ui_prefs);
@@ -307,8 +306,7 @@ fn branch_compare_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn action_stream_branch_compare_malformed_inputs_fail_closed()
--> Result<(), Box<dyn std::error::Error>> {
+fn action_strm_br_compare_bad() -> Result<(), Box<dyn std::error::Error>> {
     let route_bytes = encode_action_trigger_route(&parse_action_trigger("/comp", None))?;
     let mut route_trailing = route_bytes.clone();
     route_trailing.push(0);
@@ -361,8 +359,7 @@ fn action_stream_branch_compare_malformed_inputs_fail_closed()
 }
 
 #[test]
-fn unfold_branch_binary_roundtrip_malformed_fail_closed() -> Result<(), Box<dyn std::error::Error>>
-{
+fn unfold_br_bin_roundtrip_bad_fail() -> Result<(), Box<dyn std::error::Error>> {
     let nodes = vec![
         NodeRecord {
             id: "n-1".to_owned(),
@@ -436,7 +433,7 @@ fn unfold_branch_binary_roundtrip_malformed_fail_closed() -> Result<(), Box<dyn 
 }
 
 #[test]
-fn binary_settings_ipc_reject_invalid_enum_wire_values() -> Result<(), Box<dyn std::error::Error>> {
+fn bin_cfg_ipc_reject_bad_enum_wire() -> Result<(), Box<dyn std::error::Error>> {
     use bistre_protocol::binary_ipc::BinaryIpcFrame;
     use bistre_protocol::{
         ChoicePresentation, ControlSpec, DaemonEventFrame, EngineEvent, SettingPlatform,

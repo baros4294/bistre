@@ -21,8 +21,8 @@ pub(crate) use release_build::build_release_manifest;
 pub(crate) use target::LINUX_PACKAGE_DIR;
 pub use target::OtaTarget;
 
-/// The only manifest format this build reads and writes.
-pub(crate) const MANIFEST_FORMAT: u32 = 2;
+/// The sole permanent OTA manifest format this build reads and writes (locked at v1).
+pub(crate) const MANIFEST_FORMAT: u32 = 1;
 /// Default signed manifest validity window (`90` days) emitted by release builds.
 #[cfg(any(feature = "release-cli", test))]
 pub(crate) const DEFAULT_MANIFEST_TTL_MS: i64 = 90 * 86_400_000;

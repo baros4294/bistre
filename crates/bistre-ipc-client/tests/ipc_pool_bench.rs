@@ -203,7 +203,7 @@ mod unix_bench {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore = "benchmark; run explicitly with --ignored"]
-    async fn bench_ipc_mux_raw_json_vs_value_300_threads() -> TestResult {
+    async fn bench_ipc_mux_raw_json_vs_val() -> TestResult {
         let dir = tempfile::tempdir()?;
         let endpoint = format!("{}/raw_vs_val.sock", dir.path().display());
         prepare_unix_socket_dir(&endpoint)?;
@@ -318,7 +318,7 @@ mod unix_bench {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore = "benchmark; run explicitly with --ignored"]
-    async fn bench_binary_streaming_history_wire() -> TestResult {
+    async fn bench_binary_strm_history_wire() -> TestResult {
         use bistre_ipc_client::client::write_ipc_frame_with_buf;
         use bistre_ipc_client::pool::PersistentFrameReader;
         use bistre_protocol::{

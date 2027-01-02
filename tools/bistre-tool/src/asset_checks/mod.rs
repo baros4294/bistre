@@ -8,6 +8,9 @@ use crate::io_util::{path_is_dir, path_is_file};
 use crate::scan_util::clean_yaml_scalar;
 use crate::workspace::WorkspaceIndex;
 
+#[cfg(test)]
+pub(crate) use icons::check_brand_icon_sync;
+
 const PUBSPEC_REL: &str = "apps/bistre_app/pubspec.yaml";
 
 /// Verifies `apps/bistre_app/pubspec.yaml` asset declarations exist on disk and every `.vec`

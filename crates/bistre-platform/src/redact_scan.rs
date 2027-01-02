@@ -160,7 +160,7 @@ pub fn redact_preserving_layout(raw: &str) -> String {
 
 /// Applies all 18 redaction classes and collapses control characters and whitespace runs to single spaces.
 #[must_use]
-pub fn redact_and_normalize(raw: &str) -> String {
+pub fn redact_normalize(raw: &str) -> String {
     let scrubbed = redact_preserving_layout_cow(raw);
     let mut out = String::with_capacity(scrubbed.len());
     let mut pending_space = false;

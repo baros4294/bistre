@@ -7,7 +7,7 @@ use bistre_protocol::{
 };
 use serde_json::{Value, json};
 
-use super::{count_exact_input_tokens, count_exact_input_tokens_with_timeout};
+use super::{count_exact_input_tokens, count_exact_input_tokens_timeout};
 use crate::credentials::KeyRing;
 use crate::providers::StreamRequestOptions;
 use crate::test_support::{MockServer, Scripted};
@@ -50,7 +50,7 @@ fn json_ok(body: &Value) -> Scripted {
 }
 
 #[tokio::test]
-async fn anthropic_count_tokens_sends_official_payload_headers_caches_hit() -> TestResult {
+async fn anthropic_cnt_toks_sends() -> TestResult {
     let server = MockServer::start(vec![json_ok(&json!({ "input_tokens": 412 }))]).await?;
     let client = bistre_platform::http_clients::provider_client()?;
     let cache = ExactTokenCountCache::default();
@@ -121,7 +121,7 @@ async fn anthropic_count_tokens_sends_official_payload_headers_caches_hit() -> T
 }
 
 #[tokio::test]
-async fn gemini_count_tokens_sends_generate_content_request_parses() -> TestResult {
+async fn gemini_cnt_toks_sends_generate() -> TestResult {
     let server = MockServer::start(vec![json_ok(&json!({ "totalTokens": 789 }))]).await?;
     let client = bistre_platform::http_clients::provider_client()?;
     let cache = ExactTokenCountCache::default();
@@ -173,7 +173,7 @@ async fn gemini_count_tokens_sends_generate_content_request_parses() -> TestResu
 }
 
 #[tokio::test]
-async fn openai_responses_input_tokens_sends_bearer_auth_parses_count() -> TestResult {
+async fn openai_resps_inp_toks_sends() -> TestResult {
     let server = MockServer::start(vec![json_ok(&json!({
         "object": "response.input_tokens",
         "input_tokens": 1024
@@ -231,7 +231,7 @@ async fn openai_responses_input_tokens_sends_bearer_auth_parses_count() -> TestR
 }
 
 #[tokio::test]
-async fn falls_back_gracefully_http_error_timeout_unauthenticated_custom() -> TestResult {
+async fn falls_back_gracefully_http_err() -> TestResult {
     let server = MockServer::start(vec![
         Scripted::json(500, &json!({ "error": "server_error" })),
         Scripted::hang(),
@@ -261,7 +261,7 @@ async fn falls_back_gracefully_http_error_timeout_unauthenticated_custom() -> Te
     assert_eq!(err_res, None);
 
     // Timeout -> graceful None fallback.
-    let timeout_res = count_exact_input_tokens_with_timeout(
+    let timeout_res = count_exact_input_tokens_timeout(
         &client,
         &cache,
         &provider,
@@ -322,7 +322,7 @@ async fn falls_back_gracefully_http_error_timeout_unauthenticated_custom() -> Te
 }
 
 #[tokio::test]
-async fn engine_context_breakdown_uses_exact_provider_count_caches() -> TestResult {
+async fn engine_ctx_breakdown_uses_exact() -> TestResult {
     let server = MockServer::start(vec![
         json_ok(&json!({ "input_tokens": 2500 })),
         json_ok(&json!({ "input_tokens": 2600 })),

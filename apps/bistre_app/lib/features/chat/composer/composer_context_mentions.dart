@@ -84,9 +84,7 @@ partitionResolvedContextItems(List<EngineResolvedContextItem> items) {
 }
 
 /// Formats a concise inline warning listing every unresolved or empty `@` mention and reason.
-String formatFailedContextMentionsNotice(
-  List<EngineResolvedContextItem> failed,
-) {
+String formatFailedMentionsNotice(List<EngineResolvedContextItem> failed) {
   final parts = <String>[];
   for (final item in failed) {
     final label = _mentionLabel(item);

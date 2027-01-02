@@ -86,9 +86,19 @@ fn run_cargo_tree(repo_root: &Path, args: &[&str], label: &str) -> Result<String
 }
 
 fn contains_crate_entry(tree: &str, dep: &str) -> bool {
-    let needle = format!("{dep} v");
-    tree.lines()
-        .any(|line| line.starts_with(&needle) || line.contains(&format!(" {needle}")))
+    tree.lines().any(|line| {
+        let mut iter = line.split_whitespace().peekable();
+        while let Some(tok) = iter.next() {
+            if tok == dep
+                && let Some(next) = iter.peek()
+                && next.starts_with('v')
+                && next.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
+            {
+                return true;
+            }
+        }
+        false
+    })
 }
 
 fn find_http_tls_icu_leaks(tree: &str) -> Vec<String> {

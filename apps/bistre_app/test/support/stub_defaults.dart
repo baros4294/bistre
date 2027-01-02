@@ -196,7 +196,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'defaultTitlePrompt' => kTestDefaultTitlePrompt,
     'resolveProviderEndpoint' => resolveTestEndpoint(s(0), s(1)),
     'init' || 'getHealth' => g(() => testHealth(gw)),
-    'initAndLoadBootSnapshot' => g(() {
+    'openBootSnapshot' => g(() {
       final rawUi = gw.kvMeta['settings.ui_prefs'];
       Map<String, Object?>? uiMap;
       if (rawUi != null && rawUi.isNotEmpty) {
@@ -329,9 +329,9 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         }
       }
     }),
-    'sendAndStreamReply' ||
-    'sendAndStreamReplyWithAttachments' ||
-    'sendAndStreamReplyWithContext' => g(() => _send(gw, c)),
+    'streamReply' ||
+    'streamReplyWithFiles' ||
+    'streamReplyWithContext' => g(() => _send(gw, c)),
     'steerActiveRunNow' => g(() => _send(gw, c, key: 'content')),
     'regenerateReply' || 'regenerateReplyGuided' => g(() => _regen(gw, c)),
     'continueTurn' => g(() => _continue(gw, c)),

@@ -25,7 +25,7 @@ def _entry(cid: int, key: str, *, ref: str = "refs/heads/main", size: int = 100 
 
 
 class PruneCachesTests(unittest.TestCase):
-    def test_parse_caches_json_semver_key_prefix(self) -> None:
+    def test_parse_caches_json_semver(self) -> None:
         raw = json.dumps([_entry(1, "k1")]) + "\n" + json.dumps([_entry(2, "k2")])
         self.assertEqual([e["id"] for e in prune_caches.parse_caches_json(raw)], [1, 2])
         self.assertEqual(prune_caches.parse_caches_json(""), [])
@@ -35,7 +35,7 @@ class PruneCachesTests(unittest.TestCase):
         self.assertEqual(prune_caches.key_prefix(old_key), "v0-rust-rust-linux-dev-v1-ubuntu-24.04")
         self.assertEqual(prune_caches.key_prefix(old_key), prune_caches.key_prefix(new_key))
 
-    def test_load_active_prefixes_matches_live_workflows(self) -> None:
+    def test_load_act_prefixes_mch_live(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             wf_dir = pathlib.Path(td)
             (wf_dir / "sample.yml").write_text(
@@ -113,7 +113,7 @@ class PruneCachesTests(unittest.TestCase):
         self.assertTrue(prune_caches.is_protected_cache("linux-desktop-debs-v1-Linux-ubuntu-24.04"))
         self.assertTrue(prune_caches.is_protected_cache("release-linux-glibc231-debs-v1-Linux-ubuntu-20.04"))
 
-    def test_evicts_non_main_retired_superseded_caches(self) -> None:
+    def test_drop_non_main_retired(self) -> None:
         active = ("v0-rust-lint-v1", "flutter-v5-")
         caches = [
             _entry(1, "v0-rust-lint-v1-" + "a" * 16, ref="refs/pull/42/merge"),
@@ -126,7 +126,7 @@ class PruneCachesTests(unittest.TestCase):
         self.assertEqual(plan["delete_ids"], [1, 2, 3])
         self.assertEqual(plan["deleted_count"], 3)
 
-    def test_trim_target_preserves_sdk_until_hard_cap(self) -> None:
+    def test_trim_dst_keeps_sdk_until(self) -> None:
         active = ("flutter-v5-", "android-sdk-v3-", "v0-rust-a", "v0-rust-b")
         caches = [
             _entry(10, "flutter-v5-linux-x64-" + "a" * 16, size=3 * GIB, ts="2026-01-01T00:00:00Z"),
@@ -156,7 +156,7 @@ class PruneCachesTests(unittest.TestCase):
         self.assertEqual(out["delete_ids"], [99])
         self.assertEqual(out["deleted_count"], 1)
 
-    def test_apply_prune_deletes_planned_ids_via_gh_retry(self) -> None:
+    def test_apply_prune_deletes_planned(self) -> None:
         calls: list[list[str]] = []
         orig_retry = prune_caches.gh_api.gh_retry
         payload = json.dumps([

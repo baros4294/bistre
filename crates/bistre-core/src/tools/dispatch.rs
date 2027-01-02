@@ -39,7 +39,7 @@ pub use crate::tools::search::{tool_glob, tool_grep};
 #[cfg(all(test, feature = "desktop-host"))]
 pub(crate) use crate::tools::secret_paths::open_workspace_file_confined;
 pub(crate) use crate::tools::secret_paths::{
-    has_forbidden_tool_path, shell_command_targets_secret_path,
+    has_forbidden_tool_path, shell_cmd_targets_secret_path,
 };
 #[cfg(feature = "desktop-host")]
 pub(crate) use crate::tools::secret_paths::{
@@ -200,7 +200,7 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
             if args
                 .get("command")
                 .and_then(Value::as_str)
-                .is_some_and(shell_command_targets_secret_path)
+                .is_some_and(shell_cmd_targets_secret_path)
             {
                 return ToolRiskTier::Tier3Blocked;
             }

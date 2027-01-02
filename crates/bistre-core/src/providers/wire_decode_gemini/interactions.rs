@@ -233,7 +233,7 @@ impl StreamState {
                 }
             }
             "arguments_delta" | "arguments" => self.capture_gemini_args_delta(frame, &delta),
-            "function_call" => self.capture_gemini_delta_function_call(frame, &delta),
+            "function_call" => self.capture_gemini_delta_function(frame, &delta),
             _ => {}
         }
     }
@@ -273,11 +273,7 @@ impl StreamState {
         }
     }
 
-    fn capture_gemini_delta_function_call(
-        &mut self,
-        frame: &GeminiFrame<'_>,
-        delta: &GeminiDelta<'_>,
-    ) {
+    fn capture_gemini_delta_function(&mut self, frame: &GeminiFrame<'_>, delta: &GeminiDelta<'_>) {
         self.clear_server_tools();
         let args = raw_arguments_to_string(delta.arguments);
         self.mark_tool_args_token(&args);

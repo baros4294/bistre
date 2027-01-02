@@ -75,7 +75,7 @@ fn replay_raw_bytes(
 }
 
 #[test]
-fn replays_sse_event_error_numeric_502_with_headers() -> TestResult {
+fn replays_sse_ev_err_numeric_502() -> TestResult {
     let raw = read_fixture(ProviderDialect::CustomOpenAi, "quirk_sse_error_502")?;
     for chunk_size in [7, raw.len()] {
         let (state, emitted, _, _) =
@@ -91,7 +91,7 @@ fn replays_sse_event_error_numeric_502_with_headers() -> TestResult {
 }
 
 #[test]
-fn replays_openrouter_redacted_placeholder_finish_reason_error() -> TestResult {
+fn replays_openrouter_masked_ph() -> TestResult {
     let raw = read_fixture(ProviderDialect::CustomOpenAi, "quirk_openrouter_finish_err")?;
     for chunk_size in [11, raw.len()] {
         let (state, _, text, thinking) =
@@ -106,7 +106,7 @@ fn replays_openrouter_redacted_placeholder_finish_reason_error() -> TestResult {
 }
 
 #[test]
-fn replays_string_error_envelope_openai_response_error_429() -> TestResult {
+fn replays_str_err_env_openai_resp() -> TestResult {
     let raw_str = read_fixture(ProviderDialect::CustomOpenAi, "quirk_string_error_429")?;
     let (st_str, _, _, _) = replay_raw_bytes(ProviderDialect::CustomOpenAi, &raw_str, 9)?;
     assert!(matches!(finish_error(&st_str), Some((true, _))));
@@ -128,7 +128,7 @@ fn replays_string_error_envelope_openai_response_error_429() -> TestResult {
 }
 
 #[test]
-fn replays_chat_tool_index_reset_repeated_prefix_json_repair() -> TestResult {
+fn replays_chat_tool_idx_reset() -> TestResult {
     let raw = read_fixture(ProviderDialect::CustomOpenAi, "quirk_tool_index_reset")?;
     for chunk_size in [13, raw.len()] {
         let (state, _, _, _) = replay_raw_bytes(ProviderDialect::CustomOpenAi, &raw, chunk_size)?;
@@ -151,7 +151,7 @@ fn replays_chat_tool_index_reset_repeated_prefix_json_repair() -> TestResult {
 }
 
 #[test]
-fn replays_openai_completed_pending_slots_with_validation_repair() -> TestResult {
+fn replays_openai_done_pend_slots() -> TestResult {
     let raw = read_fixture(ProviderDialect::OpenAi, "quirk_completed_pending_slots")?;
     let (state, _, _, _) = replay_raw_bytes(ProviderDialect::OpenAi, &raw, 17)?;
     assert!(state.terminal.is_seen());
@@ -167,7 +167,7 @@ fn replays_openai_completed_pending_slots_with_validation_repair() -> TestResult
 }
 
 #[test]
-fn replays_anthropic_duplicate_index_flush_eof_tool_finalization() -> TestResult {
+fn replays_anthropic_dup_idx_flush() -> TestResult {
     let raw = read_fixture(ProviderDialect::Anthropic, "quirk_dup_index_eof")?;
     for chunk_size in [19, raw.len()] {
         let (state, _, _, thinking) =
@@ -195,7 +195,7 @@ fn replays_anthropic_duplicate_index_flush_eof_tool_finalization() -> TestResult
 }
 
 #[test]
-fn replays_gemini_nested_partial_args_json_paths() -> TestResult {
+fn replays_gemini_nest_partial_args() -> TestResult {
     let raw = read_fixture(ProviderDialect::GoogleGemini, "quirk_nested_partial_args")?;
     for chunk_size in [15, raw.len()] {
         let (state, _, _, _) = replay_raw_bytes(ProviderDialect::GoogleGemini, &raw, chunk_size)?;

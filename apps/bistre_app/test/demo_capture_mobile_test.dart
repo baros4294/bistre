@@ -6,6 +6,7 @@
 /// stacked-folio Pocket Hub, thumb-scrolled Math/Table/Mermaid artifacts, inline
 /// Branch Compare, live streaming + filigree Tool Approval, acoustic Live Voice
 /// pill, and Light <-> Dark live theme switching before looping seamlessly to Frame 0.
+@Tags(<String>['demo'])
 library;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
@@ -210,7 +211,7 @@ Future<void> _recordMobileShowcase(
   );
 
   // Beat 7: Mobile acoustic Live Voice pill.
-  await ctrl.providerCatalogController.setActiveProviderAndModel(
+  await ctrl.providerCatalogController.selectActiveProviderModel(
     'openai',
     kTestChatModel,
     forOpenChat: true,

@@ -5,12 +5,12 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use crate::api::{
-    init_and_boot_snapshot_bin_with, init_runtime_with, pump_event_stream, shutdown_runtime,
+    init_boot_snapshot_bin_with, init_runtime_with, pump_event_stream, shutdown_runtime,
     unsubscribe_events,
 };
 use crate::state::{
     ActiveEngine, OpenedEngine, TEST_ENGINE_SERIAL_LOCK, TestEngineStub, current_engine,
-    current_event_stream, store_prewarmed_boot_for_test, try_take_ready_prewarmed_boot_snapshot,
+    current_event_stream, store_prewarmed_boot_for_test, try_take_ready_warm_boot_snap,
 };
 
 fn opened_stub(stub: std::sync::Arc<TestEngineStub>) -> OpenedEngine {
@@ -20,8 +20,7 @@ fn opened_stub(stub: std::sync::Arc<TestEngineStub>) -> OpenedEngine {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn superseding_subscribe_terminates_previous_task_without_new()
--> Result<(), Box<dyn std::error::Error>> {
+async fn superseding_sub_terminates_prev() -> Result<(), Box<dyn std::error::Error>> {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     let stub = TestEngineStub::new(false, false);
     init_runtime_with(|| async { Ok(opened_stub(std::sync::Arc::clone(&stub))) }).await?;
@@ -52,8 +51,7 @@ async fn superseding_subscribe_terminates_previous_task_without_new()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn explicit_unsubscribe_terminates_active_task_without_new_events()
--> Result<(), Box<dyn std::error::Error>> {
+async fn exp_unsub_terminates_act_task() -> Result<(), Box<dyn std::error::Error>> {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     let stub = TestEngineStub::new(false, false);
     init_runtime_with(|| async { Ok(opened_stub(std::sync::Arc::clone(&stub))) }).await?;
@@ -82,8 +80,7 @@ async fn explicit_unsubscribe_terminates_active_task_without_new_events()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn failed_health_check_leaves_engine_uninitialized_shuts_down()
--> Result<(), Box<dyn std::error::Error>> {
+async fn failed_health_check_leaves() -> Result<(), Box<dyn std::error::Error>> {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     let failing = TestEngineStub::new(true, false);
 
@@ -103,8 +100,7 @@ async fn failed_health_check_leaves_engine_uninitialized_shuts_down()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn retirement_failure_during_init_does_not_block_fresh_engine()
--> Result<(), Box<dyn std::error::Error>> {
+async fn retirement_failure_init_not() -> Result<(), Box<dyn std::error::Error>> {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     let dying = TestEngineStub::new(false, true);
     let fresh = TestEngineStub::new(false, false);
@@ -123,8 +119,7 @@ async fn retirement_failure_during_init_does_not_block_fresh_engine()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn prewarmed_boot_snapshot_consumed_once_second_boot_falls_back()
--> Result<(), Box<dyn std::error::Error>> {
+async fn warm_boot_snap_consumed_once() -> Result<(), Box<dyn std::error::Error>> {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     let prewarmed_stub = TestEngineStub::new(false, false);
     let fresh_stub = TestEngineStub::new(false, false);
@@ -137,7 +132,7 @@ async fn prewarmed_boot_snapshot_consumed_once_second_boot_falls_back()
     store_prewarmed_boot_for_test("/tmp/bistre-prewarm-a".to_owned(), 24, rx);
 
     let fresh_calls = std::sync::atomic::AtomicUsize::new(0);
-    let first = init_and_boot_snapshot_bin_with("/tmp/bistre-prewarm-a", false, 24, || {
+    let first = init_boot_snapshot_bin_with("/tmp/bistre-prewarm-a", false, 24, || {
         fresh_calls.fetch_add(1, Ordering::SeqCst);
         let stub = std::sync::Arc::clone(&fresh_stub);
         async move { Ok((opened_stub(stub), vec![9, 8])) }
@@ -146,7 +141,7 @@ async fn prewarmed_boot_snapshot_consumed_once_second_boot_falls_back()
     assert_eq!(first, vec![1, 2, 3]);
     assert_eq!(fresh_calls.load(Ordering::SeqCst), 0);
 
-    let second = init_and_boot_snapshot_bin_with("/tmp/bistre-prewarm-a", false, 24, || {
+    let second = init_boot_snapshot_bin_with("/tmp/bistre-prewarm-a", false, 24, || {
         fresh_calls.fetch_add(1, Ordering::SeqCst);
         let stub = std::sync::Arc::clone(&fresh_stub);
         async move { Ok((opened_stub(stub), vec![9, 8])) }
@@ -162,8 +157,7 @@ async fn prewarmed_boot_snapshot_consumed_once_second_boot_falls_back()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn mismatched_prewarmed_boot_snapshot_is_discarded_falls_back_fresh()
--> Result<(), Box<dyn std::error::Error>> {
+async fn mismatched_warm_boot_snap() -> Result<(), Box<dyn std::error::Error>> {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     let stale_stub = TestEngineStub::new(false, false);
     let fresh_stub = TestEngineStub::new(false, false);
@@ -176,7 +170,7 @@ async fn mismatched_prewarmed_boot_snapshot_is_discarded_falls_back_fresh()
     store_prewarmed_boot_for_test("/tmp/bistre-prewarm-a".to_owned(), 24, rx);
 
     let fresh_calls = std::sync::atomic::AtomicUsize::new(0);
-    let bytes = init_and_boot_snapshot_bin_with("/tmp/bistre-prewarm-b", false, 24, || {
+    let bytes = init_boot_snapshot_bin_with("/tmp/bistre-prewarm-b", false, 24, || {
         fresh_calls.fetch_add(1, Ordering::SeqCst);
         let stub = std::sync::Arc::clone(&fresh_stub);
         async move { Ok((opened_stub(stub), vec![7, 6])) }
@@ -192,7 +186,7 @@ async fn mismatched_prewarmed_boot_snapshot_is_discarded_falls_back_fresh()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn try_take_ready_prewarmed_consumes_ready_slot() -> Result<(), Box<dyn std::error::Error>> {
+async fn try_take_ready_warm_consumes() -> Result<(), Box<dyn std::error::Error>> {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     shutdown_runtime().await?;
     let stub = TestEngineStub::new(false, false);
@@ -201,7 +195,7 @@ async fn try_take_ready_prewarmed_consumes_ready_slot() -> Result<(), Box<dyn st
 
     // Still in flight: returns None without consuming the pending slot.
     assert_eq!(
-        try_take_ready_prewarmed_boot_snapshot("/tmp/bistre-prewarm-sync", 24),
+        try_take_ready_warm_boot_snap("/tmp/bistre-prewarm-sync", 24),
         None
     );
 
@@ -212,19 +206,16 @@ async fn try_take_ready_prewarmed_consumes_ready_slot() -> Result<(), Box<dyn st
     .map_err(|_| "oneshot send failed")?;
 
     // Mismatched path leaves the ready slot intact.
-    assert_eq!(
-        try_take_ready_prewarmed_boot_snapshot("/tmp/other", 24),
-        None
-    );
+    assert_eq!(try_take_ready_warm_boot_snap("/tmp/other", 24), None);
 
     // Matching path consumes once and installs the engine synchronously.
     assert_eq!(
-        try_take_ready_prewarmed_boot_snapshot("/tmp/bistre-prewarm-sync", 24),
+        try_take_ready_warm_boot_snap("/tmp/bistre-prewarm-sync", 24),
         Some(vec![4, 5, 6])
     );
     assert!(current_engine().is_ok());
     assert_eq!(
-        try_take_ready_prewarmed_boot_snapshot("/tmp/bistre-prewarm-sync", 24),
+        try_take_ready_warm_boot_snap("/tmp/bistre-prewarm-sync", 24),
         None
     );
 

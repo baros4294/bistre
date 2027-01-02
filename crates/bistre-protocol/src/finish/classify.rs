@@ -25,7 +25,7 @@ pub fn finish_from_chat_reason(reason: &str) -> Option<FinishKind> {
 }
 
 #[must_use]
-pub fn finish_from_anthropic_stop_reason(reason: &str) -> Option<FinishKind> {
+pub fn finish_anthropic_stop_reason(reason: &str) -> Option<FinishKind> {
     match reason {
         "end_turn" | "stop_sequence" | "compaction" => Some(FinishKind::Stop),
         "max_tokens" => Some(FinishKind::Length),
@@ -54,7 +54,7 @@ pub fn finish_from_gemini_reason(reason: &str) -> Option<FinishKind> {
 }
 
 #[must_use]
-pub fn finish_from_openai_incomplete_reason(reason: Option<&str>) -> FinishKind {
+pub fn finish_openai_incomplete_reason(reason: Option<&str>) -> FinishKind {
     match reason {
         Some("content_filter") => FinishKind::Refusal,
         _ => FinishKind::Length,
@@ -62,7 +62,7 @@ pub fn finish_from_openai_incomplete_reason(reason: Option<&str>) -> FinishKind 
 }
 
 #[must_use]
-pub fn finish_from_gemini_interaction_status(
+pub fn finish_gemini_interaction_status(
     status: Option<&str>,
     err: Option<&WireError<'_>>,
 ) -> Option<FinishKind> {
@@ -163,7 +163,7 @@ fn finish_openai(kind: &str, f: &FinishFrame<'_>) -> Option<FinishKind> {
     };
     match kind {
         "response.completed" => Some(FinishKind::Stop),
-        "response.incomplete" => Some(finish_from_openai_incomplete_reason(
+        "response.incomplete" => Some(finish_openai_incomplete_reason(
             f.response
                 .as_ref()
                 .and_then(|r| r.incomplete_details.as_ref())
@@ -172,7 +172,7 @@ fn finish_openai(kind: &str, f: &FinishFrame<'_>) -> Option<FinishKind> {
         "response.failed" => Some(frame_error_fallback(f, false)),
         "" if f.output.is_some() || f.status.as_deref().is_some() => match f.status.as_deref() {
             Some("completed") => Some(FinishKind::Stop),
-            Some("incomplete") => Some(finish_from_openai_incomplete_reason(
+            Some("incomplete") => Some(finish_openai_incomplete_reason(
                 f.incomplete_details
                     .as_ref()
                     .and_then(|d| d.reason.as_deref()),
@@ -229,9 +229,9 @@ fn finish_gemini(f: &FinishFrame<'_>) -> Option<FinishKind> {
         }
         Some("interaction.requires_action") => Some(FinishKind::ToolUse),
         Some("interaction.incomplete") => Some(FinishKind::Length),
-        Some("interaction.failed") => finish_from_gemini_interaction_status(Some("failed"), err),
+        Some("interaction.failed") => finish_gemini_interaction_status(Some("failed"), err),
         None if f.outputs.is_some() || f.status.as_deref().is_some() => {
-            finish_from_gemini_interaction_status(f.status.as_deref(), err)
+            finish_gemini_interaction_status(f.status.as_deref(), err)
         }
         _ => None,
     }
@@ -271,7 +271,7 @@ pub fn finish_of_payload_with_event(
             "message" => f.stop_reason.as_deref(),
             _ => None,
         }
-        .and_then(finish_from_anthropic_stop_reason),
+        .and_then(finish_anthropic_stop_reason),
         ProviderDialect::OpenAi => finish_openai(kind, &f),
         ProviderDialect::CustomOpenAi => f
             .choices

@@ -47,7 +47,7 @@ impl InProcessEngine {
             event,
             SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent
         ) {
-            self.quiesce_workers_for_suspend_async().await;
+            self.quiesce_workers_suspend_async().await;
         }
         Ok(self.finish_power_reconcile_async(&actions).await)
     }
@@ -82,7 +82,7 @@ impl InProcessEngine {
         suspendable_live_threads_with(&self.storage, self.live_worker_threads())
     }
 
-    async fn quiesce_workers_for_suspend_async(&self) {
+    async fn quiesce_workers_suspend_async(&self) {
         let live = self.live_worker_threads();
         if live.is_empty() {
             return;

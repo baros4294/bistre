@@ -172,7 +172,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_run_sees_the_longest_wait_for_its_provider() {
+    fn every_run_sees_longest_wait_prov() {
         let backoff = ProviderBackoff::default();
         let now = Instant::now();
         backoff.note("p1", now, Duration::from_secs(30));

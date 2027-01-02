@@ -91,7 +91,7 @@ fn acquire_disabled_policy_is_noop() -> BistreResult<()> {
 }
 
 #[test]
-fn acquire_release_manage_handles_display() -> BistreResult<()> {
+fn acquire_release_manage_runs() -> BistreResult<()> {
     let (ops, state) = MockPowerOps::new();
     let guard = Win32PowerGuardCore::with_ops(ops);
     assert!(guard.acquire(policy(true, false), "run-1")?);
@@ -109,7 +109,7 @@ fn acquire_release_manage_handles_display() -> BistreResult<()> {
 }
 
 #[test]
-fn acquire_degrades_on_create_set_failure() {
+fn acquire_degrades_mk_set_failure() {
     let (mut ops, _) = MockPowerOps::new();
     ops.fail_create = true;
     let guard = Win32PowerGuardCore::with_ops(ops);
@@ -130,7 +130,7 @@ fn acquire_degrades_on_create_set_failure() {
 }
 
 #[test]
-fn ac_status_suspend_endsession_deterministic() {
+fn ac_status_suspend_endsession_det() {
     for (status, expected) in [
         (Some(0), false),
         (Some(1), true),

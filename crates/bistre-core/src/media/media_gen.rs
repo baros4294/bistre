@@ -360,7 +360,7 @@ async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Fa
             let reported = reported.filter(|_| resumed.is_none());
             let cost = reported.unwrap_or(booked);
             let cost_known = estimate.is_some() || reported.is_some();
-            match persist_and_commit_reply(turn, media, cost, cost_known).await {
+            match persist_commit_reply(turn, media, cost, cost_known).await {
                 Ok(()) => {
                     let status = if reported.is_some() {
                         bistre_protocol::WalletLedgerStatus::Settled
@@ -430,7 +430,7 @@ async fn reserve(
     .await
 }
 
-async fn persist_and_commit_reply(
+async fn persist_commit_reply(
     turn: &MediaTurn<'_>,
     media: Vec<GeneratedMedia>,
     cost: MoneyMicros,

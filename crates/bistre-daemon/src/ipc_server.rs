@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bistre_core::InProcessEngine;
 use bistre_daemon::daemon_launch::{PollBackoff, wait_for_daemon_stop};
-use bistre_daemon::daemon_serve::{AttachedApps, serve_ipc_connection_with_shutdown};
+use bistre_daemon::daemon_serve::{AttachedApps, serve_ipc_connection_shutdown};
 use bistre_ipc_client::client::{daemon_ipc_endpoint, probe_daemon_alive, request_daemon_shutdown};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use tokio::sync::{oneshot, watch};
@@ -74,14 +74,8 @@ where
     );
     bistre_core::task_spawn::spawn_erased(async move {
         let _slot = slot;
-        serve_ipc_connection_with_shutdown(
-            eng.as_ref(),
-            stream,
-            &apps,
-            Some(&trig),
-            Some(conn_stop),
-        )
-        .await;
+        serve_ipc_connection_shutdown(eng.as_ref(), stream, &apps, Some(&trig), Some(conn_stop))
+            .await;
     });
 }
 
@@ -201,7 +195,9 @@ async fn serve_windows_named_pipe(
     let mut options = ServerOptions::new();
     options
         .first_pipe_instance(true)
-        .reject_remote_clients(true);
+        .reject_remote_clients(true)
+        .in_buffer_size(256 * 1024)
+        .out_buffer_size(256 * 1024);
     let mut server = crate::power_win32::create_owner_only_pipe(&options, endpoint, &mut security)?;
     options.first_pipe_instance(false);
     signal_ready(ready_tx);
@@ -220,7 +216,7 @@ async fn serve_windows_named_pipe(
             }
             None
         };
-        let Some(next) = create_owner_only_pipe_with_retry(
+        let Some(next) = create_owner_pipe_retry(
             &options,
             endpoint,
             &mut security,
@@ -339,7 +335,7 @@ impl AcceptBackoff {
 /// Retries transient named-pipe instance creation failures with exponential backoff before
 /// surfacing `DaemonUnavailable`, exiting immediately if `stop_rx` triggers.
 #[cfg(windows)]
-async fn create_owner_only_pipe_with_retry(
+async fn create_owner_pipe_retry(
     options: &tokio::net::windows::named_pipe::ServerOptions,
     endpoint: &str,
     security: &mut bistre_crypto::pipe_identity::OwnerOnlyPipeSecurity,

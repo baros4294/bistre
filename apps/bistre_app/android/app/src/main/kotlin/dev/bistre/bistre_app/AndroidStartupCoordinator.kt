@@ -41,7 +41,7 @@ internal class AndroidStartupCoordinator(
         deliverPendingFirstFrameResult()
         onFirstFrame()
         dispatchBootstrapReady(appContext)
-        scheduleDeferredPostDisplayMaintenance(appContext)
+        schedulePostDisplayWork(appContext)
     }
 
     fun waitForFirstFrameDisplayed(result: MethodChannel.Result) {
@@ -276,7 +276,7 @@ internal class AndroidStartupCoordinator(
         }
     }
 
-    private fun scheduleDeferredPostDisplayMaintenance(appContext: Context) {
+    private fun schedulePostDisplayWork(appContext: Context) {
         lifecycleCoordinator.postMain {
             val idleHandler = MessageQueue.IdleHandler {
                 deferredMaintenanceIdleHandler = null

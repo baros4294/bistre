@@ -91,36 +91,36 @@ mixin FrbThreadRpcMixin {
     required String content,
   }) => _node('append_node', [threadId, parentId, role, content, null]);
 
-  Future<EngineNode> sendAndStreamReply({
+  Future<EngineNode> streamReply({
     required String threadId,
     String? parentId,
     required String userContent,
-  }) => _node('send_and_stream_reply', [threadId, parentId, userContent]);
+  }) => _node('stream_reply', [threadId, parentId, userContent]);
 
   Future<String> continueTurn({
     required String threadId,
     required String assistantNodeId,
   }) => frbRpcStr('continue_turn', [threadId, assistantNodeId]);
 
-  Future<EngineNode> sendAndStreamReplyWithAttachments({
+  Future<EngineNode> streamReplyWithFiles({
     required String threadId,
     String? parentId,
     required String userContent,
     required List<EngineAttachmentInput> attachments,
-  }) => _node('send_and_stream_reply_with_attachments', [
+  }) => _node('stream_reply_with_files', [
     threadId,
     parentId,
     userContent,
     [for (final a in attachments) a.toWireMap()],
   ]);
 
-  Future<EngineNode> sendAndStreamReplyWithContext({
+  Future<EngineNode> streamReplyWithContext({
     required String threadId,
     String? parentId,
     required String userContent,
     List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
     required List<EngineResolvedContextItem> contextItems,
-  }) => _node('send_and_stream_reply_with_context', [
+  }) => _node('stream_reply_with_context', [
     threadId,
     parentId,
     userContent,
@@ -166,11 +166,11 @@ mixin FrbThreadRpcMixin {
     modelId,
   ]);
 
-  Future<EngineNode> editUserNodeAndStream({
+  Future<EngineNode> streamEditedUserNode({
     required String threadId,
     required String nodeId,
     required String newContent,
-  }) => _node('edit_user_node_and_stream', [threadId, nodeId, newContent]);
+  }) => _node('stream_edited_user_node', [threadId, nodeId, newContent]);
 
   Future<void> deleteNode({required String threadId, required String nodeId}) =>
       frbRpcJson('delete_node', [threadId, nodeId]);

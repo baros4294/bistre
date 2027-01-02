@@ -1,6 +1,5 @@
 //! `task_control` tool dispatch and reactive end-of-turn wakeup / goal-check coordination.
 
-#[cfg(feature = "desktop-host")]
 use std::sync::Arc;
 
 #[cfg(not(feature = "desktop-host"))]
@@ -109,11 +108,83 @@ struct BgTaskWakeupMeta<'a> {
 }
 
 #[cfg(feature = "desktop-host")]
+fn drain_wake_permit(wake: &tokio::sync::Notify) {
+    let mut fut = std::pin::pin!(wake.notified());
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    if Future::poll(fut.as_mut(), &mut cx).is_ready() {
+        tracing::trace!("consumed pending wake permit before steering check");
+    }
+}
+
+#[cfg(feature = "desktop-host")]
 fn has_pending_steering(storage: &StorageHandle, thread_id: &str) -> bool {
     storage
         .list_pending_steering(thread_id)
         .inspect_err(|e| tracing::warn!(key = e.key.as_key(), thread_id, "steering read failed"))
         .is_ok_and(|pending| !pending.is_empty())
+}
+
+#[cfg(feature = "desktop-host")]
+async fn has_pending_steering_off_worker(storage: &Arc<StorageHandle>, thread_id: &str) -> bool {
+    let tid = thread_id.to_owned();
+    match crate::off_worker::off_worker(storage, move |st| Ok(has_pending_steering(st, &tid))).await
+    {
+        Ok(pending) => pending,
+        Err(err) => {
+            tracing::warn!(%err, thread_id, "off-worker steering check failed");
+            false
+        }
+    }
+}
+
+#[cfg(feature = "desktop-host")]
+async fn update_live_status_off_worker(
+    storage: &Arc<StorageHandle>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
+    thread_id: &str,
+    status: GoalStatus,
+) {
+    let tx = events_tx.clone();
+    let tid = thread_id.to_owned();
+    if let Err(err) = crate::off_worker::off_worker(storage, move |st| {
+        crate::goal::update_live_status(st, &tx, &tid, status, None);
+        Ok(())
+    })
+    .await
+    {
+        tracing::warn!(%err, thread_id, "off-worker goal live status update failed");
+    }
+}
+
+async fn take_steering_off_worker(
+    storage: &Arc<StorageHandle>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
+    thread_id: &str,
+    run_id: &str,
+    parent_id: String,
+    step_index: &mut u32,
+    total_cost: MoneyMicros,
+    policy: crate::goal::GoalCheckPolicy,
+) -> Steering {
+    let tx = events_tx.clone();
+    let tid = thread_id.to_owned();
+    let rid = run_id.to_owned();
+    let mut seq = *step_index;
+    match crate::off_worker::off_worker(storage, move |st| {
+        let steering = take_steering(st, &tx, &tid, &rid, parent_id, &mut seq, total_cost, policy);
+        Ok((steering, seq))
+    })
+    .await
+    {
+        Ok((steering, next_seq)) => {
+            *step_index = next_seq;
+            steering
+        }
+        Err(err) => {
+            tracing::warn!(%err, thread_id, "off-worker take_steering failed");
+            Steering::Done
+        }
+    }
 }
 
 /// Resolves end-of-turn continuation: user steering first, then completed background task
@@ -122,7 +193,7 @@ fn has_pending_steering(storage: &StorageHandle, thread_id: &str) -> bool {
 /// active and the reply ended normally.
 #[cfg(feature = "desktop-host")]
 pub(crate) async fn resolve_turn_continuation(
-    storage: &StorageHandle,
+    storage: &Arc<StorageHandle>,
     services: &StreamServices,
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     cancel_flag: &Arc<AtomicStopSignal>,
@@ -143,10 +214,12 @@ pub(crate) async fn resolve_turn_continuation(
         has_active_tasks: true,
         persistent_mode,
     };
-    if has_pending_steering(storage, thread_id) {
-        let st = take_steering(
+    if has_pending_steering_off_worker(storage, thread_id).await {
+        drain_wake_permit(&services.wake);
+        let st = take_steering_off_worker(
             storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, policy,
-        );
+        )
+        .await;
         return (st, false, false);
     }
     let mut wakeups = if *reactive_wakeups < MAX_REACTIVE_WAKEUPS {
@@ -163,19 +236,15 @@ pub(crate) async fn resolve_turn_continuation(
         if let Some(stepper) = run_stepper {
             stepper.step_event(RunEvent::WaitingForTasksEntered);
         }
-        crate::goal::update_live_status(
-            storage,
-            events_tx,
-            thread_id,
-            GoalStatus::WaitingTasks,
-            None,
-        );
+        update_live_status_off_worker(storage, events_tx, thread_id, GoalStatus::WaitingTasks)
+            .await;
         let notifier = services.bg_tasks.wakeup_notifier(thread_id);
         loop {
             if cancel_flag.is_stopped() {
                 return (Steering::Done, true, true);
             }
-            if has_pending_steering(storage, thread_id) {
+            drain_wake_permit(&services.wake);
+            if has_pending_steering_off_worker(storage, thread_id).await {
                 break;
             }
             wakeups = services.bg_tasks.drain_wakeups(thread_id);
@@ -198,7 +267,7 @@ pub(crate) async fn resolve_turn_continuation(
     }
     if !wakeups.is_empty() {
         *reactive_wakeups = reactive_wakeups.saturating_add(1);
-        crate::goal::update_live_status(storage, events_tx, thread_id, GoalStatus::Active, None);
+        update_live_status_off_worker(storage, events_tx, thread_id, GoalStatus::Active).await;
         let text = wakeups
             .iter()
             .map(crate::bg_tasks::CompletedWakeup::format_prompt_block)
@@ -217,32 +286,49 @@ pub(crate) async fn resolve_turn_continuation(
                 r#"{"bg_task_wakeup":true,"origin":"bg_task_wakeup"}"#.to_owned()
             }
         };
-        let turn = RunTurn {
-            storage,
-            events_tx,
-            thread_id,
-            run_id,
-            total_cost,
+        let tx = events_tx.clone();
+        let tid = thread_id.to_owned();
+        let rid = run_id.to_owned();
+        let mut seq = *step_index;
+        let st = match crate::off_worker::off_worker(storage, move |st| {
+            let turn = RunTurn {
+                storage: st,
+                events_tx: &tx,
+                thread_id: &tid,
+                run_id: &rid,
+                total_cost,
+            };
+            let next = turn.continue_with(parent_id, &text, meta, "bg_task_wakeup", &mut seq);
+            Ok((next, seq))
+        })
+        .await
+        {
+            Ok((next, next_seq)) => {
+                *step_index = next_seq;
+                next
+            }
+            Err(err) => {
+                tracing::warn!(%err, thread_id, "off-worker bg_task_wakeup continue failed");
+                Steering::Done
+            }
         };
-        return (
-            turn.continue_with(parent_id, &text, meta, "bg_task_wakeup", step_index),
-            false,
-            waited_for_tasks,
-        );
+        return (st, false, waited_for_tasks);
     }
     policy.has_active_tasks = services.bg_tasks.has_active_non_daemon_tasks(thread_id);
-    let st = take_steering(
+    drain_wake_permit(&services.wake);
+    let st = take_steering_off_worker(
         storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, policy,
-    );
+    )
+    .await;
     (st, false, waited_for_tasks)
 }
 
 #[cfg(not(feature = "desktop-host"))]
 pub(crate) async fn resolve_turn_continuation(
-    storage: &StorageHandle,
+    storage: &Arc<StorageHandle>,
     _services: &StreamServices,
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,
-    _cancel_flag: &std::sync::Arc<AtomicStopSignal>,
+    _cancel_flag: &Arc<AtomicStopSignal>,
     thread_id: &str,
     run_id: &str,
     parent_id: String,
@@ -260,10 +346,11 @@ pub(crate) async fn resolve_turn_continuation(
         has_active_tasks: false,
         persistent_mode,
     };
-    let st = take_steering(
+    let st = take_steering_off_worker(
         storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, policy,
-    );
-    std::future::ready((st, false, false)).await
+    )
+    .await;
+    (st, false, false)
 }
 
 #[cfg(all(test, feature = "desktop-host"))]

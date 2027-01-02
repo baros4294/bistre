@@ -42,7 +42,7 @@ fn mock_stdio_server(id: &str, notes: &std::path::Path) -> TestResult<McpServerC
 }
 
 #[tokio::test]
-async fn shutdown_inner_persists_promoted_bg_task_marks_storage_clean() -> TestResult {
+async fn stop_inner_persists_promoted_bg() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let engine = open_test_engine(dir.path())?;
@@ -91,7 +91,7 @@ async fn shutdown_inner_persists_promoted_bg_task_marks_storage_clean() -> TestR
 }
 
 #[tokio::test]
-async fn shutdown_inner_with_hung_run_aborts_marks_storage_unclean() -> TestResult {
+async fn stop_inner_hung_run_aborts_marks() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     {
@@ -113,7 +113,7 @@ async fn shutdown_inner_with_hung_run_aborts_marks_storage_unclean() -> TestResu
 }
 
 #[tokio::test]
-async fn deferred_integrity_emits_corrupt_diagnostic() -> TestResult {
+async fn deferred_intg_emit_corrupt() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     {
@@ -153,7 +153,7 @@ async fn deferred_integrity_emits_corrupt_diagnostic() -> TestResult {
 }
 
 #[tokio::test]
-async fn shutdown_inner_awaits_stdio_mcp_graceful_exit_before_returning() -> TestResult {
+async fn stop_inner_awaits_stdio_mcp() -> TestResult {
     let _close_all_lock = crate::mcp_stdio::lock_close_all_test().await;
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
@@ -179,7 +179,7 @@ async fn shutdown_inner_awaits_stdio_mcp_graceful_exit_before_returning() -> Tes
 }
 
 #[tokio::test]
-async fn shutdown_drains_inflight_cron_completion_watcher_before() -> TestResult {
+async fn stop_drain_fly_cron_reply() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let ready = Arc::new(tokio::sync::Notify::new());

@@ -21,7 +21,7 @@ pub use crate::raw_exchange::{
 };
 pub use crate::settings_bundle::import_settings_json;
 pub use bistre_platform::diag_log::redact_secrets;
-pub use bistre_platform::ssrf::{filter_cross_origin_redirect_headers, is_public_ip};
+pub use bistre_platform::ssrf::{filter_cross_origin_redir_hdrs, is_public_ip};
 
 /// Maximum JSON recursion depth when merging user `extra_body_fields` into an outbound request.
 const MAX_EXTRA_BODY_MERGE_DEPTH: usize = 16;
@@ -262,7 +262,7 @@ pub fn require_secure_provider_url(url: &str, allow_insecure_http: bool) -> Bist
 }
 
 /// Loads `AppSettings.provider_stateless_default` fail-closed (`true` on storage error).
-pub(crate) fn load_private_requests_fail_closed(storage: &StorageHandle) -> bool {
+pub(crate) fn load_private_reqs_fail_closed(storage: &StorageHandle) -> bool {
     crate::events::ok_or_warn(
         storage.load_settings(),
         "settings unreadable; enforcing private_requests fail-closed",
@@ -296,7 +296,7 @@ fn merge_json_object_recursive(
 /// Recursively merges user `extra_body_fields` into `body` and then enforces fail-closed leaf-level
 /// privacy invariants (`store: false`, `provider.zdr: true`, `provider.data_collection: "deny"`,
 /// and stripping `prompt_cache_key`/`session_id`) so overrides can never weaken privacy (`D4-02`).
-pub fn merge_extra_body_preserving_privacy(
+pub fn merge_extra_body_preserving(
     body: &mut Value,
     extra: &Map<String, Value>,
     dialect: ProviderDialect,
@@ -349,7 +349,7 @@ pub(crate) fn finalize_wire_body(
     options: &StreamRequestOptions<'_>,
 ) {
     if let Some(extra) = &options.extra_body_fields {
-        merge_extra_body_preserving_privacy(body, extra, dialect, url, options.private_requests);
+        merge_extra_body_preserving(body, extra, dialect, url, options.private_requests);
     }
     enforce_privacy_invariants(body, dialect, url, options.private_requests);
 }
@@ -390,7 +390,7 @@ pub(crate) struct FallbackPolicy {
 impl FallbackPolicy {
     pub(crate) fn load(storage: &StorageHandle, _fallback_provider_id: Option<&str>) -> Self {
         Self {
-            private_requests: load_private_requests_fail_closed(storage),
+            private_requests: load_private_reqs_fail_closed(storage),
         }
     }
 }

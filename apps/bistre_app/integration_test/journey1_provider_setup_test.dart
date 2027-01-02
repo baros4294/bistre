@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'ffi_journey_harness.dart';
 
-Future<void> _sendAndWaitForFinish(
+Future<void> _sendUntilFinished(
   FrbBistreEngineGateway gateway,
   String threadId,
   String prompt,
@@ -23,7 +23,7 @@ Future<void> _sendAndWaitForFinish(
     }
   });
   try {
-    await gateway.sendAndStreamReply(threadId: threadId, userContent: prompt);
+    await gateway.streamReply(threadId: threadId, userContent: prompt);
     await done.future.timeout(const Duration(seconds: 8));
   } finally {
     await sub.cancel();
@@ -69,7 +69,7 @@ void main() {
 
       final thread = await gateway.createThread('Cold Start', 'chat');
       await expectLater(
-        () => gateway.sendAndStreamReply(
+        () => gateway.streamReply(
           threadId: thread.id,
           userContent: 'Hello without provider',
         ),
@@ -163,7 +163,7 @@ void main() {
         ),
       );
       final thread = await gateway.createThread('First Chat', 'chat');
-      await _sendAndWaitForFinish(gateway, thread.id, 'Verify first chat turn');
+      await _sendUntilFinished(gateway, thread.id, 'Verify first chat turn');
       final nodes = await gateway.listNodes(thread.id);
       expect(
         nodes.any(
@@ -245,7 +245,7 @@ void main() {
         }
       });
       try {
-        await gateway.sendAndStreamReply(
+        await gateway.streamReply(
           threadId: thread.id,
           userContent: 'Cancel mid first turn',
         );
@@ -261,7 +261,7 @@ void main() {
         ..holdAfterFirstChunk = null
         ..firstChunkSent = null
         ..nextChunks = const <String>['Clean turn after interruption.'];
-      await _sendAndWaitForFinish(gateway, thread.id, 'Retry after cancel');
+      await _sendUntilFinished(gateway, thread.id, 'Retry after cancel');
       final nodes = await gateway.listNodes(thread.id);
       expect(
         nodes.any(
@@ -316,7 +316,7 @@ void main() {
         ),
       );
       final thread = await gateway.createThread('Recovered Chat', 'chat');
-      await _sendAndWaitForFinish(gateway, thread.id, 'Verify online recovery');
+      await _sendUntilFinished(gateway, thread.id, 'Verify online recovery');
       final nodes = await gateway.listNodes(thread.id);
       expect(
         nodes.any(

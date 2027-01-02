@@ -126,7 +126,7 @@ fn assert_grounding_plans_indexed(conn: &Connection) -> TestResult {
 }
 
 #[test]
-fn grounding_queries_use_index_bounded_vm() -> TestResult {
+fn grounding_queries_use_idx_bnd_vm() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("grounding_plans.sqlite"))?;
     seed_grounding_corpus(&storage, "t-ground-500", 500, &[49, 149, 249, 349, 449])?;
@@ -187,7 +187,7 @@ fn grounding_queries_use_index_bounded_vm() -> TestResult {
 }
 
 #[test]
-fn grounding_nodes_dedup_spans_preserve_order() -> TestResult {
+fn grounding_nodes_dedup_spans() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("grounding_spans.sqlite"))?;
     let thread = storage.create_thread(None, "Spans", ThreadMode::Act, None, None)?;

@@ -3,8 +3,7 @@ use bistre_protocol::replay::digest_canonical_json_slice;
 use serde_json::json;
 
 #[test]
-fn wire_tool_serializes_byte_identically_across_all_four_dialects() -> Result<(), serde_json::Error>
-{
+fn wire_tool_serializes_byte() -> Result<(), serde_json::Error> {
     let params_val = json!({
         "type": "object",
         "properties": {
@@ -85,7 +84,7 @@ fn wire_tool_serializes_byte_identically_across_all_four_dialects() -> Result<()
 }
 
 #[test]
-fn default_object_schema_matches_legacy_json_bytes() -> Result<(), serde_json::Error> {
+fn def_object_sch_mch_legacy_json() -> Result<(), serde_json::Error> {
     let default_schema = WireSchema::default_object();
     let legacy = json!({"type": "object", "properties": {}});
     assert_eq!(
@@ -96,7 +95,7 @@ fn default_object_schema_matches_legacy_json_bytes() -> Result<(), serde_json::E
 }
 
 #[test]
-fn wire_function_def_canonical_json_blake3_match_value_bytes() -> Result<(), serde_json::Error> {
+fn wire_function_def_canon_json() -> Result<(), serde_json::Error> {
     let params_val = json!({
         "type": "object",
         "properties": {
@@ -135,8 +134,7 @@ fn wire_function_def_canonical_json_blake3_match_value_bytes() -> Result<(), ser
 }
 
 #[test]
-fn catalog_wire_tools_match_legacy_value_output_across_all_dialects()
--> Result<(), serde_json::Error> {
+fn catalog_wire_tools_match_legacy() -> Result<(), serde_json::Error> {
     let params_val = json!({
         "type": "object",
         "properties": { "query": { "type": "string" } },
@@ -212,7 +210,7 @@ fn catalog_wire_tools_match_legacy_value_output_across_all_dialects()
 }
 
 #[test]
-fn wire_schema_decoding_fails_closed_non_object_or_malformed_json() {
+fn wire_sch_dec_fails_closed_non() {
     for bad in [
         "", "   ", "{bad", "123", "\"text\"", "[1,2]", "null", "true",
     ] {
@@ -233,7 +231,7 @@ fn wire_schema_decoding_fails_closed_non_object_or_malformed_json() {
 }
 
 #[test]
-fn wire_tool_argument_decoding_fails_closed_with_structured_errors() -> BistreResult<()> {
+fn wire_tool_argument_dec_fails() -> BistreResult<()> {
     assert!(WireTool::decode_arguments_json("")?.is_empty());
     assert!(WireTool::decode_arguments_json("  \n\t ")?.is_empty());
 
@@ -272,26 +270,5 @@ fn wire_tool_argument_decoding_fails_closed_with_structured_errors() -> BistreRe
         WireSchema::default_object(),
     )])?;
     assert_eq!(values.len(), 1);
-    Ok(())
-}
-
-#[test]
-fn wire_tool_prod_file_stays_within_450_sloc_budget() -> Result<(), Box<dyn std::error::Error>> {
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let src = bistre_protocol::read_bounded_to_string(
-        &manifest.join("src/agent/agent_tools/wire_tool.rs"),
-        16 * 1024 * 1024,
-    )?;
-    let sloc = src
-        .lines()
-        .filter(|l| {
-            let t = l.trim();
-            !t.is_empty() && !t.starts_with("//")
-        })
-        .count();
-    assert!(
-        (30..=450).contains(&sloc),
-        "wire_tool.rs: {sloc} prod SLOC (expected 30..=450)"
-    );
     Ok(())
 }

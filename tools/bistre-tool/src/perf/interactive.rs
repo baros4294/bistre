@@ -65,7 +65,7 @@ impl CombinedMemoryFootprint {
 }
 
 /// Appends combined `bistre_app + bistre-daemon` footprint metrics for a given mode/prefix.
-pub fn append_combined_footprint_metrics(
+pub fn append_combined_footprint(
     metrics: &mut Vec<PerfMetric>,
     mode: &str,
     prefix: &str,
@@ -109,7 +109,7 @@ pub fn evaluate_interactive_metrics(
     let mut metrics = Vec::new();
     append_process_steady_metrics(&mut metrics, "desktop_steady", app);
     append_process_steady_metrics(&mut metrics, "daemon_steady", daemon);
-    append_combined_footprint_metrics(&mut metrics, "interactive", "combined_steady", combined);
+    append_combined_footprint(&mut metrics, "interactive", "combined_steady", combined);
     Ok(metrics)
 }
 
@@ -236,7 +236,7 @@ pub(crate) fn wait_for_interactive_ready(
         }
         match child.try_wait() {
             Ok(Some(status)) => {
-                for (stream, line) in collectors.join_and_drain() {
+                for (stream, line) in collectors.join_drain() {
                     push_pipe_line(stream, line, &mut combined, &mut stderr_tail);
                 }
                 let tail = format_stderr_tail(&stderr_tail);
@@ -253,7 +253,7 @@ pub(crate) fn wait_for_interactive_ready(
     }
 
     stop_child(child);
-    for (stream, line) in collectors.join_and_drain() {
+    for (stream, line) in collectors.join_drain() {
         push_pipe_line(stream, line, &mut combined, &mut stderr_tail);
     }
     let tail = format_stderr_tail(&stderr_tail);

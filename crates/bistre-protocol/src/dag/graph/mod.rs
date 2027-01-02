@@ -13,7 +13,7 @@ use super::{DagNode, NodeId, NodeIdBuildHasher, NodeIdRefSet, NodeIdSet};
 use refs::ThreadRefsMap;
 use slot::SlotIndex;
 pub(super) use slot::{
-    NO_PARENT_IDX, SLOT_TOKENS_MASK, SlotMeta, SummaryLine32, slot_meta_and_summary_for,
+    NO_PARENT_IDX, SLOT_TOKENS_MASK, SlotMeta, SummaryLine32, slot_meta_summary_for,
 };
 
 /// Upper bound on ancestor walks to prevent unbounded traversal.
@@ -174,7 +174,7 @@ impl InMemoryDag {
             ));
         }
         let primary_parent_idx = self.validate_parents(&node)?;
-        let (meta, summary_line) = slot_meta_and_summary_for(&node, primary_parent_idx);
+        let (meta, summary_line) = slot_meta_summary_for(&node, primary_parent_idx);
         let (_, inserted) = self.push_slot_with_meta(node, meta, summary_line, payload_digest)?;
         Ok(inserted)
     }
@@ -185,7 +185,7 @@ impl InMemoryDag {
     pub fn insert_verified(&mut self, node: DagNode) -> BistreResult<bool> {
         let primary_parent_idx = self.validate_parents(&node)?;
         let payload_digest = compute_payload_digest(&node.payload)?;
-        let (meta, summary_line) = slot_meta_and_summary_for(&node, primary_parent_idx);
+        let (meta, summary_line) = slot_meta_summary_for(&node, primary_parent_idx);
         let (_, inserted) = self.push_slot_with_meta(node, meta, summary_line, payload_digest)?;
         Ok(inserted)
     }

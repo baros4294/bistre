@@ -8,7 +8,7 @@ import 'engine_thread_snapshot.dart';
 import 'history_bin.dart';
 import 'snapshot_bin_fields.dart';
 
-const int kSnapshotBinVersion = 4;
+const int kSnapshotBinVersion = 1;
 
 /// Decodes a binary `boot_snapshot` payload produced by Rust `encode_boot_snapshot_ui`.
 EngineBootSnapshot decodeBootSnapshotBin(Uint8List bytes) {

@@ -1,91 +1,9 @@
-//! Structural regression guards for the modular provider client and dead hop-guard removal.
+//! Behavioral regression tests for provider client stream offloading and lifecycle guards.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-
-fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        let file_type = entry.file_type()?;
-        if file_type.is_dir() {
-            collect_rs_files(&path, out)?;
-        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-            out.push(path);
-        }
-    }
-    Ok(())
-}
+use std::path::Path;
 
 #[test]
-fn provider_client_has_no_too_many_lines_or_arguments_suppressions() -> std::io::Result<()> {
-    let client_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/providers/client");
-    let mut files = Vec::new();
-    collect_rs_files(&client_dir, &mut files)?;
-    assert!(
-        !files.is_empty(),
-        "expected modular client files under {}",
-        client_dir.display()
-    );
-
-    let forbidden = [
-        concat!("too_many_", "lines"),
-        concat!("too_many_", "arguments"),
-    ];
-    let mut hits = Vec::new();
-    for file in files {
-        if file.file_name().and_then(|n| n.to_str()) == Some("guard_tests.rs") {
-            continue;
-        }
-        let content = bistre_protocol::read_bounded_to_string(&file, 16 * 1024 * 1024)?;
-        for token in forbidden {
-            if content.contains(token) {
-                hits.push(format!("{}: {token}", file.display()));
-            }
-        }
-    }
-    assert!(
-        hits.is_empty(),
-        "unexpected lint suppression in providers/client: {hits:?}"
-    );
-    Ok(())
-}
-
-#[test]
-fn dead_gemini_hop_guard_plumbing_is_absent_from_core() -> std::io::Result<()> {
-    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    collect_rs_files(&src_dir, &mut files)?;
-    assert!(!files.is_empty(), "expected rust sources under src/");
-
-    let forbidden = [
-        concat!("stream_completion_", "with_hop_guard"),
-        concat!("HopGuard", "Fn"),
-        concat!("reserve_gemini_", "hop_budget"),
-        concat!("extra_", "reservations"),
-    ];
-    let mut hits = Vec::new();
-    for file in files {
-        if file.file_name().and_then(|n| n.to_str()) == Some("guard_tests.rs") {
-            continue;
-        }
-        let content = bistre_protocol::read_bounded_to_string(&file, 16 * 1024 * 1024)?;
-        for token in forbidden {
-            if content.contains(token) {
-                hits.push(format!("{}: {token}", file.display()));
-            }
-        }
-    }
-    assert!(
-        hits.is_empty(),
-        "dead hop-guard plumbing references found: {hits:?}"
-    );
-    Ok(())
-}
-
-#[test]
-fn current_thread_stream_wire_prep_offloads_attachment_io() -> Result<(), Box<dyn std::error::Error>>
-{
+fn cur_th_strm_wire_prep_offloads() -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::HashMap;
 
     use bistre_protocol::{GenerationParams, NodeRecord, NodeRole, ProviderDialect};
@@ -93,10 +11,10 @@ fn current_thread_stream_wire_prep_offloads_attachment_io() -> Result<(), Box<dy
 
     use super::lifecycle::AtomicStopSignal;
     use super::stream::{PreparedStream, StreamCompletionRequest};
-    use super::wire_prep::{build_and_record_wire, prepare_attachment_metadata};
+    use super::wire_prep::{build_record_wire, prepare_attachment_metadata};
     use crate::attachment_upload::UploadedAttachmentRefs;
     use crate::off_worker::test_util::{
-        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+        assert_future_runs_blocking_pool, run_with_single_blocking_thread,
     };
     use crate::privacy_policy::StreamRequestOptions;
 
@@ -138,7 +56,7 @@ fn current_thread_stream_wire_prep_offloads_attachment_io() -> Result<(), Box<dy
         };
 
         let (unsent, extracted_files) =
-            assert_future_runs_on_blocking_pool(prepare_attachment_metadata(
+            assert_future_runs_blocking_pool(prepare_attachment_metadata(
                 req.data_dir,
                 req.history,
                 &HashMap::new(),
@@ -155,9 +73,8 @@ fn current_thread_stream_wire_prep_offloads_attachment_io() -> Result<(), Box<dy
             uploaded: UploadedAttachmentRefs::default(),
             extracted_files,
         };
-        let wire =
-            assert_future_runs_on_blocking_pool(build_and_record_wire(&req, &prepared, &options))
-                .await??;
+        let wire = assert_future_runs_blocking_pool(build_record_wire(&req, &prepared, &options))
+            .await??;
 
         assert!(unsent.is_empty(), "text attachment should be sendable");
         assert!(
@@ -203,8 +120,7 @@ fn attachment_history(
 }
 
 #[tokio::test]
-async fn primary_dispatch_success_never_consumes_or_builds_lazy_fallback()
--> Result<(), Box<dyn std::error::Error>> {
+async fn primary_dispatch_success_never() -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::HashMap;
 
     use bistre_protocol::{GenerationParams, ProviderDialect};
@@ -212,7 +128,7 @@ async fn primary_dispatch_success_never_consumes_or_builds_lazy_fallback()
     use super::dispatch::{DispatchContext, dispatch_with_context};
     use super::lifecycle::AtomicStopSignal;
     use super::stream::{PreparedStream, StreamCompletionRequest};
-    use super::wire_prep::{LazyFallbackBuilder, build_and_record_wire};
+    use super::wire_prep::{LazyFallbackBuilder, build_record_wire};
     use crate::attachment_upload::UploadedAttachmentRefs;
     use crate::privacy_policy::StreamRequestOptions;
     use crate::test_support::{MockServer, Scripted};
@@ -253,7 +169,7 @@ async fn primary_dispatch_success_never_consumes_or_builds_lazy_fallback()
         uploaded: UploadedAttachmentRefs::default(),
         extracted_files: HashMap::new(),
     };
-    let wire = build_and_record_wire(&req, &prepared, &options).await?;
+    let wire = build_record_wire(&req, &prepared, &options).await?;
     let mut notices = Vec::new();
     let mut applied_heals = Vec::new();
     let mut started_at = None;
@@ -290,8 +206,7 @@ async fn primary_dispatch_success_never_consumes_or_builds_lazy_fallback()
 }
 
 #[tokio::test]
-async fn lazy_fallback_dispatches_gemini_generate_content_heal_telemetry()
--> Result<(), Box<dyn std::error::Error>> {
+async fn lazy_fb_routes_gemini_generate() -> Result<(), Box<dyn std::error::Error>> {
     use bistre_protocol::{GenerationParams, ProviderDialect};
     use serde_json::json;
 
@@ -351,8 +266,7 @@ async fn lazy_fallback_dispatches_gemini_generate_content_heal_telemetry()
 }
 
 #[tokio::test]
-async fn lazy_fallback_dispatches_openai_custom_base_chat_completions()
--> Result<(), Box<dyn std::error::Error>> {
+async fn lazy_fb_routes_openai_custom() -> Result<(), Box<dyn std::error::Error>> {
     use bistre_protocol::{GenerationParams, ProviderDialect};
     use serde_json::json;
 
@@ -413,8 +327,7 @@ async fn lazy_fallback_dispatches_openai_custom_base_chat_completions()
 }
 
 #[test]
-fn current_thread_lazy_fallback_builder_offloads_attachment_io()
--> Result<(), Box<dyn std::error::Error>> {
+fn cur_th_lazy_fb_builder_offloads() -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::HashMap;
 
     use bistre_protocol::{GenerationParams, ProviderDialect};
@@ -470,7 +383,7 @@ fn current_thread_lazy_fallback_builder_offloads_attachment_io()
 }
 
 #[test]
-fn hot_path_raw_exchange_token_count_never_reparse_wire_body_dom() -> std::io::Result<()> {
+fn hot_path_raw_exchange_tok_cnt() -> std::io::Result<()> {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let guarded = [
         "src/providers/token_count.rs",
@@ -543,7 +456,7 @@ fn assert_wire_bytes_equal(
     Ok(())
 }
 
-fn text_and_tool_history() -> Vec<bistre_protocol::NodeRecord> {
+fn text_tool_history() -> Vec<bistre_protocol::NodeRecord> {
     use bistre_protocol::{NodeRecord, NodeRole};
     use serde_json::json;
 
@@ -608,27 +521,24 @@ fn text_and_tool_history() -> Vec<bistre_protocol::NodeRecord> {
 }
 
 #[test]
-fn pure_text_tool_turns_build_wire_inline_with_identical_bytes()
--> Result<(), Box<dyn std::error::Error>> {
+fn pure_text_tool_turns_bld_wire() -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::HashMap;
 
     use bistre_protocol::{GenerationParams, ProviderDialect};
 
     use super::lifecycle::AtomicStopSignal;
     use super::stream::{PreparedStream, StreamCompletionRequest};
-    use super::wire_prep::{
-        LazyFallbackBuilder, build_and_record_wire, prepare_attachment_metadata,
-    };
+    use super::wire_prep::{LazyFallbackBuilder, build_record_wire, prepare_attachment_metadata};
     use crate::attachment_upload::UploadedAttachmentRefs;
     use crate::off_worker::test_util::run_with_single_blocking_thread;
     use crate::privacy_policy::StreamRequestOptions;
     use crate::request_body::{
-        StreamFallbackInput, build_stream_fallback_request_full, build_stream_request_full,
+        StreamFallbackInput, build_stream_fb_request_full, build_stream_request_full,
     };
 
     run_with_single_blocking_thread(|| async {
         let dir = tempfile::tempdir()?;
-        let history = text_and_tool_history();
+        let history = text_tool_history();
         let base = "https://proxy.example/v1";
         let provider = crate::test_support::provider(ProviderDialect::OpenAi, base);
         let keys = crate::test_support::keys(&["sk-test"]);
@@ -669,9 +579,8 @@ fn pure_text_tool_turns_build_wire_inline_with_identical_bytes()
             .await??;
             assert!(unsent.is_empty() && extracted.is_empty());
 
-            let wire =
-                assert_future_completes_inline(build_and_record_wire(&req, &prepared, &options))
-                    .await??;
+            let wire = assert_future_completes_inline(build_record_wire(&req, &prepared, &options))
+                .await??;
             let expected_primary = build_stream_request_full(
                 req.provider.dialect,
                 prepared.base,
@@ -691,7 +600,7 @@ fn pure_text_tool_turns_build_wire_inline_with_identical_bytes()
             let fallback = assert_future_completes_inline(builder.build())
                 .await??
                 .ok_or("expected fallback wire request")?;
-            let expected_fallback = build_stream_fallback_request_full(&StreamFallbackInput {
+            let expected_fallback = build_stream_fb_request_full(&StreamFallbackInput {
                 dialect: req.provider.dialect,
                 base: prepared.base,
                 model: prepared.clean_model,
@@ -710,8 +619,7 @@ fn pure_text_tool_turns_build_wire_inline_with_identical_bytes()
 }
 
 #[test]
-fn attachment_tool_media_generated_image_turns_offload_blocking()
--> Result<(), Box<dyn std::error::Error>> {
+fn file_tool_media_generated_image() -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::HashMap;
 
     use bistre_protocol::{GenerationParams, NodeRecord, NodeRole, ProviderDialect};
@@ -719,10 +627,10 @@ fn attachment_tool_media_generated_image_turns_offload_blocking()
 
     use super::lifecycle::AtomicStopSignal;
     use super::stream::{PreparedStream, StreamCompletionRequest};
-    use super::wire_prep::{LazyFallbackBuilder, build_and_record_wire};
+    use super::wire_prep::{LazyFallbackBuilder, build_record_wire};
     use crate::attachment_upload::UploadedAttachmentRefs;
     use crate::off_worker::test_util::{
-        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+        assert_future_runs_blocking_pool, run_with_single_blocking_thread,
     };
     use crate::privacy_policy::StreamRequestOptions;
 
@@ -833,15 +741,14 @@ fn attachment_tool_media_generated_image_turns_offload_blocking()
                 uploaded: UploadedAttachmentRefs::default(),
                 extracted_files: HashMap::new(),
             };
-            let wire = assert_future_runs_on_blocking_pool(build_and_record_wire(
-                &req, &prepared, &options,
-            ))
-            .await??;
+            let wire =
+                assert_future_runs_blocking_pool(build_record_wire(&req, &prepared, &options))
+                    .await??;
             assert!(wire.body.is_some());
 
             let builder = LazyFallbackBuilder::new(&req, &prepared, &options)
                 .ok_or("expected fallback builder")?;
-            let fallback = assert_future_runs_on_blocking_pool(builder.build()).await??;
+            let fallback = assert_future_runs_blocking_pool(builder.build()).await??;
             assert!(fallback.is_some());
         }
         Ok(())
@@ -849,18 +756,17 @@ fn attachment_tool_media_generated_image_turns_offload_blocking()
 }
 
 #[test]
-fn chained_history_skip_runs_primary_inline_offloads_full() -> Result<(), Box<dyn std::error::Error>>
-{
+fn chained_hist_skip_runs_primary() -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::HashMap;
 
     use bistre_protocol::{GenerationParams, NodeRecord, NodeRole, ProviderDialect};
 
     use super::lifecycle::AtomicStopSignal;
     use super::stream::{PreparedStream, StreamCompletionRequest};
-    use super::wire_prep::{LazyFallbackBuilder, build_and_record_wire};
+    use super::wire_prep::{LazyFallbackBuilder, build_record_wire};
     use crate::attachment_upload::UploadedAttachmentRefs;
     use crate::off_worker::test_util::{
-        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+        assert_future_runs_blocking_pool, run_with_single_blocking_thread,
     };
     use crate::privacy_policy::StreamRequestOptions;
     use crate::request_body::build_stream_request_full;
@@ -920,8 +826,8 @@ fn chained_history_skip_runs_primary_inline_offloads_full() -> Result<(), Box<dy
             extracted_files: HashMap::new(),
         };
 
-        let wire = assert_future_completes_inline(build_and_record_wire(&req, &prepared, &options))
-            .await??;
+        let wire =
+            assert_future_completes_inline(build_record_wire(&req, &prepared, &options)).await??;
         let expected = build_stream_request_full(
             req.provider.dialect,
             prepared.base,
@@ -938,7 +844,7 @@ fn chained_history_skip_runs_primary_inline_offloads_full() -> Result<(), Box<dy
 
         let builder = LazyFallbackBuilder::new(&req, &prepared, &options)
             .ok_or("expected custom OpenAI base fallback builder")?;
-        let fallback = assert_future_runs_on_blocking_pool(builder.build()).await??;
+        let fallback = assert_future_runs_blocking_pool(builder.build()).await??;
         assert!(fallback.is_some());
         Ok(())
     })

@@ -12,14 +12,14 @@ use rusqlite::Connection;
 use crate::backup::{
     SqliteTempFileGuard, prune_numbered_backups, remove_sqlite_sidecars, vacuum_into_atomic,
 };
-use crate::boot_snapshot::{health_and_cursor_on, set_kv_meta_on};
+use crate::boot_snapshot::{health_cursor_on, set_kv_meta_on};
 use crate::durability::{
     append_os_suffix, enable_fts5_secure_delete, err_detail, exec_batch, fts_table_exists,
-    harden_sqlite_sidecars, not_found, open_configured_writer,
-    open_quarantined_readonly_connection, remove_clean_shutdown_sentinel, verify_db_integrity,
+    harden_sqlite_sidecars, not_found, open_configured_writer, open_isolated_readonly_conn,
+    remove_clean_shutdown_sentinel, verify_db_integrity,
 };
 use crate::maintenance::schema_audit::audit_staged_schema;
-use crate::schema::{ensure_default_assistant_if_empty, run_migrations, run_reclaim_storage};
+use crate::schema::{ensure_default_asst_if_empty, run_migrations, run_reclaim_storage};
 use crate::{StorageHealth, now_unix_ms, query_all, search};
 
 /// Maximum local `.sqlite3` backup file size accepted for restore (`512 MiB`).
@@ -194,13 +194,13 @@ fn validate_migrate_staged(
     kv_overrides: &[(&str, &str)],
 ) -> BistreResult<Vec<(String, String)>> {
     {
-        let ro_conn = open_quarantined_readonly_connection(staged_path)?;
+        let ro_conn = open_isolated_readonly_conn(staged_path)?;
         audit_staged_schema(&ro_conn)?;
         verify_db_integrity(&ro_conn, staged_path)?;
     }
     let mut conn = open_configured_writer(staged_path, false)?;
     let _migrated = run_migrations(&mut conn, staged_path, true)?;
-    ensure_default_assistant_if_empty(&conn)?;
+    ensure_default_asst_if_empty(&conn)?;
     for (key, value) in kv_overrides {
         set_kv_meta_on(&conn, key, value)?;
     }
@@ -252,9 +252,12 @@ pub(crate) fn swap_live_database_with_rename(
         vacuum_into_atomic(conn, &safety_path, DiagnosticKey::StorageIoError)?;
     }
 
-    // Release OS file handles on `db_path` before renaming (required on Windows).
-    // Preserve `-wal`/`-shm` sidecars until the rename succeeds so a failed rename leaves them intact.
+    // Release OS file handles on `db_path` before renaming (required on Windows), then remove
+    // stale `-wal`/`-shm` sidecars BEFORE the rename so a crash right after rename can never
+    // replay pre-restore WAL frames onto the restored DB (rollback restores from `safety_path`).
     drop(writer_conn.take());
+    remove_sqlite_sidecars(db_path);
+    remove_clean_shutdown_sentinel(db_path);
 
     let swap_res = rename_fn(&staged.tmp_path, db_path, &safety_path)
         .map_err(|err| (err, "restore_swap_rename"))
@@ -266,8 +269,6 @@ pub(crate) fn swap_live_database_with_rename(
         tracing::error!(error = %err, detail, "database restore swap failed; rolling back");
         return finish_swap_failure(writer_conn, db_path, &safety_path, io_err(detail));
     }
-    remove_sqlite_sidecars(db_path);
-    remove_clean_shutdown_sentinel(db_path);
 
     match reopen_restored_writer(db_path) {
         Ok((fresh, health, seed_cursor, fts_stale)) => {
@@ -314,7 +315,7 @@ fn reopen_restored_writer(db_path: &Path) -> BistreResult<(Connection, StorageHe
     let fts_stale = search::rebuild_stale_search_index(&mut fresh);
     let secure_delete_enabled = enable_fts5_secure_delete(&fresh)?;
     tracing::debug!(?secure_delete_enabled, "reopened restored storage writer");
-    let (health, seed_cursor) = health_and_cursor_on(&fresh)?;
+    let (health, seed_cursor) = health_cursor_on(&fresh)?;
     Ok((fresh, health, seed_cursor, fts_stale))
 }
 

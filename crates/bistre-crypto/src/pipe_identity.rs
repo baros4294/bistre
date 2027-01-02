@@ -540,7 +540,7 @@ mod win32_tests {
         unsafe_code,
         reason = "Audited Win32 GetSecurityDescriptorSacl inspection in unit test."
     )]
-    fn owner_pipe_security_has_medium_sacl() -> BistreResult<()> {
+    fn owner_pipe_security_medium_sacl() -> BistreResult<()> {
         use windows_sys::Win32::Security::{ACL, GetSecurityDescriptorSacl};
 
         let sid = bistre_protocol::win32_acl::current_user_sid_string()
@@ -569,7 +569,7 @@ mod win32_tests {
 
     #[cfg(windows)]
     #[test]
-    fn current_process_passes_peer_pid_verification() -> BistreResult<()> {
+    fn cur_proc_passes_peer_pid_verify() -> BistreResult<()> {
         assert!(peer_pid_is_trusted_current_user(std::process::id())?);
         assert!(peer_pid_is_trusted_current_user(0).is_err());
         Ok(())
@@ -590,7 +590,7 @@ mod win32_tests {
         unsafe_code,
         reason = "Audited Win32 CreateNamedPipeW/ConnectNamedPipe in live pipe identity unit test."
     )]
-    fn live_named_pipe_verifies_current_user() -> BistreResult<()> {
+    fn live_named_pipe_vrf_current_user() -> BistreResult<()> {
         use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
         use windows_sys::Win32::Foundation::{
             ERROR_PIPE_CONNECTED, GetLastError, INVALID_HANDLE_VALUE,

@@ -194,7 +194,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         editingValue: queryController.value,
         itemCount: canActivate ? hits.length : 0,
         selectedIndex: clampedIndex,
-        onSelect: (idx) => selectAndRevealIndex(idx, totalCount: hits.length),
+        onSelect: (idx) => selectRevealIndex(idx, totalCount: hits.length),
         onActivate: () => _activateHit(hits[clampedIndex]),
       ),
       topPadding: topPad,

@@ -1,6 +1,6 @@
 //! Exact-token cache lookup and preflight budget reservation for [`super::engine_runs::DurableRun`].
 
-use bistre_protocol::{BistreError, MoneyMicros, NodeRecord, SpendPurpose, TrustPreset};
+use bistre_protocol::{MoneyMicros, NodeRecord, SpendPurpose, TrustPreset, UsageMetrics};
 
 #[cfg(test)]
 use super::engine_runs::DurableRun;
@@ -9,7 +9,7 @@ use super::engine_runs_step::{LoadedStep, StepFatal, StepPrepInput};
 use crate::agent_tools::ActiveToolCatalog;
 use crate::provider_prefs::ProviderAdvancedPrefs;
 use crate::replay_policy::ReplayContext;
-use crate::turn_context::{PromptBudget, reserve_paid_request_sync};
+use crate::turn_context::estimate_hist_file_tokens_sync;
 use crate::wallet::{SpendReservation, estimate_preflight_surcharge};
 
 pub(super) fn lookup_cached_exact_step_tokens(
@@ -63,7 +63,7 @@ pub(super) fn lookup_cached_exact_step_tokens(
     )
 }
 
-pub(super) type StepBudgetReservation = (Option<SpendReservation>, Option<SpendReservation>, u64);
+pub(super) type StepBudgetReservation = (Option<SpendReservation>, u64);
 
 pub(super) fn reserve_step_budget_sync(
     input: &StepPrepInput,
@@ -74,67 +74,68 @@ pub(super) fn reserve_step_budget_sync(
     spending_capped: bool,
 ) -> Result<StepBudgetReservation, StepFatal> {
     if input.is_local {
-        return Ok((None, None, 0));
+        return Ok((None, 0));
     }
-    let res = reserve_paid_request_sync(
-        &input.storage,
-        &input.services,
-        &input.thread_id,
-        &input.provider,
-        prov_adv,
-        &input.model,
-        PromptBudget::Tokens(branch_tokens),
-        history,
-        SpendPurpose::Chat,
-    );
-    let (base_res, base_est) = res.map_err(|err| (err, Some(input.run_id.clone())))?;
-    let surcharge_res = reserve_preflight_surcharge_sync(
-        input,
-        prov_adv,
-        tool_catalog,
-        schema_tokens,
-        spending_capped,
-    )?;
-    Ok((
-        Some(base_res),
-        surcharge_res,
-        base_est.saturating_add(schema_tokens),
-    ))
-}
-
-fn reserve_preflight_surcharge_sync(
-    input: &StepPrepInput,
-    prov_adv: &ProviderAdvancedPrefs,
-    tool_catalog: &ActiveToolCatalog,
-    schema_tokens: u64,
-    spending_capped: bool,
-) -> Result<Option<SpendReservation>, (BistreError, Option<String>)> {
-    let Some(rates) = input.model_rates.as_ref() else {
-        return Ok(None);
+    let attachment_tokens =
+        estimate_hist_file_tokens_sync(&input.services.data_dir, history, &input.model);
+    let base_input_tokens = branch_tokens.saturating_add(attachment_tokens);
+    let catalog_rates = input
+        .services
+        .pricing
+        .snapshot()
+        .lookup(
+            &crate::registry::CatalogScope::of(&input.provider),
+            &input.model,
+        )
+        .or_else(|| input.model_rates.clone());
+    let live_rates = prov_adv.resolve_rates(&input.model, catalog_rates);
+    let tier_bps = i128::from(live_rates.as_ref().map_or_else(
+        || {
+            u64::try_from(prov_adv.service_tier.cost_multiplier_permille().max(0))
+                .unwrap_or(1_000)
+                .saturating_mul(10)
+        },
+        |r| r.tier_reserve_bps(prov_adv.service_tier),
+    ));
+    let base_usage = UsageMetrics {
+        input_tokens: base_input_tokens,
+        ..UsageMetrics::default()
     };
-    let paid_tools = crate::paid_tools::paid_tools(
-        prov_adv,
-        input.provider.dialect,
-        Some(rates),
-        tool_catalog.trust_preset != TrustPreset::Off,
-        spending_capped,
-    );
-    // `reserve_paid_request_sync` already applied `tier_reserve_bps(service_tier)` to base input tokens.
-    let surcharge =
-        estimate_preflight_surcharge(rates, 0, schema_tokens, paid_tools, prov_adv.service_tier);
-    if surcharge <= MoneyMicros::ZERO {
-        return Ok(None);
-    }
-    let extra = SpendReservation::reserve_capped(
+    let base_estimate =
+        crate::providers::estimate_cost_micros(&input.provider, live_rates.clone(), &base_usage)
+            .map(|cost| {
+                let scaled =
+                    (i128::from(cost.as_micros()).saturating_mul(tier_bps) + 9_999) / 10_000;
+                MoneyMicros::from_micros(i64::try_from(scaled).unwrap_or(i64::MAX))
+            });
+    let surcharge = live_rates.as_ref().map_or(MoneyMicros::ZERO, |rates| {
+        let paid_tools = crate::paid_tools::paid_tools(
+            prov_adv,
+            input.provider.dialect,
+            Some(rates),
+            tool_catalog.trust_preset != TrustPreset::Off,
+            spending_capped,
+        );
+        estimate_preflight_surcharge(rates, 0, schema_tokens, paid_tools, prov_adv.service_tier)
+    });
+    let total_estimate = base_estimate
+        .map(|base| {
+            MoneyMicros::from_micros(base.as_micros().saturating_add(surcharge.as_micros()))
+        })
+        .or_else(|| input.services.unpriced_allowed.then_some(MoneyMicros::ZERO));
+    let reservation = SpendReservation::reserve_capped(
         &input.storage,
         Some(&input.thread_id),
         input.provider.id.clone(),
         input.model.clone(),
-        Some(surcharge),
+        total_estimate,
         SpendPurpose::Chat,
     )
     .map_err(|err| (err, Some(input.run_id.clone())))?;
-    Ok(Some(extra))
+    Ok((
+        Some(reservation),
+        base_input_tokens.saturating_add(schema_tokens),
+    ))
 }
 
 #[cfg(test)]

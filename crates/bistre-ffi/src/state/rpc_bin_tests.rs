@@ -9,7 +9,7 @@ use bistre_protocol::{
 use super::rpc_bin::{extract_rpc_bin_payload, is_rpc_bin_method, rpc_bin_method_names};
 
 #[test]
-fn rpc_bin_method_table_is_strictly_sorted_for_binary_search() {
+fn rpc_bin_method_table_strictly() {
     let names: Vec<&str> = rpc_bin_method_names().collect();
     assert_ne!(names.len(), 0);
     for pair in names.windows(2) {
@@ -26,7 +26,7 @@ fn rpc_bin_method_table_is_strictly_sorted_for_binary_search() {
 }
 
 #[test]
-fn passes_through_matching_projection_bytes_fails_closed_otherwise() {
+fn passes_matching_proj_bytes_fails() {
     let render_bytes = vec![1_u8, 2, 3, 4];
     let unfold_bytes = vec![4_u8, 3, 2, 1];
     let settings_bytes = vec![5_u8, 6, 7];
@@ -147,8 +147,7 @@ fn passes_through_matching_projection_bytes_fails_closed_otherwise() {
 }
 
 #[test]
-fn passes_through_history_payload_bytes_rejects_mismatches()
--> Result<(), Box<dyn std::error::Error>> {
+fn passes_hist_pay_bytes_rej() -> Result<(), Box<dyn std::error::Error>> {
     let threads = vec![ThreadSummary {
         id: "t1".into(),
         workspace_id: "w1".into(),
@@ -267,7 +266,7 @@ fn passes_through_history_payload_bytes_rejects_mismatches()
 }
 
 #[test]
-fn local_stt_methods_pass_through_rpc_bytes_and_reject_mismatches() {
+fn loc_stt_methods_pass_rpc_bytes() {
     let payload = vec![1_u8, 2, 3, 4];
     for method in [
         "local_stt_cancel_download",
@@ -291,7 +290,7 @@ fn local_stt_methods_pass_through_rpc_bytes_and_reject_mismatches() {
 
 #[cfg(feature = "in-process-engine")]
 #[test]
-fn rpc_bin_methods_match_core_binary_rpc_handlers_exactly() {
+fn rpc_bin_methods_match_core_bin() {
     use std::collections::BTreeSet;
 
     // Binary core handlers bypassed or unexposed by `rpc_bin` (`bistre_synthesize_speech`

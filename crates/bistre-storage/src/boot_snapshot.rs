@@ -18,7 +18,7 @@ use crate::durability::{
     open_configured_writer_clean, open_configured_writer_with_sync,
 };
 use crate::node_lookup::{SnapshotConn, align_turn_boundary_on, load_active_branch_folds_on};
-use crate::schema::{ensure_default_assistant_if_empty, seed_builtin_providers_once};
+use crate::schema::{ensure_default_asst_if_empty, seed_builtin_providers_once};
 use crate::wallet_repo::thread_spend_micros_on;
 use crate::{KV_APP_SETTINGS_KEY, StorageHandle, StorageHealth};
 
@@ -70,16 +70,30 @@ fn preproject_boot_display_frames(proj: &mut RenderProjection) -> BistreResult<(
     Ok(())
 }
 
-fn hydrate_boot_active_thread(
+struct BootProjectionWork {
+    tid: String,
+    node_window_limit: usize,
+    nodes: Vec<bistre_protocol::NodeRecord>,
+    branch_folds: Vec<bistre_protocol::DagNode>,
+    excluded: Vec<String>,
+    has_earlier: bool,
+}
+
+fn hydrate_boot_active_thread_in_tx(
     conn: SnapshotConn<'_>,
     snap: &mut BootSnapshot,
     tid: String,
     node_window_limit: usize,
     raw: BatchedBootRaw,
-) -> BistreResult<()> {
+) -> BistreResult<BootProjectionWork> {
     let mut nodes = raw.active_nodes;
     let mut has_earlier = raw.active_has_earlier;
-    if has_earlier {
+    let needs_turn_align = has_earlier
+        && raw
+            .active_probe_node
+            .as_ref()
+            .is_none_or(crate::node_lookup::is_mid_turn_predecessor);
+    if needs_turn_align {
         align_turn_boundary_on(&conn, &tid, &mut nodes, &mut has_earlier)?;
     }
     let branch_folds = if raw.active_has_branch_folds {
@@ -94,14 +108,32 @@ fn hydrate_boot_active_thread(
     snap.active_draft = raw.active_draft;
     let kv = raw.active_kv;
     let excluded = decode_boot_excluded_ids(kv.excluded_json.as_deref());
+    snap.active_context_start_pin = kv.context_start_pin;
+    snap.active_pinned_node_ids = kv.pinned_node_ids;
+    snap.active_reply_prefill = kv.reply_prefill;
+    snap.active_spend_limit_micros = kv.spend_limit_micros;
+    snap.active_persistent_override = kv.persistent_override;
+    snap.active_goal = ThreadGoal::decode_json(kv.goal_json.as_deref())?;
+    snap.active_has_earlier_nodes = has_earlier;
+    Ok(BootProjectionWork {
+        tid,
+        node_window_limit,
+        nodes,
+        branch_folds,
+        excluded,
+        has_earlier,
+    })
+}
+
+fn finish_boot_projection(snap: &mut BootSnapshot, work: BootProjectionWork) -> BistreResult<()> {
     let (show_thinking_cards, show_tool_cards) = boot_card_flags_from_ui_prefs(&snap.ui_prefs);
     #[expect(
         clippy::cast_possible_truncation,
         reason = "node_window_limit is clamped to u32::MAX before cast"
     )]
-    let proj_limit = node_window_limit.min(u32::MAX as usize) as u32;
+    let proj_limit = work.node_window_limit.min(u32::MAX as usize) as u32;
     let req = RenderProjectionRequest {
-        thread_id: tid,
+        thread_id: work.tid,
         selected_children: BTreeMap::new(),
         show_thinking_cards,
         show_tool_cards,
@@ -114,47 +146,42 @@ fn hydrate_boot_active_thread(
     };
     let input = RenderProjectionInput {
         request: &req,
-        nodes: &nodes,
-        branch_folds: &branch_folds,
-        excluded_node_ids: &excluded,
-        pinned_context_node_id: kv.context_start_pin.as_deref(),
-        pinned_reply_ids: &kv.pinned_node_ids,
-        has_earlier,
+        nodes: &work.nodes,
+        branch_folds: &work.branch_folds,
+        excluded_node_ids: &work.excluded,
+        pinned_context_node_id: snap.active_context_start_pin.as_deref(),
+        pinned_reply_ids: &snap.active_pinned_node_ids,
+        has_earlier: work.has_earlier,
     };
     let mut projection = project_thread_render_rows(&input);
     preproject_boot_display_frames(&mut projection)?;
     snap.active_render_projection = Some(projection);
-    drop(nodes);
-    snap.active_context_start_pin = kv.context_start_pin;
-    snap.active_pinned_node_ids = kv.pinned_node_ids;
-    snap.active_reply_prefill = kv.reply_prefill;
-    snap.active_spend_limit_micros = kv.spend_limit_micros;
-    snap.active_excluded_node_ids = excluded;
-    snap.active_persistent_override = kv.persistent_override;
-    snap.active_goal = ThreadGoal::decode_json(kv.goal_json.as_deref())?;
-    snap.active_has_earlier_nodes = has_earlier;
+    snap.active_excluded_node_ids = work.excluded;
     Ok(())
 }
 
 impl StorageHandle {
-    /// Loads the boot state in ONE pooled reader + ONE `BEGIN DEFERRED` snapshot.
-    ///
-    /// On mobile targets, releases transient pager memory via `PRAGMA shrink_memory` once the
-    /// read snapshot ends so temporary boot pages return to the allocator.
+    /// Loads the boot state in ONE pooled reader + ONE `BEGIN DEFERRED` snapshot, releasing
+    /// the SQLite read lock before CPU-bound render projection and Markdown pre-projection.
     pub fn load_boot_snapshot(&self, node_window_limit: usize) -> BistreResult<BootSnapshot> {
-        crate::node_lookup::with_deferred_snapshot(self, "boot_snapshot", |snap| {
-            load_boot_snapshot_in_tx(snap, node_window_limit)
-        })
+        let (mut snap, work) =
+            crate::node_lookup::with_deferred_snapshot(self, "boot_snapshot", |snap| {
+                load_boot_snapshot_raw_in_tx(snap, node_window_limit)
+            })?;
+        if let Some(work) = work {
+            finish_boot_projection(&mut snap, work)?;
+        }
+        Ok(snap)
     }
 }
 
 /// Initial sidebar thread page hydrated in `boot_snapshot`; older threads load lazily on scroll/search.
 pub const BOOT_THREADS_PAGE_SIZE: usize = 20;
 
-pub(crate) fn load_boot_snapshot_in_tx(
+fn load_boot_snapshot_raw_in_tx(
     conn: SnapshotConn<'_>,
     node_window_limit: usize,
-) -> BistreResult<BootSnapshot> {
+) -> BistreResult<(BootSnapshot, Option<BootProjectionWork>)> {
     let mut raw = query_boot_snapshot_batched_on(&conn, node_window_limit)?;
     let threads = std::mem::take(&mut raw.threads);
     let boot_thread_count =
@@ -201,13 +228,21 @@ pub(crate) fn load_boot_snapshot_in_tx(
         active_goal: None,
         event_cursor: i64::try_from(raw.latest_cursor).unwrap_or(i64::MAX),
     };
-    if let Some(tid) = snap.active_thread_id.clone() {
-        hydrate_boot_active_thread(conn, &mut snap, tid, node_window_limit, raw)?;
-    }
-    Ok(snap)
+    let work = if let Some(tid) = snap.active_thread_id.clone() {
+        Some(hydrate_boot_active_thread_in_tx(
+            conn,
+            &mut snap,
+            tid,
+            node_window_limit,
+            raw,
+        )?)
+    } else {
+        None
+    };
+    Ok((snap, work))
 }
 
-pub(crate) fn health_and_cursor_on(conn: &Connection) -> BistreResult<(StorageHealth, u64)> {
+pub(crate) fn health_cursor_on(conn: &Connection) -> BistreResult<(StorageHealth, u64)> {
     const SQL: &str = "SELECT \
         (SELECT user_version FROM pragma_user_version), \
         (SELECT journal_mode FROM pragma_journal_mode), \
@@ -241,7 +276,7 @@ pub(crate) fn health_and_cursor_on(conn: &Connection) -> BistreResult<(StorageHe
 }
 
 pub(crate) fn health_on(conn: &Connection) -> BistreResult<StorageHealth> {
-    health_and_cursor_on(conn).map(|(health, _)| health)
+    health_cursor_on(conn).map(|(health, _)| health)
 }
 
 pub(crate) fn load_draft_on(
@@ -335,7 +370,7 @@ pub(crate) fn load_boot_readonly_meta(conn: &Connection) -> BistreResult<(bool, 
     Ok((fts_stale_raw == "1", u64::try_from(cursor_raw).unwrap_or(0)))
 }
 
-fn load_boot_meta_and_rebuild_fts(conn: &mut Connection) -> BistreResult<(bool, u64, bool)> {
+fn load_boot_meta_rebuild_fts(conn: &mut Connection) -> BistreResult<(bool, u64, bool)> {
     let (stale_flag, cursor) = load_boot_readonly_meta(conn)?;
     let stale = if stale_flag {
         crate::search::rebuild_stale_search_index(conn)
@@ -348,7 +383,7 @@ fn load_boot_meta_and_rebuild_fts(conn: &mut Connection) -> BistreResult<(bool, 
 /// Opens the canonical writer connection, initializes Schema v1 if new, consumes any prior
 /// `<db_path>.clean` sidecar sentinel before returning, and gates synchronous integrity
 /// verification on that sentinel.
-pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreResult<OpenedWriter> {
+pub(crate) fn open_init_writer(db_path: &Path, fast_sync: bool) -> BistreResult<OpenedWriter> {
     let clean_sentinel = consume_clean_shutdown_sentinel(db_path);
     if !fast_sync
         && let Some(sentinel) = clean_sentinel
@@ -394,7 +429,7 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
         crate::schema::MigrationOutcome::MigratedNonEmpty => {
             if get_kv_meta_on(&conn, crate::KV_PROVIDERS_SEEDED_KEY)?.is_none() {
                 crate::run_tx(&mut conn, |tx| {
-                    ensure_default_assistant_if_empty(tx)?;
+                    ensure_default_asst_if_empty(tx)?;
                     seed_builtin_providers_once(tx)?;
                     let _fts_secure_delete = enable_fts5_secure_delete(tx)?;
                     Ok(())
@@ -402,7 +437,7 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
             }
             harden_sqlite_sidecars(db_path);
             crate::durability::run_writer_open_optimize(&conn);
-            let (stale, cursor, _) = load_boot_meta_and_rebuild_fts(&mut conn)?;
+            let (stale, cursor, _) = load_boot_meta_rebuild_fts(&mut conn)?;
             (stale, cursor, false, WriterBootState::DirtyReady)
         }
         crate::schema::MigrationOutcome::AlreadyCurrent => {
@@ -413,7 +448,7 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
             if !fast_sync {
                 crate::durability::run_writer_open_optimize(&conn);
             }
-            let (stale, cursor, was_stale) = load_boot_meta_and_rebuild_fts(&mut conn)?;
+            let (stale, cursor, was_stale) = load_boot_meta_rebuild_fts(&mut conn)?;
             let writer_mode = if was_stale {
                 WriterBootState::DirtyReady
             } else {

@@ -131,7 +131,7 @@ impl ContextBreakdown {
             }
         }
         self.estimated_request_cost_micros =
-            crate::context::cost::estimate_request_cost_from_context(cost_ctx, exact_total);
+            crate::context::cost::estimate_request_cost_context(cost_ctx, exact_total);
         self.exact_tokens = true;
     }
 }
@@ -183,7 +183,7 @@ fn attachment_totals(
     for node in history {
         for att in crate::attachments::parse_node_attachments(node.provider_meta_json.as_deref()) {
             let est = data_dir.map_or(512, |d| {
-                crate::attachments::estimate_attachment_tokens_for_model(d, &att, model_ref)
+                crate::attachments::estimate_attachment_tokens_model(d, &att, model_ref)
             });
             totals = (totals.0.saturating_add(est), totals.1.saturating_add(1));
         }

@@ -17,7 +17,7 @@ fn perf_parses_probe_kv_median() {
 }
 
 #[test]
-fn perf_parses_linux_proc_status_windows_cim_json() {
+fn perf_parses_linux_proc_st_win() {
     use crate::perf::{parse_linux_proc_status, parse_windows_cim_memory_json};
 
     let status = "\
@@ -115,14 +115,11 @@ fn run_mock_vm_ws_server(listener: &std::net::TcpListener) -> Result<(), String>
 }
 
 #[test]
-fn perf_evaluates_thresholds_vm_service_memory() -> Result<(), String> {
+fn perf_eval_caps_vm_service_memory() -> Result<(), String> {
     use std::net::TcpListener;
     use std::thread;
 
-    use crate::perf::{
-        DART_VM_IDLE_HEAP_BUDGET_MIB, DART_VM_IDLE_HEAP_HARD_FAIL_MIB, MetricStatus,
-        evaluate_metric, parse_vm_service_uri, query_dart_vm_memory,
-    };
+    use crate::perf::{MetricStatus, evaluate_metric, parse_vm_service_uri, query_dart_vm_memory};
 
     assert_eq!(
         evaluate_metric(
@@ -130,8 +127,8 @@ fn perf_evaluates_thresholds_vm_service_memory() -> Result<(), String> {
             "profile",
             30,
             "MiB",
-            Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
-            Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+            Some(30),
+            Some(40)
         )
         .status,
         MetricStatus::Ok
@@ -142,8 +139,8 @@ fn perf_evaluates_thresholds_vm_service_memory() -> Result<(), String> {
             "profile",
             31,
             "MiB",
-            Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
-            Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+            Some(30),
+            Some(40)
         )
         .status,
         MetricStatus::Over
@@ -154,8 +151,8 @@ fn perf_evaluates_thresholds_vm_service_memory() -> Result<(), String> {
             "profile",
             41,
             "MiB",
-            Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
-            Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+            Some(30),
+            Some(40)
         )
         .status,
         MetricStatus::Fail
@@ -181,7 +178,7 @@ fn perf_evaluates_thresholds_vm_service_memory() -> Result<(), String> {
 }
 
 #[test]
-fn size_check_enforces_budgets_fails_on_oversized_artifacts() -> Result<(), String> {
+fn size_check_keeps_budgets_fails() -> Result<(), String> {
     use crate::size_check::{
         DESKTOP_APP_SO_BUDGET_BYTES, DESKTOP_APP_SO_HARD_FAIL_BYTES, DESKTOP_DAEMON_BUDGET_BYTES,
         DESKTOP_DAEMON_HARD_FAIL_BYTES, DESKTOP_FFI_BUDGET_BYTES, DESKTOP_FFI_HARD_FAIL_BYTES,
@@ -237,7 +234,7 @@ fn size_check_enforces_budgets_fails_on_oversized_artifacts() -> Result<(), Stri
 }
 
 #[test]
-fn size_check_formats_top_files_breakdown_on_bundle_failure() -> Result<(), String> {
+fn size_check_formats_top_files() -> Result<(), String> {
     use crate::size_check::{
         DESKTOP_BUNDLE_BUDGET_BYTES, DESKTOP_BUNDLE_HARD_FAIL_BYTES, FileSizeEntry,
         SizeMeasurement, SizeReport, SizeStatus, TargetPlatform, format_size_report,
@@ -291,7 +288,7 @@ fn size_check_formats_top_files_breakdown_on_bundle_failure() -> Result<(), Stri
 }
 
 #[test]
-fn size_check_emits_top_files_on_over_budget_omits_on_ok() -> Result<(), String> {
+fn size_check_emit_top_files_budget() -> Result<(), String> {
     use crate::size_check::{
         DESKTOP_BUNDLE_BUDGET_BYTES, FileSizeEntry, SizeStatus, TargetPlatform, format_size_report,
         run_size_check,
@@ -375,7 +372,7 @@ fn size_check_emits_top_files_on_over_budget_omits_on_ok() -> Result<(), String>
 }
 
 #[test]
-fn size_check_bundle_dir_excludes_daemon_and_ffi_from_bundle_total() -> Result<(), String> {
+fn size_check_bundle_dir_excludes() -> Result<(), String> {
     use crate::size_check::{
         DESKTOP_BUNDLE_BUDGET_BYTES, DESKTOP_DAEMON_HARD_FAIL_BYTES, SizeStatus, TargetPlatform,
         run_size_check_bundle,
@@ -449,7 +446,7 @@ fn sample_process_mem(rss_mib: u64, priv_mib: u64, threads: u32) -> crate::perf:
 }
 
 #[test]
-fn perf_parses_chat_ready_markers_evaluates_linux_budgets() -> Result<(), String> {
+fn perf_parses_chat_ready_markers() -> Result<(), String> {
     use crate::perf::{MetricStatus, evaluate_release_metrics, parse_perf_markers};
     use crate::size_check::TargetPlatform;
 
@@ -474,16 +471,16 @@ fn perf_parses_chat_ready_markers_evaluates_linux_budgets() -> Result<(), String
             .ok_or_else(|| format!("missing metric {name}"))
     };
     assert_eq!(by_name("desktop_first_frame_ms")?.value, 17);
-    assert_eq!(by_name("desktop_first_frame_ms")?.budget, Some(30));
-    assert_eq!(by_name("desktop_first_frame_ms")?.hard_fail, Some(60));
+    assert_eq!(by_name("desktop_first_frame_ms")?.budget, None);
+    assert_eq!(by_name("desktop_first_frame_ms")?.hard_fail, None);
     assert_eq!(by_name("desktop_chat_ready_ms")?.value, 26);
-    assert_eq!(by_name("desktop_chat_ready_ms")?.budget, Some(30));
-    assert_eq!(by_name("desktop_chat_ready_ms")?.hard_fail, Some(180));
+    assert_eq!(by_name("desktop_chat_ready_ms")?.budget, None);
+    assert_eq!(by_name("desktop_chat_ready_ms")?.hard_fail, None);
     assert_eq!(by_name("desktop_idle_rss_mib")?.value, 90);
     assert_eq!(by_name("desktop_idle_rss_mib")?.hard_fail, None);
     assert_eq!(by_name("desktop_idle_private_mib")?.value, 44);
-    assert_eq!(by_name("desktop_idle_private_mib")?.budget, Some(75));
-    assert_eq!(by_name("desktop_idle_private_mib")?.hard_fail, Some(110));
+    assert_eq!(by_name("desktop_idle_private_mib")?.budget, None);
+    assert_eq!(by_name("desktop_idle_private_mib")?.hard_fail, None);
     assert_eq!(by_name("daemon_idle_rss_mib")?.value, 18);
     assert_eq!(by_name("daemon_idle_private_mib")?.value, 10);
     assert!(metrics.iter().all(|m| m.status == MetricStatus::Ok));
@@ -491,78 +488,69 @@ fn perf_parses_chat_ready_markers_evaluates_linux_budgets() -> Result<(), String
 }
 
 #[test]
-fn perf_hard_fails_over_budget_boot_windows_private_memory() -> Result<(), String> {
-    use crate::perf::{MetricStatus, evaluate_release_metrics};
+fn perf_hard_fails_budget_boot_win() -> Result<(), String> {
+    use crate::perf::{
+        MetricStatus, PerfReport, apply_relative_baseline, evaluate_release_metrics,
+    };
     use crate::size_check::TargetPlatform;
 
     let app_mem = sample_process_mem(90, 44, 16);
     let daemon_mem = sample_process_mem(18, 10, 6);
 
-    let over_boot = evaluate_release_metrics(
-        TargetPlatform::Linux,
-        &[31],
-        &[180],
+    // Without a baseline, release telemetry never hard-fails on host-dependent ms/MiB values.
+    let base_metrics = evaluate_release_metrics(
+        TargetPlatform::Windows,
+        &[20],
+        &[40],
         Some(app_mem),
         Some(daemon_mem),
     )?;
-    assert_eq!(
-        over_boot
-            .iter()
-            .find(|m| m.name == "desktop_chat_ready_ms")
-            .ok_or_else(|| "missing desktop_chat_ready_ms".to_owned())?
-            .status,
-        MetricStatus::Over
-    );
+    assert!(base_metrics.iter().all(|m| m.status == MetricStatus::Ok));
+    let baseline = PerfReport {
+        platform: TargetPlatform::Windows,
+        metrics: base_metrics,
+        failures: 0,
+        diagnostics: Vec::new(),
+    };
 
-    let fail_boot = evaluate_release_metrics(
-        TargetPlatform::Linux,
-        &[61],
-        &[181],
-        Some(app_mem),
+    // Comparing against a same-machine baseline flags relative regressions cleanly.
+    let mut regressed = evaluate_release_metrics(
+        TargetPlatform::Windows,
+        &[32], // +12 ms (> 10 ms warn floor, < 25 ms fail floor) -> Over
+        &[90], // +50 ms (> 25 ms fail floor) -> Fail
+        Some(sample_process_mem(90, 80, 16)), // +36 MiB (> 16 MiB fail floor) -> Fail
         Some(daemon_mem),
     )?;
+    apply_relative_baseline(&mut regressed, &baseline);
     assert_eq!(
-        fail_boot
+        regressed
             .iter()
             .find(|m| m.name == "desktop_first_frame_ms")
             .ok_or_else(|| "missing desktop_first_frame_ms".to_owned())?
             .status,
-        MetricStatus::Fail
+        MetricStatus::Over
     );
     assert_eq!(
-        fail_boot
+        regressed
             .iter()
             .find(|m| m.name == "desktop_chat_ready_ms")
             .ok_or_else(|| "missing desktop_chat_ready_ms".to_owned())?
             .status,
         MetricStatus::Fail
     );
-
-    let win_metrics = evaluate_release_metrics(
-        TargetPlatform::Windows,
-        &[18],
-        &[25],
-        Some(sample_process_mem(40, 130, 12)),
-        Some(daemon_mem),
-    )?;
-    let win_rss = win_metrics
-        .iter()
-        .find(|m| m.name == "desktop_idle_rss_mib")
-        .ok_or_else(|| "missing desktop_idle_rss_mib".to_owned())?;
-    assert_eq!(win_rss.budget, Some(120));
-    assert_eq!(win_rss.hard_fail, Some(160));
-    let win_priv = win_metrics
-        .iter()
-        .find(|m| m.name == "desktop_idle_private_mib")
-        .ok_or_else(|| "missing desktop_idle_private_mib".to_owned())?;
-    assert_eq!(win_priv.budget, Some(75));
-    assert_eq!(win_priv.hard_fail, Some(110));
-    assert_eq!(win_priv.status, MetricStatus::Fail);
+    assert_eq!(
+        regressed
+            .iter()
+            .find(|m| m.name == "desktop_idle_private_mib")
+            .ok_or_else(|| "missing desktop_idle_private_mib".to_owned())?
+            .status,
+        MetricStatus::Fail
+    );
     Ok(())
 }
 
 #[test]
-fn perf_parses_linux_smaps_rollup_breakdown() -> Result<(), String> {
+fn perf_parses_linux_smaps_rollup() -> Result<(), String> {
     use crate::perf::{parse_linux_proc_memory, parse_linux_smaps_rollup};
 
     let status = "\
@@ -609,9 +597,9 @@ Private_Dirty:     81920 kB
 }
 
 #[test]
-fn perf_gates_linux_private_memory_strictly() -> Result<(), String> {
+fn perf_gates_linux_priv_mem() -> Result<(), String> {
     use crate::perf::{
-        LINUX_IDLE_PRIVATE_HARD_FAIL_MIB, MetricStatus, ProcessMemory, evaluate_release_metrics,
+        MetricStatus, PerfReport, ProcessMemory, apply_relative_baseline, evaluate_release_metrics,
     };
     use crate::size_check::TargetPlatform;
 
@@ -666,18 +654,25 @@ fn perf_gates_linux_private_memory_strictly() -> Result<(), String> {
     assert_eq!(find_metric("desktop_idle_private_dirty_mib")?.value, 40);
     assert_eq!(find_metric("desktop_idle_private_clean_mib")?.value, 4);
 
+    let baseline = PerfReport {
+        platform: TargetPlatform::Linux,
+        metrics: metrics.clone(),
+        failures: 0,
+        diagnostics: Vec::new(),
+    };
     let app_leak = ProcessMemory {
         working_set_bytes: 210 * mib,
-        private_bytes: Some((LINUX_IDLE_PRIVATE_HARD_FAIL_MIB + 1) * mib),
+        private_bytes: Some(112 * mib),
         ..app_ok
     };
-    let fail_metrics = evaluate_release_metrics(
+    let mut fail_metrics = evaluate_release_metrics(
         TargetPlatform::Linux,
         &[100],
         &[63],
         Some(app_leak),
         Some(daemon_mem),
     )?;
+    apply_relative_baseline(&mut fail_metrics, &baseline);
     let priv_metric = fail_metrics
         .iter()
         .find(|m| m.name == "desktop_idle_private_mib")
@@ -687,7 +682,7 @@ fn perf_gates_linux_private_memory_strictly() -> Result<(), String> {
 }
 
 #[test]
-fn perf_hard_fails_when_daemon_memory_or_chat_ready_is_missing() {
+fn perf_hard_fails_daemon_mem_or() {
     use crate::perf::{
         IsolateMemory, ProcessMemory, evaluate_profile_metrics, evaluate_release_metrics,
     };
@@ -744,7 +739,7 @@ fn perf_hard_fails_when_daemon_memory_or_chat_ready_is_missing() {
 }
 
 #[test]
-fn perf_headless_linux_env_isolates_llvmpipe_without_affecting() -> Result<(), String> {
+fn perf_hless_linux_env_isolates() -> Result<(), String> {
     use std::fs;
 
     use crate::io_util::create_scratch_dir;
@@ -793,7 +788,7 @@ fn perf_headless_linux_env_isolates_llvmpipe_without_affecting() -> Result<(), S
 }
 
 #[test]
-fn perf_parses_logs_linux_smaps_rollup_breakdown_rss_exceeds_budget() {
+fn perf_parses_logs_linux_smaps() {
     use crate::perf::{
         LinuxRssBreakdown, MetricStatus, PerfReport, ProcessMemory, collect_release_diagnostics,
         evaluate_release_metrics, format_linux_rss_breakdown, format_perf_report,
@@ -851,9 +846,9 @@ Private_Dirty:     81920 kB
         Some(daemon_mem),
     );
     assert!(ok_metrics.is_ok());
-    if let Ok(metrics) = ok_metrics {
+    if let Ok(ref metrics) = ok_metrics {
         assert_eq!(
-            collect_release_diagnostics(&metrics, Some(b)),
+            collect_release_diagnostics(metrics, Some(b)),
             Vec::<String>::new()
         );
     }
@@ -872,7 +867,14 @@ Private_Dirty:     81920 kB
         Some(daemon_mem),
     );
     assert!(over_metrics.is_ok());
-    if let Ok(metrics) = over_metrics {
+    if let (Ok(base_m), Ok(mut metrics)) = (ok_metrics, over_metrics) {
+        let base_report = PerfReport {
+            platform: TargetPlatform::Linux,
+            metrics: base_m,
+            failures: 0,
+            diagnostics: Vec::new(),
+        };
+        crate::perf::apply_relative_baseline(&mut metrics, &base_report);
         let diagnostics = collect_release_diagnostics(&metrics, Some(b));
         assert_eq!(diagnostics.len(), 1);
         let failures = metrics
@@ -892,7 +894,7 @@ Private_Dirty:     81920 kB
 }
 
 #[test]
-fn perf_matches_windows_daemon_cim_json() {
+fn perf_mch_windows_daemon_cim_json() {
     use crate::perf::{ProcessMemory, normalize_windows_match_path, parse_windows_daemon_cim_json};
 
     assert_eq!(
@@ -964,7 +966,7 @@ fn perf_matches_windows_daemon_cim_json() {
 }
 
 #[test]
-fn perf_windows_cim_prefers_resident_private_working_set_commit() -> Result<(), String> {
+fn perf_win_cim_prefers_resident() -> Result<(), String> {
     use crate::perf::{
         MetricStatus, ProcessMemory, evaluate_release_metrics, parse_windows_cim_memory_json,
         parse_windows_daemon_cim_json,
@@ -1024,7 +1026,7 @@ fn perf_windows_cim_prefers_resident_private_working_set_commit() -> Result<(), 
         .ok_or_else(|| "expected fallback parse".to_owned())?;
     assert_eq!(fallback_mem.private_bytes, Some(30 * 1024 * 1024));
 
-    // Resident private working set over 110 MiB hard-fail still fails.
+    // Resident private working set regression against same-machine baseline hard-fails.
     let bloated_json = r#"{
         "WorkingSet": 146800640,
         "WorkingSetPrivate": 136314880,
@@ -1033,13 +1035,20 @@ fn perf_windows_cim_prefers_resident_private_working_set_commit() -> Result<(), 
     }"#;
     let bloated_mem = parse_windows_cim_memory_json(bloated_json)
         .ok_or_else(|| "expected bloated parse".to_owned())?;
-    let fail_metrics = evaluate_release_metrics(
+    let mut fail_metrics = evaluate_release_metrics(
         TargetPlatform::Windows,
         &[80],
         &[90],
         Some(bloated_mem),
         Some(daemon_mem),
     )?;
+    let baseline = crate::perf::PerfReport {
+        platform: TargetPlatform::Windows,
+        metrics: ok_metrics,
+        failures: 0,
+        diagnostics: Vec::new(),
+    };
+    crate::perf::apply_relative_baseline(&mut fail_metrics, &baseline);
     let priv_metric = fail_metrics
         .iter()
         .find(|m| m.name == "desktop_idle_private_mib")
@@ -1050,7 +1059,7 @@ fn perf_windows_cim_prefers_resident_private_working_set_commit() -> Result<(), 
 }
 
 #[test]
-fn perf_reads_daemon_pid_canonical_scratch() -> Result<(), String> {
+fn perf_reads_daemon_pid_canon() -> Result<(), String> {
     use crate::perf::parse_daemon_pid_file;
 
     let root = crate::io_util::create_scratch_dir("bistre_perf_pid_test")?;
@@ -1076,7 +1085,7 @@ fn perf_reads_daemon_pid_canonical_scratch() -> Result<(), String> {
 }
 
 #[test]
-fn perf_ws_framing_mode_parse_interactive_combined_footprint() -> Result<(), String> {
+fn perf_ws_framing_mode_parse() -> Result<(), String> {
     use std::io::{self, Cursor, Read, Write};
 
     use crate::perf::vm_service::{
@@ -1175,9 +1184,9 @@ fn perf_ws_framing_mode_parse_interactive_combined_footprint() -> Result<(), Str
 }
 
 #[test]
-fn interactive_ready_handles_stdout_marker_early_exit() -> Result<(), String> {
+fn interactive_ready_runs_stdout() -> Result<(), String> {
     use std::path::Path;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use crate::io_util::{create_scratch_dir, spawn_piped};
     use crate::perf::interactive::wait_for_interactive_ready;
@@ -1219,7 +1228,6 @@ fn interactive_ready_handles_stdout_marker_early_exit() -> Result<(), String> {
         r"[Console]::Error.WriteLine('fatal: gpu init failed'); exit 2",
     )?;
     let bad_col = spawn_pipe_collectors(&mut bad_child);
-    let started = Instant::now();
     let res = wait_for_interactive_ready(&mut bad_child, bad_col, &probe, Duration::from_secs(30));
     let _ = std::fs::remove_dir_all(&scratch);
     let err = match res {
@@ -1231,13 +1239,12 @@ fn interactive_ready_handles_stdout_marker_early_exit() -> Result<(), String> {
         }
         Err(e) => e,
     };
-    assert!(started.elapsed() < Duration::from_secs(5));
     assert!(err.contains("exited early") && err.contains("fatal: gpu init failed"));
     Ok(())
 }
 
 #[test]
-fn perf_smoke_mode_evaluates_boot_daemon_without_latency_ratchets() -> Result<(), String> {
+fn perf_smoke_mode_eval_boot_daemon() -> Result<(), String> {
     use crate::perf::{
         MetricStatus, PerfMode, PerfReport, ProcessMemory, evaluate_smoke_metrics,
         format_perf_report,

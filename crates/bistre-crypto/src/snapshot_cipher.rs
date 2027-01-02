@@ -1,11 +1,8 @@
 //! Authenticated client-side encryption for cross-device snapshot sync archives and HMAC-SHA256
 //! signing helpers (used for AWS Signature Version 4).
 //!
-//! Wire format for encrypted snapshots:
-//! - v1 (54-byte AAD header, pinned Argon2id v1 `m=19456,t=2,p=1`):
-//!   `MAGIC ("BISTRE-SYNC\0", 12) || VERSION=1 (u16 LE) || SALT (16) || NONCE (24) || CIPHERTEXT`
-//! - v2 (66-byte AAD header, explicit KDF params authenticated in AAD):
-//!   `MAGIC ("BISTRE-SYNC\0", 12) || VERSION=2 (u16 LE) || M_COST (u32 LE) || T_COST (u32 LE) || P_COST (u32 LE) || SALT (16) || NONCE (24) || CIPHERTEXT`
+//! Wire format for encrypted snapshots (66-byte AAD header, explicit KDF params authenticated in AAD):
+//! `MAGIC ("BISTRE-SYNC\0", 12) || VERSION=1 (u16 LE) || M_COST (u32 LE) || T_COST (u32 LE) || P_COST (u32 LE) || SALT (16) || NONCE (24) || CIPHERTEXT`
 //!
 //! The entire header is bound as XChaCha20-Poly1305 associated data (AAD), so any modification to
 //! the magic, version, KDF parameters, salt, or nonce fails decryption before any plaintext is emitted.
@@ -20,8 +17,8 @@ use crate::sealed::{Argon2Params, VaultKey};
 
 /// Magic prefix identifying an encrypted Bistre snapshot archive.
 pub const SNAPSHOT_MAGIC: &[u8; 12] = b"BISTRE-SYNC\0";
-/// Current encrypted snapshot envelope format version (explicit KDF parameters in AAD).
-pub const SNAPSHOT_ENVELOPE_VERSION: u16 = 2;
+/// Permanent encrypted snapshot envelope format version (locked at v1, explicit KDF params in AAD).
+pub const SNAPSHOT_ENVELOPE_VERSION: u16 = 1;
 /// Maximum encrypted or plaintext snapshot payload size accepted (`256 MiB`).
 pub const MAX_SNAPSHOT_CIPHER_BYTES: usize = 256 * 1024 * 1024;
 
@@ -175,7 +172,7 @@ fn parse_envelope_header(envelope: &[u8]) -> BistreResult<ParsedEnvelope<'_>> {
     })
 }
 
-/// Decrypts a `BISTRE-SYNC` v1 or v2 envelope, verifying magic, version, KDF parameters, and AEAD tag.
+/// Decrypts a `BISTRE-SYNC` v1 envelope, verifying magic, version, KDF parameters, and AEAD tag.
 pub fn decrypt_snapshot(passphrase: &[u8], envelope: &[u8]) -> BistreResult<Zeroizing<Vec<u8>>> {
     if passphrase.is_empty() {
         return Err(sync_crypto_err("sync_passphrase_empty"));
@@ -246,7 +243,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn snapshot_cipher_round_trip_hides_plaintext() -> Result<(), Box<dyn std::error::Error>> {
+    fn snap_cipher_round_trip_hides() -> Result<(), Box<dyn std::error::Error>> {
         let secret_text = b"Sensitive chat message and sk-test-api-key-12345";
         let encrypted = encrypt_snapshot(b"correct-horse-battery", secret_text)?;
         assert!(encrypted.starts_with(SNAPSHOT_MAGIC));
@@ -287,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_size_bounds_truncated_envelope() -> Result<(), Box<dyn std::error::Error>> {
+    fn snap_size_bounds_trunc_envelope() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(MAX_SNAPSHOT_CIPHER_BYTES, 268_435_456);
         assert_eq!(MAX_ENVELOPE_BYTES, 268_435_456 + 66 + 16);
         assert!(check_max_len(10, 10).is_ok());
@@ -321,30 +318,30 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_v2_aad_tamper_v1_rejected() -> Result<(), Box<dyn std::error::Error>> {
-        let passphrase = b"v2-passphrase";
-        let plaintext = b"v2-snapshot-payload";
-        let v2_env = encrypt_snapshot(passphrase, plaintext)?;
-        let ver_bytes: [u8; 2] = v2_env
+    fn snap_v1_aad_tamper_wrong_ver_rej() -> Result<(), Box<dyn std::error::Error>> {
+        let passphrase = b"v1-passphrase";
+        let plaintext = b"v1-snapshot-payload";
+        let env = encrypt_snapshot(passphrase, plaintext)?;
+        let ver_bytes: [u8; 2] = env
             .get(12..14)
-            .ok_or("missing v2 version header")?
+            .ok_or("missing version header")?
             .try_into()?;
         assert_eq!(u16::from_le_bytes(ver_bytes), SNAPSHOT_ENVELOPE_VERSION);
 
-        // Downgrading version to 1 must be rejected.
-        let mut downgraded = v2_env.clone();
-        if let Some(v) = downgraded.get_mut(12..14) {
-            v.copy_from_slice(&1_u16.to_le_bytes());
+        // Any version other than 1 must be rejected.
+        let mut wrong_ver = env.clone();
+        if let Some(v) = wrong_ver.get_mut(12..14) {
+            v.copy_from_slice(&(SNAPSHOT_ENVELOPE_VERSION + 1).to_le_bytes());
         }
         assert_eq!(
-            decrypt_snapshot(passphrase, &downgraded)
+            decrypt_snapshot(passphrase, &wrong_ver)
                 .err()
                 .and_then(|e| e.detail_code),
             Some("sync_envelope_unsupported_version".to_owned())
         );
 
         // Tampering with m_cost in header fails authentication.
-        let mut tampered_kdf = v2_env;
+        let mut tampered_kdf = env;
         if let Some(byte) = tampered_kdf.get_mut(14) {
             *byte ^= 0x01;
         }
@@ -353,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn hmac_sha256_matches_rfc4231_vector_1() {
+    fn hmac_sha256_mch_rfc4231_vector_1() {
         let key = [0x0b_u8; 20];
         let mac = hmac_sha256(&key, b"Hi There");
         assert_eq!(
@@ -363,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn hmac_sha256_handles_block_oversized_keys() {
+    fn hmac_sha256_runs_block_oversized() {
         let long_key = [0xaa_u8; 131];
         let mac_long = hmac_sha256(
             &long_key,

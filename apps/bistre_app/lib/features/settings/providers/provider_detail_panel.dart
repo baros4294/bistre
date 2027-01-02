@@ -243,7 +243,7 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
                 label: l10n.t(L10nKey.providerActionUseProvider),
                 compact: true,
                 onPressed: () => unawaited(
-                  ctrl.providerCatalogController.setActiveProviderAndModel(
+                  ctrl.providerCatalogController.selectActiveProviderModel(
                     p.id,
                     widget.fields.ctrl(ProviderFormField.model).text,
                   ),
@@ -419,7 +419,7 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
               fields.ctrl(ProviderFormField.model).text = id;
               widget.onFieldChanged();
               unawaited(
-                ctrl.providerCatalogController.setActiveProviderAndModel(
+                ctrl.providerCatalogController.selectActiveProviderModel(
                   p.id,
                   id,
                 ),

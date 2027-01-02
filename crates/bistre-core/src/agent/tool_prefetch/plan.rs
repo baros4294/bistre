@@ -56,6 +56,7 @@ pub(super) struct PendingPrefetch {
     call_id: String,
     step_seq: u32,
     pre_dispatch: ToolPreDispatchOutcome,
+    pub(super) expected_gen: u64,
 }
 
 impl PendingPrefetch {
@@ -65,6 +66,7 @@ impl PendingPrefetch {
         duration_ms: i64,
     ) -> PrefetchedToolCall {
         PrefetchedToolCall {
+            call_id: self.call_id,
             outcome,
             duration_ms,
             pre_dispatch: self.pre_dispatch,
@@ -111,8 +113,15 @@ impl PrefetchSettlementGuard {
                 call_id,
                 step_seq,
                 pre_dispatch,
+                expected_gen: 1,
             },
         );
+    }
+
+    pub(super) fn mark_adopted(&mut self, idx: usize) {
+        if let Some(entry) = self.pending.get_mut(&idx) {
+            entry.expected_gen = 0;
+        }
     }
 
     pub(super) fn drain_cancelled(&mut self) -> HashMap<usize, PrefetchedToolCall> {
@@ -283,10 +292,10 @@ pub(super) async fn collect_prefetch_candidates(
     run_policy: &RunApprovalPolicy,
     calls: &[StoredToolCall],
 ) -> Vec<ReadyPrefetchCall> {
-    collect_prefetch_segment_candidates(ctx, base_step_seq, run_policy, calls, 0, 2).await
+    collect_prefetch_segment(ctx, base_step_seq, run_policy, calls, 0, 2).await
 }
 
-pub(super) async fn collect_prefetch_segment_candidates(
+pub(super) async fn collect_prefetch_segment(
     ctx: &PrefetchCtx<'_>,
     base_step_seq: u32,
     run_policy: &RunApprovalPolicy,

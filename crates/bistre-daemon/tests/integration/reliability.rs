@@ -28,7 +28,7 @@ async fn wait_for_alive(endpoint: &str, alive: bool) -> bool {
 /// support a clean `--stop` shutdown.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn unix_sigkill_recovers_stale_socket_persists_wal_data() -> TestResult {
+async fn unix_sigkill_fix_old_socket() -> TestResult {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
     let endpoint = daemon_ipc_endpoint(dir.path());
@@ -103,7 +103,7 @@ async fn unix_sigkill_recovers_stale_socket_persists_wal_data() -> TestResult {
 /// Multiple concurrent clients connecting, issuing RPCs, disconnecting, and reconnecting across
 /// waves must all share the single resident daemon cleanly and shut down with a 0-byte WAL.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn concurrent_client_reconnect_waves_graceful_stop() -> TestResult {
+async fn parallel_cli_rejoin_waves() -> TestResult {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
     let endpoint = daemon_ipc_endpoint(dir.path());

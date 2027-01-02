@@ -152,8 +152,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decode_rejects_missing_binary_malformed_json_type_mismatch()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn decode_rej_missing_bin_bad_json() -> Result<(), Box<dyn std::error::Error>> {
         let json_only = DaemonRpcResponse::ok_json(1, Box::default());
         let missing_bin = decode_binary_response::<Vec<u8>>(json_only);
         assert!(matches!(

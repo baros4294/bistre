@@ -147,7 +147,7 @@ impl StorageHandle {
                     .map_err(map_sqlite_err)?;
             }
             let _quiesce = read_pool.quiesce();
-            durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(&read_pool))
+            durability::checkpoint_truncate_checked_pool(conn, 8, Some(&read_pool))
         })
     }
 

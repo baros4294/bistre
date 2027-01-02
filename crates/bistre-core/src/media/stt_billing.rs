@@ -48,7 +48,7 @@ struct SttPreflightEstimate {
     is_local: bool,
 }
 
-fn estimate_stt_preflight_for_duration(
+fn estimate_stt_preflight_duration(
     provider: &ProviderProfile,
     duration_ms: u64,
 ) -> SttPreflightEstimate {
@@ -70,7 +70,7 @@ fn estimate_stt_preflight(
     audio_bytes: &[u8],
 ) -> SttPreflightEstimate {
     let duration_ms = estimate_audio_duration_ms(mime_type, audio_bytes);
-    estimate_stt_preflight_for_duration(provider, duration_ms)
+    estimate_stt_preflight_duration(provider, duration_ms)
 }
 
 fn reserve_remote_stt_sync(
@@ -98,7 +98,7 @@ fn reserve_remote_stt_sync(
     }
     let reserved_cost = estimate.unwrap_or(MoneyMicros::ZERO);
     let id = storage
-        .reserve_wallet_spend_with_chat_cap(
+        .reserve_wallet_spend_chat_cap(
             None,
             provider_id.to_owned(),
             model_id.to_owned(),
@@ -137,7 +137,7 @@ impl SttReservation {
         catalog_rates: Option<ModelRates>,
         duration_ms: u64,
     ) -> BistreResult<Self> {
-        let est = estimate_stt_preflight_for_duration(provider, duration_ms);
+        let est = estimate_stt_preflight_duration(provider, duration_ms);
         let (id, rates, estimated_cost) = if est.is_local {
             (None, None, MoneyMicros::ZERO)
         } else {
@@ -288,7 +288,7 @@ impl SttReservation {
             self.build_settlement(reported_seconds, reported_usage, transcript);
         let storage = Arc::clone(&self.storage);
         let res = crate::off_worker::blocking(move || {
-            storage.settle_wallet_reservation_for_request(
+            storage.settle_wallet_reservation_req(
                 id,
                 Some(req_id),
                 cost,

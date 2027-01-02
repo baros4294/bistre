@@ -66,7 +66,7 @@ pub unsafe extern "C" fn bistre_linux_host_call(
 /// Encodes as `[u32_le json_files_len][json_files_utf8][optional_png_bytes]`.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub extern "C" fn bistre_linux_clipboard_attachments(req_id: u64, cb: BistreAsyncCallback) {
+pub extern "C" fn bistre_linux_clipboard_files(req_id: u64, cb: BistreAsyncCallback) {
     if catch_unwind(AssertUnwindSafe(|| {
         #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
         spawn_async(req_id, cb, async move {

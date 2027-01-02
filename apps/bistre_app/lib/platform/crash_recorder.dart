@@ -241,7 +241,7 @@ class CrashRecorder {
   /// Reads any crash report left by the previous session and clears it once successfully
   /// read. Prefer [peekCrashReport] + [acknowledgeCrashReport] when clearing must wait
   /// until UI display completes.
-  static String? readAndClearPending(String dataDir) {
+  static String? takePendingCrashReport(String dataDir) {
     final report = peekCrashReport(dataDir);
     if (report != null) acknowledgeCrashReport(dataDir);
     return report;

@@ -302,7 +302,7 @@ async fn execute_request(
                 || next.host_str() != current.host_str()
                 || next.port_or_known_default() != current.port_or_known_default()
             {
-                headers = crate::ssrf::filter_cross_origin_redirect_headers(&headers);
+                headers = crate::ssrf::filter_cross_origin_redir_hdrs(&headers);
             }
             current = next;
             continue;

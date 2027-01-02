@@ -145,7 +145,7 @@ fn spawn_steering_sse_server(
 }
 
 #[tokio::test]
-async fn tool_boundary_steer_skips_remaining_tools() -> TestResult {
+async fn tool_boundary_steer_skip_rem() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let (_dir, engine, thread_id) = setup_loopback_engine(addr).await?;
@@ -155,7 +155,7 @@ async fn tool_boundary_steer_skips_remaining_tools() -> TestResult {
 
     let mut rx = engine.subscribe_events();
     engine
-        .send_and_stream_reply(thread_id.clone(), None, "Inspect both notes".to_owned())
+        .stream_reply(thread_id.clone(), None, "Inspect both notes".to_owned())
         .await?;
     assert!(
         tokio::time::timeout(Duration::from_secs(5), turn0_rx)
@@ -235,7 +235,7 @@ async fn tool_boundary_steer_skips_remaining_tools() -> TestResult {
 }
 
 #[tokio::test]
-async fn promote_steering_take_preserves_run() -> TestResult {
+async fn promote_steering_take_keeps_run() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let thread = engine
@@ -280,7 +280,7 @@ async fn promote_steering_take_preserves_run() -> TestResult {
 }
 
 #[tokio::test]
-async fn steering_preserves_attachments_context() -> TestResult {
+async fn steering_preserves_files_context() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let (dir, engine, thread_id) = setup_loopback_engine(addr).await?;
@@ -324,7 +324,7 @@ async fn steering_preserves_attachments_context() -> TestResult {
     let server = spawn_steering_sse_server(listener, turn0_tx, queued_rx);
     let mut rx = engine.subscribe_events();
     engine
-        .send_and_stream_reply(thread_id.clone(), None, "Start".to_owned())
+        .stream_reply(thread_id.clone(), None, "Start".to_owned())
         .await?;
     assert!(
         tokio::time::timeout(Duration::from_secs(5), turn0_rx)

@@ -9,8 +9,8 @@ use crate::NodeRole;
 
 use super::fold::{
     FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan, build_branch_fold_node,
-    default_dag_node_tokens, deterministic_fold_summary, fold_and_project_branch_in_dag,
-    fold_branch_in_dag, partition_dag_turn_groups, plan_branch_fold,
+    default_dag_node_tokens, deterministic_fold_summary, fold_branch_in_dag,
+    fold_project_branch_in_dag, partition_dag_turn_groups, plan_branch_fold,
 };
 use super::replay::{project_folded_context, unfold_branch, unfold_branch_until};
 use super::{DagNode, InMemoryDag, NodeId, NodeKind, NodePayload};
@@ -62,7 +62,7 @@ fn seed_linear_chat(
 }
 
 #[test]
-fn deterministic_budget_produces_identical_folds() -> TestResult {
+fn det_budget_produces_identical() -> TestResult {
     let (mut dag_a, ids_a) = seed_linear_chat(12, 24)?;
     let (mut dag_b, ids_b) = seed_linear_chat(12, 24)?;
     let head_a = ids_a.last().ok_or("head_a")?;
@@ -121,7 +121,7 @@ fn deterministic_budget_produces_identical_folds() -> TestResult {
 }
 
 #[test]
-fn lossless_replay_unfolds_nested_pinned_branches() -> TestResult {
+fn lossless_replay_unfolds_nest() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(10, 20)?;
     let pin = *ids.first().ok_or("pin")?;
     let head1 = *ids.last().ok_or("head1")?;
@@ -204,7 +204,7 @@ fn lossless_replay_unfolds_nested_pinned_branches() -> TestResult {
 }
 
 #[test]
-fn repeated_folding_is_idempotent_bounded_growth() -> TestResult {
+fn repeated_folding_idem_bnd_growth() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(10, 20)?;
     let head = *ids.last().ok_or("head")?;
     let budget = FoldBudget::with_recent(280, 120, 2);
@@ -252,7 +252,7 @@ fn repeated_folding_is_idempotent_bounded_growth() -> TestResult {
 }
 
 #[test]
-fn fold_preserves_atomic_assistant_tool_pairs() -> TestResult {
+fn fold_keeps_atomic_asst_tool() -> TestResult {
     let mut dag = InMemoryDag::new();
     let u0 = append_msg(
         &mut dag,
@@ -314,7 +314,7 @@ fn fold_preserves_atomic_assistant_tool_pairs() -> TestResult {
 }
 
 #[test]
-fn dag_node_to_record_uses_canonical_node_id() -> TestResult {
+fn dag_node_rec_uses_canon_node_id() -> TestResult {
     let payload = NodePayload::Message {
         role: NodeRole::User,
         content: "hello".to_owned(),
@@ -350,7 +350,7 @@ fn dag_node_to_record_uses_canonical_node_id() -> TestResult {
 }
 
 #[test]
-fn late_pinned_start_excludes_pre_pin_budget() -> TestResult {
+fn late_pinned_start_excludes_pre() -> TestResult {
     let (dag, ids) = seed_linear_chat(12, 30)?;
     let head = ids.last().ok_or("head")?;
     let active = project_folded_context(&dag, head)?;
@@ -370,7 +370,7 @@ fn late_pinned_start_excludes_pre_pin_budget() -> TestResult {
 }
 
 #[test]
-fn streaming_fold_summary_respects_bounds_utf8() -> TestResult {
+fn strm_fold_sum_obey_bounds_utf8() -> TestResult {
     let n1 = DagNode::new(
         "t1".to_owned(),
         vec![],
@@ -407,7 +407,7 @@ fn streaming_fold_summary_respects_bounds_utf8() -> TestResult {
 }
 
 #[test]
-fn unfold_branch_until_stops_at_preserved_fold_ancestor() -> TestResult {
+fn unfold_br_until_stops_kept_fold() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(10, 20)?;
     let pin = *ids.get(2).ok_or("pin")?;
     let head = *ids.last().ok_or("head")?;
@@ -457,7 +457,7 @@ fn unfold_branch_until_stops_at_preserved_fold_ancestor() -> TestResult {
 }
 
 #[test]
-fn unfold_branch_until_expands_nested_folds_stops_at_outer_ancestor() -> TestResult {
+fn unfold_br_until_expands_nest() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(10, 20)?;
     let pin = *ids.get(1).ok_or("pin")?;
     let head1 = *ids.last().ok_or("head1")?;
@@ -549,7 +549,7 @@ fn unfold_branch_until_expands_nested_folds_stops_at_outer_ancestor() -> TestRes
 }
 
 #[test]
-fn fold_spill_overflow_thread_mismatch_invariants() -> TestResult {
+fn fold_spill_ovf_th_mismatch() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(140, 4)?;
     let head = *ids.last().ok_or("head")?;
     let budget = FoldBudget::with_recent(600, 320, 20);
@@ -610,13 +610,13 @@ fn fold_spill_overflow_thread_mismatch_invariants() -> TestResult {
 }
 
 #[test]
-fn fused_fold_project_shares_tail_payloads_matches_replay() -> TestResult {
+fn fused_fold_project_shares_tail() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(14, 24)?;
     let pin = *ids.first().ok_or("pin")?;
     let head = *ids.last().ok_or("head")?;
     let budget = FoldBudget::with_recent(320, 140, 2);
 
-    let proj = fold_and_project_branch_in_dag(
+    let proj = fold_project_branch_in_dag(
         &mut dag,
         &FoldBranchRequest {
             thread_id: "t-fold",
@@ -663,7 +663,7 @@ fn fused_fold_project_shares_tail_payloads_matches_replay() -> TestResult {
 }
 
 #[test]
-fn preformatted_summary_batch_matches_reference_deterministically() -> TestResult {
+fn preformatted_sum_batch_mch() -> TestResult {
     fn ref_summary(nodes: &[&DagNode], cap: usize) -> String {
         deterministic_fold_summary(nodes, cap)
     }
@@ -738,13 +738,13 @@ fn preformatted_summary_batch_matches_reference_deterministically() -> TestResul
         ref_name: Some("main"),
         created_at_ms: 900,
     };
-    let out_fast = fold_and_project_branch_in_dag(
+    let out_fast = fold_project_branch_in_dag(
         &mut dag_fast,
         &req_fast,
         deterministic_fold_summary,
         default_dag_node_tokens,
     )?;
-    let out_ref = fold_and_project_branch_in_dag(&mut dag_ref, &req_ref, ref_summary, ref_tokens)?;
+    let out_ref = fold_project_branch_in_dag(&mut dag_ref, &req_ref, ref_summary, ref_tokens)?;
     assert_eq!(out_fast.outcome, out_ref.outcome);
     if let FoldOutcome::Folded { fold_node_id, .. } = out_fast.outcome {
         let fast_fold = dag_fast.get(&fold_node_id).ok_or("missing fast fold")?;
@@ -758,7 +758,7 @@ fn preformatted_summary_batch_matches_reference_deterministically() -> TestResul
 }
 
 #[test]
-fn absent_pinned_start_pinned_tool_tail_handle_boundaries() -> TestResult {
+fn absent_pinned_start_pinned_tool() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(4, 12)?;
     let head = *ids.last().ok_or("missing head")?;
     let missing_pin = NodeId::from_hash(blake3::hash(b"missing-pin"));
@@ -819,7 +819,7 @@ fn absent_pinned_start_pinned_tool_tail_handle_boundaries() -> TestResult {
 }
 
 #[test]
-fn build_fold_node_deduplicates_identical_ancestor_head_groups() -> TestResult {
+fn bld_fold_node_deduplicates() -> TestResult {
     let head = NodeId::from_hash(blake3::hash(b"dedup-head"));
     let plan = FoldPlan {
         fold_ancestor: Some(head),

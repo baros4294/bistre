@@ -83,6 +83,10 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
       );
   late final CriticallyDampedMotionDriver _activeDriver =
       CriticallyDampedMotionDriver(vsync: this);
+  late final Listenable _ringAnimation = Listenable.merge(<Listenable>[
+    _arcDriver.animation,
+    _activeDriver.animation,
+  ]);
   EngineContextBreakdown? _withDraft;
   int _loadSeq = 0;
   bool _hovered = false;
@@ -213,22 +217,21 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
             'used': usedStr,
             'limit': limitStr,
           });
+    final track = theme.reducedEffects
+        ? theme.borderControl
+        : theme.contextRingTrack;
+    final segments = contextSentSegments(theme, widget.usage);
     final ring = RepaintBoundary(
       child: AnimatedBuilder(
-        animation: Listenable.merge(<Listenable>[
-          _arcDriver.animation,
-          _activeDriver.animation,
-        ]),
+        animation: _ringAnimation,
         builder: (_, _) => CustomPaint(
           size: Size.square(widget.size),
           painter: ContextGaugePainter(
             fraction: _arcDriver.value,
-            track: theme.reducedEffects
-                ? theme.borderControl
-                : theme.contextRingTrack,
+            track: track,
             fallbackFill: fallbackFill,
             overLimit: widget.overLimit,
-            segments: contextSentSegments(theme, widget.usage),
+            segments: segments,
             activeProgress: _activeDriver.value,
             level: level,
             activeAccent: activeAccent,

@@ -202,7 +202,7 @@ struct ExportedNode {
     provider_meta_json: Option<String>,
 }
 
-fn format_exported_thread_json_with_options(
+fn format_exp_thread_json_options(
     thread: ThreadSummary,
     nodes: Vec<NodeRecord>,
     options: ThreadExportOptions,
@@ -223,7 +223,7 @@ fn format_exported_thread_json_with_options(
         })
         .collect();
     let payload = ExportedArchive {
-        format_version: 2,
+        format_version: 1,
         exported_at_ms,
         threads: [ExportedThread {
             title: thread.title,
@@ -246,7 +246,7 @@ pub fn format_exported_thread_json(
     nodes: Vec<NodeRecord>,
     exported_at_ms: i64,
 ) -> BistreResult<String> {
-    format_exported_thread_json_with_options(
+    format_exp_thread_json_options(
         thread,
         nodes,
         ThreadExportOptions::default(),
@@ -265,7 +265,7 @@ pub fn format_thread_export(
 ) -> BistreResult<String> {
     if format.eq_ignore_ascii_case("json") {
         let filtered = filter_export_nodes(nodes, options);
-        return format_exported_thread_json_with_options(thread, filtered, options, exported_at_ms);
+        return format_exp_thread_json_options(thread, filtered, options, exported_at_ms);
     }
     if format.eq_ignore_ascii_case("html") {
         let fallback = HtmlExportLocale::from_locale("en");
@@ -315,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn v2_json_archive_round_trip_optional_field_omission() -> TestResult {
+    fn v2_json_arc_round_trip_opt_field() -> TestResult {
         let nodes = vec![
             NodeRecord {
                 id: "n1".to_owned(),
@@ -342,7 +342,7 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&raw)?;
         assert_eq!(
             parsed.pointer("/format_version"),
-            Some(&serde_json::json!(2))
+            Some(&serde_json::json!(1))
         );
         assert_eq!(
             parsed.pointer("/exported_at_ms"),
@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn sanitize_filter_meta_handles_nested_segments_tool_calls() -> TestResult {
+    fn clean_flt_meta_runs_nest() -> TestResult {
         use super::{
             VOLATILE_PORTABLE_META_KEYS, sanitize_portable_meta, scrub_portable_meta_json,
         };

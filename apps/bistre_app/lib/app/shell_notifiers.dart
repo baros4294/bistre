@@ -152,7 +152,7 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
       ),
     );
     _paused = false;
-    _syncValueAndNotify();
+    _syncValueNotify();
     _scheduleAllTimers();
     _runCallbacks(expired);
   }
@@ -172,7 +172,7 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
     _paused = false;
     final expired = <VoidCallback>[];
     _removeEntries((e) => e.remaining <= Duration.zero, expired);
-    _syncValueAndNotify();
+    _syncValueNotify();
     if (_entries.isNotEmpty) {
       _scheduleAllTimers();
     } else {
@@ -198,7 +198,7 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
       extensionsUsed: entry.message.extensionsUsed + 1,
       expiryWarning: false,
     );
-    _syncValueAndNotify();
+    _syncValueNotify();
     if (!_paused) _scheduleAllTimers();
     return true;
   }
@@ -214,7 +214,7 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
     } else if (!_paused) {
       _scheduleAllTimers();
     }
-    _syncValueAndNotify();
+    _syncValueNotify();
     if (triggerExpire) removed.message.onExpire?.call();
   }
 
@@ -262,7 +262,7 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
     return null;
   }
 
-  void _syncValueAndNotify() {
+  void _syncValueNotify() {
     final nextTop = _entries.isEmpty ? null : _entries.last.message;
     if (identical(value, nextTop)) {
       notifyListeners();
@@ -308,7 +308,7 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
     entry.warningTimer = null;
     if (!entry.message.extendable || entry.message.expiryWarning) return;
     entry.message = entry.message.copyWith(expiryWarning: true);
-    _syncValueAndNotify();
+    _syncValueNotify();
   }
 
   void _cancelAllTimers() {

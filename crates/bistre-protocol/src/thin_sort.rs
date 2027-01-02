@@ -126,7 +126,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sort_by_thin_handles_empty_singleton_duplicates() {
+    fn sort_thin_runs_nil_singleton() {
         let mut empty: Vec<i32> = Vec::new();
         sort_by_thin(&mut empty, &mut Ord::cmp);
         assert_eq!(empty, [] as [i32; 0]);
@@ -141,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn sort_stable_by_thin_preserves_order_for_small_large_slices() {
+    fn sort_stable_thin_keeps_order() {
         let mut small: Vec<(usize, usize)> = (0_usize..16).map(|i| ((15 - i) % 4, i)).collect();
         sort_stable_by_thin(&mut small, &mut |a, b| a.0.cmp(&b.0));
         for pair in small.windows(2) {

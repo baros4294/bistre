@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use super::{
     find_matching_angle, find_matching_delim, is_ident_byte, skip_comment_or_string,
-    skip_ws_and_comments,
+    skip_ws_comments,
 };
 
 pub(in crate::i18n) struct ParsedMapLiteral {
@@ -81,15 +81,15 @@ pub(in crate::i18n) fn parse_map_literal_at(
     start: usize,
 ) -> Option<(ParsedMapLiteral, usize)> {
     let bytes = src.as_bytes();
-    let mut pos = skip_ws_and_comments(bytes, start);
+    let mut pos = skip_ws_comments(bytes, start);
     if bytes.get(pos..pos + 5) == Some(b"const")
         && !bytes.get(pos + 5).is_some_and(|&c| is_ident_byte(c))
     {
-        pos = skip_ws_and_comments(bytes, pos + 5);
+        pos = skip_ws_comments(bytes, pos + 5);
     }
     if bytes.get(pos) == Some(&b'<') {
         let close_angle = find_matching_angle(bytes, pos)?;
-        pos = skip_ws_and_comments(bytes, close_angle + 1);
+        pos = skip_ws_comments(bytes, close_angle + 1);
     }
     if bytes.get(pos) != Some(&b'{') {
         return None;
@@ -121,7 +121,7 @@ fn parse_map_entry(entry: &str, parsed: &mut ParsedMapLiteral) {
 
     let (body, mut is_cond) = if is_keyword_prefix(trimmed, "if") {
         let bytes = trimmed.as_bytes();
-        let after_if = skip_ws_and_comments(bytes, 2);
+        let after_if = skip_ws_comments(bytes, 2);
         let Some(close_cond) = find_matching_delim(bytes, after_if, b'(', b')') else {
             parsed.is_dynamic = true;
             return;
@@ -137,12 +137,12 @@ fn parse_map_entry(entry: &str, parsed: &mut ParsedMapLiteral) {
         return;
     };
     let bytes = body.as_bytes();
-    let colon = skip_ws_and_comments(bytes, after_key);
+    let colon = skip_ws_comments(bytes, after_key);
     if bytes.get(colon) != Some(&b':') {
         parsed.is_dynamic = true;
         return;
     }
-    let val_start = skip_ws_and_comments(bytes, colon + 1);
+    let val_start = skip_ws_comments(bytes, colon + 1);
     if bytes.get(val_start) == Some(&b'?') {
         is_cond = true;
     }

@@ -406,7 +406,7 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd,
   if (message == WM_CLOSE && tray_.is_enabled() && tray_.is_icon_added() &&
       !quitting_ && !shutting_down_) {
     EmitWindowBoundsChanged();
-    tray_.CaptureAndHide(hwnd);
+    tray_.HideWithPlacement(hwnd);
     return 0;
   }
   if (flutter_controller_) {

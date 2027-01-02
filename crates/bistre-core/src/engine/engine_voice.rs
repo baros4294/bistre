@@ -15,7 +15,7 @@ use crate::media::stt_billing::{
     SttReservation, reserve_live_voice_billing, reserve_tts_billing, resolve_dictation_provider,
 };
 use crate::media_fallback::{
-    PreparedStt, transcribe_local_ephemeral_wav, transcribe_prepared_ephemeral_wav,
+    PreparedStt, transcribe_local_ephemeral_wav, transcribe_prepared_temp_wav,
 };
 use crate::off_worker::blocking;
 use crate::provider_prefs::load_default_models;
@@ -250,7 +250,7 @@ impl InProcessEngine {
         if !explicit_external {
             let local_stt = Arc::clone(self.local_stt());
             let installed_id =
-                blocking(move || Ok(local_stt.installed_selected_or_any_model_id())).await?;
+                blocking(move || Ok(local_stt.installed_selected_or_any_mdl_id())).await?;
             if let Some(model_id) = installed_id {
                 return transcribe_local_ephemeral_wav(self.local_stt(), Some(model_id), wav_bytes)
                     .await;
@@ -307,7 +307,7 @@ impl InProcessEngine {
         })
         .await?;
         let http = self.http_client()?;
-        transcribe_prepared_ephemeral_wav(&http, &stt, reservation, &wav_bytes).await
+        transcribe_prepared_temp_wav(&http, &stt, reservation, &wav_bytes).await
     }
 }
 
@@ -316,8 +316,7 @@ mod local_stt_voice_tests {
     use super::*;
 
     #[tokio::test]
-    async fn local_stt_select_persists_dictation_guides_when_uninstalled()
-    -> Result<(), Box<dyn std::error::Error>> {
+    async fn loc_stt_select_persists_stt() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let engine = InProcessEngine::open_for_test(
             dir.path(),

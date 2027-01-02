@@ -12,7 +12,7 @@ use crate::linux_pkg::{
 use crate::ota_verify::RECEIPT_FILE;
 use crate::test_fixtures::FIXTURE_PK;
 use bistre_protocol::ota_handover::{
-    build_appimage_handover_args, build_package_install_handover_args,
+    build_appimage_handover_args, build_pkg_install_handover_args,
 };
 
 struct NoopHost;
@@ -34,16 +34,16 @@ impl OtaProcessHost for NoopHost {
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const INSTALL_PAYLOAD: &[u8] = b"signed bytes";
-const FIXTURE_INSTALL_V2: &str = r#"{"format":2,"semver":"2.0.0","track":"track_b","release_notes":"Install test","expires_at_unix_ms":4102444800000,"targets":{"android-arm64":{"url":"https://example.invalid/bistre-v2.0.0-android-arm64.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"linux-x64":{"url":"https://example.invalid/bistre-v2.0.0-linux-x64.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"linux-x64-deb":{"url":"https://example.invalid/bistre-v2.0.0-linux-x64-deb.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"linux-x64-rpm":{"url":"https://example.invalid/bistre-v2.0.0-linux-x64-rpm.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"windows-x64":{"url":"https://example.invalid/bistre-v2.0.0-windows-x64.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12}}}"#;
+const FIXTURE_INSTALL_V2: &str = r#"{"format":1,"semver":"2.0.0","track":"track_b","release_notes":"Install test","expires_at_unix_ms":4102444800000,"targets":{"android-arm64":{"url":"https://example.invalid/bistre-v2.0.0-android-arm64.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"linux-x64":{"url":"https://example.invalid/bistre-v2.0.0-linux-x64.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"linux-x64-deb":{"url":"https://example.invalid/bistre-v2.0.0-linux-x64-deb.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"linux-x64-rpm":{"url":"https://example.invalid/bistre-v2.0.0-linux-x64-rpm.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"windows-x64":{"url":"https://example.invalid/bistre-v2.0.0-windows-x64.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12}}}"#;
 const FIXTURE_INSTALL_V2_SIG: &str = "untrusted comment: bistre test fixture\n\
-RURCGXoOUYgzzeZqSQFGXi8SYHm8ZS1LjRPcjdbRE98oWwmfF7d/lpWzwx6dr+pQw9i37F840j9RTrj0ZGSxJfY8vShFYFHh1Ao=\n\
+RURCSVNUUkVWMUWmBG6iScggFFssITR8roMOJXYh5aMYGRKxSqY9rCHpqghzqcv/wDjld6Zp/BJw2kuzV0JxWcLHg3cFYz/9xAg=\n\
 trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
-yTiJ1cajPxCZoOtd9veFhmGMi7Cnkii7Yk9rkSs/0nLQwgrw7S+QdqGLOt3O7Vd8sWuyLUK8EvNLnP0UJwlZBA==\n";
-const FIXTURE_INSTALL_V2_EXPIRED: &str = r#"{"format":2,"semver":"2.0.0","track":"track_b","release_notes":"Expired install test","expires_at_unix_ms":1000000000000,"targets":{"android-arm64":{"url":"https://example.invalid/bistre-v2.0.0-android-arm64.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"linux-x64":{"url":"https://example.invalid/bistre-v2.0.0-linux-x64.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"linux-x64-deb":{"url":"https://example.invalid/bistre-v2.0.0-linux-x64-deb.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"linux-x64-rpm":{"url":"https://example.invalid/bistre-v2.0.0-linux-x64-rpm.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"windows-x64":{"url":"https://example.invalid/bistre-v2.0.0-windows-x64.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12}}}"#;
+URhCXw0Wr5HB17WwNWR9U3edFXGk4OJfJafSvEiDQOruKaDhqF8fRZ9qI7+/gmQlORvd+NeF/A5Yy4cppwoQAg==\n";
+const FIXTURE_INSTALL_V2_EXPIRED: &str = r#"{"format":1,"semver":"2.0.0","track":"track_b","release_notes":"Expired install test","expires_at_unix_ms":1000000000000,"targets":{"android-arm64":{"url":"https://example.invalid/bistre-v2.0.0-android-arm64.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"linux-x64":{"url":"https://example.invalid/bistre-v2.0.0-linux-x64.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"linux-x64-deb":{"url":"https://example.invalid/bistre-v2.0.0-linux-x64-deb.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"linux-x64-rpm":{"url":"https://example.invalid/bistre-v2.0.0-linux-x64-rpm.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12},"windows-x64":{"url":"https://example.invalid/bistre-v2.0.0-windows-x64.bin","sha256":"d6eade346b42f707c1684aa3d3c029ab0809164b8b878fcccf56fe1d83b3dc1d","size_bytes":12}}}"#;
 const FIXTURE_INSTALL_V2_EXPIRED_SIG: &str = "untrusted comment: bistre test fixture\n\
-RURCGXoOUYgzzUUno6O9Pl6g+MJmwQujpeCCFifQJ5LdoRVfqpyZbkgR8W3c8a0TOFyEdWVpSN3bzcH42f36Q4Nh9g2QOWW0sA4=\n\
+RURCSVNUUkVWMUaymriWUIqE3dvtRneKhyujn6XGPHtKDHv9loZ4eQ87aFR6aMfIeWxkU3HSB6OB7XZvAfIlSgljQXapIQ6uLAE=\n\
 trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
-gJX2PyahlBuo2l1xDASOJm3QNKqBsbFwkx3WxXeDfguEEixJI7lhbBbDTGuvxSFhHYq2rfDWLHx9WC6cZ2dsAg==\n";
+nkm7u5/MfqCp2YSeS5i7P5uWAfTwaGoZ3aSi2zxP0J329lwyGLYR9srHXbeUUbSGjBf/QZ3BCq5S9qntj4syCg==\n";
 
 fn stage_with_manifest(
     dir: &Path,
@@ -75,7 +75,7 @@ fn stage_with_manifest(
 }
 
 #[test]
-fn only_a_newer_or_reinstall_receipt_is_pending() -> TestResult {
+fn only_newer_or_reinstall_receipt() -> TestResult {
     let dir = tempfile::tempdir()?;
     assert_eq!(pending_staged_update(dir.path(), "1.0.0")?, None);
     stage_with_manifest(dir.path(), "1.1.0", false, b"new", "", "")?;
@@ -89,7 +89,7 @@ fn only_a_newer_or_reinstall_receipt_is_pending() -> TestResult {
 }
 
 #[test]
-fn unsigned_or_tampered_staged_receipt_payload_fail_closed() -> TestResult {
+fn unsigned_or_tampered_staged() -> TestResult {
     let dir = tempfile::tempdir()?;
     // 1. Unsigned staged.json must never be trusted before privileged install.
     stage_with_manifest(dir.path(), "2.0.0", false, INSTALL_PAYLOAD, "", "")?;
@@ -153,7 +153,7 @@ fn unsigned_or_tampered_staged_receipt_payload_fail_closed() -> TestResult {
 }
 
 #[test]
-fn expired_signed_manifest_is_rejected_at_install_time() -> TestResult {
+fn expired_signed_man_rej_inst_time() -> TestResult {
     let dir = tempfile::tempdir()?;
     stage_with_manifest(
         dir.path(),
@@ -177,7 +177,7 @@ fn expired_signed_manifest_is_rejected_at_install_time() -> TestResult {
 }
 
 #[test]
-fn dnf4_dnf5_zypper_rpm_apt_commands_omit_unsafe_flags() {
+fn dnf4_dnf5_zypper_rpm_apt_cmds() {
     let pkg = Path::new("/tmp/bistre-apt-123/bistre.rpm");
     let strings = |target, tools: &[&str], flavor| -> Vec<String> {
         package_command_for(target, pkg, |t| tools.contains(&t), flavor)
@@ -233,7 +233,7 @@ fn dnf4_dnf5_zypper_rpm_apt_commands_omit_unsafe_flags() {
 }
 
 #[test]
-fn multiarch_dpkg_detection_finds_arch_qualified_list_files() -> TestResult {
+fn multiarch_dpkg_detection_finds() -> TestResult {
     assert!(is_bistre_dpkg_list_filename("bistre.list"));
     assert!(is_bistre_dpkg_list_filename("bistre:amd64.list"));
     assert!(is_bistre_dpkg_list_filename("bistre:arm64.list"));
@@ -271,7 +271,7 @@ fn multiarch_dpkg_detection_finds_arch_qualified_list_files() -> TestResult {
 }
 
 #[test]
-fn rollback_receipt_state_machine_healthy_boot_cleanup() -> TestResult {
+fn rollback_receipt_st_machine() -> TestResult {
     let dir = tempfile::tempdir()?;
     let live = dir.path().join("Bistre.AppImage");
     let bak = dir.path().join("Bistre.AppImage.bak");
@@ -315,7 +315,7 @@ fn rollback_receipt_state_machine_healthy_boot_cleanup() -> TestResult {
 }
 
 #[test]
-fn deb_staging_verifies_digest_cleans_up_on_drop() -> TestResult {
+fn deb_staging_vrf_digest_cleans_up() -> TestResult {
     let dir = tempfile::tempdir()?;
     let src_path = dir.path().join("payload.bin");
     bistre_protocol::atomic_write_bytes(&src_path, INSTALL_PAYLOAD)?;
@@ -379,7 +379,7 @@ fn deb_staging_verifies_digest_cleans_up_on_drop() -> TestResult {
 }
 
 #[test]
-fn handover_scripts_pass_paths_strictly_as_positional_args() {
+fn handover_scripts_pass_paths() {
     let app_args = build_appimage_handover_args(
         &[101, 202],
         Path::new("/opt/app with spaces/Bistre.AppImage.new"),
@@ -402,7 +402,7 @@ fn handover_scripts_pass_paths_strictly_as_positional_args() {
         std::ffi::OsString::from("-y"),
         std::ffi::OsString::from("/tmp/bistre-apt-123/bistre.deb"),
     ];
-    let pkg_args = build_package_install_handover_args(
+    let pkg_args = build_pkg_install_handover_args(
         &[303],
         Path::new("/tmp/bistre-apt-123"),
         Path::new("/data/ota_staging/staged.json"),
@@ -430,7 +430,7 @@ fn handover_scripts_pass_paths_strictly_as_positional_args() {
 
 #[cfg(not(any(windows, target_os = "android")))]
 #[test]
-fn copy_verified_fd_to_new_removes_dst_on_digest_mismatch() -> TestResult {
+fn copy_verified_fd_new_removes_dst() -> TestResult {
     let dir = tempfile::tempdir()?;
     let src_path = dir.path().join("src.bin");
     let dst_path = dir.path().join("dst.new");
@@ -454,14 +454,14 @@ fn copy_verified_fd_to_new_removes_dst_on_digest_mismatch() -> TestResult {
 
 #[cfg(windows)]
 #[test]
-fn windows_ota_setup_args_opt_into_silent_relaunch() {
+fn win_ota_setup_args_opt_silent() {
     assert!(WINDOWS_SETUP_ARGS.contains(&"/VERYSILENT"));
     assert!(WINDOWS_SETUP_ARGS.contains(&"/NORESTART"));
     assert!(WINDOWS_SETUP_ARGS.contains(&"/RELAUNCH"));
 }
 
 #[test]
-fn android_ota_finish_install_renames_to_apk_and_supports_permission_retry() -> TestResult {
+fn droid_ota_finish_inst_renames() -> TestResult {
     let dir = tempfile::tempdir()?;
     stage_with_manifest(
         dir.path(),

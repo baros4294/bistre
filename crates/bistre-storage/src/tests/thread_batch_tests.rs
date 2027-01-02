@@ -30,7 +30,7 @@ fn set_threads_pinned_batch_atomic() -> TestResult {
 }
 
 #[test]
-fn delete_threads_batch_removes_scrubs_fts() -> TestResult {
+fn del_ths_batch_removes_scrubs_fts() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("batch_delete.db");
     let storage = StorageHandle::open(&db_path)?;

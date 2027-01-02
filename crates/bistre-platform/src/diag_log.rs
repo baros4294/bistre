@@ -56,7 +56,7 @@ pub fn redact_secrets_preserving_layout(raw: &str) -> String {
 /// Strips credentials, bearer tokens, `ai-provider:v1:` share codes, home paths, and control
 /// characters from a log snippet (aligned with `crash_recorder.dart` [`D4-04`]).
 pub fn redact_secrets(raw: &str) -> String {
-    super::redact_scan::redact_and_normalize(raw)
+    super::redact_scan::redact_normalize(raw)
 }
 
 /// Returns `scheme://host[:port]/path` without query strings or embedded credentials.
@@ -246,7 +246,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn redacts_api_keys_bearer_tokens_query_keys() {
+    fn redacts_api_keys_bearer_toks_qry() {
         let sample = "Authorization: Bearer secret_token_12345 sk-test-abcdefghijklmnop AIzaSyABCDEFGHIJKLMNOPQRSTUV api_key=my_secret_99 https://x.test/v1?key=query_secret_7 diag: key=diag.internal.error failed_key=none";
         let scrubbed = redact_secrets(sample);
         assert!(!scrubbed.contains("secret_token_12345"), "{scrubbed}");
@@ -273,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn ring_buffer_bounds_count_utf8_bytes() {
+    fn ring_buf_bounds_count_utf8_bytes() {
         let log = DiagLog::default();
         for i in 0..=MAX_DIAG_LOG_ENTRIES {
             log.push(
@@ -298,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn panic_redaction_scrubs_emails_keys_home_paths() {
+    fn panic_redaction_scrubs_emails() {
         let msg = format_redacted_panic_text(
             Some((r"C:\Users\alice\repo\src\main.rs", 42)),
             "failed for alice.smith@example.com with Bearer secret_token_98765 and sk-test-abcdefghijklmnop",
@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn redact_secrets_covers_oauth_params_extended_windows_paths() {
+    fn redact_secrets_covers_oauth_args() {
         let raw = r"oauth access_token=tok_abc123&client_secret=sec_xyz789 path1=D:\Users\Jane Doe\docs\a.txt path2=E:/Users/Jane Doe/repo/b.rs";
         let out = redact_secrets(raw);
         assert!(!out.contains("tok_abc123"), "{out}");
@@ -323,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn watchdog_records_slow_cold_start_slow_query_sustained_rss() {
+    fn watchdog_recs_slow_cold_start() {
         clear();
         LAST_SLOW_QUERY_WARN_MS.store(0, Ordering::Release);
         LAST_RSS_WARN_MS.store(0, Ordering::Release);

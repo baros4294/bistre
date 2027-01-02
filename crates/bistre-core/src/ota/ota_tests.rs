@@ -9,43 +9,43 @@ pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 // Test-only minisign fixtures: "ED" (prehashed) signatures made with a throwaway key that
 // exists only for these tests (never a release key). They offer 99.0.0, newer than any
 // release, so a version bump never makes the offered update the installed one.
-pub(crate) const FIXTURE_PK: &str = "RWRCGXoOUYgzzWh3DDTJbylIc1cT1uW62bore9haZ2yjNKPtNzmQLMkX";
+pub(crate) const FIXTURE_PK: &str = "RWRCSVNUUkVWMecTmr+Y7uYRihFDXVW+tKI84OZL01+DMKhfI+Gkeula";
 /// The checks below read the Windows asset, whatever host runs them.
 const WINDOWS: Option<ota_manifest::OtaTarget> = Some(ota_manifest::OtaTarget::WindowsX64);
 
-pub(crate) const FIXTURE_MANIFEST: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"Faster startup","expires_at_unix_ms":4102444800000,"targets":{"android-arm64":{"url":"https://example.invalid/bistre-v99.0.0-android-arm64.apk","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.AppImage","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64-deb":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.deb","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64-rpm":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.rpm","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
+pub(crate) const FIXTURE_MANIFEST: &str = r#"{"format":1,"semver":"99.0.0","track":"track_b","release_notes":"Faster startup","expires_at_unix_ms":4102444800000,"targets":{"android-arm64":{"url":"https://example.invalid/bistre-v99.0.0-android-arm64.apk","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.AppImage","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64-deb":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.deb","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64-rpm":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.rpm","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
 pub(crate) const FIXTURE_SIG: &str = "untrusted comment: bistre test fixture\n\
-RURCGXoOUYgzzWVaiNSfnQYJ7n9bdO7Qz/r6ZF342RSApfZ1xYxfUX1H3enmv6bW7ww2TNbf+CTmKwo13GA/gxKOw2w/i+9jTg8=\n\
+RURCSVNUUkVWMc0vynbEgQ2RgO63PllA7atSnw721tVCq/ENg5xKTQF8BFO++1kisi50ehHO2MF7ZU5o90btq6kQ1yGzDKgNqgs=\n\
 trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
-niIcQopEhyurblO2pm8nPAFe7uDwJ0HpK+rhehNivZwrSHJAPb84aM2qodCkHfwYaQnpa+6N4SSDWx7xIY7qDg==\n";
+rfcf5jVPUC4DZWt2Pd062mvQZN3DONWxeQ49RZpWYioEwuxmeY7aQ8vw1EiSwErRT3A0KFscS20hDFOUTDdDDQ==\n";
 
-/// The old (v1) shape, correctly signed.
+/// An unversioned manifest shape, correctly signed, to test format-lock rejection.
 pub(crate) const FIXTURE_MANIFEST_V1: &str = r#"{"semver":"99.0.0","track":"track_b","assets":[]}"#;
 pub(crate) const FIXTURE_SIG_V1: &str = "untrusted comment: bistre test fixture\n\
-RURCGXoOUYgzzZz/RqiOmeOvC4xWq4Ijsl+sSY+u69jXzxR7UcC4ALqffri+QSZXCZG0e2lE8j8GiaEmvtfRI9sFMJVjQcUOhQg=\n\
+RURCSVNUUkVWMWgO2qdbZCVl6K3c5QiBnGpfUYxGbCLwS3qHWPW0h6GgmilgBynKMx4XGS0bgVnI0cxPh2nitJR8gurAtps4LAQ=\n\
 trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
-sd6Q1K9vb3UoS1cPAbLR1n3XPHk4wlVvKOVIi7ML7iZWOWoF8RMCWYFKOi1ii09cP5KjjsnmwJ/BIzQm2jqADg==\n";
+0VRD8dJMphqr0e6nVj+cd3pbNtgadjustkLgz/GvSg8SFmedQXBaIf6LtgmKeuHcxLhWROm/P10aqZr8jTo/Dg==\n";
 
-/// A v2 manifest with valid expiry and no targets.
-pub(crate) const FIXTURE_MANIFEST_NO_TARGETS: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"","expires_at_unix_ms":4102444800000,"targets":{}}"#;
+/// A v1 manifest with valid expiry and no targets.
+pub(crate) const FIXTURE_MANIFEST_NO_TARGETS: &str = r#"{"format":1,"semver":"99.0.0","track":"track_b","release_notes":"","expires_at_unix_ms":4102444800000,"targets":{}}"#;
 pub(crate) const FIXTURE_SIG_NO_TARGETS: &str = "untrusted comment: bistre test fixture\n\
-RURCGXoOUYgzzcMv2mmnGzE0Y+tp123HnE7p+Ec7onNeRFzl5yRPWrI3NBHR6noqDT4icYHwgiohwVlYJdHbTP9DQIk2zdvu2A8=\n\
+RURCSVNUUkVWMYFOaBxeNOqbcEOfxJ0r7bP027Ln5BWYqllsKcOqW/uTlDV2/Cf4bbGy3ACzZ9VC+uTCxK5KDlZyzrvp37GzAAk=\n\
 trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
-+FD5QJiWuqTqkhjXmcD9rHZyNVUoVbgJCbGYGO4z7PUbP1gt40egSlviGg70MWhjaTPuHLU3LA47WHZn3h7lDA==\n";
+HkJezcspNzQYi0UDmWYES56xIOVeCp2o98nhMDGHpBbXBcQu4dz+6A6wR9OCon2p4Io4wzjQ+dAQ9ykj+mvkCg==\n";
 
 /// A validly signed manifest whose `expires_at_unix_ms` is in the past.
-const FIXTURE_MANIFEST_EXPIRED: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"Expired manifest","expires_at_unix_ms":1000000000000,"targets":{"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
+const FIXTURE_MANIFEST_EXPIRED: &str = r#"{"format":1,"semver":"99.0.0","track":"track_b","release_notes":"Expired manifest","expires_at_unix_ms":1000000000000,"targets":{"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
 const FIXTURE_SIG_EXPIRED: &str = "untrusted comment: bistre test fixture\n\
-RURCGXoOUYgzzSYLvpw23Lw5W8siZsOggSVz99uYPyNaIO/hrdBop7VnEHbgSTNO87TqeDmh4++pGhm6fV+0aQHKQEAxxvE1tQo=\n\
+RURCSVNUUkVWMaxp5FoGEMPEOhOvhwLTPcZPOIO4TAdW5Rkp4fmi+rRvMYRboW/VHMKCecgQojNVvFI1LwqqWQEBiE8Tv9puZgY=\n\
 trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
-AOTacrYDUUWF57798cnL0o/hCgs7ZnajHvJ9D9BsksTaBCuW7pzsPdKRXtkE7HZFgQRc7K0AwkMZVgMg+Ha4DQ==\n";
+0eWoWoEZMhh5N3W0lrv7rjIG7MVWU1hNIjwDSFV0WsmYwLgvEWUn052scQo8dwX7Op8BF+/fJxXcrj6Jf65YBw==\n";
 
 /// A validly signed manifest missing `expires_at_unix_ms`.
-const FIXTURE_MANIFEST_NO_EXPIRY: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"No expiry field","targets":{"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
+const FIXTURE_MANIFEST_NO_EXPIRY: &str = r#"{"format":1,"semver":"99.0.0","track":"track_b","release_notes":"No expiry field","targets":{"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
 const FIXTURE_SIG_NO_EXPIRY: &str = "untrusted comment: bistre test fixture\n\
-RURCGXoOUYgzzZVq/+64ApeCGNoRPHhtvPg/cDlbkRnXsMPnTgBTsSSiZB+aG5WL3NcAHogfvumGMgR7txnvcY4cmA3/30TwTQ4=\n\
+RURCSVNUUkVWMXrfOSRWB4MDc2oXRpFcn9yYWZodMDH2z3Z2bq3obcoCBF61KvGDGpK0mhq6JO0glhqVXErkN0qOzz55+dpENAA=\n\
 trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
-tzama4TpfPnd0/QKL0CaekiY0MsQkneXR8ha40V7WT7qsjBS4PP2Lw1L8fmpOyXMu602DjuVj6K8CMY7qzddDg==\n";
+ueTth7uZG43dbmODwmYWnVq+hjqlNLaU9C0GsXsp7Red6m2lhoCjGfXxBZSut5MrGsX/LhIyW6Vi2EGsdkssCg==\n";
 
 fn sample_verified(
     version: &str,
@@ -68,7 +68,7 @@ fn sample_verified(
 }
 
 #[test]
-fn semver_anti_rollback_strict_parser_reject_garbage() {
+fn semver_anti_rollback_strict() {
     assert!(is_semver_newer("0.2.0", "0.1.0"));
     assert!(is_semver_newer("v1.0.1", "1.0.0"));
     assert!(!is_semver_newer("0.1.0", "0.1.0"));
@@ -94,7 +94,7 @@ fn semver_anti_rollback_strict_parser_reject_garbage() {
 }
 
 #[test]
-fn semver_prerelease_precedence_follows_semver_2() {
+fn semver_prerelease_precedence() {
     assert!(is_semver_newer("1.0.0", "1.0.0-rc.1"));
     assert!(is_semver_newer("1.0.0-rc.10", "1.0.0-rc.2"));
     assert!(is_semver_newer("1.0.0-rc.1", "1.0.0-beta.11"));
@@ -105,7 +105,7 @@ fn semver_prerelease_precedence_follows_semver_2() {
 }
 
 #[test]
-fn digest_url_minisig_query_string_policy() -> TestResult {
+fn digest_url_minisig_qry_str() -> TestResult {
     let hex = "a".repeat(64);
     assert_eq!(
         normalize_sha256(&format!("sha256:{}", hex.to_uppercase())),
@@ -141,7 +141,7 @@ fn digest_url_minisig_query_string_policy() -> TestResult {
 }
 
 #[tokio::test]
-async fn staging_refuses_not_newer_enforces_guards_across_all_tracks() -> TestResult {
+async fn staging_refuses_not_newer_keeps() -> TestResult {
     let dir = tempfile::tempdir()?;
     let http = CoreOtaHttp(bistre_platform::http_clients::ota_client()?);
     for version in ["0.1.2", "0.1.1", "0.1.2-rc.1", "9.9.9garbage"] {
@@ -199,7 +199,7 @@ async fn staging_refuses_not_newer_enforces_guards_across_all_tracks() -> TestRe
 }
 
 #[tokio::test]
-async fn staging_requires_digest_rejects_mismatch() -> TestResult {
+async fn staging_req_digest_rej_mismatch() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let dir = tempfile::tempdir()?;
     let http = CoreOtaHttp(crate::providers::build_http_client()?);
@@ -292,7 +292,7 @@ pub(crate) async fn serve_feed(
 }
 
 #[tokio::test]
-async fn missing_release_key_disables_ota_before_any_request() -> TestResult {
+async fn missing_release_key_disables_ota() -> TestResult {
     assert_eq!(
         resolve_release_key_with(None, "").err().map(|e| e.key),
         Some(DiagnosticKey::OtaSigningKeyMissing)
@@ -315,7 +315,7 @@ async fn missing_release_key_disables_ota_before_any_request() -> TestResult {
 }
 
 #[test]
-fn official_release_pubkey_verifies_minisign_012_signature() -> TestResult {
+fn official_release_pubkey_vrf() -> TestResult {
     const SAMPLE_MANIFEST: &[u8] = br#"{"semver":"1.0.0","track":"track_b","assets":[]}"#;
     const SAMPLE_SIG: &str = "untrusted comment: signature from minisign secret key\n\
 RUSzNjkoCQGmhLJKWuxwCQ5EJuNVJQndPRi11XbQ61SbTH3mjth6e0ML+bNWiLjjargHeRPWWpsjccwlZgXdIUx7R6vs+3px5Qo=\n\
@@ -337,7 +337,7 @@ fgsYLnenA1gdfE3Qca40F0ZfGmgfjF6sYP6BkmoLf+vN0UwGF+ThF99aEy3Gk5XDViORhA2BwS4QcSXG
 }
 
 #[tokio::test]
-async fn signed_manifest_yields_verified_manifest_query_string_sig_works() -> TestResult {
+async fn signed_man_yields_verified_man() -> TestResult {
     let http = CoreOtaHttp(crate::providers::build_http_client()?);
     let (addr, server) = serve_feed(FIXTURE_MANIFEST, Some(FIXTURE_SIG), 2).await?;
     let (summary, verified) = check_for_updates(
@@ -378,7 +378,7 @@ async fn signed_manifest_yields_verified_manifest_query_string_sig_works() -> Te
 }
 
 #[tokio::test]
-async fn expired_or_missing_expiry_manifests_are_rejected() -> TestResult {
+async fn expired_or_missing_expiry() -> TestResult {
     let http = CoreOtaHttp(crate::providers::build_http_client()?);
     for (manifest, sig, expected_detail) in [
         (
@@ -412,7 +412,7 @@ async fn expired_or_missing_expiry_manifests_are_rejected() -> TestResult {
 }
 
 #[tokio::test]
-async fn old_or_incomplete_manifests_fail_with_their_own_reason() -> TestResult {
+async fn old_or_incomplete_manifests_fail() -> TestResult {
     let http = CoreOtaHttp(crate::providers::build_http_client()?);
     for (manifest, sig, key) in [
         (
@@ -443,10 +443,10 @@ async fn old_or_incomplete_manifests_fail_with_their_own_reason() -> TestResult 
 }
 
 #[tokio::test]
-async fn tampered_or_unsigned_manifest_is_rejected() -> TestResult {
+async fn tampered_or_unsigned_man_rej() -> TestResult {
     let http = CoreOtaHttp(crate::providers::build_http_client()?);
     let tampered: &'static str =
-        r#"{"format":2,"semver":"9.9.9","track":"track_b","release_notes":"","targets":{}}"#;
+        r#"{"format":1,"semver":"9.9.9","track":"track_b","release_notes":"","targets":{}}"#;
     let (addr, server) = serve_feed(tampered, Some(FIXTURE_SIG), 2).await?;
     let res = check_for_updates(
         &http,
@@ -482,7 +482,7 @@ async fn tampered_or_unsigned_manifest_is_rejected() -> TestResult {
 }
 
 #[test]
-fn stable_channel_skips_prerelease_updates_while_beta_accepts_them() {
+fn stable_chan_skip_prerelease() {
     assert!(!is_update_available_for_channel(
         "0.2.0-beta.1",
         "0.1.2",
@@ -498,7 +498,7 @@ fn stable_channel_skips_prerelease_updates_while_beta_accepts_them() {
 }
 
 #[tokio::test]
-async fn reinstall_allows_same_version_writes_signed_receipt() -> TestResult {
+async fn reinstall_alw_ver_writes_signed() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let dir = tempfile::tempdir()?;
     let http = CoreOtaHttp(crate::providers::build_http_client()?);
@@ -557,7 +557,7 @@ async fn reinstall_allows_same_version_writes_signed_receipt() -> TestResult {
 }
 
 #[test]
-fn normalizes_owner_repo_github_release_urls() {
+fn norm_owner_repo_github_release() {
     assert_eq!(
         normalize_ota_feed_url(""),
         bistre_protocol::DEFAULT_OTA_MANIFEST_URL
@@ -577,7 +577,7 @@ fn normalizes_owner_repo_github_release_urls() {
 }
 
 #[tokio::test]
-async fn staging_emits_monotonic_progress_failed_on_mismatch() -> TestResult {
+async fn staging_emit_mono_progress() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let dir = tempfile::tempdir()?;
@@ -617,11 +617,10 @@ async fn staging_emits_monotonic_progress_failed_on_mismatch() -> TestResult {
         payload.len() as u64,
     );
     let mut events = Vec::new();
-    let staged =
-        stage_update_artifact_with_progress(&http, dir.path(), &good, "1.2.0", 0, false, |p| {
-            events.push(p);
-        })
-        .await?;
+    let staged = stage_update_artifact_progress(&http, dir.path(), &good, "1.2.0", 0, false, |p| {
+        events.push(p);
+    })
+    .await?;
     assert!(std::fs::metadata(&staged).is_ok_and(|m| m.is_file()));
     assert_eq!(events.first().map(|e| e.phase), Some("downloading"));
     assert!(events.iter().any(|e| e.phase == "verifying"));
@@ -638,13 +637,12 @@ async fn staging_emits_monotonic_progress_failed_on_mismatch() -> TestResult {
 
     let bad = good.with_sha256_hex("0".repeat(64));
     let mut bad_events = Vec::new();
-    let err =
-        stage_update_artifact_with_progress(&http, dir.path(), &bad, "1.2.0", 0, false, |p| {
-            bad_events.push(p);
-        })
-        .await
-        .err()
-        .ok_or("hash mismatch must fail")?;
+    let err = stage_update_artifact_progress(&http, dir.path(), &bad, "1.2.0", 0, false, |p| {
+        bad_events.push(p);
+    })
+    .await
+    .err()
+    .ok_or("hash mismatch must fail")?;
     assert_eq!(err.detail_code.as_deref(), Some("ota_sha256_mismatch"));
     assert_eq!(bad_events.last().map(|e| e.phase), Some("failed"));
     server.await?;
@@ -652,7 +650,7 @@ async fn staging_emits_monotonic_progress_failed_on_mismatch() -> TestResult {
 }
 
 #[tokio::test]
-async fn staging_aborts_when_stream_exceeds_declared_size_cleans_partial() -> TestResult {
+async fn staging_aborts_strm_exceeds() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let dir = tempfile::tempdir()?;
@@ -687,13 +685,12 @@ async fn staging_aborts_when_stream_exceeds_declared_size_cleans_partial() -> Te
         declared_size,
     );
     let mut events = Vec::new();
-    let err =
-        stage_update_artifact_with_progress(&http, dir.path(), &check, "1.2.0", 0, false, |p| {
-            events.push(p);
-        })
-        .await
-        .err()
-        .ok_or("oversized stream must fail closed")?;
+    let err = stage_update_artifact_progress(&http, dir.path(), &check, "1.2.0", 0, false, |p| {
+        events.push(p);
+    })
+    .await
+    .err()
+    .ok_or("oversized stream must fail closed")?;
     assert_eq!(err.key, DiagnosticKey::OtaIntegrityFailed);
     assert_eq!(err.detail_code.as_deref(), Some("ota_size_mismatch"));
     assert_eq!(events.last().map(|e| e.phase), Some("failed"));
@@ -709,7 +706,7 @@ async fn staging_aborts_when_stream_exceeds_declared_size_cleans_partial() -> Te
 }
 
 #[tokio::test]
-async fn staging_rejects_empty_payload_cleans_partial() -> TestResult {
+async fn staging_rej_nil_pay_cleans() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let dir = tempfile::tempdir()?;

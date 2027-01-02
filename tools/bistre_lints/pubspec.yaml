@@ -2,7 +2,6 @@ name: bistre_lints
 description: First-party standalone AOT Dart AST lint CLI enforcing Bistre UI, safety, and architecture invariants.
 version: 0.1.0
 publish_to: none
-resolution: workspace
 
 environment:
   sdk: ^3.14.0

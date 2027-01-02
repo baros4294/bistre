@@ -161,7 +161,7 @@ impl WebSearchBackend {
 }
 
 fn validate_search_url(raw: &str) -> BistreResult<Url> {
-    bistre_platform::net::parse_http_url_without_credentials(
+    bistre_platform::net::parse_http_url_credentials(
         raw,
         "invalid_search_endpoint",
         DiagnosticKey::InvalidInput,
@@ -313,7 +313,7 @@ fn validate_outbound_url(
     expected_host: Option<&str>,
     host_scope: &NetworkHostScope,
 ) -> BistreResult<Url> {
-    let parsed = bistre_platform::net::parse_http_url_without_credentials(
+    let parsed = bistre_platform::net::parse_http_url_credentials(
         url,
         "invalid_url",
         DiagnosticKey::NetworkDestinationBlocked,

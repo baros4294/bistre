@@ -220,7 +220,7 @@ fn serve_mock_daemon(
 }
 
 #[tokio::test]
-async fn relaunch_reset_budget_clears_open_circuit() -> TestResult {
+async fn relaunch_reset_budget_clears() -> TestResult {
     let dir = tempdir()?;
     let endpoint = format!("{}/missing.sock", dir.path().display());
     let coordinator = RelaunchCoordinator::default();
@@ -268,7 +268,7 @@ async fn relaunch_reset_budget_clears_open_circuit() -> TestResult {
 }
 
 #[tokio::test]
-async fn supervisor_restores_cursor_replay_slow_backoff() -> TestResult {
+async fn supervisor_restores_cursor() -> TestResult {
     let dir = tempdir()?;
     let endpoint = unique_endpoint(dir.path(), "slow-probe");
     let cursors = Arc::new(parking_lot::Mutex::new(Vec::new()));
@@ -323,7 +323,7 @@ async fn supervisor_restores_cursor_replay_slow_backoff() -> TestResult {
 }
 
 #[tokio::test]
-async fn supervisor_manual_wake_interrupts_slow_backoff() -> TestResult {
+async fn supervisor_manual_wake() -> TestResult {
     let dir = tempdir()?;
     let endpoint = unique_endpoint(dir.path(), "manual-wake");
     let cursors = Arc::new(parking_lot::Mutex::new(Vec::new()));
@@ -436,7 +436,7 @@ async fn serve_unknown_sequenced_frames(listener: tokio::net::UnixListener) {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn forward_frames_survives_unknown_event() -> TestResult {
+async fn forward_frames_live_unknown_ev() -> TestResult {
     let dir = tempdir()?;
     let endpoint = unique_endpoint(dir.path(), "unknown-event-envelope");
     let listener = tokio::net::UnixListener::bind(&endpoint)?;
@@ -620,7 +620,7 @@ async fn forward_frames_resets_on_epoch() -> TestResult {
 }
 
 #[test]
-fn emit_both_delivers_sequenced_when_plain_has_no_receivers() -> TestResult {
+fn emit_delivers_sequenced_plain_no() -> TestResult {
     let tx = broadcast::Sender::<EngineEvent>::new(4);
     let (seq_tx, mut seq_rx) = broadcast::channel(4);
     assert_eq!(tx.receiver_count(), 0);
@@ -647,7 +647,7 @@ fn emit_both_delivers_sequenced_when_plain_has_no_receivers() -> TestResult {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ensure_daemon_ready_coalesces_concurrent_callers_across() -> TestResult {
+async fn ensure_daemon_ready_coalesces() -> TestResult {
     let dir = tempdir()?;
     let endpoint = unique_endpoint(dir.path(), "coalesce-rounds");
     let coordinator = Arc::new(RelaunchCoordinator::default());
@@ -707,7 +707,7 @@ async fn ensure_daemon_ready_coalesces_concurrent_callers_across() -> TestResult
 }
 
 #[test]
-fn supervisor_timings_clamps_zero_inverted_slow_bounds() {
+fn supervisor_timings_clamps_zero() {
     let timings = SupervisorTimings {
         fast_delays: Vec::new(),
         slow_initial: Duration::ZERO,
@@ -728,7 +728,7 @@ fn supervisor_timings_clamps_zero_inverted_slow_bounds() {
 }
 
 #[tokio::test]
-async fn coordinator_is_circuit_open_tracks_budget_reset() -> TestResult {
+async fn coord_circuit_open_trk_budget() -> TestResult {
     let dir = tempdir()?;
     let endpoint = format!("{}/circuit-check.sock", dir.path().display());
     let coordinator = RelaunchCoordinator::default();
@@ -753,7 +753,7 @@ async fn coordinator_is_circuit_open_tracks_budget_reset() -> TestResult {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn forward_frames_fails_closed_on_protocol_version_mismatch() -> TestResult {
+async fn forward_frames_fails_closed() -> TestResult {
     let dir = tempdir()?;
     let endpoint = unique_endpoint(dir.path(), "proto-mismatch-frame");
     let listener = tokio::net::UnixListener::bind(&endpoint)?;

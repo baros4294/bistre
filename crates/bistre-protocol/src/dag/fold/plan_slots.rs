@@ -5,7 +5,7 @@ use super::super::{DagNode, InMemoryDag, NodeId};
 use super::FoldBudget;
 use super::plan::{FoldPlanDecision, FoldSplit, default_dag_node_tokens, summary_floor_tokens};
 
-pub(super) fn cumulative_folded_count_from_slots(dag: &InMemoryDag, slots: &[u32]) -> u32 {
+pub(super) fn cumulative_folded_count_slots(dag: &InMemoryDag, slots: &[u32]) -> u32 {
     let meta_slice = dag.meta_slice();
     slots.iter().fold(0_u32, |acc, &slot| {
         let w = meta_slice.get(slot as usize).map_or(1, |m| m.folded_weight);
@@ -152,7 +152,7 @@ fn pinned_prefix_end_slots(
     })
 }
 
-pub(super) fn plan_branch_fold_split_from_slots(
+pub(super) fn plan_branch_fold_split_slots(
     dag: &InMemoryDag,
     slots: &[u32],
     total_folded_weight: u32,
@@ -221,7 +221,7 @@ pub(super) fn plan_branch_fold_split_from_slots(
     let folded_count = if prefix_end == 0 {
         total_folded_weight.saturating_sub(kept_weight)
     } else {
-        cumulative_folded_count_from_slots(dag, to_fold_slots)
+        cumulative_folded_count_slots(dag, to_fold_slots)
     };
     FoldPlanDecision::Split(FoldSplit {
         prefix_end,

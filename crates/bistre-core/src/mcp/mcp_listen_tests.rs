@@ -27,7 +27,7 @@ fn event(msg: &Value) -> String {
 }
 
 #[tokio::test]
-async fn a_listen_stream_reports_each_tool_list_change() -> TestResult {
+async fn a_listen_strm_reports_tool_list() -> TestResult {
     let ack = serde_json::json!({"jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
         "params": {"_meta": {"io.modelcontextprotocol/subscriptionId": 1}, "notifications": {"toolsListChanged": true}}});
     let change = serde_json::json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed",
@@ -65,7 +65,7 @@ async fn a_listen_stream_reports_each_tool_list_change() -> TestResult {
 }
 
 #[tokio::test]
-async fn a_server_without_tool_list_changes_declines() -> TestResult {
+async fn a_srv_tool_list_changes_declines() -> TestResult {
     let ack = serde_json::json!({"jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
         "params": {"notifications": {}}});
     let refusal = serde_json::json!({"jsonrpc": "2.0", "id": 1,
@@ -93,7 +93,7 @@ async fn a_server_without_tool_list_changes_declines() -> TestResult {
 }
 
 #[tokio::test]
-async fn trailing_eof_sse_event_is_flushed_via_framer_finish() -> TestResult {
+async fn trailing_eof_sse_ev_flushed_via() -> TestResult {
     let ack = serde_json::json!({"jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
         "params": {"notifications": {"toolsListChanged": true}}});
     let change =
@@ -115,7 +115,7 @@ async fn trailing_eof_sse_event_is_flushed_via_framer_finish() -> TestResult {
 }
 
 #[tokio::test]
-async fn unauthorized_status_triggers_oauth_refresh_variant_instead() -> TestResult {
+async fn unauth_st_trig_oauth_refresh() -> TestResult {
     let mock = MockServer::start(vec![Scripted::status(401)]).await?;
     let srv = server(format!("{}/mcp", mock.base()));
     let mut last_id = None;
@@ -133,7 +133,7 @@ async fn unauthorized_status_triggers_oauth_refresh_variant_instead() -> TestRes
 }
 
 #[tokio::test(start_paused = true)]
-async fn change_debouncer_coalesces_burst_within_window() {
+async fn change_debouncer_coalesces_burst() {
     let (tx, rx) = tokio::sync::mpsc::channel(16);
     let fires = Arc::new(AtomicUsize::new(0));
     let fires_bg = Arc::clone(&fires);
@@ -159,7 +159,7 @@ async fn change_debouncer_coalesces_burst_within_window() {
 }
 
 #[test]
-fn listen_backoff_state_machine_resets_after_steady_declines() {
+fn listen_bkf_st_machine_resets() {
     use crate::mcp::mcp_listen_wire::{
         LISTEN_RETRY_MAX, LISTEN_RETRY_MIN, LISTEN_STEADY, ListenAction, ListenBackoffState,
         MAX_LISTEN_FAILURES,
@@ -198,7 +198,7 @@ fn listen_backoff_state_machine_resets_after_steady_declines() {
 }
 
 #[tokio::test]
-async fn oversized_json_listen_response_fails_with_too_large() -> TestResult {
+async fn oversized_json_listen_resp_fails() -> TestResult {
     let huge = "x".repeat(MAX_LISTEN_STREAM_BYTES + 64);
     let body = serde_json::json!({"jsonrpc": "2.0", "id": 1, "result": {"pad": huge}});
     let mock = MockServer::start(vec![Scripted::json(200, &body)]).await?;

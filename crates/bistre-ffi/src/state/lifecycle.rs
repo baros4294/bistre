@@ -98,7 +98,7 @@ pub(crate) fn start_prewarm_boot_snapshot(
 
 /// Consumes an already-completed prewarmed boot snapshot without blocking or spawning on Tokio.
 /// Returns `None` immediately when prewarm is still in flight, mismatched, or an engine is already installed.
-pub(crate) fn try_take_ready_prewarmed_boot_snapshot(
+pub(crate) fn try_take_ready_warm_boot_snap(
     data_dir: &str,
     node_window_limit: usize,
 ) -> Option<Vec<u8>> {

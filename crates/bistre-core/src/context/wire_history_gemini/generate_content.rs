@@ -176,7 +176,7 @@ pub(crate) fn build_gemini_generate_contents<'a, S: std::hash::BuildHasher>(
                 push_gemini_turn(&mut out, "user", parts);
             }
             NodeRole::Assistant => {
-                if let Some(parts) = build_gemini_generate_assistant_turn(
+                if let Some(parts) = build_gemini_generate_asst_turn(
                     prep,
                     idx,
                     replay_ctx,
@@ -199,7 +199,7 @@ pub(crate) fn build_gemini_generate_contents<'a, S: std::hash::BuildHasher>(
     out
 }
 
-fn build_gemini_generate_assistant_turn<'a>(
+fn build_gemini_generate_asst_turn<'a>(
     prep: &'a WireHistoryPrep<'a>,
     idx: usize,
     replay_ctx: Option<&ReplayContext>,
@@ -296,7 +296,7 @@ fn append_gemini_tool_response<'a, S: std::hash::BuildHasher>(
     push_gemini_turn(out, "user", parts);
 }
 
-pub(crate) fn append_gemini_gc_transient_images<'a>(
+pub(crate) fn append_gemini_gc_transient<'a>(
     contents: &mut Vec<GeminiContent<'a>>,
     shots: &'a [String],
 ) {
@@ -402,7 +402,7 @@ pub(crate) fn gemini_generate_content_tools<'a>(
 }
 
 #[cfg(test)]
-pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher>(
+pub(crate) fn bld_gemini_generate_contents<S: std::hash::BuildHasher>(
     history: &[bistre_protocol::NodeRecord],
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,

@@ -288,7 +288,7 @@ mod tests {
     /// Summarized reasoning (4,000 hidden reasoning tokens + 20-token summary + 100 visible
     /// tokens over 1 s) must NOT report 4,000 tok/s.
     #[test]
-    fn summarized_reasoning_does_not_inflate_tps() {
+    fn summarized_think_not_inflate_tps() {
         let outcome = StreamOutcome {
             full_text: "hello world ".repeat(40),
             thinking_text: "Briefly checking details.".to_owned(),
@@ -316,7 +316,7 @@ mod tests {
 
     /// Multi-token initial SSE chunk subtracts its real token count rather than 1.
     #[test]
-    fn multi_token_first_chunk_subtracts_real_tokens() {
+    fn multi_tok_first_chunk_subtracts() {
         let outcome = StreamOutcome {
             full_text: "word ".repeat(100),
             usage: UsageMetrics {
@@ -335,7 +335,7 @@ mod tests {
 
     /// Server-side tool execution pause is subtracted from effective decode duration.
     #[test]
-    fn server_tool_pause_is_excluded_from_decode_ms() {
+    fn srv_tool_pause_excluded_decode() {
         let outcome = StreamOutcome {
             full_text: "answer ".repeat(50),
             usage: UsageMetrics {
@@ -355,7 +355,7 @@ mod tests {
 
     /// Interrupted Anthropic stream stuck at `output_tokens = 1` reconciles to local count.
     #[test]
-    fn anthropic_interrupted_stream_reconciles_stub_usage() {
+    fn anthropic_cut_strm_reconciles() {
         let stub = UsageMetrics {
             input_tokens: 100,
             output_tokens: 1,

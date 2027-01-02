@@ -193,7 +193,7 @@ fn seed_interrupted_tool_run(
 }
 
 #[tokio::test]
-async fn replay_resume_executes_pending_tool_intent_without_did_not() -> TestResult {
+async fn replay_resume_executes_pend_tool() -> TestResult {
     let data = tempfile::tempdir()?;
     let ws = tempfile::tempdir()?;
     atomic_write_bytes(&ws.path().join("notes.txt"), b"hydrated-tool-body")?;
@@ -271,7 +271,7 @@ async fn replay_resume_executes_pending_tool_intent_without_did_not() -> TestRes
 }
 
 #[tokio::test]
-async fn replay_indeterminate_retry_executes_authorized_tool_before_model() -> TestResult {
+async fn replay_indeterminate_retry() -> TestResult {
     let data = tempfile::tempdir()?;
     let ws = tempfile::tempdir()?;
     atomic_write_bytes(&ws.path().join("target.txt"), b"before-retry")?;
@@ -350,7 +350,7 @@ async fn replay_indeterminate_retry_executes_authorized_tool_before_model() -> T
 }
 
 #[tokio::test]
-async fn replay_backoff_wait_survives_suspend_resumes_on_manual_clock() -> TestResult {
+async fn replay_bkf_wait_live_suspend() -> TestResult {
     let dir = tempfile::tempdir()?;
     let t0 = 1_700_000_000_000_i64;
     let retry_after_ms = t0 + 45_000;
@@ -421,7 +421,7 @@ async fn replay_backoff_wait_survives_suspend_resumes_on_manual_clock() -> TestR
 }
 
 #[tokio::test]
-async fn cancel_active_run_cancels_live_backoff_parked_runs() -> TestResult {
+async fn cancel_act_run_cancels_live_bkf() -> TestResult {
     let dir = tempfile::tempdir()?;
     let transport = ScriptedTransport::new(vec![Ok(text_outcome("Unused"))]);
     let (engine, provider_id) =
@@ -529,7 +529,7 @@ async fn cancel_active_run_cancels_live_backoff_parked_runs() -> TestResult {
 }
 
 #[tokio::test]
-async fn cron_run_survives_suspend_without_duplicate_launch_settles() -> TestResult {
+async fn cron_run_live_suspend_dup_launch() -> TestResult {
     let dir = tempfile::tempdir()?;
     let started = Arc::new(Notify::new());
     let gate = Arc::new(Notify::new());
@@ -620,7 +620,7 @@ async fn cron_run_survives_suspend_without_duplicate_launch_settles() -> TestRes
 }
 
 #[tokio::test]
-async fn hydrated_replay_tool_batch_enforces_worktree_sandbox_isolation() -> TestResult {
+async fn hydrated_replay_tool_batch_keeps() -> TestResult {
     let data = tempfile::tempdir()?;
     let live_ws = tempfile::tempdir()?;
     let worktree = tempfile::tempdir()?;

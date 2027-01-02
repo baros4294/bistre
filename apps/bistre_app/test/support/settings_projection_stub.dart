@@ -818,9 +818,12 @@ EngineSettingMutationResult applyStubSettingMutation(
       final preset = (raw! as String).trim();
       const valid = {
         'brass',
+        'umber',
+        'ochre',
         'wax',
         'pine',
         'cobalt',
+        'slate',
         'plum',
         'custom',
         'preset',
@@ -1011,6 +1014,9 @@ EngineSettingMutationResult applyStubSettingMutation(
       }
     case 'reset_user_settings':
       s = const EngineSettings();
+      uiMap
+        ..clear()
+        ..addAll(const UiDisplayPrefs().toWireMap());
     default:
       final uiKey = _kStubUiPrefKeys[mutation.id];
       if (uiKey != null) uiMap[uiKey] = raw;
@@ -1146,7 +1152,7 @@ EngineSettingRowSpec _sliderRow(
 
 String _normalizeThemeId(String raw) => switch (raw.trim()) {
   'system' => 'system',
-  'night' || 'pure_black' => 'night',
+  'night' => 'night',
   _ => 'day',
 };
 

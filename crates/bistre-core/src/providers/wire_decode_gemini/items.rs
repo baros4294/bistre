@@ -260,7 +260,7 @@ impl StreamState {
                         }
                     }
                 }
-                Some("function_call") => self.capture_gemini_output_function_call(item),
+                Some("function_call") => self.capture_gemini_out_function_call(item),
                 _ => {}
             }
         }
@@ -281,7 +281,7 @@ impl StreamState {
         }
     }
 
-    fn capture_gemini_output_function_call(&mut self, out_item: &GeminiStep<'_>) {
+    fn capture_gemini_out_function_call(&mut self, out_item: &GeminiStep<'_>) {
         let cid = out_item.id.non_empty().unwrap_or("").to_owned();
         if cid.is_empty() && self.dialect.gemini_mut().streamed_calls {
             return;

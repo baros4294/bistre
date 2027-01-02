@@ -5,7 +5,7 @@ use std::sync::mpsc;
 use super::super::*;
 
 #[test]
-fn restore_db_replaces_data_writes_snapshot() -> Result<(), Box<dyn std::error::Error>> {
+fn restore_db_rep_data_writes_snap() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -56,7 +56,7 @@ fn restore_db_replaces_data_writes_snapshot() -> Result<(), Box<dyn std::error::
 }
 
 #[test]
-fn restore_rejects_corrupt_future_schema() -> Result<(), Box<dyn std::error::Error>> {
+fn rst_rej_corrupt_future_schema() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -101,7 +101,7 @@ fn restore_rejects_corrupt_future_schema() -> Result<(), Box<dyn std::error::Err
 }
 
 #[test]
-fn restore_validates_dir_format_size_bounds() -> Result<(), Box<dyn std::error::Error>> {
+fn rst_validates_dir_fmt_size() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(restore::MAX_RESTORE_DB_BYTES, 536_870_912);
     let Err(too_small) = restore::check_restore_size_bounds(99, 1000) else {
         return Err("99-byte file must fail".into());
@@ -156,7 +156,7 @@ fn restore_validates_dir_format_size_bounds() -> Result<(), Box<dyn std::error::
 }
 
 #[test]
-fn swap_rename_failure_rolls_back_writer() -> Result<(), Box<dyn std::error::Error>> {
+fn swap_rename_failure_rolls_back() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let backup_path = dir.path().join("backup.sqlite3");
@@ -207,7 +207,7 @@ fn swap_rename_failure_rolls_back_writer() -> Result<(), Box<dyn std::error::Err
 }
 
 #[test]
-fn swap_rollback_failure_poisons_writer() -> Result<(), Box<dyn std::error::Error>> {
+fn swap_rollback_failure_poisons() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("poison_shutdown.sqlite");
     let backup_path = dir.path().join("backup.sqlite3");
@@ -283,7 +283,7 @@ fn swap_rollback_failure_poisons_writer() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
-fn restore_stale_fts_preserves_secure_delete() -> Result<(), Box<dyn std::error::Error>> {
+fn rst_stale_fts_keeps_secure_del() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -389,7 +389,7 @@ fn backup_rejects_corrupt_temp_file() -> Result<(), Box<dyn std::error::Error>> 
 }
 
 #[test]
-fn backup_stall_budget_enforces_retry_bounds() -> Result<(), Box<dyn std::error::Error>> {
+fn bak_stall_budget_keeps_retry() -> Result<(), Box<dyn std::error::Error>> {
     let mut retries = 0_u32;
     backup::record_backup_stall(&mut retries, 1)?;
     assert_eq!(retries, 1);
@@ -421,7 +421,7 @@ fn backup_stall_budget_enforces_retry_bounds() -> Result<(), Box<dyn std::error:
 }
 
 #[test]
-fn stage_restore_reads_attachment_digests() -> Result<(), Box<dyn std::error::Error>> {
+fn stage_restore_reads_file_digests() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -447,7 +447,7 @@ fn stage_restore_reads_attachment_digests() -> Result<(), Box<dyn std::error::Er
 }
 
 #[test]
-fn prune_numbered_backups_isolates_tags() -> Result<(), Box<dyn std::error::Error>> {
+fn prune_numbered_backups_isolates() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let seed = [
@@ -497,8 +497,7 @@ fn prune_numbered_backups_isolates_tags() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
-fn failed_stage_backup_leaves_no_temp_or_sqlite_sidecar_files()
--> Result<(), Box<dyn std::error::Error>> {
+fn failed_stage_bak_leaves_no_temp() -> Result<(), Box<dyn std::error::Error>> {
     let src_dir = tempfile::tempdir()?;
     let stage_dir = tempfile::tempdir()?;
     let live_db = src_dir.path().join("live.sqlite");
@@ -553,8 +552,7 @@ fn wait_for_enqueued<T>(storage: &StorageHandle, target: u64, handle: &std::thre
 }
 
 #[test]
-fn queued_post_restore_writes_preserve_cursor_ring_fts_flags()
--> Result<(), Box<dyn std::error::Error>> {
+fn q_post_rst_writes_preserve() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let backup_path = dir.path().join("backup.sqlite3");
@@ -657,8 +655,7 @@ fn queued_post_restore_writes_preserve_cursor_ring_fts_flags()
 }
 
 #[test]
-fn concurrent_latest_event_cursor_never_observes_torn_epoch_pair()
--> Result<(), Box<dyn std::error::Error>> {
+fn parallel_latest_ev_cursor_never() -> Result<(), Box<dyn std::error::Error>> {
     const HIGH_CURSOR: u64 = 100;
     const LOW_CURSOR: u64 = 5;
     let dir = tempfile::tempdir()?;
@@ -739,11 +736,7 @@ fn concurrent_latest_event_cursor_never_observes_torn_epoch_pair()
     Ok(())
 }
 
-fn copy_and_mutate_backup(
-    src: &Path,
-    dst: &Path,
-    sql: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn copy_mutate_backup(src: &Path, dst: &Path, sql: &str) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::copy(src, dst)?;
     let conn = Connection::open(dst)?;
     conn.execute_batch(sql)?;
@@ -751,8 +744,7 @@ fn copy_and_mutate_backup(
 }
 
 #[test]
-fn restore_rejects_injected_triggers_views_tampered_ddl_and_extra_vtables()
--> Result<(), Box<dyn std::error::Error>> {
+fn rst_rej_injected_trig_views() -> Result<(), Box<dyn std::error::Error>> {
     let src_dir = tempfile::tempdir()?;
     let stage_dir = tempfile::tempdir()?;
     let db_path = src_dir.path().join("live.sqlite");
@@ -788,7 +780,7 @@ fn restore_rejects_injected_triggers_views_tampered_ddl_and_extra_vtables()
     let target_db = stage_dir.path().join("bistre.sqlite");
     for (filename, sql, expected_detail) in cases {
         let crafted = src_dir.path().join(filename);
-        copy_and_mutate_backup(&base_backup, &crafted, sql)?;
+        copy_mutate_backup(&base_backup, &crafted, sql)?;
         let Err(err) = restore::stage_backup_with_kv(&crafted, &target_db, &[("override", "1")])
         else {
             return Err(format!("{filename} must be rejected by schema audit").into());
@@ -810,8 +802,7 @@ fn restore_rejects_injected_triggers_views_tampered_ddl_and_extra_vtables()
 }
 
 #[test]
-fn restore_rejects_symlink_and_allows_stat1_and_missing_fts_triggers()
--> Result<(), Box<dyn std::error::Error>> {
+fn rst_rej_symlink_alw_stat1() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -843,7 +834,7 @@ fn restore_rejects_symlink_and_allows_stat1_and_missing_fts_triggers()
     // Valid backup with `sqlite_stat1` (from ANALYZE / PRAGMA optimize) and dropped optional FTS5
     // sync triggers must still pass canonical schema audit and restore cleanly.
     let stat_and_fallback_backup = dir.path().join("stat1_no_triggers.sqlite3");
-    copy_and_mutate_backup(
+    copy_mutate_backup(
         &backup_path,
         &stat_and_fallback_backup,
         &format!("ANALYZE; {}", schema::DROP_SEARCH_TRIGGERS_SQL),

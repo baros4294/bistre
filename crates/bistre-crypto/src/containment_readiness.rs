@@ -64,7 +64,7 @@ pub fn spawn_detached_daemon(
 
 /// Launches `bistre-daemon` detached on Unix desktop with an inherited readiness pipe (`--ready-fd 3`).
 #[cfg(all(unix, not(target_os = "android")))]
-pub fn spawn_detached_daemon_with_readiness(
+pub fn spawn_detached_with_readiness(
     exe: &std::path::Path,
     data_dir: &std::path::Path,
 ) -> std::io::Result<DaemonReadiness> {
@@ -104,7 +104,7 @@ pub fn spawn_detached_daemon(
 }
 
 #[cfg(not(any(windows, all(unix, not(target_os = "android")))))]
-pub fn spawn_detached_daemon_with_readiness(
+pub fn spawn_detached_with_readiness(
     _exe: &std::path::Path,
     _data_dir: &std::path::Path,
 ) -> std::io::Result<DaemonReadiness> {

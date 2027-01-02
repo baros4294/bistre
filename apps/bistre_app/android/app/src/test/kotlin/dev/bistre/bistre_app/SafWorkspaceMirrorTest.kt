@@ -42,7 +42,7 @@ class SafWorkspaceMirrorTest {
     }
 
     @Test
-    fun secretPathParityMatchesCoreSecretPathsRules() {
+    fun secretPathParityMchCoreSecret() {
         val forbidden = listOf(
             ".env",
             ".env.local",
@@ -91,7 +91,7 @@ class SafWorkspaceMirrorTest {
     }
 
     @Test
-    fun importTreeEnforcesBoundsAndSkipsHeavyTreesAndSecrets() {
+    fun impTreeKeepsBoundsSkipHeavyTrees() {
         val fake = FakeSafTreeAccess()
         fake.putFile("src/main.kt", "fun main() {}".toByteArray())
         fake.putFile("README.md", "hello".toByteArray())
@@ -127,7 +127,7 @@ class SafWorkspaceMirrorTest {
     }
 
     @Test
-    fun resolveConfinedFileRejectsSymlinksAndEscapes() {
+    fun resConfinedFileRejSymlinks() {
         val root = File(app.filesDir, "confined_test").apply {
             deleteRecursively()
             mkdirs()
@@ -148,7 +148,7 @@ class SafWorkspaceMirrorTest {
     }
 
     @Test
-    fun syncBackHandlesCreateModifyDeleteWithZeroLastModifiedAndDetectsConflicts() {
+    fun syncBackRunsMkModifyDelZeroLast() {
         val fake = FakeSafTreeAccess(alwaysZeroLastModified = true)
         fake.putFile("src/app.kt", "v1".toByteArray())
         fake.putFile("obsolete.txt", "drop me".toByteArray())
@@ -190,7 +190,7 @@ class SafWorkspaceMirrorTest {
     }
 
     @Test
-    fun termuxStagingRoutesPrivateMirrorOutsideFilesDirExcludesSecretsAndSyncsBack() {
+    fun termuxStagingRoutesPrivMirror() {
         val mirrorDir = File(File(app.filesDir, SafWorkspaceMirror.MIRROR_ROOT_DIR), "ws1").apply {
             mkdirs()
         }

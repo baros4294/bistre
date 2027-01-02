@@ -210,6 +210,12 @@ impl InProcessEngine {
             if let Some(local_stt) = self.local_stt.get() {
                 local_stt.unload().await;
             }
+            if let Some(pricing) = self.pricing.get() {
+                pricing.evict_resident();
+            }
+            self.breakdown_cache.clear();
+            self.exact_token_cache.clear();
+            self.clear_opened_vault_cache();
             crate::raw_exchange::clear();
             off_worker(&self.storage, StorageHandle::reclaim_idle_memory).await?;
             reclaim_allocator_memory();

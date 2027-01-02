@@ -95,7 +95,7 @@ pub(crate) fn extract_committed_meta_spend(
     })
 }
 
-fn reconcile_committed_reservations_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<usize> {
+fn sync_committed_reservations_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<usize> {
     let open: Vec<OpenReservationRow> = crate::query_all(
         tx,
         "SELECT id, thread_id, job_id, provider_id, model_id, created_at_ms FROM wallet_ledger WHERE status = 'reserved' AND thread_id IS NOT NULL ORDER BY created_at_ms ASC",
@@ -192,7 +192,7 @@ impl StorageHandle {
     /// Atomically checks the daily ceiling and optional per-chat cap, then reserves `estimate`
     /// before a paid request. Runs on the single writer so concurrent runs serialize. The row
     /// keeps `purpose` through settlement.
-    pub fn reserve_wallet_spend_with_chat_cap(
+    pub fn reserve_wallet_spend_chat_cap(
         &self,
         thread_id: Option<String>,
         provider_id: String,
@@ -232,7 +232,7 @@ impl StorageHandle {
 
     /// Replaces a reservation with the exact settled cost and deduplicates by `request_id`
     /// (`wallet_ledger.job_id`) so retried usage webhooks/callbacks never double-charge.
-    pub fn settle_wallet_reservation_for_request(
+    pub fn settle_wallet_reservation_req(
         &self,
         reservation_id: String,
         request_id: Option<String>,
@@ -260,7 +260,7 @@ impl StorageHandle {
 
     /// Non-blocking FIFO queued release for [`Self::release_wallet_reservation`].
     /// Returns `Ok(true)` if accepted into the writer queue without blocking the caller.
-    pub fn release_wallet_reservation_queued(&self, reservation_id: String) -> BistreResult<bool> {
+    pub fn release_wallet_reservation_q(&self, reservation_id: String) -> BistreResult<bool> {
         let sql = "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'";
         self.try_write_queued("release_wallet_reservation", move |conn| {
             exec_cached(conn, sql, [reservation_id]).map(|_| ())
@@ -280,7 +280,7 @@ impl StorageHandle {
             return Ok(0);
         }
         self.write_tx(|tx| {
-            let reconciled = reconcile_committed_reservations_tx(tx)?;
+            let reconciled = sync_committed_reservations_tx(tx)?;
             let deleted = exec_cached(
                 tx,
                 "DELETE FROM wallet_ledger WHERE status = 'reserved'",
@@ -389,7 +389,7 @@ mod tests {
     use super::extract_committed_meta_spend;
 
     #[test]
-    fn extract_meta_spend_handles_valid_unknown_wrong_typed_fields() {
+    fn extract_meta_spend_runs_valid() {
         let valid = r#"{"request_id":" req-1\u002d0 ","provider_id":"openai","model_id":"test-chat-model","cost_micros":750,"input_tokens":120,"output_tokens":45,"extra":{"nested":[1,2]}}"#;
         let spend =
             extract_committed_meta_spend(valid, "openai", "test-chat-model", Some("req-1-0"));

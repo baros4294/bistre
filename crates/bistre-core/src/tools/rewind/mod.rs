@@ -18,10 +18,7 @@ use bistre_storage::StorageHandle;
 use crate::fs_tools::ABSENT_FILE_DIGEST;
 
 #[cfg(test)]
-use exec::{
-    execute_workspace_rewind, execute_workspace_rewind_tracked_with_case_fold,
-    preview_workspace_rewind_with_case_fold,
-};
+use exec::{execute_workspace_rewind, execute_ws_rewind_tracked_case, preview_ws_rewind_case_fold};
 pub(crate) use exec::{execute_workspace_rewind_tracked, preview_workspace_rewind};
 pub(crate) use io::{ConflictedRestoreOutcome, restore_file_checked};
 #[cfg(test)]

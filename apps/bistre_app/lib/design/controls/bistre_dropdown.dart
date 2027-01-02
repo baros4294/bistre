@@ -137,7 +137,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         reduceMotionOverride: widget.reduceMotionOverride,
       );
     }
-    _roving.focusAndReveal(
+    _roving.focusReveal(
       context,
       index,
       reduceMotionOverride: widget.reduceMotionOverride,

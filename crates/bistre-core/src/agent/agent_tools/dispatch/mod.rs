@@ -121,7 +121,7 @@ async fn dispatch_progress_local(
             crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
         }
         crate::goal::GOAL_COMPLETE => {
-            handlers::dispatch_goal_complete_with_event(storage, events_tx, thread_id, args).await
+            handlers::dispatch_goal_complete_event(storage, events_tx, thread_id, args).await
         }
         "shell" => {
             crate::agent::shell_launch::dispatch_shell_tool(
@@ -155,7 +155,7 @@ async fn record_tool_replay_if_enabled(
         return;
     };
     let private_requests = crate::off_worker::off_worker(storage, |s| {
-        Ok(crate::privacy_policy::load_private_requests_fail_closed(s))
+        Ok(crate::privacy_policy::load_private_reqs_fail_closed(s))
     })
     .await
     .unwrap_or_else(|err| {

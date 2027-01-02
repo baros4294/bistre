@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bistre_protocol::{DiagnosticKey, NodeRecord, NodeRole, ProviderDialect, StoredAttachment};
 
-use super::audio_stt::{MAX_TRANSCRIPT_BYTES, trim_and_cap_utf8_bytes};
+use super::audio_stt::{MAX_TRANSCRIPT_BYTES, trim_cap_utf8_bytes};
 use super::{
     FallbackMediaKind, FallbackPlanCfg, apply_node_fallback_updates, transcribe_ephemeral_wav,
 };
@@ -36,8 +36,7 @@ fn sample_user_node(meta: Option<&str>) -> NodeRecord {
 }
 
 #[test]
-fn apply_node_fallback_updates_preserves_exact_metadata_wire_format()
--> Result<(), Box<dyn std::error::Error>> {
+fn apply_node_fb_updates_keeps() -> Result<(), Box<dyn std::error::Error>> {
     let kept = sample_attachment("a1", "kept.png", "image/png");
     let extra = sample_attachment("a2", "frame1.png", "image/png");
     let mut node = sample_user_node(Some(
@@ -74,7 +73,7 @@ fn apply_node_fallback_updates_preserves_exact_metadata_wire_format()
 }
 
 #[test]
-fn fallback_plan_classify_enforces_modality_privacy_routing() {
+fn fb_plan_classify_keeps_modality() {
     let image_only = ModalitySet::of(&[Modality::Text, Modality::Image]);
     let cfg = FallbackPlanCfg {
         dialect: ProviderDialect::Anthropic,
@@ -113,20 +112,19 @@ fn fallback_plan_classify_enforces_modality_privacy_routing() {
 }
 
 #[test]
-fn trim_cap_utf8_bytes_bounds_multibyte_output_within_byte_budget() {
+fn trim_cap_utf8_bytes_bounds() {
     let multi = "  ".to_owned() + &"é".repeat(MAX_TRANSCRIPT_BYTES) + "  ";
-    let capped = trim_and_cap_utf8_bytes(&multi, MAX_TRANSCRIPT_BYTES);
+    let capped = trim_cap_utf8_bytes(&multi, MAX_TRANSCRIPT_BYTES);
     assert!(capped.len() <= MAX_TRANSCRIPT_BYTES);
     assert_eq!(capped.len(), MAX_TRANSCRIPT_BYTES);
     assert!(capped.chars().all(|c| c == 'é'));
 
-    let odd_cap = trim_and_cap_utf8_bytes("ééé", 5);
+    let odd_cap = trim_cap_utf8_bytes("ééé", 5);
     assert_eq!(odd_cap, "éé");
 }
 
 #[tokio::test]
-async fn transcribe_ephemeral_wav_rejects_empty_model_empty_or()
--> Result<(), Box<dyn std::error::Error>> {
+async fn transcribe_temp_wav_rej_nil_mdl() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = Arc::new(bistre_storage::StorageHandle::open(
         dir.path().join("stt.db"),

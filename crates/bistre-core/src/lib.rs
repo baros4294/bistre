@@ -468,6 +468,13 @@ impl InProcessEngine {
     }
 
     /// Returns the lazily opened `LocalSecretVault`, opening it on first secret access.
+    pub(crate) fn clear_opened_vault_cache(&self) {
+        let guard = bistre_protocol::lock_or_recover(&self.vault, "engine_vault");
+        if let LazyVault::Opened(vault) = &*guard {
+            vault.clear_read_cache();
+        }
+    }
+
     pub(crate) fn vault(&self) -> Arc<LocalSecretVault> {
         let mut state = bistre_protocol::lock_or_recover(&self.vault, "vault_init");
         open_vault_locked(&self.data_dir, &mut state)
@@ -666,7 +673,7 @@ impl InProcessEngine {
         )
     }
 
-    fn try_register_run_handles_if_vacant(
+    fn try_reg_run_handles_if_vacant(
         &self,
         thread_id: &str,
         title: &str,
@@ -744,7 +751,7 @@ impl InProcessEngine {
         let events_tx = self.events_tx.clone();
         let version = verified.latest_version().to_owned();
         let ota_http = self.ota_http_client()?;
-        ota::stage_update_artifact_with_progress(
+        ota::stage_update_artifact_progress(
             &ota_http,
             &self.data_dir,
             &verified,

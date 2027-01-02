@@ -367,11 +367,11 @@ pub(crate) async fn ping_stdio_session(
 pub(crate) async fn discover_stdio_mcp_server(
     server: &McpServerConfig,
 ) -> BistreResult<McpDiscoveryReport> {
-    discover_stdio_mcp_server_with_env(server, &server.env).await
+    discover_stdio_mcp_server_env(server, &server.env).await
 }
 
 /// Discovers tools from a local `stdio` MCP server with a vault-resolved Stage-2 `env` overlay.
-pub(crate) async fn discover_stdio_mcp_server_with_env(
+pub(crate) async fn discover_stdio_mcp_server_env(
     server: &McpServerConfig,
     resolved_env: &BTreeMap<String, String>,
 ) -> BistreResult<McpDiscoveryReport> {

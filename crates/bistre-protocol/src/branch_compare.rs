@@ -10,8 +10,8 @@ mod tests;
 
 use diff::compute_ordered_line_diff;
 
-/// Schema version for [`BranchCompareFrame`] wire payloads.
-pub const BRANCH_COMPARE_SCHEMA_VERSION: u32 = 2;
+/// Permanent schema version for [`BranchCompareFrame`] wire payloads (locked at v1).
+pub const BRANCH_COMPARE_SCHEMA_VERSION: u32 = 1;
 
 /// Maximum sibling branches accepted or emitted in one comparison projection.
 pub const MAX_BRANCH_COMPARE_SIBLINGS: usize = 512;

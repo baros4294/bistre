@@ -387,7 +387,7 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     #[tokio::test(flavor = "current_thread")]
-    async fn erased_async_blocking_helpers_preserve_values_abort() -> TestResult {
+    async fn erased_async_blk_helpers() -> TestResult {
         let handle = tokio::runtime::Handle::current();
         let unit = spawn_erased(async {});
         unit.await?;
@@ -415,7 +415,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn erased_join_set_collects_values_aborts_pending() -> TestResult {
+    async fn erased_join_set_get_vals_aborts() -> TestResult {
         let mut set = ErasedJoinSet::<u32>::new();
         assert!(set.is_empty());
         set.spawn(async { 10 });
@@ -441,7 +441,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn panic_erased_tasks_join_set_reported_without_poisoning_siblings() -> TestResult {
+    async fn panic_erased_tasks_join_set() -> TestResult {
         let async_panic = spawn_erased_value::<u32, _>(async {
             std::panic::resume_unwind(Box::new("async task panic"));
         });
@@ -484,7 +484,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn dropping_join_set_drain_timeout_abort_orphaned_tasks() -> TestResult {
+    async fn dropping_join_set_drain_tmo() -> TestResult {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::time::Duration;

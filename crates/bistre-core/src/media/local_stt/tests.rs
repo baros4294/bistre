@@ -14,7 +14,7 @@ use super::catalog::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn catalog_exposes_valid_curated_tiers_checksums() -> TestResult {
+fn catalog_exposes_valid_curated_2() -> TestResult {
     let models = catalog_models();
     assert!(models.len() >= 2, "at least two curated tiers required");
     let mut ids = BTreeSet::new();
@@ -45,7 +45,7 @@ fn catalog_exposes_valid_curated_tiers_checksums() -> TestResult {
 }
 
 #[test]
-fn catalog_exposes_valid_curated_runtimes() -> TestResult {
+fn catalog_exposes_valid_curated() -> TestResult {
     let runtimes = catalog_runtimes();
     assert_eq!(runtimes.len(), 4);
     for spec in runtimes {
@@ -81,7 +81,7 @@ fn catalog_exposes_valid_curated_runtimes() -> TestResult {
 }
 
 #[test]
-fn model_id_validation_rejects_traversal_invalid_chars() {
+fn mdl_id_check_rej_traversal_bad() {
     assert!(is_valid_model_id("whisper-base"));
     assert!(is_valid_model_id("whisper_large_v3_turbo_q5"));
     for bad in [
@@ -99,7 +99,7 @@ fn model_id_validation_rejects_traversal_invalid_chars() {
 }
 
 #[test]
-fn error_mapping_produces_typed_diagnostic_keys() {
+fn err_mapping_produces_typed() {
     assert_eq!(
         LocalSttError::ModelNotInstalled("m".to_owned())
             .into_bistre_error()
@@ -137,7 +137,7 @@ fn error_mapping_produces_typed_diagnostic_keys() {
 
 #[cfg(any(target_os = "android", not(feature = "desktop-host")))]
 #[tokio::test]
-async fn android_stub_returns_unsupported_platform() -> TestResult {
+async fn droid_stub_ret_unsupported_plat() -> TestResult {
     let dir = tempfile::tempdir()?;
     let mut mgr = super::LocalSttManager::new(dir.path().to_path_buf());
     assert!(mgr.status().models.is_empty());
@@ -183,7 +183,7 @@ mod desktop_tests {
     use crate::media::local_stt::runtime::{
         RUNTIME_MANIFEST_FILENAME, RuntimeManifest, extract_runtime_archive,
         is_managed_runtime_installed, runtime_binary_path, runtime_dir_path,
-        validate_and_flatten_archive_entry,
+        validate_flatten_archive_entry,
     };
     use crate::media::local_stt::worker::{
         LoadedWorkerHandle, RuntimeFuture, SttRuntime, build_inference_multipart,
@@ -383,7 +383,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn atomic_download_reports_progress_verifies_sha256_removes_cleanly() -> TestResult {
+    async fn atomic_dl_reports_progress_vrf() -> TestResult {
         let payload = vec![0x5A_u8; 24 * 1024];
         let server = MockServer::start(vec![Scripted::bytes(&payload)]).await?;
         let spec = make_test_spec(
@@ -440,7 +440,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn download_resumes_from_partial_file_with_range_header() -> TestResult {
+    async fn dl_resumes_partial_file_range() -> TestResult {
         let payload: Vec<u8> = (0_u8..=255).cycle().take(16 * 1024).collect();
         let split = 4 * 1024;
         let prefix = payload.get(..split).ok_or("prefix slice")?;
@@ -499,7 +499,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn download_rejects_checksum_size_mismatch_without_leaving() -> TestResult {
+    async fn dl_rej_checksum_size_mismatch() -> TestResult {
         let good_payload = b"valid ggml model bytes for checksum test".to_vec();
         let bad_payload = b"tampered ggml model bytes for checksum!".to_vec();
         let server = MockServer::start(vec![
@@ -559,7 +559,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn download_cancellation_aborts_stream_cleans_partial_file() -> TestResult {
+    async fn dl_cancel_aborts_strm_cleans() -> TestResult {
         let prefix = vec![0xAB_u8; 4096];
         let full_len = 64 * 1024;
         let sent_notify = Arc::new(Notify::new());
@@ -614,7 +614,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn lazy_load_transcribe_idle_unload_explicit_unload_lifecycle() -> TestResult {
+    async fn lazy_load_transcribe_idle_unload() -> TestResult {
         let payload = b"ggml-fake-weights".to_vec();
         let spec_a = make_test_spec("model-a", "https://example.com/a.bin".to_owned(), &payload);
         let spec_b = make_test_spec("model-b", "https://example.com/b.bin".to_owned(), &payload);
@@ -695,7 +695,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn transcribe_errors_on_missing_model_invalid_audio() -> TestResult {
+    async fn transcribe_errs_missing_mdl_bad() -> TestResult {
         let dir = tempfile::tempdir()?;
         let mgr = LocalSttManager::new(dir.path().to_path_buf());
         let missing = mgr
@@ -740,7 +740,7 @@ mod desktop_tests {
     }
 
     #[test]
-    fn runtime_tar_gz_extraction_flattens_prefixes_sets_unix_mode() -> TestResult {
+    fn runtime_tar_gz_extraction() -> TestResult {
         let dir = tempfile::tempdir()?;
         let archive_path = dir.path().join("whisper.tar.gz");
         let bin_dir = dir.path().join("bin");
@@ -799,7 +799,7 @@ mod desktop_tests {
     }
 
     #[test]
-    fn runtime_zip_extraction_flattens_prefixes_installs_exe_dlls() -> TestResult {
+    fn runtime_zip_extraction_flattens() -> TestResult {
         let dir = tempfile::tempdir()?;
         let archive_path = dir.path().join("whisper.zip");
         let bin_dir = dir.path().join("bin");
@@ -833,7 +833,7 @@ mod desktop_tests {
     }
 
     #[test]
-    fn runtime_archive_extraction_rejects_path_traversal_absolute_paths() -> TestResult {
+    fn runtime_arc_extraction_rej_path() -> TestResult {
         let dir = tempfile::tempdir()?;
         let bin_dir = dir.path().join("bin");
 
@@ -845,7 +845,7 @@ mod desktop_tests {
             "Release/CON",
         ] {
             assert!(
-                validate_and_flatten_archive_entry(bad).is_err(),
+                validate_flatten_archive_entry(bad).is_err(),
                 "must reject unsafe archive path: {bad}"
             );
         }
@@ -875,7 +875,7 @@ mod desktop_tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn linux_ld_library_path_prepends_managed_bin_dir() {
+    fn linux_ld_library_path_prepends() {
         use crate::media::local_stt::worker::prepend_ld_library_path;
         use std::ffi::OsString;
 
@@ -895,7 +895,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn download_model_auto_provisions_runtime_updates_status() -> TestResult {
+    async fn dl_mdl_auto_provisions_runtime() -> TestResult {
         let model_payload = vec![0x3C_u8; 8 * 1024];
         let (kind, archive_name, archive_bytes) = if cfg!(windows) {
             (
@@ -964,7 +964,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn runtime_download_cleans_part_file_on_checksum_mismatch_cancel() -> TestResult {
+    async fn runtime_dl_cleans_part_file() -> TestResult {
         let good_archive = build_test_tar_gz(&[("whisper-server", b'0', b"good-bin", None)])?;
         let bad_archive = vec![0xEE_u8; good_archive.len()];
         let sent_notify = Arc::new(Notify::new());
@@ -1135,7 +1135,7 @@ mod desktop_tests {
         Ok(())
     }
 
-    /// Child process entrypoint for `whisper_server_runtime_does_not_deadlock_on_noisy_stdio`.
+    /// Child process entrypoint for `whisper_srv_runtime_not_deadlock`.
     /// Active only when invoked with `bistre-whisper-mock-server`.
     #[test]
     fn noisy_mock_whisper_server_entry() -> std::io::Result<()> {
@@ -1162,7 +1162,7 @@ mod desktop_tests {
 
     /// Child process entrypoint that exits once with `AddrInUse` on first spawn, then serves normally.
     #[test]
-    fn exit_once_mock_whisper_server_entry() -> std::io::Result<()> {
+    fn exit_once_mock_whisper_srv_entry() -> std::io::Result<()> {
         use std::net::TcpListener;
 
         let args: Vec<String> = std::env::args_os()
@@ -1196,7 +1196,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn whisper_server_runtime_does_not_deadlock_on_noisy_stdio() -> TestResult {
+    async fn whisper_srv_runtime_not_deadlock() -> TestResult {
         let dir = tempfile::tempdir()?;
         let exe = std::env::current_exe()?;
         let dummy_model = dir.path().join("ggml-dummy.bin");
@@ -1231,7 +1231,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn worker_evicts_failed_handle_reloads_cleanly_on_next_transcription() -> TestResult {
+    async fn wrk_drop_failed_handle_reloads() -> TestResult {
         #[derive(Debug)]
         struct FailFirstHandle {
             should_fail: bool,
@@ -1346,7 +1346,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn incomplete_staging_or_bare_binary_rejected_heals_on_retry() -> TestResult {
+    async fn incomplete_staging_or_bare_bin() -> TestResult {
         let (kind, archive_name, lib_name, archive_bytes) = if cfg!(windows) {
             (
                 RuntimeArchiveKind::Zip,
@@ -1428,8 +1428,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn remove_model_awaits_paused_download_before_rename_leaves_not_installed() -> TestResult
-    {
+    async fn rm_mdl_awaits_paused_dl_rename() -> TestResult {
         let payload = vec![0x7E_u8; 16 * 1024];
         let server = MockServer::start(vec![Scripted::bytes(&payload)]).await?;
         let spec = make_test_spec(
@@ -1578,7 +1577,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn remove_model_waits_for_blocked_load_model_unloads_worker() -> TestResult {
+    async fn rm_mdl_waits_blocked_load_mdl() -> TestResult {
         let payload = b"ggml-fake-weights".to_vec();
         let spec = make_test_spec(
             "model-race",
@@ -1650,7 +1649,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn transcribe_after_remove_model_lock_returns_model_not_installed() -> TestResult {
+    async fn transcribe_rm_mdl_lock_ret_mdl() -> TestResult {
         let payload = b"ggml-fake-weights".to_vec();
         let spec = make_test_spec(
             "model-lock-order",
@@ -1752,7 +1751,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn download_206_part_length_drift_restarts_cleanly() -> TestResult {
+    async fn dl_206_part_len_drift_restarts() -> TestResult {
         use tokio::io::AsyncWriteExt as _;
 
         let payload: Vec<u8> = (0_u8..=255).cycle().take(16 * 1024).collect();
@@ -1779,7 +1778,7 @@ mod desktop_tests {
         let server_task = crate::task_spawn::spawn_erased_value(async move {
             let (mut s1, _) = listener.accept().await?;
             let req1 = read_http_request_head(&mut s1).await?;
-            // Shrink .part after prepare_download_paths but before open_and_hash_part.
+            // Shrink .part after prepare_download_paths but before open_hash_part.
             bistre_protocol::atomic_write_bytes_private(&drift_path, &[0x11_u8; 1024])
                 .map_err(std::io::Error::other)?;
             let rem = full_payload.len().saturating_sub(split);
@@ -1833,7 +1832,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn download_206_mismatched_content_range_restarts_cleanly() -> TestResult {
+    async fn dl_206_mismatched_content_range() -> TestResult {
         let payload: Vec<u8> = (0_u8..=255).cycle().take(16 * 1024).collect();
         let split = 4 * 1024;
         let prefix = payload.get(..split).ok_or("prefix slice")?;
@@ -1897,7 +1896,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn whisper_server_runtime_retries_early_startup_exit_on_fresh_port() -> TestResult {
+    async fn whisper_srv_runtime_retries() -> TestResult {
         let dir = tempfile::tempdir()?;
         let exe = std::env::current_exe()?;
         let dummy_model = dir.path().join("ggml-dummy.bin");
@@ -1907,7 +1906,7 @@ mod desktop_tests {
             dir.path().to_path_buf(),
             exe,
             Some(
-                "media::local_stt::tests::desktop_tests::exit_once_mock_whisper_server_entry"
+                "media::local_stt::tests::desktop_tests::exit_once_mock_whisper_srv_entry"
                     .to_owned(),
             ),
         );

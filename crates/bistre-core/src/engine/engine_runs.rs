@@ -1,6 +1,6 @@
 //! Durable streaming run loop coordinator for `InProcessEngine`.
 
-use std::{path::PathBuf, sync::Mutex, time::Instant};
+use std::{path::PathBuf, sync::Mutex, sync::atomic::AtomicBool, time::Instant};
 
 use bistre_protocol::{BistreError, BistreResult, NodeRecord, RunStatus, lock_or_recover};
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
@@ -92,7 +92,6 @@ pub(super) struct PreparedStep {
     pub(super) chain: Option<crate::replay_policy::ChainPlan>,
     pub(super) estimated_input_tokens: u64,
     pub(super) reservation: Option<SpendReservation>,
-    pub(super) surcharge_reservation: Option<SpendReservation>,
     pub(super) hop_is_continuation: bool,
     pub(super) stream_prefs: StepStreamPrefs,
     pub(super) step_rec_id: Option<String>,
@@ -169,6 +168,7 @@ pub(super) struct DurableRun<'a> {
     pub(super) frozen_prefix: super::prefix::FrozenPrefixState,
     pub(super) wal_ck: Mutex<StreamingWalCheckpointer>,
     pub(super) last_wal_backpressure_warn: Mutex<Option<Instant>>,
+    pub(super) wal_fallback_in_flight: Arc<AtomicBool>,
     pub(super) pending_tool_ctx: Option<(ActiveToolCatalog, u64, Option<u64>)>,
     #[cfg(feature = "desktop-host")]
     pub(super) pending_speculative_prefetch: Option<agent::tool_prefetch::SpeculativePrefetcher>,
@@ -401,6 +401,7 @@ pub(crate) async fn execute_durable_stream_loop(
         frozen_prefix: super::prefix::FrozenPrefixState::default(),
         wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
         last_wal_backpressure_warn: Mutex::new(None),
+        wal_fallback_in_flight: Arc::new(AtomicBool::new(false)),
         pending_tool_ctx: None,
         #[cfg(feature = "desktop-host")]
         pending_speculative_prefetch: None,

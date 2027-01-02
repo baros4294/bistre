@@ -157,7 +157,7 @@ mod tests {
     use bistre_protocol::{NodeRecord, NodeRole};
     use serde_json::json;
 
-    use super::super::generate_content::build_gemini_generate_contents_with_opts;
+    use super::super::generate_content::bld_gemini_generate_contents;
 
     fn node(
         id: &str,
@@ -177,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn generate_contents_handles_malformed_args_orphan_results_empty() {
+    fn generate_contents_runs_bad_args() {
         let uris: HashMap<String, String> = HashMap::new();
         let history = vec![
             node("u1", NodeRole::User, "hi", None),
@@ -208,8 +208,7 @@ mod tests {
                 ),
             ),
         ];
-        let contents =
-            build_gemini_generate_contents_with_opts(&history, None, &uris, None, None, true);
+        let contents = bld_gemini_generate_contents(&history, None, &uris, None, None, true);
         assert_eq!(contents.len(), 3);
         let model_parts = contents
             .get(1)

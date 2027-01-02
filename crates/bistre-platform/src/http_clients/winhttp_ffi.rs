@@ -179,29 +179,38 @@ pub(super) fn enable_http2(request: &WinHttpHandle) {
     unsafe_code,
     reason = "Configures WinHTTP disable-redirects and timeouts on a valid request handle."
 )]
-pub(super) fn configure_timeouts_and_no_redirects(
+pub(super) fn configure_timeouts_no_redirects(
     request: &WinHttpHandle,
     connect_ms: i32,
     read_ms: i32,
-) {
+) -> Result<(), HttpError> {
     let mut disable_redir: u32 = WINHTTP_DISABLE_REDIRECTS;
     // SAFETY: `request.0` is valid; option pointer matches WinHTTP expected size.
-    unsafe {
+    let opt_ok = unsafe {
         WinHttpSetOption(
             request.0,
             WINHTTP_OPTION_DISABLE_FEATURE,
             (&raw mut disable_redir).cast(),
             u32::try_from(size_of::<u32>()).unwrap_or(4),
-        );
-        WinHttpSetTimeouts(request.0, connect_ms, connect_ms, connect_ms, read_ms);
+        )
+    };
+    if opt_ok == 0 {
+        return Err(winhttp_last_error("winhttp_disable_redirects_failed"));
     }
+    // SAFETY: `request.0` is valid; timeout values are bounded milliseconds.
+    let to_ok =
+        unsafe { WinHttpSetTimeouts(request.0, connect_ms, connect_ms, connect_ms, read_ms) };
+    if to_ok == 0 {
+        return Err(winhttp_last_error("winhttp_set_timeouts_failed"));
+    }
+    Ok(())
 }
 
 #[expect(
     unsafe_code,
     reason = "Configures WinHTTP named proxy on a valid request handle."
 )]
-pub(super) fn set_named_proxy(request: &WinHttpHandle, proxy: &str) {
+pub(super) fn set_named_proxy(request: &WinHttpHandle, proxy: &str) -> Result<(), HttpError> {
     let proxy_str = to_wide(proxy);
     let mut info = WINHTTP_PROXY_INFO {
         dwAccessType: WINHTTP_ACCESS_TYPE_NAMED_PROXY,
@@ -209,14 +218,18 @@ pub(super) fn set_named_proxy(request: &WinHttpHandle, proxy: &str) {
         lpszProxyBypass: ptr::null_mut(),
     };
     // SAFETY: `info` and `proxy_str` are valid for the synchronous `WinHttpSetOption` call.
-    unsafe {
+    let ok = unsafe {
         WinHttpSetOption(
             request.0,
             WINHTTP_OPTION_PROXY,
             (&raw mut info).cast(),
             u32::try_from(size_of::<WINHTTP_PROXY_INFO>()).unwrap_or(24),
-        );
+        )
+    };
+    if ok == 0 {
+        return Err(winhttp_last_error("winhttp_set_proxy_failed"));
     }
+    Ok(())
 }
 
 #[expect(
@@ -309,24 +322,37 @@ pub(super) fn query_raw_headers_raw(raw_handle: *mut c_void) -> Result<String, H
     unsafe_code,
     reason = "Configures WinHTTP WebSocket upgrade option and bounded timeouts on a valid request handle."
 )]
-pub(super) fn prepare_ws_upgrade(request: &WinHttpHandle, timeout_ms: i32) {
+pub(super) fn prepare_ws_upgrade(
+    request: &WinHttpHandle,
+    timeout_ms: i32,
+) -> Result<(), HttpError> {
     let recv_timeout_ms = timeout_ms.clamp(WS_MIN_RECV_TIMEOUT_MS, WS_MAX_RECV_TIMEOUT_MS);
     // SAFETY: `request.0` is valid; `WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET` takes null/0.
-    unsafe {
+    let to_ok = unsafe {
         WinHttpSetTimeouts(
             request.0,
             timeout_ms,
             timeout_ms,
             timeout_ms,
             recv_timeout_ms,
-        );
+        )
+    };
+    if to_ok == 0 {
+        return Err(winhttp_last_error("winhttp_ws_set_timeouts_failed"));
+    }
+    // SAFETY: `request.0` is valid; `WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET` takes null/0.
+    let opt_ok = unsafe {
         WinHttpSetOption(
             request.0,
             WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET,
             ptr::null(),
             0,
-        );
+        )
+    };
+    if opt_ok == 0 {
+        return Err(winhttp_last_error("winhttp_ws_set_upgrade_failed"));
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -334,7 +360,7 @@ mod tests {
     use super::should_enable_winhttp_http2;
 
     #[test]
-    fn winhttp_http2_enabled_only_for_non_websocket_https() {
+    fn winhttp_http2_enabled_non() {
         assert!(should_enable_winhttp_http2(true, false));
         assert!(!should_enable_winhttp_http2(false, false));
         assert!(!should_enable_winhttp_http2(true, true));

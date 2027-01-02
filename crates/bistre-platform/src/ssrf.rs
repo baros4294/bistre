@@ -162,7 +162,7 @@ impl PublicWebTransport {
                     && validated.host_str() == current.host_str()
                     && validated.port_or_known_default() == current.port_or_known_default();
                 if !same_origin {
-                    active_headers = filter_cross_origin_redirect_headers(&active_headers);
+                    active_headers = filter_cross_origin_redir_hdrs(&active_headers);
                 }
                 current = validated;
                 continue;
@@ -304,7 +304,7 @@ pub fn validate_public_url_for_scope(
 
 /// Returns a filtered copy of `headers` keeping ONLY the minimal safe non-sensitive header
 /// allowlist for cross-origin redirects (`accept`, `accept-language`, `user-agent`).
-pub fn filter_cross_origin_redirect_headers(headers: &HeaderMap) -> HeaderMap {
+pub fn filter_cross_origin_redir_hdrs(headers: &HeaderMap) -> HeaderMap {
     let mut safe = HeaderMap::new();
     for name in [ACCEPT, ACCEPT_LANGUAGE, USER_AGENT] {
         for value in headers.get_all(&name) {

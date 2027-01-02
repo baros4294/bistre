@@ -206,7 +206,7 @@ Widget buildFloatingUpdatePillOverlay(
         key: const Key('shell.floating_update_pill'),
         radius: BistreRadius.r14,
         borderColor: pillBorder,
-        shadows: folioFloatingShadows(theme, focused: true),
+        shadows: folioFloatingShadows(theme),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

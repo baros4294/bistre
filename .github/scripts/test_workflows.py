@@ -277,7 +277,7 @@ else:
 
 
 class WorkflowContractTests(unittest.TestCase):
-    def test_all_actions_pinned_to_40_hex_sha(self) -> None:
+    def test_actions_pinned_40_hex_sha(self) -> None:
         uses_re = re.compile(r"^\s*(?:-\s*)?uses:\s*(.+)$")
         sha_re = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
         files = sorted(WORKFLOWS_DIR.glob("*.yml")) + sorted(ACTIONS_DIR.glob("*/action.yml"))
@@ -294,7 +294,7 @@ class WorkflowContractTests(unittest.TestCase):
                     continue
                 self.assertRegex(ref, sha_re, f"{path.relative_to(GITHUB_DIR)}:{lineno} unpinned action: {ref}")
 
-    def test_workflow_and_job_display_name_hygiene(self) -> None:
+    def test_workflow_job_display_name(self) -> None:
         for path in sorted(WORKFLOWS_DIR.glob("*.yml")):
             for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if re.match(r"^(?:name|    name):", line):
@@ -304,7 +304,7 @@ class WorkflowContractTests(unittest.TestCase):
                     if path.name == "ci.yml" and line.startswith("    name:"):
                         self.assertNotIn("Test", val, f"ci.yml:{lineno} job display name contains 'Test': {val}")
 
-    def test_privileged_workflow_checkout_safety(self) -> None:
+    def test_privileged_workflow(self) -> None:
         for wf in ("automerge.yml", "release-tag.yml"):
             text = (WORKFLOWS_DIR / wf).read_text(encoding="utf-8")
             self.assertIn("uses: actions/checkout@", text, f"{wf} missing checkout step")
@@ -316,7 +316,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", automerge_text)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", automerge_text)
 
-    def test_ci_yml_gate_and_required_jobs_sync(self) -> None:
+    def test_ci_yml_gate_req_jobs_sync(self) -> None:
         text = (WORKFLOWS_DIR / "ci.yml").read_text(encoding="utf-8")
         jobs, plan_outputs = _parse_ci_jobs(text)
 
@@ -343,7 +343,7 @@ class WorkflowContractTests(unittest.TestCase):
         }
         self.assertEqual(set(gh_api.REQUIRED_CI_JOBS), expected_required)
 
-    def test_ffi_bin_cache_keys_cover_bistre_ffi_workspace_closure(self) -> None:
+    def test_ffi_bin_cache_keys_cover(self) -> None:
         import tomllib
 
         crates_dir = GITHUB_DIR.parent / "crates"
@@ -386,7 +386,7 @@ class WorkflowContractTests(unittest.TestCase):
 
 
 class ScriptBehaviorTests(unittest.TestCase):
-    def test_automerge_eligibility_opt_outs_and_conflict_isolation(self) -> None:
+    def test_automerge_eligibility_opt(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             _install_gh_stub(root, _AUTOMERGE_STUB)
@@ -416,7 +416,7 @@ class ScriptBehaviorTests(unittest.TestCase):
             self.assertEqual(out["merged"], [10, 14])
             self.assertEqual(out["approved"], [14])
 
-    def test_check_demo_freshness_behavior(self) -> None:
+    def test_check_demo_freshness(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             _install_gh_stub(root, _DEMO_FRESHNESS_STUB)
@@ -557,7 +557,7 @@ class ScriptBehaviorTests(unittest.TestCase):
         finally:
             subprocess.run = orig_run
 
-    def test_resolve_golden_target_script(self) -> None:
+    def test_res_golden_target_script(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             gh_out = root / "gh_out.txt"

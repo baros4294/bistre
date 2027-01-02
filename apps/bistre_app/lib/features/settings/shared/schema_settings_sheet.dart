@@ -322,7 +322,11 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
       formField: widget.formFieldDropdowns,
       searchPlaceholder: searchable ? searchPlaceholder : null,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
-      controlWidth: widget.dropdownWidth,
+      controlWidth:
+          widget.dropdownWidth ??
+          (row.id == 'locale'
+              ? (164.0 * textScaleOf(context)).clamp(164.0, 260.0)
+              : null),
       minMenuWidth: widget.dropdownWidth,
       options: [
         for (final opt in c.choices)

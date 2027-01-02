@@ -134,13 +134,12 @@ pub async fn attempt_delete_remote_file(
     client: &bistre_platform::http_clients::HttpClient,
     target: &RemoteDeleteTarget<'_>,
 ) -> DeleteOutcome {
-    attempt_delete_remote_file_with_options(client, target, crate::providers::AuthMode::Native, &[])
-        .await
+    attempt_delete_remote_file_opts(client, target, crate::providers::AuthMode::Native, &[]).await
 }
 
 /// Sends one provider `DELETE` request honoring `auth_mode`, validated `custom_headers`, and
 /// [`REMOTE_DELETE_TIMEOUT`].
-pub(crate) async fn attempt_delete_remote_file_with_options(
+pub(crate) async fn attempt_delete_remote_file_opts(
     client: &bistre_platform::http_clients::HttpClient,
     target: &RemoteDeleteTarget<'_>,
     auth_mode: crate::providers::AuthMode,
@@ -313,9 +312,9 @@ async fn mark_retry_attempt_async(store: &Arc<StorageHandle>, row_id: &str, dela
     let id = row_id.to_owned();
     let next_at = crate::turn_context::utc_now_unix_ms().saturating_add(delay_ms);
     crate::events::note_write(
-        "mark_pending_remote_deletion_attempt",
+        "mark_pending_remote_del_attempt",
         crate::off_worker::off_worker(store, move |db| {
-            db.mark_pending_remote_deletion_attempt(id, next_at)
+            db.mark_pending_remote_del_attempt(id, next_at)
         })
         .await,
     );
@@ -334,7 +333,7 @@ async fn remove_queued_by_file_async(
     crate::events::note_write(
         "remove_pending_remote_deletion",
         crate::off_worker::off_worker(store, move |db| {
-            db.remove_pending_remote_deletion_by_file(provider_id, file_id)
+            db.remove_pending_remote_del_file(provider_id, file_id)
         })
         .await,
     );

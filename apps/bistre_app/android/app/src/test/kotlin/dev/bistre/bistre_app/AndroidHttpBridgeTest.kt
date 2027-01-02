@@ -52,7 +52,7 @@ class AndroidHttpBridgeTest {
     )
 
     @Test
-    fun cancelBeforeOpenConnectionFailsImmediatelyWithoutConnecting() {
+    fun cancelOpenConnFailsNowConnecting() {
         loopbackServer().use { server ->
             val call = AndroidHttpBridge.createCall()
             call.cancel()
@@ -67,7 +67,7 @@ class AndroidHttpBridgeTest {
     }
 
     @Test
-    fun cancelUnblocksOpenConnectionWaitingForHeaders() {
+    fun cancelUnblocksOpenConnWaiting() {
         val executor = Executors.newFixedThreadPool(2)
         loopbackServer().use { server ->
             val requestSeen = CountDownLatch(1)
@@ -113,7 +113,7 @@ class AndroidHttpBridgeTest {
     }
 
     @Test
-    fun cancelUnblocksReadChunkOnIdleSseStream() {
+    fun cancelUnblocksReadChunkIdleSse() {
         val executor = Executors.newFixedThreadPool(2)
         loopbackServer().use { server ->
             val releaseServer = CountDownLatch(1)
@@ -175,7 +175,7 @@ class AndroidHttpBridgeTest {
     }
 
     @Test
-    fun readChunkReturnsIncrementalSseChunksWithoutBuffering() {
+    fun readChunkRetIncSseChunks() {
         val executor = Executors.newSingleThreadExecutor()
         loopbackServer().use { server ->
             val allowSecondChunk = CountDownLatch(1)
@@ -233,7 +233,7 @@ class AndroidHttpBridgeTest {
     }
 
     @Test
-    fun readTimeoutRaisesSocketTimeoutException() {
+    fun readTmoRaisesSocketTmoException() {
         val executor = Executors.newSingleThreadExecutor()
         loopbackServer().use { server ->
             val releaseServer = CountDownLatch(1)
@@ -259,7 +259,7 @@ class AndroidHttpBridgeTest {
     }
 
     @Test
-    fun redirectsAreNotFollowedAndReturn3xxDirectly() {
+    fun redirsNotFollowedReturn3xx() {
         val executor = Executors.newSingleThreadExecutor()
         val requestCount = AtomicInteger(0)
         loopbackServer().use { server ->
@@ -295,7 +295,7 @@ class AndroidHttpBridgeTest {
     }
 
     @Test
-    fun plainHttpTransportRejectsCrlfAndNulInjectionInRequestHead() {
+    fun plainHttpTransportRejCrlfNul() {
         val badInputs = listOf(
             { PlainHttpTransport.serializePlainHttpHead("GET\r\nInjected", "/", "example.com", emptyArray(), emptyArray(), 0) },
             { PlainHttpTransport.serializePlainHttpHead("GET", "/path\r\nX-Evil: 1", "example.com", emptyArray(), emptyArray(), 0) },
@@ -315,7 +315,7 @@ class AndroidHttpBridgeTest {
     }
 
     @Test
-    fun plainHttpTransportRejectsConflictingContentLengthAndMixedTransferEncoding() {
+    fun plainHttpTransportRejConflicting() {
         val buf = java.io.BufferedInputStream(java.io.ByteArrayInputStream(ByteArray(0)))
         try {
             PlainHttpTransport.buildPlainBodyStream(
@@ -355,7 +355,7 @@ class AndroidHttpBridgeTest {
     }
 
     @Test
-    fun androidHttpBridgeRejectsSimultaneousProxyAndPinnedIpAndInvalidTlsTarget() {
+    fun droidHttpBridgeRejSimultaneous() {
         val call = AndroidHttpBridge.createCall()
         try {
             AndroidHttpBridge.openConnection(

@@ -146,7 +146,7 @@ abstract final class BistrePowerGuardHost {
       _invokePowerState('stopAgentService');
   static Future<AndroidPowerState> getAndroidPowerState() =>
       _invokePowerState('getPowerState');
-  static Future<AndroidPowerState> requestIgnoreBatteryOptimizations() =>
+  static Future<AndroidPowerState> requestBatteryExemption() =>
       _invokePowerState('requestIgnoreBatteryOptimizations');
   static Future<AndroidPowerState> requestNotificationPermission() =>
       _invokePowerState('requestNotificationPermission');
