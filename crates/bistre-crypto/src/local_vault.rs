@@ -488,7 +488,9 @@ impl LocalSecretVault {
                     reason.as_deref().unwrap_or("vault_unavailable"),
                 ));
             }
-            _ => {}
+            #[cfg(windows)]
+            VaultProtection::Dpapi => {}
+            VaultProtection::Unlocked(_) => {}
         }
         let stamp = self.current_file_stamp();
         if let Some(stamp_val) = stamp {

@@ -875,3 +875,69 @@ async fn http_resp_decodes_multi_member() -> TestResult {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn large_post_body_rearms_epoll() -> TestResult {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    // Exceeds Linux libcurl's 64-step burst (~4 MiB) so epoll re-registration must succeed.
+    const PAYLOAD_LEN: usize = 5 * 1024 * 1024;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let received = Arc::new(AtomicUsize::new(0));
+    let received_srv = Arc::clone(&received);
+    let srv = bistre_runtime::task_spawn::spawn_erased(async move {
+        let Ok((mut sock, _)) = listener.accept().await else {
+            return;
+        };
+        let mut head = Vec::with_capacity(1024);
+        let mut buf = vec![0_u8; 64 * 1024].into_boxed_slice();
+        let mut body_read = 0_usize;
+        let mut header_end = None;
+        while header_end.is_none() {
+            let Ok(n) = sock.read(&mut buf).await else {
+                return;
+            };
+            if n == 0 {
+                return;
+            }
+            if let Some(chunk) = buf.get(..n) {
+                head.extend_from_slice(chunk);
+            }
+            if let Some(pos) = head.windows(4).position(|w| w == b"\r\n\r\n") {
+                let end = pos + 4;
+                body_read = head.len().saturating_sub(end);
+                header_end = Some(end);
+            }
+        }
+        while body_read < PAYLOAD_LEN {
+            let Ok(n) = sock.read(&mut buf).await else {
+                break;
+            };
+            if n == 0 {
+                break;
+            }
+            body_read = body_read.saturating_add(n);
+        }
+        received_srv.store(body_read, Ordering::SeqCst);
+        let resp = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+        let _wrote = sock.write_all(resp).await.is_ok() && sock.shutdown().await.is_ok();
+    });
+
+    let client = loopback_client(Duration::from_secs(10), Duration::from_secs(10))?;
+    let payload = vec![0x5a_u8; PAYLOAD_LEN];
+    let resp = client
+        .post(format!("http://{addr}/upload"))
+        .body(payload)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await?;
+    assert_eq!(resp.status().as_u16(), 200);
+    let reply =
+        read_body_capped(resp, 64, err_provider("broken"), err_provider("too_large")).await?;
+    assert_eq!(reply, b"ok");
+    srv.await?;
+    assert_eq!(received.load(Ordering::SeqCst), PAYLOAD_LEN);
+    Ok(())
+}

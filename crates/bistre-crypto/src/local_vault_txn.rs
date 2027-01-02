@@ -88,7 +88,9 @@ impl LocalSecretVault {
                     reason.as_deref().unwrap_or("vault_unavailable"),
                 ));
             }
-            _ => {}
+            #[cfg(windows)]
+            VaultProtection::Dpapi => {}
+            VaultProtection::Unlocked(_) => {}
         }
         let map = self.read_map()?;
         Ok(map

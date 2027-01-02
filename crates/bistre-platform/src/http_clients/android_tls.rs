@@ -57,11 +57,12 @@ fn open_android_tls_stream(
             run_tls_reader(bridge, &sock_read, &in_tx);
         })
         .map_err(|_| bistre_runtime::errors::err_provider("live_tls_thread"))?;
+    let sock_write = Arc::clone(&sock_global);
     if std::thread::Builder::new()
         .name("bistre-tls-tx".to_owned())
         .stack_size(256 * 1024)
         .spawn(move || {
-            run_tls_writer(bridge, &sock_global, &mut out_rx);
+            run_tls_writer(bridge, &sock_write, &mut out_rx);
         })
         .is_err()
     {

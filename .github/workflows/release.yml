@@ -748,7 +748,10 @@ jobs:
             [ -n "$sbom" ] || { echo "ERROR: no SBOM generated for ${crate} (${prefix})" >&2; exit 1; }
             libs="$(jq '[.. | objects | select(.type? == "library")] | length' "$sbom")"
             has_root="$(jq --arg c "$crate" '[.. | objects | select(.name? == $c)] | length' "$sbom")"
-            [ "$libs" -ge 1 ] && [ "$has_root" -ge 1 ] || { echo "ERROR: ${crate} (${name}) SBOM missing root component or libraries (libs=${libs}, root=${has_root})" >&2; exit 1; }
+            if [ "$libs" -lt 1 ] || [ "$has_root" -lt 1 ]; then
+              echo "ERROR: ${crate} (${name}) SBOM missing root component or libraries (libs=${libs}, root=${has_root})" >&2
+              exit 1
+            fi
             cp "$sbom" "dist/bistre-${RELEASE_TAG}-${name}.cdx.json"
           done
           (cd dist && sha256sum bistre-*.cdx.json > sha256sums-sbom.txt)

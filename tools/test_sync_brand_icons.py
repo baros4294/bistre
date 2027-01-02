@@ -2,16 +2,29 @@
 
 from __future__ import annotations
 
-import io
 import json
 import struct
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
-from PIL import Image
-
 import sync_brand_icons as sbi
+
+
+def _minimal_png(width: int, height: int) -> bytes:
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    raw = b"".join(b"\x00" + b"\x78\x50\x28\xff" * width for _ in range(height))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw, level=1))
+        + chunk(b"IEND", b"")
+    )
 
 
 SAMPLE_SVG = """\
@@ -65,11 +78,7 @@ class SyncBrandIconsTest(unittest.TestCase):
             sbi.svg_to_android_foreground_xml(bad_svg)
 
     def test_pack_png_ico_nine_sizes(self) -> None:
-        frames = []
-        for dim in sbi.ICO_SIZES:
-            buf = io.BytesIO()
-            Image.new("RGBA", (dim, dim), (120, 80, 40, 255)).save(buf, format="PNG")
-            frames.append((dim, buf.getvalue()))
+        frames = [(dim, _minimal_png(dim, dim)) for dim in sbi.ICO_SIZES]
         ico = sbi.pack_png_ico(frames)
         reserved, icon_type, count = struct.unpack_from("<HHH", ico, 0)
         self.assertEqual((reserved, icon_type, count), (0, 1, 9))

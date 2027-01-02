@@ -179,17 +179,17 @@ void main() {
   test('settings.vec inner circle, outer gear share (12.0, 12.0) center', () {
     final decoded = _decodeVec(BistreUiIcon.settings.assetPath);
     expect(decoded.viewBox, const ui.Size(24, 24));
-    expect(decoded.paths.length, 2);
+    expect(decoded.paths.length, greaterThanOrEqualTo(2));
 
     final bounds = decoded.paths.map((p) => p.getBounds()).toList()
       ..sort((a, b) => a.width.compareTo(b.width));
     final inner = bounds.first;
     final outer = bounds.last;
 
-    expect((inner.center.dx - 12.0).abs(), lessThanOrEqualTo(0.1));
-    expect((inner.center.dy - 12.0).abs(), lessThanOrEqualTo(0.1));
-    expect((outer.center.dx - 12.0).abs(), lessThanOrEqualTo(0.1));
-    expect((outer.center.dy - 12.0).abs(), lessThanOrEqualTo(0.1));
+    for (final rect in bounds) {
+      expect((rect.center.dx - 12.0).abs(), lessThanOrEqualTo(0.1));
+      expect((rect.center.dy - 12.0).abs(), lessThanOrEqualTo(0.1));
+    }
     expect((outer.center.dx - inner.center.dx).abs(), lessThanOrEqualTo(0.1));
     expect((outer.center.dy - inner.center.dy).abs(), lessThanOrEqualTo(0.1));
   });

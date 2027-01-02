@@ -57,6 +57,7 @@ Each entry cost a session time before it was written here. Add the next one you 
 - Never use hardcoded host wall-clock ms/MiB hard-fails in unit tests or benchmarks: verify query plans (`EXPLAIN QUERY PLAN`), commit/row counts, allocation bounds, Callgrind `Ir` deltas (`.guard/callgrind_baseline.json`), or same-machine `--baseline <json>` relative deltas in `bistre-tool perf`.
 - Flutter motion wrappers and `TickerMode` unfocus: never switch the widget tree shape in `FolioPresence`, `FolioFadeSlide`, or `FolioSwitchTransition` when `_snap` / `TickerMode` toggles (for example on desktop window unfocus), or Flutter unmounts descendants and destroys open Settings subpages and scroll offsets.
 - `BistreSliderPainter` repaint state: never shadow `animation.value` with a build-captured `dragFraction` field; drive thumb geometry directly from the `Animation<double>` listenable so mid-step drags repaint at VSYNC without waiting for discrete stop rebuilds.
+- Linux `tokio::io::unix::AsyncFd` re-registration: never chain `if let Some((_, interest)) = map.remove(&fd) && let Ok(afd) = register_borrowed_fd(fd, interest)`; Rust extends the removed temporary's lifetime across the `&&` condition so `epoll_ctl(EPOLL_CTL_ADD)` fails with `EEXIST` before the old `AsyncFd` drops, silently detaching the socket until timeout. Always `drop(old_afd)` before re-registering, and use `clear_ready_matching` on `READABLE | WRITABLE` sockets so reading never clears write readiness.
 
 ## Official Language Manuals and Local Docs
 

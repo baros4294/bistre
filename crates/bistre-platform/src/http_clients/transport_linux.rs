@@ -11,8 +11,8 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use bistre_protocol::lock_or_recover;
-use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
+use tokio::io::{Interest, Ready};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use super::client::{HttpError, TransportConfig, TransportRequest, TransportResponse};
@@ -164,8 +164,13 @@ impl CurlMultiSink for MultiState {
             return;
         }
         self.sockets.remove(&fd);
-        if let Ok(afd) = register_borrowed_fd(fd, interest) {
-            self.sockets.insert(fd, (afd, interest));
+        match register_borrowed_fd(fd, interest) {
+            Ok(afd) => {
+                self.sockets.insert(fd, (afd, interest));
+            }
+            Err(err) => {
+                tracing::warn!(%err, fd, "curl socket register failed");
+            }
         }
     }
 
@@ -249,7 +254,7 @@ fn drive_ready_socket(
     mut mask: c_int,
     running: &mut c_int,
 ) {
-    for _ in 0..8 {
+    for _ in 0..64 {
         if let Err(rc) = multi.socket_action(fd, mask, running) {
             tracing::warn!(rc, fd, "curl_multi_socket_action failed on ready socket");
             return;
@@ -263,11 +268,18 @@ fn drive_ready_socket(
         }
         mask = next;
     }
-    // Still ready after bounded burst; re-register AsyncFd so Tokio wakes on the next tick.
-    if let Some((_, interest)) = state.sockets.remove(&fd)
-        && let Ok(afd) = register_borrowed_fd(fd, interest)
-    {
-        state.sockets.insert(fd, (afd, interest));
+    // Still ready after 64 steps; drop old AsyncFd before re-registering so epoll_ctl(DEL)
+    // runs before epoll_ctl(ADD) (avoiding EEXIST) and Tokio wakes on the next tick.
+    if let Some((old_afd, interest)) = state.sockets.remove(&fd) {
+        drop(old_afd);
+        match register_borrowed_fd(fd, interest) {
+            Ok(afd) => {
+                state.sockets.insert(fd, (afd, interest));
+            }
+            Err(err) => {
+                tracing::warn!(%err, fd, "curl socket re-register failed after burst");
+            }
+        }
     }
 }
 
@@ -368,13 +380,18 @@ async fn wait_any_socket(
             if interest.is_readable()
                 && let Poll::Ready(Ok(mut guard)) = afd.poll_read_ready(cx)
             {
-                guard.clear_ready();
+                let clear = if interest.is_writable() {
+                    Ready::READABLE | Ready::READ_CLOSED
+                } else {
+                    Ready::READABLE | Ready::READ_CLOSED | Ready::ERROR
+                };
+                guard.clear_ready_matching(clear);
                 mask |= CURL_CSELECT_IN;
             }
             if interest.is_writable()
                 && let Poll::Ready(Ok(mut guard)) = afd.poll_write_ready(cx)
             {
-                guard.clear_ready();
+                guard.clear_ready_matching(Ready::WRITABLE | Ready::WRITE_CLOSED | Ready::ERROR);
                 mask |= CURL_CSELECT_OUT;
             }
             if mask != 0 {
