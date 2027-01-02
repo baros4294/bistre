@@ -140,6 +140,7 @@ impl PlatformTransport {
 
 struct MultiState {
     sockets: HashMap<RawFd, (AsyncFd<BorrowedSocket>, Interest)>,
+    paused_fds: HashMap<RawFd, Interest>,
     timer_ms: Option<i64>,
     timer_dirty: bool,
 }
@@ -148,6 +149,7 @@ impl CurlMultiSink for MultiState {
     fn on_socket(&mut self, fd: RawFd, what: c_int) {
         if what == CURL_POLL_REMOVE {
             self.sockets.remove(&fd);
+            self.paused_fds.remove(&fd);
             return;
         }
         let interest = match what {
@@ -156,6 +158,10 @@ impl CurlMultiSink for MultiState {
             CURL_POLL_INOUT => Interest::READABLE | Interest::WRITABLE,
             _ => return,
         };
+        if let Some(saved) = self.paused_fds.get_mut(&fd) {
+            *saved = interest;
+            return;
+        }
         if self
             .sockets
             .get(&fd)
@@ -189,6 +195,7 @@ async fn run_multi_driver(
     // Declare `state` before `multi` so `multi` drops before `state` on exit.
     let mut state = Box::new(MultiState {
         sockets: HashMap::new(),
+        paused_fds: HashMap::new(),
         timer_ms: None,
         timer_dirty: false,
     });
@@ -217,7 +224,7 @@ async fn run_multi_driver(
                 handle_driver_cmd(lib, &multi, &cfg, cmd, &driver_tx, &unpause_notify, &mut transfers, &mut easy_to_id, &mut running);
             }
             () = unpause_notify.notified() => {
-                resume_paused_transfers(&multi, &transfers, &mut running);
+                resume_paused_transfers(&multi, &mut state, &transfers, &unpause_notify, &mut running);
             }
             () = async {
                 if let Some(sleep) = timer.as_mut() {
@@ -232,13 +239,17 @@ async fn run_multi_driver(
                 }
             }
             ev = wait_any_socket(&mut state.sockets) => {
-                drive_ready_socket(&multi, &mut state, ev.0, ev.1, &mut running);
+                drive_ready_socket(&multi, &mut state, &transfers, ev.0, ev.1, &mut running);
             }
         }
         drain_completed(lib, &multi, &mut transfers, &mut easy_to_id);
+        if !state.paused_fds.is_empty() && count_paused_transfers(&transfers) == 0 {
+            restore_paused_fds(&mut state);
+        }
     }
 
     state.sockets.clear();
+    state.paused_fds.clear();
     for (_, active) in transfers.drain() {
         if let Err(rc) = multi.remove_handle(&active.easy) {
             tracing::trace!(rc, "curl_multi_remove_handle failed during driver shutdown");
@@ -247,16 +258,50 @@ async fn run_multi_driver(
     drop(multi);
 }
 
+fn count_paused_transfers(transfers: &HashMap<usize, ActiveTransfer>) -> usize {
+    transfers
+        .values()
+        .filter(|active| active.ctx.paused.load(Ordering::Acquire))
+        .count()
+}
+
+fn restore_paused_fds(state: &mut MultiState) {
+    for (fd, interest) in state.paused_fds.drain() {
+        if state.sockets.contains_key(&fd) {
+            continue;
+        }
+        match register_borrowed_fd(fd, interest) {
+            Ok(afd) => {
+                state.sockets.insert(fd, (afd, interest));
+            }
+            Err(err) => {
+                tracing::warn!(%err, fd, "curl socket restore failed after unpause");
+            }
+        }
+    }
+}
+
 fn drive_ready_socket(
     multi: &SafeMulti,
     state: &mut MultiState,
+    transfers: &HashMap<usize, ActiveTransfer>,
     fd: CurlSocket,
     mut mask: c_int,
     running: &mut c_int,
 ) {
     for _ in 0..64 {
+        let paused_before = count_paused_transfers(transfers);
         if let Err(rc) = multi.socket_action(fd, mask, running) {
             tracing::warn!(rc, fd, "curl_multi_socket_action failed on ready socket");
+            return;
+        }
+        if count_paused_transfers(transfers) > paused_before {
+            // Work around libcurl 8.5.0 (curl#12632): CURL_WRITEFUNC_PAUSE may omit
+            // CURL_POLL_REMOVE. Suspend epoll polling on this fd until unpause resumes it.
+            if let Some((old_afd, interest)) = state.sockets.remove(&fd) {
+                drop(old_afd);
+                state.paused_fds.insert(fd, interest);
+            }
             return;
         }
         let Some((_, interest)) = state.sockets.get(&fd) else {
@@ -285,10 +330,13 @@ fn drive_ready_socket(
 
 fn resume_paused_transfers(
     multi: &SafeMulti,
+    state: &mut MultiState,
     transfers: &HashMap<usize, ActiveTransfer>,
+    unpause_notify: &Arc<Notify>,
     running: &mut c_int,
 ) {
     let mut resumed = false;
+    let mut re_notify = false;
     for active in transfers.values() {
         if active.ctx.paused.load(Ordering::Acquire) && active.ctx.body_tx.capacity() > 0 {
             active.ctx.paused.store(false, Ordering::SeqCst);
@@ -296,10 +344,21 @@ fn resume_paused_transfers(
                 tracing::debug!(%err, id = active.ctx.id, "curl_easy_pause resume failed");
             }
             resumed = true;
+            if active.ctx.paused.load(Ordering::Acquire) && active.ctx.body_tx.capacity() > 0 {
+                re_notify = true;
+            }
         }
     }
-    if resumed && let Err(rc) = multi.socket_action(CURL_SOCKET_TIMEOUT, 0, running) {
-        tracing::warn!(rc, "curl_multi_socket_action failed after resume");
+    if resumed {
+        if let Err(rc) = multi.socket_action(CURL_SOCKET_TIMEOUT, 0, running) {
+            tracing::warn!(rc, "curl_multi_socket_action failed after resume");
+        }
+        if count_paused_transfers(transfers) == 0 {
+            restore_paused_fds(state);
+        }
+    }
+    if re_notify {
+        unpause_notify.notify_one();
     }
 }
 

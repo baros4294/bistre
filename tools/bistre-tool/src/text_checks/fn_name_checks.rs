@@ -127,6 +127,10 @@ fn scan_kotlin_fns(rel: &str, text: &str, findings: &mut Vec<Finding>) {
         let Some(pos) = find_keyword_token(code, "fun") else {
             continue;
         };
+        let prefix = code.get(..pos).unwrap_or_default();
+        if find_keyword_token(prefix, "override").is_some() {
+            continue;
+        }
         let mut rest = code.get(pos + 3..).unwrap_or_default().trim_start();
         if rest.starts_with('<')
             && let Some(close) = rest.find('>')

@@ -423,7 +423,8 @@ fn fn_name_concise_caps_languages() {
     );
     crate::text_checks::fn_name_checks::check_script_fn_names(
         "apps/bistre_app/android/DemoTest.kt",
-        "fun thisKotlinFunctionNameDefinitelyExceedsFortyChars() {}\n",
+        "override fun detachFromNativeAndReleaseResources() {}\n\
+         fun thisKotlinFunctionNameDefinitelyExceedsFortyChars() {}\n",
         &mut findings,
     );
     crate::text_checks::fn_name_checks::check_script_fn_names(

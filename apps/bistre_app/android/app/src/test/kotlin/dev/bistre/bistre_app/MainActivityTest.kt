@@ -979,13 +979,13 @@ class MainActivityTest {
             attached = true
         }
 
-        override fun detachFromNativeReleaseResources() {
+        override fun detachFromNativeAndReleaseResources() {
             attached = false
         }
 
         override fun isAttached(): Boolean = attached
 
-        override fun runBundleSnapshotFromLibrary(
+        override fun runBundleAndSnapshotFromLibrary(
             bundlePath: String,
             entrypointFunctionName: String?,
             pathToEntrypointFunction: String?,
@@ -1026,7 +1026,7 @@ class MainActivityTest {
 
         override fun ensureInitializationComplete(applicationContext: Context, args: Array<String>?) {}
 
-        override fun ensureInitCompleteAsync(
+        override fun ensureInitializationCompleteAsync(
             applicationContext: Context,
             args: Array<String>?,
             callbackHandler: Handler,
