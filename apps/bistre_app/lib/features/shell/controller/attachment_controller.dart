@@ -99,13 +99,13 @@ class AttachmentController {
       }
       final png = copied?.png;
       if (png != null) {
-        await _stageAndAttachPasted('$imageFileName.png', png, targetThreadId);
+        await _attachPastedFiles('$imageFileName.png', png, targetThreadId);
         return null;
       }
       final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
       if (_ses.disposed) return null;
       if (text.length <= kPasteAsFileChars) return text;
-      await _stageAndAttachPasted(
+      await _attachPastedFiles(
         '$textFileName.txt',
         utf8.encode(text),
         targetThreadId,
@@ -127,7 +127,7 @@ class AttachmentController {
     );
     if (ext == null) return false;
     try {
-      return await _stageAndAttachPasted('$imageFileName.$ext', bytes!, tid);
+      return await _attachPastedFiles('$imageFileName.$ext', bytes!, tid);
     } catch (e) {
       _folio.fail(e, threadId: tid);
       _folio.showToast(L10nKey.toastImageAttachFailed, tone: ToastTone.error);
@@ -135,7 +135,7 @@ class AttachmentController {
     }
   }
 
-  Future<bool> _stageAndAttachPasted(
+  Future<bool> _attachPastedFiles(
     String name,
     List<int> bytes,
     String? tid,

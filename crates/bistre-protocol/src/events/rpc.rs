@@ -79,11 +79,8 @@ pub struct EventStreamCursor {
     pub cursor: u64,
 }
 
-/// Current local IPC wire protocol version exchanged in every daemon RPC and event frame.
-/// Version 4 uses compact binary wire framing (`bistre_protocol::binary_ipc`) including native
-/// raw-byte request bodies (`FrameKind::RpcRequestBin`) and binary blob/clipboard responses.
-/// Older daemons fail closed with immediate protocol mismatch handling.
-pub const IPC_PROTOCOL_VERSION: u32 = 4;
+/// Permanent local IPC wire protocol version exchanged in every daemon RPC and event frame (locked at v1).
+pub const IPC_PROTOCOL_VERSION: u32 = 1;
 
 /// One call from `LocalIpcEngine` to `bistre-daemon`: an `EngineClient` method by name, with its
 /// arguments as a JSON array in parameter order and an optional raw binary body.

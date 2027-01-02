@@ -71,7 +71,7 @@ mod tests {
     use ReasoningEffort::{Adaptive, High, Low, Off};
 
     #[test]
-    fn effort_set_round_trips_bits_in_ascending_order() {
+    fn effort_set_round_trips_bits() {
         let set: EffortSet = [High, Off, Adaptive, Low].into_iter().collect();
         let restored = EffortSet::from_bits(set.bits());
         assert_eq!(restored.levels().collect::<Vec<_>>(), vec![Off, Low, High]);

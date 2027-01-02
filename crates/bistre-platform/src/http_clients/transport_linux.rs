@@ -156,6 +156,13 @@ impl CurlMultiSink for MultiState {
             CURL_POLL_INOUT => Interest::READABLE | Interest::WRITABLE,
             _ => return,
         };
+        if self
+            .sockets
+            .get(&fd)
+            .is_some_and(|(_, existing)| *existing == interest)
+        {
+            return;
+        }
         self.sockets.remove(&fd);
         if let Ok(afd) = register_borrowed_fd(fd, interest) {
             self.sockets.insert(fd, (afd, interest));
@@ -242,7 +249,7 @@ fn drive_ready_socket(
     mut mask: c_int,
     running: &mut c_int,
 ) {
-    for _ in 0..64 {
+    for _ in 0..8 {
         if let Err(rc) = multi.socket_action(fd, mask, running) {
             tracing::warn!(rc, fd, "curl_multi_socket_action failed on ready socket");
             return;
@@ -256,7 +263,7 @@ fn drive_ready_socket(
         }
         mask = next;
     }
-    // Still ready after 64 steps; re-register AsyncFd so Tokio wakes on the next tick.
+    // Still ready after bounded burst; re-register AsyncFd so Tokio wakes on the next tick.
     if let Some((_, interest)) = state.sockets.remove(&fd)
         && let Ok(afd) = register_borrowed_fd(fd, interest)
     {

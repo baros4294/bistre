@@ -37,7 +37,7 @@ fn unfolded_texts(
         .collect())
 }
 
-fn assert_all_messages_single_parent(storage: &StorageHandle, thread_id: &str) -> TestResult {
+fn assert_messages_single_parent(storage: &StorageHandle, thread_id: &str) -> TestResult {
     for node in storage.list_dag_nodes(thread_id, Some(NodeKind::Message))? {
         assert!(
             node.parents.len() <= 1,
@@ -50,7 +50,7 @@ fn assert_all_messages_single_parent(storage: &StorageHandle, thread_id: &str) -
 }
 
 #[test]
-fn delete_inside_simple_root_fold_updates_count_nested_plan() -> TestResult {
+fn del_inside_simple_root_fold() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("simple_root_fold.sqlite"))?;
     let t = storage.create_thread(None, "SimpleRootFold", ThreadMode::Act, None, None)?;
@@ -99,7 +99,7 @@ fn delete_inside_simple_root_fold_updates_count_nested_plan() -> TestResult {
     // Delete middle node inside folded span.
     storage.delete_node(t.id.clone(), m2.id)?;
     let dag = storage.load_thread_dag(&t.id)?;
-    assert_all_messages_single_parent(&storage, &t.id)?;
+    assert_messages_single_parent(&storage, &t.id)?;
     assert_eq!(
         unfolded_texts(&dag, &t.id)?,
         vec!["m1", "m3", "tail1", "tail2"]
@@ -136,7 +136,7 @@ fn delete_inside_simple_root_fold_updates_count_nested_plan() -> TestResult {
     // Delete folded_branch_head itself; span shrinks from 2 to 1 and head moves to m1.
     storage.delete_node(t.id.clone(), rewritten_head.to_string())?;
     let dag2 = storage.load_thread_dag(&t.id)?;
-    assert_all_messages_single_parent(&storage, &t.id)?;
+    assert_messages_single_parent(&storage, &t.id)?;
     assert_eq!(unfolded_texts(&dag2, &t.id)?, vec!["m1", "tail1", "tail2"]);
     let folds2 = storage.list_dag_nodes(&t.id, Some(NodeKind::BranchFold))?;
     assert_eq!(folds2.len(), 1);
@@ -156,7 +156,7 @@ fn delete_inside_simple_root_fold_updates_count_nested_plan() -> TestResult {
 }
 
 #[test]
-fn delete_inside_pinned_fold_updates_count_preserves_ancestor() -> TestResult {
+fn del_inside_pinned_fold_updates() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("pinned_fold.sqlite"))?;
     let t = storage.create_thread(None, "PinnedFold", ThreadMode::Act, None, None)?;
@@ -199,7 +199,7 @@ fn delete_inside_pinned_fold_updates_count_preserves_ancestor() -> TestResult {
 
     storage.delete_node(t.id.clone(), m1.id)?;
     let dag = storage.load_thread_dag(&t.id)?;
-    assert_all_messages_single_parent(&storage, &t.id)?;
+    assert_messages_single_parent(&storage, &t.id)?;
     assert_eq!(unfolded_texts(&dag, &t.id)?, vec!["p1", "m2", "tail"]);
 
     let folds = storage.list_dag_nodes(&t.id, Some(NodeKind::BranchFold))?;
@@ -222,7 +222,7 @@ fn delete_inside_pinned_fold_updates_count_preserves_ancestor() -> TestResult {
 }
 
 #[test]
-fn delete_inside_nested_fold_updates_inner_outer_counts() -> TestResult {
+fn del_inside_nest_fold_updates() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("nested_fold_del.sqlite"))?;
     let t = storage.create_thread(None, "NestedFoldDel", ThreadMode::Act, None, None)?;
@@ -292,7 +292,7 @@ fn delete_inside_nested_fold_updates_inner_outer_counts() -> TestResult {
 
     storage.delete_node(t.id.clone(), m1.id)?;
     let dag = storage.load_thread_dag(&t.id)?;
-    assert_all_messages_single_parent(&storage, &t.id)?;
+    assert_messages_single_parent(&storage, &t.id)?;
     assert_eq!(
         unfolded_texts(&dag, &t.id)?,
         vec!["p1", "m2", "m3", "tail1", "tail2"]
@@ -331,7 +331,7 @@ fn delete_inside_nested_fold_updates_inner_outer_counts() -> TestResult {
 }
 
 #[test]
-fn delete_emptying_nested_pinned_folds_splices_cleanly() -> TestResult {
+fn del_emptying_nest_pinned_folds() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("empty_fold_span.sqlite"))?;
     let t = storage.create_thread(None, "EmptyFoldSpan", ThreadMode::Act, None, None)?;
@@ -388,7 +388,7 @@ fn delete_emptying_nested_pinned_folds_splices_cleanly() -> TestResult {
     // Deleting m1 empties inner_fold and shrinks outer_fold to 1 (covering m2').
     storage.delete_node(t.id.clone(), m1.id)?;
     let dag1 = storage.load_thread_dag(&t.id)?;
-    assert_all_messages_single_parent(&storage, &t.id)?;
+    assert_messages_single_parent(&storage, &t.id)?;
     assert_eq!(unfolded_texts(&dag1, &t.id)?, vec!["p1", "m2", "tail"]);
     let folds1 = storage.list_dag_nodes(&t.id, Some(NodeKind::BranchFold))?;
     assert_eq!(folds1.len(), 1);
@@ -408,7 +408,7 @@ fn delete_emptying_nested_pinned_folds_splices_cleanly() -> TestResult {
     // Deleting m2' empties outer_fold too; tail splices cleanly to p1.
     storage.delete_node(t.id.clone(), m2_rewritten_id.to_string())?;
     let dag2 = storage.load_thread_dag(&t.id)?;
-    assert_all_messages_single_parent(&storage, &t.id)?;
+    assert_messages_single_parent(&storage, &t.id)?;
     assert_eq!(unfolded_texts(&dag2, &t.id)?, vec!["p1", "tail"]);
     assert_eq!(
         storage
@@ -420,7 +420,7 @@ fn delete_emptying_nested_pinned_folds_splices_cleanly() -> TestResult {
 }
 
 #[test]
-fn delete_non_root_branch_fold_preserves_single_parent_messages() -> TestResult {
+fn del_non_root_br_fold_keeps_one() -> TestResult {
     let dir = tempdir()?;
     let db = dir.path().join("del_non_root_fold.sqlite");
     let storage = StorageHandle::open(&db)?;
@@ -465,7 +465,7 @@ fn delete_non_root_branch_fold_preserves_single_parent_messages() -> TestResult 
 
     storage.delete_node(t.id.clone(), fold.id.to_string())?;
     let dag = storage.load_thread_dag(&t.id)?;
-    assert_all_messages_single_parent(&storage, &t.id)?;
+    assert_messages_single_parent(&storage, &t.id)?;
     assert_eq!(
         storage
             .list_dag_nodes(&t.id, Some(NodeKind::BranchFold))?
@@ -512,7 +512,7 @@ fn delete_non_root_branch_fold_preserves_single_parent_messages() -> TestResult 
 }
 
 #[test]
-fn delete_root_branch_fold_preserves_single_parent_messages() -> TestResult {
+fn del_root_br_fold_keeps_one_par() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("del_root_fold.sqlite"))?;
     let t = storage.create_thread(None, "DelRootFold", ThreadMode::Act, None, None)?;
@@ -554,7 +554,7 @@ fn delete_root_branch_fold_preserves_single_parent_messages() -> TestResult {
 
     storage.delete_node(t.id.clone(), fold.id.to_string())?;
     let dag = storage.load_thread_dag(&t.id)?;
-    assert_all_messages_single_parent(&storage, &t.id)?;
+    assert_messages_single_parent(&storage, &t.id)?;
     assert_eq!(
         storage
             .list_dag_nodes(&t.id, Some(NodeKind::BranchFold))?

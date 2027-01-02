@@ -131,9 +131,7 @@ pub(super) async fn generate(
     let base = resolve_base_url(turn.provider.dialect, &turn.provider.base_url);
     let openrouter = bistre_protocol::dialect::is_openrouter_base(&base);
     let private_requests = crate::off_worker::off_worker(turn.storage, |store| {
-        Ok(crate::privacy_policy::load_private_requests_fail_closed(
-            store,
-        ))
+        Ok(crate::privacy_policy::load_private_reqs_fail_closed(store))
     })
     .await?;
     select_generate_future(

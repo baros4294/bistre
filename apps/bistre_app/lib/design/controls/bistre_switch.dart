@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
@@ -124,25 +125,23 @@ class _BistreSwitchState extends State<BistreSwitch>
         stateBuilder: (context, hovered, _, pressed) => Center(
           widthFactor: 1.0,
           heightFactor: 1.0,
-          child: RepaintBoundary(
-            child: SizedBox(
-              width: BistreSwitchMetrics.trackWidth,
-              height: BistreSwitchMetrics.trackHeight,
-              child: AnimatedBuilder(
-                animation: _glideCtrl,
-                builder: (context, _) => CustomPaint(
-                  size: const Size(
-                    BistreSwitchMetrics.trackWidth,
-                    BistreSwitchMetrics.trackHeight,
-                  ),
-                  painter: ArchitecturalSwitchPainter(
-                    progress: _glideCtrl.value.clamp(0.0, 1.0),
-                    press: reduce || !enabled || !pressed ? 0.0 : 1.0,
-                    theme: theme,
-                    enabled: enabled,
-                    hovered: hovered,
-                    isRtl: isRtl,
-                  ),
+          child: SizedBox(
+            width: BistreSwitchMetrics.trackWidth,
+            height: BistreSwitchMetrics.trackHeight,
+            child: AnimatedBuilder(
+              animation: _glideCtrl,
+              builder: (context, _) => CustomPaint(
+                size: const Size(
+                  BistreSwitchMetrics.trackWidth,
+                  BistreSwitchMetrics.trackHeight,
+                ),
+                painter: ArchitecturalSwitchPainter(
+                  progress: _glideCtrl.value.clamp(0.0, 1.0),
+                  press: reduce || !enabled || !pressed ? 0.0 : 1.0,
+                  theme: theme,
+                  enabled: enabled,
+                  hovered: hovered,
+                  isRtl: isRtl,
                 ),
               ),
             ),
@@ -257,29 +256,19 @@ class ArchitecturalSwitchPainter extends CustomPainter {
     const trackRad = Radius.circular(BistreSwitchMetrics.trackRadius);
     final (offTrack, onTrack) = resolveTrackFills();
 
-    // 1. Machined track fill + continuous sunlit carved antique-ochre interpolation + 3D inner shadow.
+    // 1. Machined track fill + perceptual OKLCH sunlit carved channel + zero-blur analytical inner recess.
     final trackRRect = RRect.fromRectAndRadius(trackRect, trackRad);
     final trackColor = BistreHsv.lerpColor(offTrack, onTrack, t);
     final offStops = <Color>[
-      Color.lerp(
-        offTrack,
-        theme.isDark ? const Color(0xFF15120F) : const Color(0xFF3E2916),
-        theme.isDark ? 0.28 : 0.12,
-      )!,
+      BistreHsv.shiftOklchLightness(offTrack, theme.isDark ? -0.022 : -0.065),
       offTrack,
-      Color.lerp(
-        offTrack,
-        theme.isDark ? const Color(0xFF3A3026) : const Color(0xFFFFFFFF),
-        theme.isDark ? 0.14 : 0.42,
-      )!,
+      BistreHsv.shiftOklchLightness(offTrack, theme.isDark ? 0.035 : 0.045),
     ];
-    final onStops = theme.isDark
-        ? const <Color>[Color(0xFF8C602B), Color(0xFFBC8A48), Color(0xFFD9AC6D)]
-        : const <Color>[
-            Color(0xFF9B6F3A),
-            Color(0xFFBE9054),
-            Color(0xFFD4AA72),
-          ];
+    final onStops = <Color>[
+      BistreHsv.shiftOklchLightness(onTrack, theme.isDark ? -0.14 : -0.06),
+      BistreHsv.shiftOklchLightness(onTrack, theme.isDark ? -0.02 : 0.08),
+      BistreHsv.shiftOklchLightness(onTrack, theme.isDark ? 0.08 : 0.16),
+    ];
     final trackShader = !theme.reducedEffects && enabled
         ? LinearGradient(
             begin: Alignment.topCenter,
@@ -289,7 +278,7 @@ class ArchitecturalSwitchPainter extends CustomPainter {
               Color.lerp(offStops[1], onStops[1], t)!,
               Color.lerp(offStops[2], onStops[2], t)!,
             ],
-            stops: const <double>[0.0, 0.42, 1.0],
+            stops: const <double>[0.0, 0.44, 1.0],
           ).createShader(trackRect)
         : null;
     // Bright specular lower outer lip beneath the carved switch housing.
@@ -299,7 +288,13 @@ class ArchitecturalSwitchPainter extends CustomPainter {
         _strokePaint
           ..strokeWidth = 1.0
           ..color =
-              (theme.isDark ? const Color(0xFFF3D9B1) : const Color(0xFFFFFFFF))
+              (theme.isDark
+                      ? Color.lerp(
+                          theme.accentBrass,
+                          const Color(0xFFFFF4E0),
+                          0.45,
+                        )!
+                      : const Color(0xFFFFFFFF))
                   .withValues(alpha: theme.isDark ? 0.14 : 0.85),
       );
     }
@@ -311,29 +306,57 @@ class ArchitecturalSwitchPainter extends CustomPainter {
     );
     _fillPaint.shader = null;
 
-    // True GPU-blurred 3D inner recess shadow carved inside the track cavity.
+    // Zero-blur analytical 3D inner recess shadow carved inside the track cavity.
     if (!theme.reducedEffects) {
+      final shadowTone = theme.isDark
+          ? const Color(0xFF14110E)
+          : const Color(0xFF2B180A);
+      final topAlpha = theme.isDark ? 0.44 : (0.19 + 0.06 * t);
+      final sideAlpha = topAlpha * 0.42;
+      final topBand = Rect.fromLTWH(0, 0, size.width, size.height * 0.46);
+      final leftBand = Rect.fromLTWH(0, 0, 5.0, size.height);
+      final rightBand = Rect.fromLTWH(size.width - 5.0, 0, 5.0, size.height);
       canvas.save();
       canvas.clipRRect(trackRRect);
-      final framePath = Path.combine(
-        PathOperation.difference,
-        Path()..addRect(trackRect.inflate(10.0)),
-        Path()..addRRect(trackRRect),
-      );
-      final shadowTone = theme.isDark
-          ? const Color(0xFF13100D)
-          : const Color(0xFF2B180A);
-      canvas.save();
-      canvas.translate(0.0, 2.0);
-      canvas.drawPath(
-        framePath,
-        Paint()
-          ..color = shadowTone.withValues(
-            alpha: theme.isDark ? 0.56 : (0.28 + 0.08 * t),
-          )
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.0),
-      );
-      canvas.restore();
+      canvas
+        ..drawRect(
+          topBand,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: <Color>[
+                shadowTone.withValues(alpha: topAlpha),
+                shadowTone.withValues(alpha: topAlpha * 0.36),
+                shadowTone.withValues(alpha: 0.0),
+              ],
+              stops: const <double>[0.0, 0.38, 1.0],
+            ).createShader(topBand),
+        )
+        ..drawRect(
+          leftBand,
+          Paint()
+            ..shader = ui.Gradient.linear(
+              Offset(leftBand.left, 0),
+              Offset(leftBand.right, 0),
+              <Color>[
+                shadowTone.withValues(alpha: sideAlpha),
+                shadowTone.withValues(alpha: 0.0),
+              ],
+            ),
+        )
+        ..drawRect(
+          rightBand,
+          Paint()
+            ..shader = ui.Gradient.linear(
+              Offset(rightBand.right, 0),
+              Offset(rightBand.left, 0),
+              <Color>[
+                shadowTone.withValues(alpha: sideAlpha),
+                shadowTone.withValues(alpha: 0.0),
+              ],
+            ),
+        );
       canvas.restore();
     }
 
@@ -343,7 +366,10 @@ class ArchitecturalSwitchPainter extends CustomPainter {
         ? theme.borderHairline
         : theme.reducedEffects
         ? theme.borderControl
-        : (theme.isDark ? const Color(0xFFD8AB6E) : const Color(0xFF8C6234));
+        : BistreHsv.shiftOklchLightness(
+            theme.accentWax,
+            theme.isDark ? -0.02 : -0.04,
+          );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         trackRect.deflate(0.55),
@@ -385,42 +411,44 @@ class ArchitecturalSwitchPainter extends CustomPainter {
     final thumbRRect = RRect.fromRectAndRadius(rect, radius);
     final visualT = isRtl ? (1.0 - t) : t;
 
-    // Real blurred 3D cast shadow rotating subtly as the domed knob glides across the cavity.
+    // Analytical zero-blur 3D cast shadow shifting subtly as the domed pearl knob glides.
     if (!theme.reducedEffects && enabled) {
       final shadowTone = theme.isDark
-          ? const Color(0xFF13100D)
+          ? const Color(0xFF14110E)
           : const Color(0xFF2B1608);
-      final dx = (0.5 - visualT) * 2.6;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect.shift(Offset(dx, 2.0)), radius),
+      final dx = (0.5 - visualT) * 2.2;
+      final shadowRect = rect.shift(Offset(dx, 2.0)).inflate(2.8);
+      canvas.drawOval(
+        shadowRect,
         Paint()
-          ..color = shadowTone.withValues(alpha: theme.isDark ? 0.62 : 0.34)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.6),
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect.shift(Offset(dx * 0.35, 1.0)), radius),
-        Paint()
-          ..color = shadowTone.withValues(alpha: theme.isDark ? 0.48 : 0.22)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.0),
+          ..shader = RadialGradient(
+            colors: <Color>[
+              shadowTone.withValues(alpha: theme.isDark ? 0.56 : 0.28),
+              shadowTone.withValues(alpha: theme.isDark ? 0.26 : 0.12),
+              shadowTone.withValues(alpha: 0.0),
+            ],
+            stops: const <double>[0.0, 0.58, 1.0],
+          ).createShader(shadowRect),
       );
     }
 
     final (offThumb, onThumb) = resolveThumbFills();
     final thumbColor = BistreHsv.lerpColor(offThumb, onThumb, t);
-    final offKnobStops = theme.isDark
-        ? const <Color>[Color(0xFF706253), Color(0xFF52463A), Color(0xFF332A22)]
-        : const <Color>[
-            Color(0xFFFFFFFF),
-            Color(0xFFF7F0E4),
-            Color(0xFFE0D2BC),
-          ];
-    final onKnobStops = theme.isDark
-        ? const <Color>[Color(0xFFFFF8EA), Color(0xFFF0DEC2), Color(0xFFC9AA80)]
-        : const <Color>[
-            Color(0xFFFFFFFF),
-            Color(0xFFF7F0E4),
-            Color(0xFFDDCDB5),
-          ];
+    final offKnobStops = <Color>[
+      BistreHsv.shiftOklchLightness(offThumb, theme.isDark ? 0.14 : 0.02),
+      offThumb,
+      BistreHsv.shiftOklchLightness(offThumb, theme.isDark ? -0.14 : -0.12),
+    ];
+    final onKnobStops = <Color>[
+      const Color(0xFFFFFFFF),
+      theme.isDark
+          ? Color.lerp(const Color(0xFFF6E9D2), theme.accentBrass, 0.12)!
+          : const Color(0xFFF7F0E4),
+      BistreHsv.shiftOklchLightness(
+        theme.isDark ? const Color(0xFFD8BC94) : const Color(0xFFE0D0B8),
+        theme.isDark ? -0.05 : -0.02,
+      ),
+    ];
     final thumbShader = !theme.reducedEffects && enabled
         ? RadialGradient(
             center: Alignment(-0.28 + 0.18 * (visualT - 0.5), -0.34),

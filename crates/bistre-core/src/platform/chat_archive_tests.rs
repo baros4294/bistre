@@ -6,7 +6,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn export_wire_format_single_pass_blob_dedup_preserve_order() -> TestResult {
+fn exp_wire_fmt_one_pass_blob_dedup() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let att_a = store_attachment_bytes(
@@ -49,7 +49,7 @@ fn export_wire_format_single_pass_blob_dedup_preserve_order() -> TestResult {
         parsed
             .get("format_version")
             .and_then(serde_json::Value::as_u64),
-        Some(2)
+        Some(1)
     );
     assert!(
         parsed
@@ -72,7 +72,7 @@ fn export_wire_format_single_pass_blob_dedup_preserve_order() -> TestResult {
 }
 
 #[test]
-fn import_accepts_all_three_supported_formats() -> TestResult {
+fn imp_ok_v1_bundle_rej_legacy() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
 
@@ -88,35 +88,32 @@ fn import_accepts_all_three_supported_formats() -> TestResult {
     .to_string();
     assert_eq!(import_threads_json(&storage, &v1_bundle)?, 1);
 
-    let single_thread = serde_json::json!({
+    let legacy_single = serde_json::json!({
         "title": "Single",
         "mode": "plan",
-        "is_pinned": true,
         "nodes": [{ "id": "n2", "role": "user", "content": "solo" }]
     })
     .to_string();
-    assert_eq!(import_threads_json(&storage, &single_thread)?, 1);
+    assert!(import_threads_json(&storage, &legacy_single).is_err());
 
     let legacy_pair = serde_json::json!({
         "thread": { "title": "Legacy", "mode": "act", "topic": "notes" },
         "nodes": [{ "id": "n3", "parent_id": null, "role": "assistant", "content": "ok" }]
     })
     .to_string();
-    assert_eq!(import_threads_json(&storage, &legacy_pair)?, 1);
+    assert!(import_threads_json(&storage, &legacy_pair).is_err());
 
     let titles: Vec<String> = storage
         .list_threads(None)?
         .into_iter()
         .map(|t| t.title)
         .collect();
-    assert!(titles.contains(&"FromV1".to_owned()));
-    assert!(titles.contains(&"Single".to_owned()));
-    assert!(titles.contains(&"Legacy".to_owned()));
+    assert_eq!(titles, vec!["FromV1".to_owned()]);
     Ok(())
 }
 
 #[test]
-fn prepare_chat_import_enforces_version_count_caps() -> TestResult {
+fn prepare_chat_imp_keeps_ver_cnt() -> TestResult {
     let v0 = r#"{"format_version":0,"exported_at_ms":1,"threads":[]}"#;
     let err_v0 = prepare_chat_import(v0, None)
         .err()
@@ -139,7 +136,7 @@ fn prepare_chat_import_enforces_version_count_caps() -> TestResult {
         .map(|i| serde_json::json!({ "title": format!("T{i}"), "mode": "act", "nodes": [] }))
         .collect();
     let thread_cap_json = serde_json::json!({
-        "format_version": 2,
+        "format_version": 1,
         "exported_at_ms": 1,
         "threads": too_many_threads
     })
@@ -163,9 +160,13 @@ fn prepare_chat_import_enforces_version_count_caps() -> TestResult {
         })
         .collect();
     let node_cap_json = serde_json::json!({
-        "title": "Big",
-        "mode": "act",
-        "nodes": too_many_nodes
+        "format_version": 1,
+        "exported_at_ms": 1,
+        "threads": [{
+            "title": "Big",
+            "mode": "act",
+            "nodes": too_many_nodes
+        }]
     })
     .to_string();
     let err_nodes = prepare_chat_import(&node_cap_json, None)
@@ -179,10 +180,10 @@ fn prepare_chat_import_enforces_version_count_caps() -> TestResult {
 }
 
 #[test]
-fn prepare_chat_import_collects_valid_blobs_rejects_escape_paths() -> TestResult {
+fn prepare_chat_imp_get_valid_blobs() -> TestResult {
     let dir = tempdir()?;
     let valid_json = serde_json::json!({
-        "format_version": 2,
+        "format_version": 1,
         "exported_at_ms": 1,
         "threads": [{
             "title": "Files",
@@ -214,15 +215,19 @@ fn prepare_chat_import_collects_valid_blobs_rejects_escape_paths() -> TestResult
         "attachments/CON",
     ] {
         let bad_json = serde_json::json!({
-            "title": "Bad",
-            "mode": "act",
-            "nodes": [{
-                "id": "n1",
-                "role": "user",
-                "content": "x",
-                "provider_meta_json": serde_json::json!({
-                    "attachments": [{ "blob_rel_path": bad_path }]
-                }).to_string()
+            "format_version": 1,
+            "exported_at_ms": 1,
+            "threads": [{
+                "title": "Bad",
+                "mode": "act",
+                "nodes": [{
+                    "id": "n1",
+                    "role": "user",
+                    "content": "x",
+                    "provider_meta_json": serde_json::json!({
+                        "attachments": [{ "blob_rel_path": bad_path }]
+                    }).to_string()
+                }]
             }]
         })
         .to_string();
@@ -244,13 +249,17 @@ fn prepare_chat_import_collects_valid_blobs_rejects_escape_paths() -> TestResult
         r#"{"attachments":["attachments/abcd.png"]}"#,
     ] {
         let bad_json = serde_json::json!({
-            "title": "BadMeta",
-            "mode": "act",
-            "nodes": [{
-                "id": "n1",
-                "role": "user",
-                "content": "x",
-                "provider_meta_json": bad_meta
+            "format_version": 1,
+            "exported_at_ms": 1,
+            "threads": [{
+                "title": "BadMeta",
+                "mode": "act",
+                "nodes": [{
+                    "id": "n1",
+                    "role": "user",
+                    "content": "x",
+                    "provider_meta_json": bad_meta
+                }]
             }]
         })
         .to_string();

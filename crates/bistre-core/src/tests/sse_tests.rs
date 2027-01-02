@@ -18,7 +18,7 @@ fn frames(chunks: &[&[u8]]) -> Vec<String> {
 /// rescan made a 64 MiB line take minutes). 16 MiB in 16 KiB chunks must take well under
 /// two seconds even in a debug build.
 #[test]
-fn a_long_line_in_many_chunks_is_scanned_in_linear_time() -> BistreResult<()> {
+fn a_long_line_many_chunks_scanned() -> BistreResult<()> {
     let mut framer = SseFramer::new();
     framer.push_bytes(b"data: ")?;
     let chunk = vec![b'a'; 16 * 1024];
@@ -35,7 +35,7 @@ fn a_long_line_in_many_chunks_is_scanned_in_linear_time() -> BistreResult<()> {
 }
 
 #[test]
-fn single_line_json_dispatches_without_blank_separator() {
+fn one_line_json_routes_blank() {
     let mut framer = SseFramer::new();
     // Single `data:` line waits for event boundary so trailing `event:`/`id:` fields are not dropped.
     let first = framer.push_bytes(b"data: {\"a\":1}\n").unwrap_or_default();
@@ -50,7 +50,7 @@ fn single_line_json_dispatches_without_blank_separator() {
 }
 
 #[test]
-fn unbalanced_multiline_json_outer_braces_buffers_until_blank_line() {
+fn unbalanced_multiline_json_outer() {
     let mut framer = SseFramer::new();
     // Line 1 starts with `{` and ends with `}`, but nesting depth is still 1.
     let first = framer
@@ -67,7 +67,7 @@ fn unbalanced_multiline_json_outer_braces_buffers_until_blank_line() {
 }
 
 #[test]
-fn escaped_quotes_braces_in_strings_dispatch_on_next_data_line() {
+fn escaped_quotes_braces_strs() {
     let mut framer = SseFramer::new();
     let payload = r#"{"t":"quote \" and brace } and slash \\","ok":true}"#;
     let line = format!("data: {payload}\n");
@@ -88,7 +88,7 @@ fn escaped_quotes_braces_in_strings_dispatch_on_next_data_line() {
 }
 
 #[test]
-fn multi_line_frames_wait_for_blank_line_bom_is_stripped_once() {
+fn multi_line_frames_wait_blank() {
     let got = frames(&[
         b"\xEF\xBB\xBFdata: {\"a\":\n",
         b"data: 1}\n\n",
@@ -98,7 +98,7 @@ fn multi_line_frames_wait_for_blank_line_bom_is_stripped_once() {
 }
 
 #[test]
-fn split_crlf_split_utf8_never_corrupt_frames() {
+fn split_crlf_split_utf8_never() {
     let got = frames(&[
         b"data: {\"t\":\"\xE1",
         b"\xBA\xA1\"}\r",
@@ -109,7 +109,7 @@ fn split_crlf_split_utf8_never_corrupt_frames() {
 }
 
 #[test]
-fn plain_json_body_fallback_when_stream_is_ignored() {
+fn plain_json_body_fb_stream_ign() {
     let got = frames(&[b"{\"choices\":[{\"message\":", b"{\"content\":\"hi\"}}]}\n"]);
     assert_eq!(got.len(), 1);
     assert!(got.first().is_some_and(|s| s.contains("\"hi\"")));
@@ -123,7 +123,7 @@ fn buffer_cap_is_enforced() {
 }
 
 #[test]
-fn typed_sse_frames_preserve_event_id_ignore_non_json_eof() -> BistreResult<()> {
+fn typed_sse_frames_preserve_ev_id() -> BistreResult<()> {
     let mut framer = SseFramer::new();
     let emitted = framer.push_frames(
         b"event: error\nid: evt-1\ndata: {\"ok\":false}\n\n\
@@ -160,7 +160,7 @@ fn typed_sse_frames_preserve_event_id_ignore_non_json_eof() -> BistreResult<()> 
 }
 
 #[test]
-fn streaming_text_buffer_holds_back_split_crlf() {
+fn strm_text_buf_holds_back_split() {
     let mut buf = StreamingTextBuffer::new();
     let plain = buf.push("plain lf\nline");
     assert!(matches!(plain, Cow::Borrowed("plain lf\nline")));
@@ -176,7 +176,7 @@ fn streaming_text_buffer_holds_back_split_crlf() {
 }
 
 #[test]
-fn id_field_validates_event_id_bounds() -> BistreResult<()> {
+fn id_field_validates_ev_id_bounds() -> BistreResult<()> {
     let mut framer = SseFramer::new();
     assert_eq!(framer.last_event_id(), None);
     framer.push_bytes(b"id: evt-1\n")?;
@@ -237,7 +237,7 @@ fn assert_all_chunk_splits(stream: &[u8], expected: &[SseFrame]) -> BistreResult
 }
 
 #[test]
-fn data_before_event_attaches_without_leaking_across_all_chunk() -> BistreResult<()> {
+fn data_ev_attaches_leaking_chunk() -> BistreResult<()> {
     let stream = concat!(
         "data: {\"ok\":false}\n",
         "event: error\n",
@@ -262,7 +262,7 @@ fn data_before_event_attaches_without_leaking_across_all_chunk() -> BistreResult
 }
 
 #[test]
-fn data_before_id_attaches_tracks_last_event_id_across_all_chunk() -> BistreResult<()> {
+fn data_id_attaches_trk_last_ev_id() -> BistreResult<()> {
     let stream = concat!(
         "data: {\"n\":1}\n",
         "id: evt-42\n",
@@ -291,7 +291,7 @@ fn data_before_id_attaches_tracks_last_event_id_across_all_chunk() -> BistreResu
 }
 
 #[test]
-fn multiline_data_proxy_coalesced_json_across_all_chunk_splits() -> BistreResult<()> {
+fn multiline_data_proxy_coalesced() -> BistreResult<()> {
     let multiline = concat!(
         "data: {\"a\":\n",
         "data: 1}\n",
@@ -346,7 +346,7 @@ fn multiline_data_proxy_coalesced_json_across_all_chunk_splits() -> BistreResult
 }
 
 #[test]
-fn split_utf8_crlf_boundaries_preserve_frames_across_all_chunk() -> BistreResult<()> {
+fn split_utf8_crlf_boundaries() -> BistreResult<()> {
     let stream = concat!(
         "\u{FEFF}: keepalive\r\n",
         "data: {\"t\":\"\u{1EA1}\u{1F680}\"}\r\n",
@@ -376,7 +376,7 @@ fn split_utf8_crlf_boundaries_preserve_frames_across_all_chunk() -> BistreResult
 proptest::proptest! {
     /// However the network splits the bytes, the framer yields the same events.
     #[test]
-    fn chunk_boundaries_never_change_the_events(
+    fn chunk_boundaries_never_change(
         events in proptest::collection::vec("[a-z0-9 ]{0,24}", 1..8),
         cuts in proptest::collection::vec(0_usize..400, 0..12),
     ) {
@@ -407,7 +407,7 @@ proptest::proptest! {
 }
 
 #[test]
-fn split_bom_incomplete_utf8_at_eof_flush_cleanly_idempotently() -> BistreResult<()> {
+fn split_bom_incomplete_utf8_eof() -> BistreResult<()> {
     let mut framer = SseFramer::new();
     assert_eq!(framer.push_frames(&[0xEF, 0xBB])?, Vec::<SseFrame>::new());
     assert_eq!(
@@ -422,7 +422,7 @@ fn split_bom_incomplete_utf8_at_eof_flush_cleanly_idempotently() -> BistreResult
 }
 
 #[test]
-fn line_event_caps_oversized_event_names_are_enforced() -> BistreResult<()> {
+fn line_ev_caps_oversized_ev_names() -> BistreResult<()> {
     let mut line_framer = SseFramer::with_limits(SseLimits {
         buffer: 1024,
         line: 32,
@@ -455,7 +455,7 @@ fn line_event_caps_oversized_event_names_are_enforced() -> BistreResult<()> {
 }
 
 #[test]
-fn trailing_cr_unterminated_coalesced_events_flush_at_eof() -> BistreResult<()> {
+fn trailing_cr_unterminated() -> BistreResult<()> {
     let mut framer = SseFramer::new();
     let first = framer.push_frames(b"data: {\"a\":1}\rdata: {\"b\":2}\r")?;
     assert_eq!(first, Vec::<SseFrame>::new());
@@ -467,7 +467,7 @@ fn trailing_cr_unterminated_coalesced_events_flush_at_eof() -> BistreResult<()> 
 }
 
 #[test]
-fn sse_framer_shrinks_scratch_after_large_frame_releases_on_finish() -> BistreResult<()> {
+fn sse_framer_shrinks_scratch_large() -> BistreResult<()> {
     let mut framer = SseFramer::new();
     let payload = "x".repeat(256 * 1024);
     let large_frame = format!("data: {{\"blob\":\"{payload}\"}}\n\n");
@@ -511,7 +511,7 @@ fn sse_framer_shrinks_scratch_after_large_frame_releases_on_finish() -> BistreRe
 }
 
 #[test]
-fn push_frames_matches_push_frames_across_multiline_utf8_splits() -> BistreResult<()> {
+fn push_frames_mch_push_frames() -> BistreResult<()> {
     let stream = concat!(
         "\u{FEFF}event: message\n",
         "id: ev-1\n",

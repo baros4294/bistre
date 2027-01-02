@@ -17,18 +17,26 @@ except ImportError:
     Image = ImageChops = ImageStat = None  # type: ignore[assignment]
     _HAS_PIL = False
 
-MAX_H264_LEVEL = 42
-TARGET_FRAMERATE = 60
-TARGET_FRAMERATE_STR = "60/1"
-BLANK_STDDEV_THRESHOLD = 4.0
-MAX_KEYFRAME_MEAN_RGB_DIFF = 3.5
-LOOP_WRAP_DIFF_MAX = 1.0
-MIN_CAPTION_DWELL_FRAMES = 30
-BLACK_FLASH_YAVG_MAX = 16.0
-BLACK_FLASH_YMIN_MAX = 8.0
-MAX_FLASH_DIP_FRAMES = 8
-LUMINANCE_DIP_RATIO = 0.85
-MIN_LUMINANCE_DIP_DELTA = 18.0
+def _load_demo_audit_config() -> dict[str, Any]:
+    cfg_path = Path(__file__).resolve().parent.parent / ".guard" / "demo_audit.json"
+    if cfg_path.is_file():
+        return json.loads(cfg_path.read_text(encoding="utf-8"))
+    return {}
+
+
+_AUDIT_CFG = _load_demo_audit_config()
+MAX_H264_LEVEL = int(_AUDIT_CFG.get("max_h264_level", 42))
+TARGET_FRAMERATE = int(_AUDIT_CFG.get("target_fps", 60))
+TARGET_FRAMERATE_STR = f"{TARGET_FRAMERATE}/1"
+BLANK_STDDEV_THRESHOLD = float(_AUDIT_CFG.get("blank_stddev_threshold", 4.0))
+MAX_KEYFRAME_MEAN_RGB_DIFF = float(_AUDIT_CFG.get("max_keyframe_mean_rgb_diff", 3.5))
+LOOP_WRAP_DIFF_MAX = float(_AUDIT_CFG.get("loop_wrap_diff_max", 1.0))
+MIN_CAPTION_DWELL_FRAMES = int(_AUDIT_CFG.get("min_caption_dwell_frames", 30))
+BLACK_FLASH_YAVG_MAX = float(_AUDIT_CFG.get("black_flash_yavg_max", 16.0))
+BLACK_FLASH_YMIN_MAX = float(_AUDIT_CFG.get("black_flash_ymin_max", 8.0))
+MAX_FLASH_DIP_FRAMES = int(_AUDIT_CFG.get("max_flash_dip_frames", 8))
+LUMINANCE_DIP_RATIO = float(_AUDIT_CFG.get("luminance_dip_ratio", 0.85))
+MIN_LUMINANCE_DIP_DELTA = float(_AUDIT_CFG.get("min_luminance_dip_delta", 18.0))
 
 _FRAME_HEADER_RE = re.compile(r"^frame:(\d+)\b")
 _YMIN_RE = re.compile(r"^lavfi\.signalstats\.YMIN=([0-9.]+)")
@@ -323,7 +331,7 @@ def keyframe_indices(
     return [("start", 0), ("mid", mid), ("settled", total_frames - 1)]
 
 
-def extract_and_audit_keyframes(
+def audit_keyframes(
     mp4_path: Path,
     keyframes_dir: Path,
     total_frames: int,
@@ -548,7 +556,7 @@ def audit_mp4(
     loop_diff = 0.0
     if keyframes_dir is not None:
         total_frames = estimate_frame_count(video_stream, fmt)
-        keyframe_results, loop_diff = extract_and_audit_keyframes(
+        keyframe_results, loop_diff = audit_keyframes(
             mp4_path, keyframes_dir, total_frames, mid_frame_index=mid_frame_index,
             reference_frames=reference_frames, check_loop_wrap=check_loop_wrap,
             max_loop_diff=max_loop_diff, ffmpeg_bin=ffmpeg_bin, passthrough_args=passthrough_args,

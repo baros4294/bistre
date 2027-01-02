@@ -289,7 +289,7 @@ async fn daemon_ipc_blocks_subagent_hooks() -> TestResult {
     let mut rx = app.subscribe_events();
     let mut seen_done = HashSet::new();
     for prompt in ["control", "test1a", "test1b"] {
-        app.send_and_stream_reply(thread_id.clone(), None, prompt.to_owned())
+        app.stream_reply(thread_id.clone(), None, prompt.to_owned())
             .await?;
         wait_parent_done(&mut rx, &thread_id, &mut seen_done).await?;
     }
@@ -316,7 +316,7 @@ async fn daemon_ipc_blocks_subagent_hooks() -> TestResult {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn daemon_ipc_worker_prompts_edit_ask() -> TestResult {
+async fn daemon_ipc_worker_prms_edit_ask() -> TestResult {
     let dir = tempfile::tempdir()?;
     let data_dir = dir.path().join("data");
     let repo_dir = dir.path().join("repo");
@@ -375,7 +375,7 @@ async fn daemon_ipc_worker_prompts_edit_ask() -> TestResult {
     });
 
     let mut seen_done = HashSet::new();
-    app.send_and_stream_reply(thread_id.clone(), None, "test2".to_owned())
+    app.stream_reply(thread_id.clone(), None, "test2".to_owned())
         .await?;
     wait_parent_done(&mut rx, &thread_id, &mut seen_done).await?;
     let saw_approval_prompt = tokio::time::timeout(Duration::from_secs(5), approver).await??;

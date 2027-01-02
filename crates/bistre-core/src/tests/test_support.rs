@@ -574,7 +574,7 @@ mod fixture_tests {
     }
 
     #[tokio::test]
-    async fn every_dialect_text_fixture_streams_hello_world() -> TestResult {
+    async fn every_dialect_text_fixture() -> TestResult {
         use ProviderDialect as D;
         let cases = [
             (D::OpenAi, "text", "/v1", "/v1/responses"),
@@ -604,7 +604,7 @@ mod fixture_tests {
     }
 
     #[tokio::test]
-    async fn gemini_generate_content_fixture_streams_after_interactions_404() -> TestResult {
+    async fn gemini_generate_content_fixture() -> TestResult {
         let body = sse_fixture(ProviderDialect::GoogleGemini, "text_generate_content")?;
         let (outcome, seen) = run_fixture(
             ProviderDialect::GoogleGemini,

@@ -132,8 +132,7 @@ impl BatchFixture {
 }
 
 #[tokio::test]
-async fn five_replay_safe_tools_execute_ten_sqlite_commits()
--> Result<(), Box<dyn std::error::Error>> {
+async fn five_replay_safe_tools_execute() -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
     let mut rx = fx.engine.subscribe_events();
     let calls: Vec<StoredToolCall> = (1..=5)
@@ -179,8 +178,7 @@ async fn five_replay_safe_tools_execute_ten_sqlite_commits()
 }
 
 #[tokio::test]
-async fn pre_dispatch_failure_fail_closed_non_idempotent_fail_open()
--> Result<(), Box<dyn std::error::Error>> {
+async fn pre_dispatch_failure_fail_closed() -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
     let calls = vec![
         StoredToolCall {
@@ -234,8 +232,7 @@ async fn pre_dispatch_failure_fail_closed_non_idempotent_fail_open()
 }
 
 #[tokio::test]
-async fn hook_blocked_tool_records_single_failed_step_result_atomically()
--> Result<(), Box<dyn std::error::Error>> {
+async fn hook_blocked_tool_recs_one() -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
     let hooks_dir = fx.ws.join(".bistre");
     std::fs::create_dir_all(&hooks_dir)?;
@@ -285,8 +282,7 @@ async fn run_steering_batch_fixture(
 }
 
 #[tokio::test]
-async fn steer_lane_skips_remaining_tools_paired_results_follow_up()
--> Result<(), Box<dyn std::error::Error>> {
+async fn steer_lane_skip_rem_tools_paired() -> Result<(), Box<dyn std::error::Error>> {
     let calls: Vec<StoredToolCall> = (1..=3)
         .map(|idx| StoredToolCall {
             call_id: format!("call_steer_{idx}"),
@@ -349,7 +345,7 @@ async fn steer_lane_skips_remaining_tools_paired_results_follow_up()
     Ok(())
 }
 
-async fn run_interactive_edit_with_decision(
+async fn run_interactive_edit_decision(
     decision_payload: serde_json::Value,
     call_id: &str,
 ) -> Result<(super::ToolBatchOutcome, String), Box<dyn std::error::Error>> {
@@ -410,13 +406,12 @@ async fn run_interactive_edit_with_decision(
 }
 
 #[tokio::test]
-async fn approval_feedback_delivered_approve_once_approve_thread()
--> Result<(), Box<dyn std::error::Error>> {
+async fn approval_feedback_delivered() -> Result<(), Box<dyn std::error::Error>> {
     for (decision, note) in [
         ("approve_once", "Check edge cases next"),
         ("approve_for_thread", "Keep tests minimal"),
     ] {
-        let (outcome, content) = run_interactive_edit_with_decision(
+        let (outcome, content) = run_interactive_edit_decision(
             json!({
                 "decision": decision,
                 "feedback": format!("  {note}  "),
@@ -430,15 +425,15 @@ async fn approval_feedback_delivered_approve_once_approve_thread()
         assert!(content.contains(note));
     }
     let (legacy_outcome, legacy_content) =
-        run_interactive_edit_with_decision(json!("approve_once"), "call_legacy").await?;
+        run_interactive_edit_decision(json!("approve_once"), "call_legacy").await?;
     assert!(legacy_outcome.any_succeeded);
     assert!(!legacy_content.contains("[User steering note]"));
     Ok(())
 }
 
 #[tokio::test]
-async fn rejection_feedback_is_delivered_on_deny_stop() -> Result<(), Box<dyn std::error::Error>> {
-    let (deny_out, deny_content) = run_interactive_edit_with_decision(
+async fn rej_feedback_delivered_deny_stop() -> Result<(), Box<dyn std::error::Error>> {
+    let (deny_out, deny_content) = run_interactive_edit_decision(
         json!({
             "decision": "deny",
             "feedback": "Use a smaller diff instead",
@@ -452,7 +447,7 @@ async fn rejection_feedback_is_delivered_on_deny_stop() -> Result<(), Box<dyn st
     assert!(deny_content.contains("Tool execution denied by user."));
     assert!(deny_content.contains("User feedback: Use a smaller diff instead"));
 
-    let (stop_out, stop_content) = run_interactive_edit_with_decision(
+    let (stop_out, stop_content) = run_interactive_edit_decision(
         json!({
             "decision": "stop",
             "feedback": "Pausing to review manually",
@@ -469,7 +464,7 @@ async fn rejection_feedback_is_delivered_on_deny_stop() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn append_approval_feedback_formats_outputs() {
+fn append_approval_feedback_formats() {
     use crate::agent::shell_prefix_allowlist::append_approval_feedback;
     assert_eq!(
         append_approval_feedback(String::new(), Some("  focus on tests  ")),
@@ -497,8 +492,7 @@ fn append_approval_feedback_formats_outputs() {
 }
 
 #[tokio::test]
-async fn mcp_json_rpc_error_tool_batch_wrapped_untrusted_boundary()
--> Result<(), Box<dyn std::error::Error>> {
+async fn mcp_json_rpc_err_tool_batch() -> Result<(), Box<dyn std::error::Error>> {
     use crate::mcp::{McpDiscoveredTool, McpServerConfig};
     use crate::test_support::{MockServer, Scripted};
 
@@ -585,8 +579,7 @@ async fn mcp_json_rpc_error_tool_batch_wrapped_untrusted_boundary()
 }
 
 #[tokio::test]
-async fn cancelled_read_only_prefetch_settles_steps_intents()
--> Result<(), Box<dyn std::error::Error>> {
+async fn canceled_read_prefetch_settles() -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
     let calls = vec![
         StoredToolCall {
@@ -685,8 +678,7 @@ async fn cancelled_read_only_prefetch_settles_steps_intents()
 }
 
 #[tokio::test]
-async fn tool_batch_rejects_missing_forged_expired_revoked_out_scope()
--> Result<(), Box<dyn std::error::Error>> {
+async fn tool_batch_rej_missing_forged() -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
     let wake = Arc::new(Notify::new());
     let services = fx.engine.stream_services(&wake)?;
@@ -785,8 +777,7 @@ async fn tool_batch_rejects_missing_forged_expired_revoked_out_scope()
 }
 
 #[tokio::test]
-async fn openai_completed_unparseable_tool_call_reaches_tool_batch()
--> Result<(), Box<dyn std::error::Error>> {
+async fn openai_done_unparseable_tool() -> Result<(), Box<dyn std::error::Error>> {
     use bistre_protocol::ProviderDialect;
 
     let bad_args = r#"{"path":"file_1.txt"#;
@@ -853,8 +844,7 @@ async fn openai_completed_unparseable_tool_call_reaches_tool_batch()
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn execute_tool_batch_never_runs_inline_sqlite_on_tokio_worker()
--> Result<(), Box<dyn std::error::Error>> {
+async fn execute_tool_batch_never_runs() -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
     let calls = vec![
         StoredToolCall {

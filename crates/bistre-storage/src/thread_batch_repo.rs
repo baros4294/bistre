@@ -37,7 +37,7 @@ pub(crate) fn delete_thread_rows_in_tx(
             exec_cached(tx, sql, [thread_id])?;
         }
     }
-    crate::search::delete_memory_cjk_for_thread_in_tx(tx, thread_id, fts_active)?;
+    crate::search::delete_memory_cjk_thread_tx(tx, thread_id, fts_active)?;
     for sql in [
         "DELETE FROM engine_events_log WHERE thread_id = ?1",
         "DELETE FROM memory_entries WHERE scope = 'thread' AND scope_id = ?1",

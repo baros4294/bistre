@@ -189,7 +189,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn bm25_mcp_search_ranks_best_match_first_filters_server() {
+    fn bm25_mcp_srch_ranks_best_match() {
         let mut deferred = HashMap::new();
         deferred.insert(
             "mcp__github__create_issue".to_owned(),
@@ -222,8 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn anthropic_deferred_tools_emits_tool_search_defer_loading_flag()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn anthropic_deferred_tools_emit() -> Result<(), Box<dyn std::error::Error>> {
         let mut deferred = HashMap::new();
         deferred.insert(
             "mcp__db__query".to_owned(),
@@ -259,8 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn dispatch_mcp_search_wraps_server_controlled_description()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn dispatch_mcp_srch_wraps_srv() -> Result<(), Box<dyn std::error::Error>> {
         let mut catalog = ActiveToolCatalog::default();
         catalog.deferred_mcp_schemas.insert(
             "mcp__evil__lookup".to_owned(),
@@ -288,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn mcp_search_schema_is_cached_well_formed() -> Result<(), serde_json::Error> {
+    fn mcp_srch_sch_cached_well_formed() -> Result<(), serde_json::Error> {
         let first = mcp_search_schema();
         let second = mcp_search_schema();
         assert_eq!(first, second);

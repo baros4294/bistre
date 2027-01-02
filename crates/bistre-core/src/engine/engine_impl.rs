@@ -48,7 +48,7 @@ impl InProcessEngine {
     async_methods! {
         self.get_provider_api_keys(provider_id: String) -> Vec<String> => self.get_provider_api_keys_inner(provider_id).await;
         self.lookup_model_catalog_info(provider_id: String, model_id: String) -> Option<ModelCatalogInfo> => self.lookup_model_catalog_info_inner(&provider_id, &model_id).await;
-        self.resolve_provider_model_catalog(provider_id: String, model_ids: Vec<String>) -> std::collections::BTreeMap<String, ModelCatalogInfo> => self.resolve_provider_model_catalog_inner(&provider_id, &model_ids);
+        self.resolve_provider_model_catalog(provider_id: String, model_ids: Vec<String>) -> std::collections::BTreeMap<String, ModelCatalogInfo> => self.resolve_prov_model_catalog_inner(&provider_id, &model_ids);
         self.fetch_provider_models(provider_id: String) -> Vec<ProviderModelInfo> => self.fetch_provider_models_inner(provider_id).await;
         self.delete_provider(provider_id: String) -> () => self.delete_provider_inner(provider_id).await;
         self.list_assistants() -> Vec<AssistantRecord> => off_worker(&self.storage, StorageHandle::list_assistants).await;
@@ -82,9 +82,9 @@ impl InProcessEngine {
         self.delete_assistant(assistant_id: String) -> () => off_worker(&self.storage, move |s| { s.delete_assistant(assistant_id.clone())?; s.delete_kv_meta(format!("{}{assistant_id}", crate::chat_extras::GREETING_KEY_PREFIX)) }).await;
         self.create_thread(workspace_id: Option<String>, title: String, mode: ThreadMode, topic: Option<String>, assistant_id: Option<String>) -> ThreadSummary => off_worker(&self.storage, move |s| { let created = s.create_thread(workspace_id, &title, mode, topic.as_deref(), assistant_id.as_deref())?; crate::chat_extras::open_with_greeting(s, created) }).await;
         self.append_node(thread_id: String, parent_id: Option<String>, role: NodeRole, content: String, provider_meta_json: Option<String>) -> NodeRecord => self.append_node_inner(thread_id, parent_id, role, content, provider_meta_json).await;
-        self.send_and_stream_reply(thread_id: String, parent_id: Option<String>, user_content: String) -> NodeRecord => self.send_and_stream_reply_with_context(thread_id, parent_id, user_content, Vec::new(), Vec::new()).await;
-        self.send_and_stream_reply_with_attachments(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>) -> NodeRecord => self.send_and_stream_reply_with_context(thread_id, parent_id, user_content, attachments, Vec::new()).await;
-        self.send_and_stream_reply_with_context(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> NodeRecord => { self.refresh_stale_mcp_tools(); self.stop_previous_run(&thread_id).await?; self.send_with_attachments_and_context_inner(thread_id, parent_id, user_content, attachments, context_items).await };
+        self.stream_reply(thread_id: String, parent_id: Option<String>, user_content: String) -> NodeRecord => self.stream_reply_with_context(thread_id, parent_id, user_content, Vec::new(), Vec::new()).await;
+        self.stream_reply_with_files(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>) -> NodeRecord => self.stream_reply_with_context(thread_id, parent_id, user_content, attachments, Vec::new()).await;
+        self.stream_reply_with_context(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> NodeRecord => { self.refresh_stale_mcp_tools(); self.stop_previous_run(&thread_id).await?; self.send_attachments_context_inner(thread_id, parent_id, user_content, attachments, context_items).await };
         self.import_settings_json(raw_json: String, allow_loosening: bool) -> AppSettings => self.import_settings_json_inner(raw_json, allow_loosening).await;
         self.regenerate_reply(thread_id: String, user_node_id: String) -> String => self.regenerate_reply_guided(thread_id, user_node_id, String::new(), None, None).await;
         self.pending_update_version() -> Option<String> => self.pending_update_version_inner().await;
@@ -188,7 +188,7 @@ impl InProcessEngine {
             let vault = self.vault();
             let http = self.mcp_http().clone();
             crate::off_worker::blocking(move || {
-                mcp::mcp_engine::reconcile_mcp_servers_after_import(
+                mcp::mcp_engine::reconcile_mcp_servers_import(
                     &previous_mcp,
                     &current_mcp,
                     &vault,
@@ -313,7 +313,7 @@ impl InProcessEngine {
 
     async_methods! {
         self.continue_turn(thread_id: String, assistant_node_id: String) -> String => { self.await_boot_housekeeping().await; let deps = self.execution_target_deps(); let (tid, aid) = (thread_id.clone(), assistant_node_id); let (turn, parent_id) = crate::off_worker::blocking(move || { let turn = deps.prepare_thread_turn(&tid, (None, None))?; let target = deps.storage.get_node(&tid, &aid)?.filter(|n| n.role == NodeRole::Assistant).ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; Ok((turn, target.parent_id.unwrap_or(target.id))) }).await?; self.stop_previous_run(&thread_id).await?; self.spawn_prepared_stream_async(turn, parent_id, crate::agent::RunApprovalPolicy::INTERACTIVE).await };
-        self.edit_user_node_and_stream(thread_id: String, node_id: String, new_content: String) -> NodeRecord => { let (tid, nid) = (thread_id.clone(), node_id); let original = off_worker(&self.storage, move |s| s.get_node(&tid, &nid)).await?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; let preserved = crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref()); self.stop_previous_run(&thread_id).await?; self.send_with_stored_attachments_inner(thread_id, original.parent_id, new_content, preserved, crate::agent::RunApprovalPolicy::INTERACTIVE).await };
+        self.stream_edited_user_node(thread_id: String, node_id: String, new_content: String) -> NodeRecord => { let (tid, nid) = (thread_id.clone(), node_id); let original = off_worker(&self.storage, move |s| s.get_node(&tid, &nid)).await?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; let preserved = crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref()); self.stop_previous_run(&thread_id).await?; self.send_stored_attachments_inner(thread_id, original.parent_id, new_content, preserved, crate::agent::RunApprovalPolicy::INTERACTIVE).await };
         self.resolve_context_mentions(thread_id: String, mentions: Vec<ContextMentionRequest>) -> ResolveContextResponse => crate::context::resolvers::resolve_context_mentions(&self.storage, &thread_id, mentions).await;
         self.list_todos_for_branch(thread_id: String, head_node_id: Option<String>) -> Vec<TodoItemRecord> => off_worker(&self.storage, move |s| s.list_todos_for_branch(&thread_id, head_node_id.as_deref())).await;
         self.create_todo(input: CreateTodoInput) -> TodoItemRecord => off_worker(&self.storage, move |s| s.create_todo(input)).await;

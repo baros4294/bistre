@@ -116,7 +116,7 @@ mod tests {
     }
 
     #[test]
-    fn is_public_peer_utf16_validates_public_blocks_private_ips() {
+    fn is_pub_peer_utf16_validates_pub() {
         assert!(is_public_peer_utf16(&to_u16("93.184.216.34\0")));
         assert!(is_public_peer_utf16(&to_u16("[2606:2800:220:1::1]\0")));
         assert!(!is_public_peer_utf16(&to_u16("127.0.0.1\0")));
@@ -127,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn state_core_enforces_ssrf_closed_precedence() {
+    fn st_core_keeps_ssrf_closed() {
         let mut core = AsyncStateCore::new();
         assert!(core.prepare_op(false).is_ok());
         assert!(core.prepare_op(true).is_err());
@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn bound_read_len_clamps_to_requested_cap_buffer() {
+    fn bound_read_len_clamps_requested() {
         assert_eq!(bound_read_len(1024, 512, READ_BUF_CAP), 512);
         assert_eq!(bound_read_len(1024, 4096, READ_BUF_CAP), 1024);
         assert_eq!(

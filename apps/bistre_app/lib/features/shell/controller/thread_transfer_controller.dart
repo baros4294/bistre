@@ -355,7 +355,7 @@ class ThreadTransferController {
     _folio.showToast(L10nKey.toastExported);
   }
 
-  Future<void> exportActiveThreadToFileOrClipboard(
+  Future<void> saveOrCopyActiveThread(
     String format, {
     required String saveTitle,
     String? filterLabel,

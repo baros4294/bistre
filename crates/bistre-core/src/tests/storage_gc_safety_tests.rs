@@ -39,7 +39,7 @@ fn write_with_mtime(path: &Path, bytes: &[u8], modified: SystemTime) -> TestResu
 }
 
 #[tokio::test]
-async fn gc_rejects_when_active_runs_nonzero() -> TestResult {
+async fn gc_rejects_active_runs_nonzero() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let orphan = dir.path().join("attachments/aged_orphan.bin");
@@ -64,7 +64,7 @@ async fn gc_rejects_when_active_runs_nonzero() -> TestResult {
 }
 
 #[tokio::test]
-async fn gc_rejects_when_maintenance_lock_held() -> TestResult {
+async fn gc_rejects_maintenance_lock_held() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let orphan = dir.path().join("attachments/locked_orphan.bin");
@@ -92,7 +92,7 @@ async fn gc_rejects_when_maintenance_lock_held() -> TestResult {
 }
 
 #[test]
-fn gc_grace_window_boundary_behavior() -> TestResult {
+fn gc_grace_win_boundary_behavior() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let now = SystemTime::now();
@@ -135,7 +135,7 @@ fn gc_grace_window_boundary_behavior() -> TestResult {
 }
 
 #[test]
-fn leading_dot_db_vault_siblings_protected() -> TestResult {
+fn leading_dot_db_vault_siblings() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let ancient = SystemTime::now() - Duration::from_hours(1);
@@ -174,7 +174,7 @@ fn leading_dot_db_vault_siblings_protected() -> TestResult {
 }
 
 #[test]
-fn concurrent_attachment_writers_survive_gc() -> TestResult {
+fn parallel_file_writers_survive_gc() -> TestResult {
     let dir = tempfile::tempdir()?;
     let ws = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
@@ -247,7 +247,7 @@ fn concurrent_attachment_writers_survive_gc() -> TestResult {
 }
 
 #[test]
-fn concurrent_maintenance_ops_survive_gc() -> TestResult {
+fn parallel_maintenance_ops_survive() -> TestResult {
     let dir = tempfile::tempdir()?;
     let backup_dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
@@ -313,7 +313,7 @@ async fn backup_gc_serialize_on_engine() -> TestResult {
 }
 
 #[tokio::test]
-async fn live_restore_database_reconciles_runs_intents_tasks_crons() -> TestResult {
+async fn live_rst_db_reconciles_runs() -> TestResult {
     use bistre_protocol::{
         BackgroundTaskRecord, BackgroundTaskStatus, CronJobRecord, ThreadMode, UnattendedPolicy,
     };

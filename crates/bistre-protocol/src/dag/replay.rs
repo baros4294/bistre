@@ -248,15 +248,14 @@ pub(super) fn project_folded_active_slots_into(
     while cursor != NO_PARENT_IDX {
         if pos == 0 {
             let total_default_tokens = (!tokens_overflowed).then_some(total_tokens);
-            let (overflow_slots, total_weight, total_tokens_opt) =
-                project_folded_active_slots_spill(
-                    meta_slice,
-                    &out.inline_slots,
-                    cursor,
-                    max_nodes,
-                    total_folded_weight,
-                    total_default_tokens,
-                )?;
+            let (overflow_slots, total_weight, total_tokens_opt) = project_folded_act_slots_spill(
+                meta_slice,
+                &out.inline_slots,
+                cursor,
+                max_nodes,
+                total_folded_weight,
+                total_default_tokens,
+            )?;
             out.inline_start = INLINE_ACTIVE_CAP;
             out.overflow_slots = overflow_slots;
             out.total_folded_weight = total_weight;
@@ -284,7 +283,7 @@ pub(super) fn project_folded_active_slots_into(
     Ok(())
 }
 
-fn project_folded_active_slots_spill(
+fn project_folded_act_slots_spill(
     meta_slice: &[super::graph::SlotMeta],
     inline_slots: &[u32; INLINE_ACTIVE_CAP],
     mut cursor: u32,

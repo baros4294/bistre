@@ -42,7 +42,7 @@ fn seed_run_with_reservation(
         seq: 0,
         payload: "streamed-partial".to_owned(),
     }])?;
-    let res_id = storage.reserve_wallet_spend_with_chat_cap(
+    let res_id = storage.reserve_wallet_spend_chat_cap(
         Some(thread.id.clone()),
         "openai".to_owned(),
         "test-chat-model".to_owned(),
@@ -56,7 +56,7 @@ fn seed_run_with_reservation(
 }
 
 #[test]
-fn failpoint_before_turn_commit_rolls_back() -> TestResult {
+fn failpoint_turn_commit_rolls_back() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("before_commit.sqlite"))?;
     let (thread_id, user_id, run_id, res_id) = seed_run_with_reservation(&storage)?;
@@ -118,7 +118,7 @@ fn failpoint_before_turn_commit_rolls_back() -> TestResult {
 }
 
 #[test]
-fn failpoint_after_turn_commit_consistent_run() -> TestResult {
+fn failpoint_turn_commit_consistent() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("after_commit.sqlite"))?;
     let (thread_id, user_id, run_id, res_id) = seed_run_with_reservation(&storage)?;
@@ -190,7 +190,7 @@ fn failpoint_after_turn_commit_consistent_run() -> TestResult {
 }
 
 #[test]
-fn manual_continue_commit_unifies_run_wallet() -> TestResult {
+fn manual_continue_commit_unifies() -> TestResult {
     let _fp = FailpointScope::new();
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("manual_continue.sqlite"))?;
@@ -266,7 +266,7 @@ fn manual_continue_commit_unifies_run_wallet() -> TestResult {
 }
 
 #[test]
-fn wal_backpressure_restages_without_gaps() -> TestResult {
+fn wal_backpressure_restages_gaps() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wal_backpressure.sqlite"))?;
     let thread = storage.create_thread(None, "WAL Backpressure", ThreadMode::Act, None, None)?;
@@ -330,7 +330,7 @@ fn wal_backpressure_restages_without_gaps() -> TestResult {
 }
 
 #[test]
-fn failpoint_scope_skip_count_drop_cleanup() {
+fn failpoint_scope_skip_cnt_drop() {
     {
         let mut fp = FailpointScope::new();
         fp.arm_once("fp_skip", FailAction::Hit, 1);
@@ -347,7 +347,7 @@ fn failpoint_scope_skip_count_drop_cleanup() {
 }
 
 #[test]
-fn wal_checkpointer_unsaved_bytes_drain_all() {
+fn wal_checkpointer_unsaved_bytes() {
     let mut ck = StreamingWalCheckpointer::default();
     assert_eq!(ck.total_unsaved_bytes(), 0);
 
@@ -374,7 +374,7 @@ fn wal_checkpointer_unsaved_bytes_drain_all() {
 }
 
 #[test]
-fn waiting_for_tasks_is_active_recovered_on_boot() -> TestResult {
+fn waiting_tasks_act_recovered_boot() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("waiting_tasks_recovery.sqlite"))?;
     let thread = storage.create_thread(None, "Waiting Tasks", ThreadMode::Act, None, None)?;

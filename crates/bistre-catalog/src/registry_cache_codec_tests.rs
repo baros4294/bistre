@@ -114,8 +114,7 @@ fn populated_cache() -> PriceCache {
 }
 
 #[test]
-fn round_trips_all_fields_tiers_modalities_efforts_providers()
--> Result<(), Box<dyn std::error::Error>> {
+fn round_trips_fields_tiers() -> Result<(), Box<dyn std::error::Error>> {
     let original = populated_cache();
     let encoded = encode_price_cache(&original)?;
     assert_eq!(encoded.get(0..4), Some(MAGIC.as_slice()));
@@ -130,7 +129,7 @@ fn round_trips_all_fields_tiers_modalities_efforts_providers()
 }
 
 #[test]
-fn rejects_legacy_json_wrong_magic_wrong_version_empty() -> Result<(), Box<dyn std::error::Error>> {
+fn rej_legacy_json_wrong_magic() -> Result<(), Box<dyn std::error::Error>> {
     let legacy_json = br#"{"format":10,"fetched_at_ms":1,"rates":{},"extras":{},"namespaces":[]}"#;
     assert!(decode_price_cache(legacy_json).is_none());
     assert!(decode_price_cache(b"").is_none());
@@ -159,7 +158,7 @@ fn rejects_legacy_json_wrong_magic_wrong_version_empty() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn rejects_every_truncated_prefix_trailing_bytes() -> Result<(), Box<dyn std::error::Error>> {
+fn rej_trunc_prefix_trailing_bytes() -> Result<(), Box<dyn std::error::Error>> {
     let valid = encode_price_cache(&populated_cache())?;
     for len in 0..valid.len() {
         let prefix = valid.get(..len).ok_or("prefix out of range")?;
@@ -177,7 +176,7 @@ fn rejects_every_truncated_prefix_trailing_bytes() -> Result<(), Box<dyn std::er
 }
 
 #[test]
-fn rejects_corrupt_lengths_utf8_varints_bitflags() {
+fn rej_corrupt_lengths_utf8_varints() {
     let mut header = Vec::new();
     header.extend_from_slice(&MAGIC);
     header.extend_from_slice(&PRICE_CACHE_FORMAT.to_le_bytes());
@@ -243,7 +242,7 @@ fn rejects_corrupt_lengths_utf8_varints_bitflags() {
 }
 
 #[test]
-fn binary_encoding_is_substantially_smaller_than_json() -> Result<(), Box<dyn std::error::Error>> {
+fn bin_enc_substantially_smaller() -> Result<(), Box<dyn std::error::Error>> {
     let mut rates = HashMap::new();
     let mut json_rates = serde_json::Map::new();
     for i in 0..200u32 {
@@ -314,7 +313,7 @@ fn binary_encoding_is_substantially_smaller_than_json() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn rejects_duplicate_keys_empty_keys_negative_rates() {
+fn rej_dup_keys_nil_keys_negative() {
     let mut header = Vec::new();
     header.extend_from_slice(&MAGIC);
     header.extend_from_slice(&PRICE_CACHE_FORMAT.to_le_bytes());
@@ -368,7 +367,7 @@ fn rejects_duplicate_keys_empty_keys_negative_rates() {
 }
 
 #[test]
-fn enforces_four_mib_cache_ceiling_on_encode_decode() -> Result<(), Box<dyn std::error::Error>> {
+fn keeps_four_mib_cache_ceiling() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(MAX_CACHE_BYTES, 4 * 1024 * 1024);
 
     let mut oversized_bytes = vec![0u8; MAX_CACHE_BYTES + 1];
@@ -401,7 +400,7 @@ fn enforces_four_mib_cache_ceiling_on_encode_decode() -> Result<(), Box<dyn std:
 }
 
 #[test]
-fn header_decoder_validates_magic_version_timestamp() -> Result<(), Box<dyn std::error::Error>> {
+fn hdr_dec_validates_magic_ver() -> Result<(), Box<dyn std::error::Error>> {
     let original = populated_cache();
     let encoded = encode_price_cache(&original)?;
     let header = encoded

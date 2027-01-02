@@ -116,7 +116,7 @@ WalletSpendBreakdown _sampleSpend() => const WalletSpendBreakdown(
 RecordingStubGateway _lockedVaultGateway() {
   final gw = RecordingStubGateway(seedConnectedOpenAi: true);
   gw.on<EngineBootSnapshot>(
-    'initAndLoadBootSnapshot',
+    'openBootSnapshot',
     (_) => EngineBootSnapshot(
       health: const EngineHealth(
         coreVersion: kTestCoreVersion,

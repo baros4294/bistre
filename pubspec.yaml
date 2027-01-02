@@ -6,4 +6,3 @@ environment:
 
 workspace:
   - apps/bistre_app
-  - tools/bistre_lints

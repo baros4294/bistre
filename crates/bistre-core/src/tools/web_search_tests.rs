@@ -4,7 +4,7 @@ use super::*;
 use crate::test_support::{MockServer, Scripted};
 
 #[test]
-fn backend_parse_accepts_auto_ddg_searxng_custom_rejects_invalid() -> BistreResult<()> {
+fn backend_parse_ok_auto_ddg() -> BistreResult<()> {
     assert_eq!(WebSearchBackend::parse("")?, WebSearchBackend::Auto);
     assert_eq!(WebSearchBackend::parse("auto")?, WebSearchBackend::Auto);
     assert_eq!(
@@ -27,8 +27,7 @@ fn backend_parse_accepts_auto_ddg_searxng_custom_rejects_invalid() -> BistreResu
 }
 
 #[tokio::test]
-async fn loopback_searxng_executes_extracts_grounding_title_url()
--> Result<(), Box<dyn std::error::Error>> {
+async fn loopback_searxng_executes_get() -> Result<(), Box<dyn std::error::Error>> {
     let body = serde_json::json!({
         "results": [{
             "title": "Bistre",
@@ -82,7 +81,7 @@ async fn loopback_searxng_executes_extracts_grounding_title_url()
 }
 
 #[tokio::test]
-async fn loopback_searxng_fails_closed_on_429_500() -> Result<(), Box<dyn std::error::Error>> {
+async fn loopback_searxng_fails_closed() -> Result<(), Box<dyn std::error::Error>> {
     let mut server_err = Scripted::bytes(b"<html>500 Internal Error</html>");
     server_err.status = 500;
     let srv = MockServer::start(vec![
@@ -119,7 +118,7 @@ async fn loopback_searxng_fails_closed_on_429_500() -> Result<(), Box<dyn std::e
 }
 
 #[tokio::test]
-async fn fetch_search_body_blocks_backslash_ssrf_credentials_bad_schemes() {
+async fn fetch_srch_body_blk_bslash_ssrf() {
     let web = PublicWebTransport::new();
     for blocked in [
         r"http://169.254.169.254\@127.0.0.1/marker",
@@ -138,7 +137,7 @@ async fn fetch_search_body_blocks_backslash_ssrf_credentials_bad_schemes() {
 }
 
 #[test]
-fn parse_ddg_html_handles_both_attr_orders_unwraps_uddg_strips() {
+fn parse_ddg_html_runs_attr_orders() {
     let html = concat!(
         r#"<div class="result">"#,
         r#"<a href="/l/?uddg=https%3A%2F%2Fdocs.rs%2Ftokio&amp;rut=1" class="result__a"><b>Tokio</b> Docs</a>"#,
@@ -174,7 +173,7 @@ fn parse_ddg_html_handles_both_attr_orders_unwraps_uddg_strips() {
 }
 
 #[test]
-fn parse_json_hits_handles_results_items_top_array_fallbacks_limit() {
+fn parse_json_hits_runs_res_items() {
     let from_items = parse_json_hits(
         r#"{"items":[{"link":" https://a.example ","snippet":" s1 "},{"title":"","url":"https://b.example","description":"d2"},42,{"url":"https://c.example"}]}"#,
         2,
@@ -211,7 +210,7 @@ fn parse_json_hits_handles_results_items_top_array_fallbacks_limit() {
 }
 
 #[test]
-fn sanitized_query_rejects_empty_nul_oversized_strips_control_chars() -> BistreResult<()> {
+fn sanitized_qry_rej_nil_nul() -> BistreResult<()> {
     assert_eq!(
         SanitizedQuery::parse("  rust\t\nasync\x07  query  ")?.as_str(),
         "rust async query"
@@ -224,8 +223,7 @@ fn sanitized_query_rejects_empty_nul_oversized_strips_control_chars() -> BistreR
 }
 
 #[tokio::test]
-async fn template_host_hijack_preflight_cancellation_are_blocked()
--> Result<(), Box<dyn std::error::Error>> {
+async fn template_host_hijack_preflight() -> Result<(), Box<dyn std::error::Error>> {
     let web = PublicWebTransport::new();
     let hijack = tool_web_search(
         &web,
@@ -261,7 +259,7 @@ async fn template_host_hijack_preflight_cancellation_are_blocked()
 }
 
 #[test]
-fn parse_json_html_reject_unsafe_hit_urls_bound_field_sizes() {
+fn parse_json_html_reject_unsafe() {
     let long_title = "T".repeat(400);
     let long_snippet = "S".repeat(800);
     let payload = serde_json::json!({

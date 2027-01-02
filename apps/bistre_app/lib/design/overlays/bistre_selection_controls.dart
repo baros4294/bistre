@@ -105,7 +105,7 @@ Widget buildBistreSelectableContextMenu(
 
 /// Message selection menu with Copy, Select all, and a localized Quote action when
 /// [selectedText] returns non-empty text.
-SelectableRegionContextMenuBuilder buildBistreSelectableContextMenuWithQuote({
+SelectableRegionContextMenuBuilder buildSelectionMenuWithQuote({
   required ValueGetter<String?> selectedText,
   required ValueChanged<String> onQuote,
 }) => (context, state) {
@@ -155,7 +155,7 @@ class _BistreSelectableRegionState extends State<BistreSelectableRegion> {
           : (c) => _selectedText = c?.plainText,
       contextMenuBuilder: onQuote == null
           ? buildBistreSelectableContextMenu
-          : buildBistreSelectableContextMenuWithQuote(
+          : buildSelectionMenuWithQuote(
               selectedText: () => _selectedText,
               onQuote: onQuote,
             ),
@@ -220,7 +220,7 @@ Widget _bistreContextMenu(
 /// Computes a toolbar position that keeps both selection handles unobstructed: prefers above
 /// [primaryAnchor], flips below [secondaryAnchor] with handle clearance when near the top edge,
 /// and pins to the top safe area for viewport-spanning selections.
-Offset computeBistreSelectionToolbarOffset({
+Offset computeSelectionToolbarOffset({
   required Size viewportSize,
   required Size toolbarSize,
   required Offset primaryAnchor,
@@ -260,7 +260,7 @@ class _ToolbarLayoutDelegate extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) =>
-      computeBistreSelectionToolbarOffset(
+      computeSelectionToolbarOffset(
         viewportSize: size,
         toolbarSize: childSize,
         primaryAnchor: anchors.primaryAnchor,

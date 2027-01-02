@@ -149,18 +149,17 @@ mod tests {
     }
 
     #[test]
-    fn parse_steering_payload_handles_legacy_array_object_malformed()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn parse_steering_pay_runs_object_2() -> Result<(), Box<dyn std::error::Error>> {
         let att = sample_att("att_1");
         let att_json = serde_json::to_string(&att)?;
-        let encoded_legacy = encode_steering_payload(std::slice::from_ref(&att), &[]);
-        let (atts, ctx) = parse_steering_payload(&encoded_legacy);
+        let encoded = encode_steering_payload(std::slice::from_ref(&att), &[]);
+        let (atts, ctx) = parse_steering_payload(&encoded);
         assert_eq!(atts.len(), 1);
         assert_eq!(ctx.len(), 0);
 
-        let mixed_legacy = format!(r#"[{att_json},"bad_item",{{}}]"#);
-        let (atts, ctx) = parse_steering_payload(&mixed_legacy);
-        assert_eq!(atts.len(), 1);
+        let bare_array = format!(r#"[{att_json},"bad_item",{{}}]"#);
+        let (atts, ctx) = parse_steering_payload(&bare_array);
+        assert_eq!(atts.len(), 0);
         assert_eq!(ctx.len(), 0);
 
         let mixed_obj =
@@ -173,8 +172,7 @@ mod tests {
     }
 
     #[test]
-    fn steering_drain_prioritizes_steer_lane_preserves_fifo_excludes()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn steering_drain_prioritizes_steer() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
         let thread = storage.create_thread(
@@ -252,8 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn steering_lane_drain_reports_remaining_skips_malformed_empty()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn steering_lane_drain_reports_rem() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
         let thread = storage.create_thread(

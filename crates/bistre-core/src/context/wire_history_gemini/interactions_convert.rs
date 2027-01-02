@@ -59,7 +59,7 @@ fn make_text_part_value(text: &str) -> Value {
 /// Converts a Gemini Interactions `turn_list` (`[{role, content}]`) into a steps-based
 /// `step_list` (`user_input`, `thought`, `function_call`, `function_result`, `model_output`).
 /// Returns `false` if `input` is already step-formatted or empty.
-pub(crate) fn convert_gemini_turn_list_to_step_list(input: &mut Vec<Value>) -> bool {
+pub(crate) fn convert_gemini_turn_list_step(input: &mut Vec<Value>) -> bool {
     let has_turns = input
         .iter()
         .any(|item| item.get("role").is_some() && item.get("type").is_none());
@@ -111,7 +111,7 @@ pub(crate) fn convert_gemini_turn_list_to_step_list(input: &mut Vec<Value>) -> b
 /// Reverse compatibility helper: converts a steps-based `step_list` back into legacy `turn_list`
 /// (`[{role, content}]`) only when an older proxy explicitly rejects `step_list` for `turn_list`.
 /// Returns `false` if `input` is already turn-formatted or empty.
-pub(crate) fn convert_gemini_step_list_to_turn_list(input: &mut Vec<Value>) -> bool {
+pub(crate) fn convert_gemini_step_list_turn(input: &mut Vec<Value>) -> bool {
     let has_steps = input
         .iter()
         .any(|item| item.get("type").is_some() && item.get("role").is_none());
@@ -171,16 +171,16 @@ pub(crate) fn convert_gemini_step_list_to_turn_list(input: &mut Vec<Value>) -> b
 mod tests {
     use serde_json::json;
 
-    use super::{convert_gemini_step_list_to_turn_list, convert_gemini_turn_list_to_step_list};
+    use super::{convert_gemini_step_list_turn, convert_gemini_turn_list_step};
 
     #[test]
-    fn turn_list_converter_preserves_string_content_skips_empty_turns() {
+    fn turn_list_converter_keeps_str() {
         let mut items = vec![
             json!({"role": "user", "content": "hello"}),
             json!({"role": "model", "content": ""}),
             json!({"role": "model", "content": [{"type": "function_call", "id": "c1", "name": "ls", "arguments": {}}]}),
         ];
-        assert!(convert_gemini_turn_list_to_step_list(&mut items));
+        assert!(convert_gemini_turn_list_step(&mut items));
         assert_eq!(items.len(), 2);
         assert_eq!(
             items.first().and_then(|v| v.get("type")),
@@ -191,13 +191,13 @@ mod tests {
             Some(&json!("function_call"))
         );
         // Already converted: idempotent false.
-        assert!(!convert_gemini_turn_list_to_step_list(&mut items));
+        assert!(!convert_gemini_turn_list_step(&mut items));
     }
 
     #[test]
-    fn step_list_converter_handles_empty_malformed_steps_cleanly() {
+    fn step_list_converter_runs_nil_bad() {
         let mut empty: Vec<serde_json::Value> = Vec::new();
-        assert!(!convert_gemini_step_list_to_turn_list(&mut empty));
+        assert!(!convert_gemini_step_list_turn(&mut empty));
 
         let mut steps = vec![
             json!({"type": "user_input", "text": "ping"}),
@@ -205,7 +205,7 @@ mod tests {
             json!({"type": "function_call", "id": "c1", "name": "t", "arguments": {}}),
             json!({"type": "function_result", "call_id": "c1", "name": "t", "is_error": false, "result": "ok"}),
         ];
-        assert!(convert_gemini_step_list_to_turn_list(&mut steps));
+        assert!(convert_gemini_step_list_turn(&mut steps));
         assert_eq!(steps.len(), 3);
         assert_eq!(
             steps.first().and_then(|v| v.get("role")),

@@ -171,7 +171,7 @@ jobs:
             mobile) test_file="test/demo_capture_mobile_test.dart"; mp4="bistre-demo-mobile-60fps.mp4"; png="bistre-demo-mobile.png" ;;
             *) echo "ERROR: unsupported demo preset: ${DEMO_PRESET}" >&2; exit 1 ;;
           esac
-          (cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none "$test_file")
+          (cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none -P demo "$test_file")
           python3 tools/assemble_demo_mp4.py --preset "$DEMO_PRESET" --audit-only
           stage_dir="${RUNNER_TEMP}/demo-assets-preset"
           rm -rf "$stage_dir"; mkdir -p "$stage_dir"
@@ -233,7 +233,7 @@ jobs:
           cat <<'EOF' > "${tmp_repo}/README.md"
           # Bistre Demo Assets
 
-          Showcase hero PNGs and CRF 1 1080p60 demo MP4 walkthroughs published from `main` by `.github/workflows/publish-demo-assets.yml`:
+          Showcase hero PNGs and CRF 18 1080p60 demo MP4 walkthroughs published from `main` by `.github/workflows/publish-demo-assets.yml`:
 
           - `demos/bistre-demo-desktop.png`
           - `demos/bistre-demo-mobile.png`
@@ -245,7 +245,7 @@ jobs:
           git -C "$tmp_repo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C "$tmp_repo" add -- demos/bistre-demo-desktop.png demos/bistre-demo-mobile.png demos/bistre-demo-60fps.mp4 demos/bistre-demo-mobile-60fps.mp4 README.md
           short_sha="${SOURCE_SHA:0:7}"
-          git -C "$tmp_repo" commit -m "chore(assets): publish demo hero PNGs and CRF 1 1080p60 MP4s from ${short_sha}" -m "source-sha: ${SOURCE_SHA}"
+          git -C "$tmp_repo" commit -m "chore(assets): publish demo hero PNGs and CRF 18 1080p60 MP4s from ${short_sha}" -m "source-sha: ${SOURCE_SHA}"
           auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
           GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
             git -C "$tmp_repo" push --force "https://github.com/${REPO}.git" "HEAD:refs/heads/assets"

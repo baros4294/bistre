@@ -39,7 +39,7 @@ fn passthrough_meta(raw: Option<&str>) -> Option<String> {
 }
 
 #[test]
-fn nested_continuation_segments_thinking_model_fallback() {
+fn nest_continuation_segments() {
     let thread = sample_thread(Some("test-override-model"));
     let nodes = vec![
         sample_node(
@@ -74,7 +74,7 @@ fn nested_continuation_segments_thinking_model_fallback() {
 }
 
 #[test]
-fn malformed_meta_disabled_thinking_preserve_content() {
+fn bad_meta_disabled_thinking() {
     let thread = sample_thread(Some("test-override-model"));
     let nodes = vec![
         sample_node("n1", NodeRole::Assistant, "Malformed meta", Some("{bad")),
@@ -96,7 +96,7 @@ fn malformed_meta_disabled_thinking_preserve_content() {
 }
 
 #[test]
-fn export_branch_scope_strict_parse_tool_cycle_detachment() {
+fn exp_br_scope_strict_parse_tool() {
     assert_eq!(
         ExportBranchScope::try_parse("all_branches"),
         Some(ExportBranchScope::AllBranches)

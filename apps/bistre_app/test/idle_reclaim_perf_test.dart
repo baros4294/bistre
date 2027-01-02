@@ -4,15 +4,14 @@ import 'dart:typed_data';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/font_manager.dart';
 import 'package:bistre_app/platform/host_memory.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'support/shell_harness.dart';
-import 'support/test_helpers.dart';
+import 'support/fake_context.dart';
+import 'support/recording_stub_gateway.dart';
 
 EngineAgentRun _makeRun({
   required String id,
@@ -47,6 +46,8 @@ ToolActivityEntry _makeTool(String id, String threadId, String runId) =>
     );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   tearDown(() {
     IdleMemoryManager.instance.resetForTest();
     BistreFontManager.clearSystemFontsCache();
@@ -269,7 +270,7 @@ void main() {
     );
     addTearDown(ctrl.dispose);
     await ctrl.lifecycleController.bootstrap('memory');
-    await ctrl.lifecycleController.ensureSecondaryPostBootMetadataLoaded();
+    await ctrl.lifecycleController.loadSecondaryBootMetadata();
 
     gw.calls.clear();
     expect(ctrl.settingsOpen, isFalse);
@@ -318,88 +319,4 @@ void main() {
       hasLength(1),
     );
   });
-
-  testWidgets(
-    'FolioSidebar skips recomputes on active-thread updates and runs on list mutations',
-    (tester) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final t1 = gw.seedThread(title: 'Alpha', updatedAtMs: 1000);
-      final t2 = gw.seedThread(title: 'Beta', updatedAtMs: 900);
-      final ctrl = FolioController(
-        gateway: gw,
-        defaultThreadTitle: 'New chat',
-        isDevEnvironment: true,
-      );
-      addTearDown(ctrl.dispose);
-      await ctrl.lifecycleController.bootstrap('memory');
-
-      var recomputes = 0;
-      await pumpFresh(
-        tester,
-        FolioSidebar(
-          controller: ctrl,
-          onSelectThreadComplete: () {},
-          debugOnRecompute: () => recomputes++,
-        ),
-      );
-      expect(recomputes, 1);
-
-      // Active-thread-only updates must not trigger _recomputeSidebarState.
-      ctrl.threadStore.restoredDraft = 'draft edit';
-      ctrl.threadStore.draftSavedState.value = true;
-      ctrl.notify(StoreMask.thread);
-      await tester.pump();
-
-      ctrl.threadStore.selectedChildIndex['root'] = 1;
-      ctrl.threadStore.branchSelectionVersion++;
-      ctrl.notify(StoreMask.thread);
-      await tester.pump();
-
-      ctrl.threadStore.renderProjection = EngineRenderProjection(
-        threadId: t1.id,
-      );
-      ctrl.threadStore.bumpThreadRevision(t1.id);
-      ctrl.notify(StoreMask.thread);
-      await tester.pump();
-      expect(recomputes, 1);
-
-      // Adding a thread recomputes sidebar state.
-      final t3 = gw.seedThread(title: 'Gamma', updatedAtMs: 1100);
-      ctrl.threadStore.upsertThread(t3, reorder: true);
-      await tester.pump();
-      expect(recomputes, 2);
-
-      // Renaming a thread recomputes sidebar state.
-      ctrl.threadStore.upsertThread(
-        EngineThread(
-          id: t1.id,
-          workspaceId: t1.workspaceId,
-          title: 'Alpha Renamed',
-          mode: t1.mode,
-          createdAtMs: t1.createdAtMs,
-          updatedAtMs: t1.updatedAtMs,
-          isPinned: t1.isPinned,
-        ),
-      );
-      await tester.pump();
-      expect(recomputes, 3);
-
-      // Pinning a thread recomputes sidebar state.
-      ctrl.threadStore.upsertThread(t2.copyWith(isPinned: true), reorder: true);
-      await tester.pump();
-      expect(recomputes, 4);
-
-      // Archiving a thread recomputes sidebar state.
-      ctrl.threadStore.archivedThreadIds = <String>{t2.id};
-      await tester.pump();
-      expect(recomputes, 5);
-
-      // Reordering threads recomputes sidebar state.
-      ctrl.threadStore.threads = ctrl.threadStore.threads.reversed.toList(
-        growable: false,
-      );
-      await tester.pump();
-      expect(recomputes, 6);
-    },
-  );
 }

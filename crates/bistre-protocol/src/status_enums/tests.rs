@@ -5,7 +5,7 @@ use crate::{
 };
 
 #[test]
-fn existing_protocol_enums_fail_closed_on_unknown_strings() {
+fn old_protocol_enums_fail_closed() {
     assert_eq!(
         MemoryScopeKind::try_parse("global"),
         Some(MemoryScopeKind::Global)
@@ -51,7 +51,7 @@ fn existing_protocol_enums_fail_closed_on_unknown_strings() {
 }
 
 #[test]
-fn closed_status_enums_roundtrip_fail_closed() {
+fn closed_st_enums_roundtrip_fail() {
     assert_eq!(
         RunStepStatus::try_parse(RunStepStatus::RetryAuthorized.as_str()),
         Some(RunStepStatus::RetryAuthorized)

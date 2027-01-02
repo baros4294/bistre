@@ -117,7 +117,7 @@ pub fn build_appimage_handover_args(
 /// directory cleanup, conditional `staged.json` removal, and app relaunch.
 /// All paths and package-manager arguments are passed strictly as positional arguments.
 #[must_use]
-pub fn build_package_install_handover_args(
+pub fn build_pkg_install_handover_args(
     wait_pids: &[u32],
     staging_dir: &Path,
     receipt_path: &Path,

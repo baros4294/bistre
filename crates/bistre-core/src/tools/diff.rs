@@ -187,7 +187,7 @@ mod tests {
     use super::compute_unified_diff;
 
     #[test]
-    fn unified_diff_handles_equal_replace_split_hunks() {
+    fn unified_diff_runs_equal_replace() {
         assert_eq!(compute_unified_diff("a\nb\n", "a\nb\n"), "");
 
         let replaced = compute_unified_diff("a\nb\nc\n", "a\nB\nc\n");

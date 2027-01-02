@@ -134,18 +134,18 @@ pub fn prewarm_boot_snapshot(data_dir: String, node_window_limit: usize) -> Resu
 
 /// Initializes the local Rust engine or connects to `bistre-daemon` via a single `ipc_mux_boot`
 /// handshake, returning the compact little-endian `BootSnapshotBytes` in one FFI call.
-pub async fn init_and_boot_snapshot_bin(
+pub async fn init_boot_snapshot_bin(
     data_dir: String,
     vault_key: Option<Vec<u8>>,
     node_window_limit: usize,
 ) -> Result<Vec<u8>, String> {
-    init_and_boot_snapshot_bin_with(&data_dir, vault_key.is_some(), node_window_limit, || {
+    init_boot_snapshot_bin_with(&data_dir, vault_key.is_some(), node_window_limit, || {
         open_engine_with_boot_snapshot(&data_dir, vault_key, node_window_limit)
     })
     .await
 }
 
-pub(crate) async fn init_and_boot_snapshot_bin_with<F, Fut>(
+pub(crate) async fn init_boot_snapshot_bin_with<F, Fut>(
     data_dir: &str,
     vault_key_present: bool,
     node_window_limit: usize,
@@ -157,7 +157,7 @@ where
 {
     let _lifecycle = LIFECYCLE_LOCK.lock().await;
     if let Err(err) = retire_engine().await {
-        tracing::warn!(error = %err, "ignoring prior engine retirement error during init_and_boot_snapshot_bin");
+        tracing::warn!(error = %err, "ignoring prior engine retirement error during init_boot_snapshot_bin");
     }
     let (matched, mismatched) =
         take_prewarmed_boot_snapshot(data_dir, vault_key_present, node_window_limit);

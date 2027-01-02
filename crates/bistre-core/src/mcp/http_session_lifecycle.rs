@@ -9,7 +9,7 @@ use super::client::MCP_PROTOCOL_2026;
 use super::http_session::McpSession;
 use super::http_transport::{McpHeaderSpec, mcp_headers};
 use super::mcp_support::{
-    is_expired_session_error, is_rpc_answer, is_transient_or_single_call_error, mcp_err,
+    is_expired_session_error, is_rpc_answer, is_transient_or_one_call_error, mcp_err,
 };
 use super::mcp_wire::JsonRpcResponse;
 use crate::mcp_era::{
@@ -46,7 +46,7 @@ impl McpSession<'_> {
         Ok(())
     }
 
-    pub(super) async fn open_and_install(&mut self) -> BistreResult<Option<HttpEra>> {
+    pub(super) async fn open_install(&mut self) -> BistreResult<Option<HttpEra>> {
         let _guard = self.lock_init().await?;
         self.open().await?;
         let installed = install_http_era(&self.era_key, self.server_id, self.era());
@@ -164,7 +164,7 @@ impl McpSession<'_> {
         }
     }
 
-    async fn evict_cached_era_and_close(&mut self) {
+    async fn evict_cached_era_close(&mut self) {
         if let Some(expected) = self.era_generation
             && forget_http_era_if_generation(&self.era_key, expected)
         {
@@ -179,10 +179,10 @@ impl McpSession<'_> {
     ) -> BistreResult<JsonRpcResponse> {
         match &answer {
             Ok(_) => self.update_cached_era(),
-            Err(err) if is_expired_session_error(err) => self.evict_cached_era_and_close().await,
+            Err(err) if is_expired_session_error(err) => self.evict_cached_era_close().await,
             Err(err) if is_rpc_answer(err) => self.update_cached_era(),
-            Err(err) if is_transient_or_single_call_error(err) => {}
-            Err(_) => self.evict_cached_era_and_close().await,
+            Err(err) if is_transient_or_one_call_error(err) => {}
+            Err(_) => self.evict_cached_era_close().await,
         }
         answer
     }

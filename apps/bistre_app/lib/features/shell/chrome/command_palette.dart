@@ -219,8 +219,7 @@ class _CommandPaletteState extends State<CommandPalette>
         editingValue: queryController.value,
         itemCount: entries.length,
         selectedIndex: clampedIndex,
-        onSelect: (idx) =>
-            selectAndRevealIndex(idx, totalCount: entries.length),
+        onSelect: (idx) => selectRevealIndex(idx, totalCount: entries.length),
         onClearQuery: _clearQuery,
         onActivate: () => _runEntry(entries[clampedIndex]),
       ),

@@ -20,7 +20,7 @@ fn msg_payload(role: NodeRole, content: &str) -> NodePayload {
 }
 
 #[test]
-fn dag_persists_deduplicates_branches_refs() -> TestResult {
+fn dag_persists_deduplicates_brs() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("dag_ops.sqlite"))?;
     let thread = storage.create_thread(None, "DAG Ops", ThreadMode::Act, None, None)?;
@@ -91,7 +91,7 @@ fn dag_persists_deduplicates_branches_refs() -> TestResult {
 }
 
 #[test]
-fn dag_rejects_tampered_missing_cross_thread() -> TestResult {
+fn dag_rej_tampered_missing_cross() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("dag_reject.sqlite"))?;
     let t1 = storage.create_thread(None, "T1", ThreadMode::Act, None, None)?;
@@ -143,7 +143,7 @@ fn dag_rejects_tampered_missing_cross_thread() -> TestResult {
 }
 
 #[test]
-fn live_append_node_mirrors_into_dag() -> TestResult {
+fn live_append_node_mirrors_dag() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("dag_mirror.sqlite"))?;
     let thread = storage.create_thread(None, "Mirror", ThreadMode::Act, None, None)?;
@@ -229,7 +229,7 @@ fn storage_schema_silo_guard() -> TestResult {
 }
 
 #[test]
-fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
+fn persist_br_fold_roundtrip() -> TestResult {
     use bistre_protocol::dag::{
         FoldBranchRequest, FoldBudget, FoldOutcome, default_dag_node_tokens,
         deterministic_fold_summary, fold_branch_in_dag, project_folded_context, unfold_branch,
@@ -322,7 +322,7 @@ fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
 }
 
 #[test]
-fn walk_dag_branch_matches_in_memory_linear_branch_with_siblings() -> TestResult {
+fn walk_dag_br_mch_mem_linear_br() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_walk.sqlite"))?;
     let thread = storage.create_thread(None, "Walk", ThreadMode::Act, None, None)?;
@@ -392,7 +392,7 @@ fn walk_dag_branch_matches_in_memory_linear_branch_with_siblings() -> TestResult
 }
 
 #[test]
-fn tampered_branch_fold_hash_fails_load_closed() -> TestResult {
+fn tampered_br_fold_hash_fails_load() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("tampered_fold.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -434,7 +434,7 @@ fn tampered_branch_fold_hash_fails_load_closed() -> TestResult {
 }
 
 #[test]
-fn persist_branch_fold_remaps_side_tables_pins() -> TestResult {
+fn persist_br_fold_map_side_tables() -> TestResult {
     use bistre_protocol::CreateTodoInput;
 
     let dir = tempdir()?;
@@ -577,7 +577,7 @@ fn verify_fork_outcome(
 }
 
 #[test]
-fn concurrent_wal_dag_reads_stay_consistent() -> TestResult {
+fn parallel_wal_dag_reads_stay() -> TestResult {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
@@ -671,7 +671,7 @@ fn concurrent_wal_dag_reads_stay_consistent() -> TestResult {
 }
 
 #[test]
-fn concurrent_fork_delete_never_resurrects_nodes() -> TestResult {
+fn parallel_fork_del_never() -> TestResult {
     use std::sync::{Arc, Barrier};
 
     let dir = tempdir()?;
@@ -828,7 +828,7 @@ fn seed_fold_side_tables(
 }
 
 #[test]
-fn persist_branch_fold_advances_head_before_commit_keeps_side() -> TestResult {
+fn persist_br_fold_advances_head() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_fail_turn.sqlite"))?;
     let seed = seed_fold_side_tables(&storage)?;
@@ -900,7 +900,7 @@ fn persist_branch_fold_advances_head_before_commit_keeps_side() -> TestResult {
 }
 
 #[test]
-fn persist_branch_fold_stale_expected_head_rolls_back() -> TestResult {
+fn persist_br_fold_old_expected() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_stale_cas.sqlite"))?;
     let seed = seed_fold_side_tables(&storage)?;
@@ -1044,7 +1044,7 @@ fn set_thread_active_head(storage: &StorageHandle, thread_id: &str, head: &str) 
 }
 
 #[test]
-fn delete_node_single_hop_collision_preserves_child_side_tables() -> TestResult {
+fn del_node_one_hop_collision_keeps() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_collide_1hop.sqlite"))?;
     let thread = storage.create_thread(None, "Collide1", ThreadMode::Act, None, None)?;
@@ -1135,7 +1135,7 @@ fn delete_node_single_hop_collision_preserves_child_side_tables() -> TestResult 
 }
 
 #[test]
-fn delete_node_multi_hop_collision_preserves_chain_fts() -> TestResult {
+fn del_node_multi_hop_collision() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_collide_2hop.sqlite"))?;
     let thread = storage.create_thread(None, "Collide2", ThreadMode::Act, None, None)?;
@@ -1259,7 +1259,7 @@ fn delete_node_multi_hop_collision_preserves_chain_fts() -> TestResult {
 }
 
 #[test]
-fn fast_decode_message_payload_matches_serde_with_provider_meta() -> TestResult {
+fn fast_decode_msg_pay_mch_serde() -> TestResult {
     let rich_meta = "{\"usage\":{\"in\":12,\"out\":34},\"note\":\"line1\\n\\\"quoted\\\"\\\\slash\\t\\u0001日本語\"}";
     let rich_content = "Hello \"world\"\\path\n\r\t\x08\x0c\x01,\"kind\":\"message\",日本語";
     let cases = [
@@ -1365,7 +1365,7 @@ fn fast_decode_message_payload_matches_serde_with_provider_meta() -> TestResult 
 }
 
 #[test]
-fn persist_branch_fold_rejects_invalid_fold_node() -> TestResult {
+fn persist_br_fold_rej_bad_fold() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_invalid.sqlite"))?;
     let seed = seed_fold_side_tables(&storage)?;
@@ -1468,7 +1468,7 @@ fn persist_branch_fold_rejects_invalid_fold_node() -> TestResult {
 }
 
 #[test]
-fn persist_branch_fold_remaps_absorbed_agent_run_root() -> TestResult {
+fn persist_br_fold_map_absorbed() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_run_root.sqlite"))?;
     let thread = storage.create_thread(None, "FoldRunRoot", ThreadMode::Act, None, None)?;
@@ -1560,7 +1560,7 @@ fn persist_branch_fold_remaps_absorbed_agent_run_root() -> TestResult {
 }
 
 #[test]
-fn verify_fold_remap_lineage_rejects_lingering_folded_run_root() -> TestResult {
+fn verify_fold_remap_lineage_rej() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_verify.sqlite"))?;
     let thread = storage.create_thread(None, "FoldVerify", ThreadMode::Act, None, None)?;
@@ -1615,7 +1615,7 @@ fn verify_fold_remap_lineage_rejects_lingering_folded_run_root() -> TestResult {
 }
 
 #[test]
-fn fork_thread_recursive_cte_preserves_branch_fold_multi_parent_and_rewrites_ids() -> TestResult {
+fn fork_th_recursive_cte_keeps_br() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fork_cte.sqlite"))?;
     let thread = storage.create_thread(None, "ForkCTE", ThreadMode::Act, None, None)?;

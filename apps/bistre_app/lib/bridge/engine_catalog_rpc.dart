@@ -22,7 +22,7 @@ Future<T> frbRpcBin<T>(
     await VaultKeyHooks.ensureTlsVerifierInitialized();
   }
   if (kVaultWriteRpcMethods.contains(method)) {
-    await ensureDeferredAndroidVaultUnlocked();
+    await ensureAndroidVaultUnlocked();
   }
   return decode(
     await frb.rpcCallBin(

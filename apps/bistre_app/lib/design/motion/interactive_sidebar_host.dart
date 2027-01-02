@@ -369,20 +369,11 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                     final activeSheet = t > 1e-3;
                     final radius =
                         activeSheet && !reduced && !theme.reducedEffects
-                        ? BorderRadius.circular(20.0 * t)
+                        ? BistreRadius.sheet
                         : BorderRadius.zero;
-                    final scale = activeSheet && !reduced
-                        ? 1.0 - 0.055 * t
-                        : 1.0;
                     final dx = (rtl ? -1.0 : 1.0) * drawerW * t;
-                    final m = !activeSheet
-                        ? Matrix4.identity()
-                        : (Matrix4.identity()
-                            ..translateByDouble(dx, 0.0, 0.0, 1.0)
-                            ..scaleByDouble(scale, scale, 1.0, 1.0));
-                    return Transform(
-                      alignment: Alignment.center,
-                      transform: m,
+                    return Transform.translate(
+                      offset: activeSheet ? Offset(dx, 0.0) : Offset.zero,
                       child: DecoratedBox(
                         decoration: activeSheet
                             ? BoxDecoration(

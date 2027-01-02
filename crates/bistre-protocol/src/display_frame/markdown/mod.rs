@@ -83,7 +83,7 @@ fn prepare_markdown(markdown: &str, is_streaming: bool) -> Cow<'_, str> {
     match normalized {
         Cow::Borrowed(source) => stabilize_streaming_tail(source),
         Cow::Owned(mut owned) => {
-            normalize::stabilize_streaming_tail_in_place(&mut owned);
+            normalize::stabilize_streaming_tail_place(&mut owned);
             Cow::Owned(owned)
         }
     }

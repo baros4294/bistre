@@ -75,7 +75,13 @@ final class ShellStoreBindings {
         prefs,
         prefs.panelRevision,
       ]),
-      sidebar = Listenable.merge([thread, session.sidebarRunRevision, prefs]),
+      sidebar = Listenable.merge([
+        thread,
+        session.sidebarRunRevision,
+        prefs,
+        prefs.sidebarTabNotifier,
+        prefs.sidebarThreadScopeNotifier,
+      ]),
       sidebarFilter = prefs.sidebarFilterQuery,
       sidebarAssistants = Listenable.merge([prefs.sidebarFilterQuery, catalog]),
       workspace = Listenable.merge([
@@ -90,6 +96,7 @@ final class ShellStoreBindings {
       settings = Listenable.merge([
         prefs,
         prefs.settingsRevision,
+        prefs.settingsTabNotifier,
         catalog,
         session.settingsDiagnosticRevision,
       ]),

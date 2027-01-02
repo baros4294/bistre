@@ -264,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_expires_at_its_shortest_ttl() {
+    fn a_list_expires_shortest_ttl() {
         let tools = [
             tool(Some(60_000), false),
             tool(Some(5_000), false),
@@ -277,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn a_private_list_holds_only_for_its_token() -> Result<(), Box<dyn std::error::Error>> {
+    fn a_private_list_holds_token() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("t.sqlite"))?;
         let first = auth_context(Some("token-a"))?;
@@ -299,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn auth_context_fails_closed_when_csprng_key_unavailable() {
+    fn auth_ctx_fails_closed_csprng_key() {
         let failed = Err(bistre_protocol::BistreError::with_detail(
             bistre_protocol::DiagnosticKey::InternalError,
             "csprng_failed",
@@ -323,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn a_changed_list_stays_changed_until_listed_again() -> Result<(), Box<dyn std::error::Error>> {
+    fn a_changed_list_stays_changed() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("t.sqlite"))?;
         note_list_changed("changed-srv");

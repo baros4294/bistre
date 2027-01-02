@@ -106,7 +106,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn strip_windows_verbatim_handles_drive_unc_lowercase_unc_plain() {
+    fn strip_win_verbatim_runs_drive() {
         assert_eq!(
             strip_windows_verbatim_path(PathBuf::from(r"\\?\C:\Users\bistre\data")),
             PathBuf::from(r"C:\Users\bistre\data")
@@ -130,7 +130,7 @@ mod tests {
     }
 
     #[test]
-    fn normalize_windows_verbatim_respects_target_platform() {
+    fn norm_win_verbatim_obey_dst_plat() {
         let drive = PathBuf::from(r"\\?\C:\Users\bistre");
         let unc_upper = PathBuf::from(r"\\?\UNC\server\share\bistre");
         let unc_lower = PathBuf::from(r"\\?\unc\server\share\bistre");
@@ -160,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn normalize_path_lexical_cleans_curdir_parentdir_components() {
+    fn norm_path_lexical_cleans_curdir() {
         assert_eq!(
             normalize_path_lexical(Path::new("/a/./b/../c/./d")),
             PathBuf::from("/a/c/d")
@@ -176,8 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn canonicalize_existing_ancestor_resolves_existing_nonexistent()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn canonicalize_old_ancestor_res() -> Result<(), Box<dyn std::error::Error>> {
         let tmp = tempfile::tempdir()?;
         let expected_base = normalize_windows_verbatim(std::fs::canonicalize(tmp.path())?);
 
@@ -216,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn canonicalize_existing_ancestor_preserves_nonexistent_rooted() {
+    fn canonicalize_old_ancestor_keeps() {
         let missing_rooted = Path::new("/bistre_nonexistent_root_7f3a/project");
         assert_eq!(
             canonicalize_existing_ancestor(missing_rooted),

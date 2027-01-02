@@ -11,7 +11,7 @@ use crate::registry::{Modality, ModalitySet};
 /// A Custom provider speaks the API format chosen in Advanced; a built-in provider keeps
 /// its own. Only a plain path is taken as the endpoint path.
 #[test]
-fn a_custom_provider_speaks_its_chosen_format() -> Result<(), Box<dyn std::error::Error>> {
+fn a_custom_prov_speaks_chosen_fmt() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("prefs.sqlite"))?;
     storage.set_kv_meta(
@@ -50,15 +50,14 @@ fn a_custom_provider_speaks_its_chosen_format() -> Result<(), Box<dyn std::error
 
 /// One decision: Private requests never store, whatever the provider allows.
 #[test]
-fn private_requests_never_store_the_provider_switch_does() {
+fn priv_reqs_never_store_prov() {
     assert!(!stores_on_server(true, true));
     assert!(!stores_on_server(false, false));
     assert!(stores_on_server(false, true));
 }
 
 #[test]
-fn loads_provider_advanced_overrides_thread_spend_limit() -> Result<(), Box<dyn std::error::Error>>
-{
+fn loads_prov_advanced_overrides_th() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("prefs.sqlite"))?;
 
@@ -122,8 +121,7 @@ fn loads_provider_advanced_overrides_thread_spend_limit() -> Result<(), Box<dyn 
 /// tiers) using exact integer micro-USD math, and keep an unpriced model fail-closed when
 /// only limits were overridden.
 #[test]
-fn model_overrides_feed_limits_wallet_rates_fail_closed() -> Result<(), Box<dyn std::error::Error>>
-{
+fn mdl_overrides_feed_limits_wallet() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("prefs.sqlite"))?;
     storage.set_kv_meta(
@@ -178,7 +176,7 @@ fn model_overrides_feed_limits_wallet_rates_fail_closed() -> Result<(), Box<dyn 
 }
 
 #[test]
-fn provider_advanced_handles_aliases_malformed_fields() -> Result<(), Box<dyn std::error::Error>> {
+fn prov_advanced_runs_aliases_bad() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("prefs.sqlite"))?;
 
@@ -240,8 +238,7 @@ fn provider_advanced_handles_aliases_malformed_fields() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn provider_overrides_round_trip_origin_drop_fail_closed() -> Result<(), Box<dyn std::error::Error>>
-{
+fn prov_overrides_round_trip_origin() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("prefs.sqlite"))?;
 
@@ -305,8 +302,7 @@ fn provider_overrides_round_trip_origin_drop_fail_closed() -> Result<(), Box<dyn
 }
 
 #[test]
-fn preference_validation_rejects_control_chars_oversized_paths()
--> Result<(), Box<dyn std::error::Error>> {
+fn preference_check_rej_control() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(
         OutputKind::parse(" TEXT_IMAGE ").map(OutputKind::to_modality_set),
         Some(ModalitySet::of(&[Modality::Text, Modality::Image]))

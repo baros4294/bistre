@@ -30,7 +30,7 @@ struct CountBranchContext {
     model_max_output: Option<u32>,
 }
 
-fn prepare_count_branch_context_blocking(
+fn prepare_count_branch_context_blk(
     deps: &ExecutionTargetDeps,
     thread_id: &str,
     leaf_node_id: &str,
@@ -133,6 +133,7 @@ impl crate::InProcessEngine {
         leaf_node_id: String,
         draft: String,
     ) -> bistre_protocol::BistreResult<crate::ContextBreakdown> {
+        self.pricing().ensure_loaded_async().await;
         let prices = self.pricing().snapshot();
         let key = (
             thread_id.clone(),
@@ -159,7 +160,7 @@ impl crate::InProcessEngine {
                         &lid,
                         &rates,
                     )?);
-                cache.insert(key, prices_clone, std::sync::Arc::clone(&built));
+                cache.insert(key, &prices_clone, std::sync::Arc::clone(&built));
                 Ok(built)
             })
             .await?
@@ -186,9 +187,7 @@ impl crate::InProcessEngine {
         let dr = draft.to_owned();
         crate::events::ok_or_warn(
             crate::off_worker::blocking(move || {
-                Ok(prepare_count_branch_context_blocking(
-                    &deps, &tid, &lid, &dr,
-                ))
+                Ok(prepare_count_branch_context_blk(&deps, &tid, &lid, &dr))
             })
             .await,
             "exact token count skipped: off-worker prep failed",

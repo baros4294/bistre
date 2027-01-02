@@ -17,9 +17,7 @@ import 'support/gallery_gateway.dart';
 import 'support/gallery_scenes.dart';
 
 /// Captures 320dp, 760dp (`narrowSplit`), Arabic RTL, and full-app `highContrast` scenes.
-Future<void> shootResponsiveAndAccessibilityGalleryScenes(
-  GalleryShooter g,
-) async {
+Future<void> shootResponsiveGalleryScenes(GalleryShooter g) async {
   await _shootPhone320(g);
   await _shootNarrowSplit760(g);
   await _shootRtlPopoversModalsSettings(g);
@@ -55,7 +53,7 @@ Future<void> _shootPhone320(GalleryShooter g) async {
     prepare: (s) => s.openPhoneDrawer(),
   );
   await g.shoot(
-    'responsive-phone320-composer-tools',
+    'responsive-320-composer-tools',
     size: GallerySize.phone320,
     prepare: (s) async {
       await s.openComposerTray();
@@ -102,10 +100,10 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     'rtl-popover-context-gauge-ar',
     locale: 'ar',
     theme: 'sepia',
-    fixtures: seedContextAndSkills,
-    prepare: (s) => s.ctrl.memoryCronController
-        .refreshMemorySkillsAndCron()
-        .then((_) => s.tap(find.byType(ContextGaugeRing))),
+    fixtures: seedContextSkills,
+    prepare: (s) => s.ctrl.memoryCronController.refreshWorkspaceCaches().then(
+      (_) => s.tap(find.byType(ContextGaugeRing)),
+    ),
   );
   await g.shoot(
     'rtl-modal-command-palette-ar',
@@ -136,7 +134,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'rtl-settings-providers-desktop-ar',
+    'rtl-settings-providers-ar',
     locale: 'ar',
     fixtures: seedMultiKeyProvider,
     prepare: (s) async {
@@ -145,7 +143,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'rtl-settings-appearance-desktop-ar',
+    'rtl-settings-appearance-ar',
     locale: 'ar',
     theme: 'night',
     prepare: (s) async {
@@ -154,7 +152,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'rtl-settings-agent-mcp-desktop-ar',
+    'rtl-settings-agent-mcp-ar',
     locale: 'ar',
     fixtures: seedMcpGalleryServers,
     prepare: (s) async {
@@ -167,7 +165,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'rtl-settings-default-models-stt-ar',
+    'rtl-settings-models-stt-ar',
     locale: 'ar',
     fixtures: seedGalleryLocalSttStatus,
     prepare: (s) async {

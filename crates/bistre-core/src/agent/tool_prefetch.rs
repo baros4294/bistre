@@ -31,8 +31,7 @@ use plan::MAX_PREFETCH_CALLS;
 #[cfg(test)]
 use plan::collect_prefetch_candidates;
 use plan::{
-    PrefetchCtx, PrefetchSettlementGuard, ReadyPrefetchCall, collect_prefetch_segment_candidates,
-    elapsed_ms,
+    PrefetchCtx, PrefetchSettlementGuard, ReadyPrefetchCall, collect_prefetch_segment, elapsed_ms,
 };
 pub(crate) use speculative::SpeculativePrefetcher;
 pub(crate) use subagent::prefetch_subagent_segment_reads;
@@ -40,13 +39,16 @@ pub(crate) use subagent::prefetch_subagent_segment_reads;
 /// Result of one prefetched read-only tool call that already claimed its single broker permit
 /// and recorded `Executing` via `begin_tool_pre_dispatch` before running.
 pub(crate) struct PrefetchedToolCall {
+    pub call_id: String,
     pub outcome: BistreResult<ToolExecutionOutput>,
     pub duration_ms: i64,
     pub pre_dispatch: ToolPreDispatchOutcome,
     pub step_seq: u32,
 }
 
-type PrefetchTaskResult = (usize, BistreResult<ToolExecutionOutput>, i64);
+/// `(call_index, generation, outcome, duration_ms)` where `generation == 0` is a mid-stream
+/// speculative task and `generation == 1` is a fresh post-commit prefetch task.
+type PrefetchTaskResult = (usize, u64, BistreResult<ToolExecutionOutput>, i64);
 
 /// Pre-executes the leading contiguous run of auto-approved, replay-safe read-only calls
 /// concurrently when `calls.len() >= 2` and no pre-tool workspace hooks are active.
@@ -168,19 +170,13 @@ pub(crate) async fn prefetch_segment_reads(
         thread_id,
         run_id,
     };
-    let ready = collect_prefetch_segment_candidates(
-        &ctx,
-        base_step_seq,
-        run_policy,
-        calls,
-        start_idx,
-        min_calls,
-    )
-    .await;
+    let ready =
+        collect_prefetch_segment(&ctx, base_step_seq, run_policy, calls, start_idx, min_calls)
+            .await;
     if ready.is_empty() {
         return out;
     }
-    execute_ready_prefetch_with_speculative(&ctx, cancel_flag, ready, calls, speculative).await
+    execute_ready_prefetch_2(&ctx, cancel_flag, ready, calls, speculative).await
 }
 
 #[cfg(test)]
@@ -189,10 +185,10 @@ async fn execute_ready_prefetch(
     cancel_flag: &Arc<AtomicStopSignal>,
     ready: Vec<ReadyPrefetchCall>,
 ) -> HashMap<usize, PrefetchedToolCall> {
-    execute_ready_prefetch_with_speculative(ctx, cancel_flag, ready, &[], None).await
+    execute_ready_prefetch_2(ctx, cancel_flag, ready, &[], None).await
 }
 
-async fn execute_ready_prefetch_with_speculative(
+async fn execute_ready_prefetch_2(
     ctx: &PrefetchCtx<'_>,
     cancel_flag: &Arc<AtomicStopSignal>,
     ready: Vec<ReadyPrefetchCall>,
@@ -218,7 +214,7 @@ async fn execute_ready_prefetch_with_speculative(
     #[cfg(any(test, feature = "replay-harness"))]
     if let (Some(rec), Some(meta)) = (&ctx.services.replay_recorder, &record_meta) {
         let priv_res = off_worker(ctx.storage, |s| {
-            Ok(crate::privacy_policy::load_private_requests_fail_closed(s))
+            Ok(crate::privacy_policy::load_private_reqs_fail_closed(s))
         })
         .await;
         let private_requests = match priv_res {
@@ -303,6 +299,9 @@ async fn execute_prefetch_concurrent(
         Some(sp) => sp.into_join_set(&target_indices, calls),
         None => (HashSet::new(), crate::task_spawn::ErasedJoinSet::new()),
     };
+    for &idx in &adopted {
+        guard.mark_adopted(idx);
+    }
     for (idx, call, args) in to_spawn {
         if adopted.contains(&idx) {
             continue;
@@ -329,7 +328,7 @@ async fn execute_prefetch_concurrent(
                 &cancel,
             )
             .await;
-            (idx, res, elapsed_ms(started))
+            (idx, 1_u64, res, elapsed_ms(started))
         });
     }
     drive_prefetch_join_set(&mut guard, &mut join_set, cancel_flag).await
@@ -352,13 +351,17 @@ async fn drive_prefetch_join_set(
                 break;
             }
             next = join_set.join_next() => match next {
-                Some(Ok((idx, outcome, duration_ms))) => {
-                    if let Some(item) = guard.pending.remove(&idx) {
+                Some(Ok((idx, task_gen, outcome, duration_ms))) => {
+                    if guard.pending.get(&idx).is_some_and(|p| p.expected_gen == task_gen)
+                        && let Some(item) = guard.pending.remove(&idx)
+                    {
                         out.insert(idx, item.into_prefetched(outcome, duration_ms));
                     }
                 }
                 Some(Err(join_err)) => {
-                    tracing::warn!(%join_err, "read-only prefetch task panicked or aborted");
+                    if !join_err.is_cancelled() {
+                        tracing::warn!(%join_err, "read-only prefetch task panicked");
+                    }
                 }
                 None => break,
             }

@@ -269,7 +269,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     );
   }
 
-  Widget _buildHexAndContrastRow(
+  Widget _buildHexContrastRow(
     BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -405,7 +405,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
         onPointerCancel: _finishDrag,
       ),
       const SizedBox(height: BistreSpacing.s8),
-      _buildHexAndContrastRow(context, theme, l10n, currentColor),
+      _buildHexContrastRow(context, theme, l10n, currentColor),
       const SizedBox(height: BistreSpacing.s4),
       Directionality(
         textDirection: TextDirection.ltr,

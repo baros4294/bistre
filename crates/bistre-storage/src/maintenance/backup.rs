@@ -168,12 +168,18 @@ fn run_online_backup_with_budget(
         }
         match backup.step(BACKUP_PAGES_PER_STEP) {
             Ok(StepResult::Done) => return Ok(()),
-            Ok(_) => check_backup_progress(
-                &mut prev_remaining,
-                backup.progress().remaining,
-                &mut busy_retries,
-                max_busy_retries,
-            )?,
+            Ok(_) => {
+                let prev_retries = busy_retries;
+                check_backup_progress(
+                    &mut prev_remaining,
+                    backup.progress().remaining,
+                    &mut busy_retries,
+                    max_busy_retries,
+                )?;
+                if busy_retries > prev_retries {
+                    std::thread::park_timeout(BACKUP_STEP_PAUSE);
+                }
+            }
             Err(rusqlite::Error::SqliteFailure(ffi_err, _))
                 if matches!(
                     ffi_err.code,
@@ -181,10 +187,10 @@ fn run_online_backup_with_budget(
                 ) =>
             {
                 record_backup_stall(&mut busy_retries, max_busy_retries)?;
+                std::thread::park_timeout(BACKUP_STEP_PAUSE);
             }
             Err(err) => return Err(map_backup_sqlite_err(err, err_key, "backup_step")),
         }
-        std::thread::park_timeout(BACKUP_STEP_PAUSE);
     }
 }
 

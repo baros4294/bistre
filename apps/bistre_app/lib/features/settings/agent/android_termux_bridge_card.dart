@@ -143,7 +143,7 @@ List<Widget> buildAndroidPowerSettingsRows(
             label: l10n.t(L10nKey.settingsSleepAndroidBatteryAllow),
             compact: true,
             onPressed: () => unawaited(
-              ctrl.hostHandoffController.requestAndroidBatteryUnrestricted(),
+              ctrl.hostHandoffController.requestAndroidBatteryExempt(),
             ),
           ),
   ),
@@ -154,7 +154,7 @@ List<Widget> buildAndroidPowerSettingsRows(
           L10nKey.settingsSleepAndroidNotifications,
           L10nKey.settingsSleepAndroidNotificationsAllow,
           () => unawaited(
-            ctrl.hostHandoffController.requestAndroidNotificationPermission(),
+            ctrl.hostHandoffController.requestAndroidNotifPermission(),
           ),
         ),
         (

@@ -1,14 +1,14 @@
 use super::*;
 
 #[test]
-fn maps_logind_sleep_flags_power_events() {
+fn maps_logind_sleep_flags_power() {
     assert_eq!(map_prepare_for_sleep(true), SystemPowerEvent::WillSuspend);
     assert_eq!(map_prepare_for_sleep(false), SystemPowerEvent::DidResume);
 }
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn pre_cancelled_sleep_watcher_exits_immediately() -> Result<(), Box<dyn std::error::Error>> {
+async fn pre_canceled_sleep_watcher_exits() -> Result<(), Box<dyn std::error::Error>> {
     let coordinator =
         PowerCoordinator::new(Arc::new(bistre_platform::power::NoopPowerGuardBackend));
     let (stop_tx, stop_rx) = watch::channel(true);
@@ -19,7 +19,7 @@ async fn pre_cancelled_sleep_watcher_exits_immediately() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn ac_power_reports_online_mains_node() {
+fn ac_power_reports_online_mains() {
     assert!(any_mains_online(["0\n", "1\n"]));
     assert!(any_mains_online(["1", "0"]));
     assert!(any_mains_online(["0", " 1 \n"]));
@@ -30,7 +30,7 @@ fn ac_power_reports_online_mains_node() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn linux_power_guard_degrades_drops_fd() -> Result<(), Box<dyn std::error::Error>> {
+fn linux_power_guard_degrades_drops() -> Result<(), Box<dyn std::error::Error>> {
     let degraded =
         LinuxPowerGuard::with_inhibit(|_| Err(BistreError::new(DiagnosticKey::PowerGuardDegraded)));
     let err = degraded
@@ -60,7 +60,7 @@ fn linux_power_guard_degrades_drops_fd() -> Result<(), Box<dyn std::error::Error
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn wire_prepare_for_sleep_delivers_power_events() -> Result<(), Box<dyn std::error::Error>> {
+async fn wire_prepare_sleep_delivers() -> Result<(), Box<dyn std::error::Error>> {
     use crate::dbus_wire::{
         HeaderSpec, MSG_METHOD_RETURN, MSG_SIGNAL, MsgWriter, decode_message, encode_message,
         peek_message_lengths,
@@ -185,7 +185,7 @@ async fn wire_prepare_for_sleep_delivers_power_events() -> Result<(), Box<dyn st
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn wire_inhibit_receives_scm_rights_fd() -> Result<(), Box<dyn std::error::Error>> {
+async fn wire_inhibit_receives_scm_rights() -> Result<(), Box<dyn std::error::Error>> {
     use std::os::fd::AsFd;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -316,7 +316,7 @@ async fn wire_inhibit_receives_scm_rights_fd() -> Result<(), Box<dyn std::error:
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn linux_power_guard_sync_current_thread() {
+async fn linux_power_guard_sync_cur_th() {
     let guard = LinuxPowerGuard::new();
     let outcome = guard.acquire(PowerLeasePolicy::default(), "runtime check");
     assert!(
@@ -331,7 +331,7 @@ async fn linux_power_guard_sync_current_thread() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn linux_power_guard_sync_multi_thread() {
+async fn linux_power_guard_sync_multi_th() {
     let guard = LinuxPowerGuard::new();
     let outcome = guard.acquire(PowerLeasePolicy::default(), "runtime check");
     assert!(

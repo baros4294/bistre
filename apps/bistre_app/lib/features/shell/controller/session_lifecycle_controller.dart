@@ -6,8 +6,13 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/api.dart' show reclaimIdleMemoryIfAvailable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/layout/plain_preview.dart' show clearPlainPreviewCache;
+import '../../../design/primitives/bistre_icons.dart' show BistreUiIcon;
 import '../../../design/primitives/engraved_icon.dart'
     show EngravedIcon, clearEngravedVectorPictureCache;
+import '../../../design/theme/bistre_atelier_materials.dart'
+    show clearPaperGrainTileCache;
+import '../../../design/theme/bistre_sculpt_painters.dart'
+    show FolioCarvedShaderRegistry;
 import '../../../design/theme/lazy_font_gate.dart'
     show CodeHighlightGate, LazyFontGate;
 import '../../../platform/crash_recorder.dart';
@@ -37,6 +42,7 @@ void evictTransientCachesForIdle({
     PaintingBinding.instance.imageCache.clear();
     if (clearLiveImages) {
       clearEngravedVectorPictureCache();
+      clearPaperGrainTileCache();
       PaintingBinding.instance.imageCache.clearLiveImages();
     }
   }
@@ -215,7 +221,7 @@ class SessionLifecycleController extends _SessionLifecycleBase
     if (deferPostBoot) CodeHighlightGate.deferForBoot();
     try {
       final sw = Stopwatch()..start();
-      final snap = await _gw.initAndLoadBootSnapshot(dataDir);
+      final snap = await _gw.openBootSnapshot(dataDir);
       if (_abortedBoot()) return;
       _ses.engineInitMs = sw.elapsedMilliseconds;
       _ses.bootSnapshotMs = 0;
@@ -313,7 +319,7 @@ class SessionLifecycleController extends _SessionLifecycleBase
           _folio.notify(StoreMask.session | StoreMask.prefsAppearance);
         }
         if (!safe) CrashRecorder.clearStartupCrashes(bootDir);
-        if (CrashRecorder.readAndClearPending(bootDir) case final crash?) {
+        if (CrashRecorder.takePendingCrashReport(bootDir) case final crash?) {
           _folio.attachPendingCrashReport(crash);
           _folio.notify(StoreMask.session);
         }

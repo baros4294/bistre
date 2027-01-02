@@ -294,7 +294,7 @@ pub(crate) fn run_workspace_file_tool(
 }
 
 #[cfg(not(feature = "desktop-host"))]
-pub(crate) fn run_workspace_file_tool_unsupported() -> BistreResult<ToolExecutionOutput> {
+pub(crate) fn run_ws_file_tool_unsupported() -> BistreResult<ToolExecutionOutput> {
     Err(crate::tool_spill::err_invalid(
         "workspace_tools_unsupported",
     ))

@@ -80,7 +80,7 @@ fn golden_path(dialect: ProviderDialect) -> PathBuf {
 }
 
 #[test]
-fn prompt_surface_prefix_is_pinned_stable_per_dialect() -> Result<(), Box<dyn std::error::Error>> {
+fn prm_surface_pfx_pinned_stable() -> Result<(), Box<dyn std::error::Error>> {
     let catalog = ActiveToolCatalog {
         canonical_schemas: crate::tools::builtin_tool_schemas(true),
         ..ActiveToolCatalog::default()
@@ -126,7 +126,7 @@ fn prompt_surface_prefix_is_pinned_stable_per_dialect() -> Result<(), Box<dyn st
 /// Anthropic cache breakpoints sit on the converted wire body: the last tool and the system
 /// block, so the cached prefix ends where the stable part ends.
 #[test]
-fn anthropic_cache_breakpoints_are_placed_on_the_wire_body() {
+fn anthropic_cache_breakpoints() {
     let catalog = ActiveToolCatalog {
         canonical_schemas: crate::tools::builtin_tool_schemas(true),
         ..ActiveToolCatalog::default()
@@ -158,8 +158,7 @@ fn anthropic_cache_breakpoints_are_placed_on_the_wire_body() {
 /// Default workspace harness prefix (runtime prompt + default workspace schemas) stays minimal;
 /// `MinimalShell` desktop profile stays even smaller.
 #[test]
-fn default_minimal_shell_static_prefixes_stay_within_token_budgets()
--> Result<(), Box<dyn std::error::Error>> {
+fn def_minimal_shell_static() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = bistre_storage::StorageHandle::open(dir.path().join("budget.sqlite"))?;
     storage.set_kv_meta(

@@ -66,7 +66,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun termuxResultReceiverIsDeclaredNonExportedAndExplicitWithFlagMutable() {
+    fun termuxResReceiverDeclaredNonExp() {
         val component = ComponentName(app, TermuxResultReceiver::class.java)
         val info = app.packageManager.getReceiverInfo(component, 0)
         assertFalse("TermuxResultReceiver must be exported=false", info.exported)
@@ -116,7 +116,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun termuxFinishWithStageSyncMarshalsNullStageCallbackToMainHandler() {
+    fun termuxFinishStageSyncMarshals() {
         val callbackRanOnMain = AtomicBoolean(false)
         val delivered = AtomicReference<Map<String, Any?>>()
         val worker = Thread {
@@ -142,7 +142,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun termuxFinishWithStageSyncCatchesSyncBackExceptionAndDeliversErrorOnMainHandler() {
+    fun termuxFinishStageSyncHitSyncBack() {
         val syncAttempted = CountDownLatch(1)
         val callbackRanOnMain = AtomicBoolean(false)
         val delivered = AtomicReference<Map<String, Any?>>()
@@ -181,7 +181,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun fgsTypeBitmaskGatesMicrophoneByActiveFlagAndRecordAudioPermission() {
+    fun fgsTypeBitmaskGatesMicrophoneAct() {
         val svcInfo = app.packageManager.getServiceInfo(
             ComponentName(app, BistreAgentService::class.java),
             0,
@@ -230,7 +230,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun onTimeoutOneArgAndTwoArgFlushWalOffMainThreadAndStopSelfWithoutPowerChannel() {
+    fun onTmoOneArgTwoArgFlushWalOffMain() {
         for (useTwoArg in listOf(false, true)) {
             val flushCalled = CountDownLatch(1)
             val recoveryCalled = CountDownLatch(1)
@@ -270,7 +270,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun actionStopAwaitsBoundedRunCancelHookOffMainThreadBeforeStoppingService() {
+    fun actionStopAwaitsBndRunCancelHook() {
         val cancelStarted = CountDownLatch(1)
         val allowCancelFinish = CountDownLatch(1)
         val ranOffMainThread = AtomicBoolean(false)
@@ -309,7 +309,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun agentRecoveryJobRetriesBeforeCapAndSucceedsWhenAttached() {
+    fun agentRecovJobRetriesCapSucceeds() {
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val shadowNm = Shadows.shadowOf(nm)
         val jobScheduler = app.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
@@ -343,7 +343,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun agentRecoveryJobPostsResumeNotificationAtRetryCapWhenDetached() {
+    fun agentRecovJobPostsResumeNotif() {
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val shadowNm = Shadows.shadowOf(nm)
         val jobScheduler = app.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
@@ -367,7 +367,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun agentRecoveryJobCompletesCleanlyAtRetryCapWithoutNotificationPermission() {
+    fun agentRecovJobCompletesCleanly() {
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val shadowNm = Shadows.shadowOf(nm)
         Shadows.shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -379,7 +379,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun agentRecoveryJobServiceDeclaresBindJobServiceAndRemovesWorkManagerForegroundService() {
+    fun agentRecovJobSvcDeclaresBindJob() {
         val jobServiceInfo = app.packageManager.getServiceInfo(
             ComponentName(app, AgentRecoveryJobService::class.java),
             0,
@@ -400,7 +400,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun completionNotificationChannelIsAudibleAndSeparateFromSilentAgentChannel() {
+    fun replyNotifChanAudibleSeparate() {
         BistreAgentService.ensureAgentChannel(app)
         BistreAgentService.ensureCompletionChannel(app)
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -413,7 +413,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun scheduleRecoveryWorkerEnqueuesPlatformJobWithoutInitializationProvider() {
+    fun schedRecovWrkEnqueuesPlatJobInit() {
         val hasInitProvider = runCatching {
             app.packageManager.getProviderInfo(
                 ComponentName(app, "androidx.startup.InitializationProvider"),
@@ -437,7 +437,7 @@ class TermuxServiceTest {
     }
 
     @Test
-    fun termuxStagingPoolAllowsCoreThreadTimeoutToAvoidIdlePss() {
+    fun termuxStagingPoolAlwCoreThTmo() {
         val pool = TermuxBridge.stagingPoolForTest
         assertTrue("Termux staging pool must time out idle threads", pool.allowsCoreThreadTimeOut())
         assertTrue(

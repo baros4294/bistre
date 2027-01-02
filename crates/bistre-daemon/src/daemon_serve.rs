@@ -4,7 +4,8 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
-use std::task::Poll;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Wake, Waker};
 
 use bistre_ipc_client::pool::PersistentFrameReader;
 use bistre_protocol::{
@@ -128,12 +129,12 @@ pub async fn serve_ipc_connection<S>(engine: &dyn EngineClient, stream: S, apps:
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
-    serve_ipc_connection_with_shutdown(engine, stream, apps, None, None).await;
+    serve_ipc_connection_shutdown(engine, stream, apps, None, None).await;
 }
 
 /// Same as [`serve_ipc_connection`], additionally wiring authenticated [`DAEMON_SHUTDOWN`] RPCs
 /// and graceful shutdown interruption for open event streams (`D5-5`).
-pub async fn serve_ipc_connection_with_shutdown<S>(
+pub async fn serve_ipc_connection_shutdown<S>(
     engine: &dyn EngineClient,
     mut stream: S,
     apps: &AttachedApps,
@@ -287,19 +288,109 @@ fn spawn_unary_future<'a>(
     })
 }
 
-async fn poll_next_completed(inflight: &mut Vec<InflightRpc<'_>>) -> (u64, DaemonRpcResponse) {
-    std::future::poll_fn(|cx| {
-        for idx in 0..inflight.len() {
-            if let Some(fut) = inflight.get_mut(idx)
-                && let Poll::Ready(done) = fut.as_mut().poll(cx)
-            {
-                drop(inflight.swap_remove(idx));
-                return Poll::Ready(done);
+struct MuxReadyMask {
+    ready_bits: AtomicU64,
+    parent_waker: Mutex<Option<Waker>>,
+}
+
+struct SlotWaker {
+    slot_bit: u64,
+    shared: Arc<MuxReadyMask>,
+}
+
+impl Wake for SlotWaker {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.shared
+            .ready_bits
+            .fetch_or(self.slot_bit, Ordering::SeqCst);
+        let waker = bistre_protocol::lock_or_recover(&self.shared.parent_waker, "mux_waker").take();
+        if let Some(w) = waker {
+            w.wake();
+        }
+    }
+}
+
+struct InflightMux<'a> {
+    slots: [Option<InflightRpc<'a>>; MAX_INFLIGHT_PER_CONN],
+    wakers: [Waker; MAX_INFLIGHT_PER_CONN],
+    shared: Arc<MuxReadyMask>,
+    active_count: usize,
+}
+
+impl<'a> InflightMux<'a> {
+    fn new() -> Self {
+        let shared = Arc::new(MuxReadyMask {
+            ready_bits: AtomicU64::new(0),
+            parent_waker: Mutex::new(None),
+        });
+        let wakers = std::array::from_fn(|idx| {
+            Waker::from(Arc::new(SlotWaker {
+                slot_bit: 1_u64 << idx,
+                shared: Arc::clone(&shared),
+            }))
+        });
+        Self {
+            slots: std::array::from_fn(|_| None),
+            wakers,
+            shared,
+            active_count: 0,
+        }
+    }
+
+    const fn is_empty(&self) -> bool {
+        self.active_count == 0
+    }
+
+    const fn is_full(&self) -> bool {
+        self.active_count >= MAX_INFLIGHT_PER_CONN
+    }
+
+    fn push(&mut self, fut: InflightRpc<'a>) {
+        for (idx, slot) in self.slots.iter_mut().enumerate() {
+            if slot.is_none() {
+                *slot = Some(fut);
+                self.active_count += 1;
+                self.shared
+                    .ready_bits
+                    .fetch_or(1_u64 << idx, Ordering::SeqCst);
+                return;
             }
         }
-        Poll::Pending
-    })
-    .await
+    }
+
+    async fn poll_next_completed(&mut self) -> (u64, DaemonRpcResponse) {
+        std::future::poll_fn(|cx| {
+            {
+                let mut guard =
+                    bistre_protocol::lock_or_recover(&self.shared.parent_waker, "mux_waker");
+                *guard = Some(cx.waker().clone());
+            }
+            let mut bits = self.shared.ready_bits.swap(0, Ordering::SeqCst);
+            while bits != 0 {
+                let idx = usize::try_from(bits.trailing_zeros()).unwrap_or(MAX_INFLIGHT_PER_CONN);
+                bits &= bits.wrapping_sub(1);
+                if let (Some(slot), Some(waker)) = (self.slots.get_mut(idx), self.wakers.get(idx))
+                    && let Some(fut) = slot.as_mut()
+                {
+                    let mut slot_cx = Context::from_waker(waker);
+                    if let Poll::Ready(done) = fut.as_mut().poll(&mut slot_cx) {
+                        *slot = None;
+                        self.active_count = self.active_count.saturating_sub(1);
+                        if bits != 0 {
+                            self.shared.ready_bits.fetch_or(bits, Ordering::SeqCst);
+                        }
+                        return Poll::Ready(done);
+                    }
+                }
+            }
+            Poll::Pending
+        })
+        .await
+    }
 }
 
 pub(super) async fn wait_shutdown_signal(shutdown_rx: &mut Option<watch::Receiver<bool>>) {
@@ -328,7 +419,7 @@ pub(super) async fn serve_multiplexed_unary<S>(
     let (mut reader, mut writer) = tokio::io::split(stream);
     let mut frame_reader = PersistentFrameReader::default();
     let mut write_scratch = Vec::new();
-    let mut inflight: Vec<InflightRpc<'_>> = Vec::with_capacity(MAX_INFLIGHT_PER_CONN);
+    let mut inflight = InflightMux::new();
     let mut reader_eof = false;
     let mut shutting_down = false;
 
@@ -336,9 +427,9 @@ pub(super) async fn serve_multiplexed_unary<S>(
         if inflight.is_empty() && reader_eof {
             break;
         }
-        let can_read = !reader_eof && inflight.len() < MAX_INFLIGHT_PER_CONN;
+        let can_read = !reader_eof && !inflight.is_full();
         tokio::select! {
-            done = poll_next_completed(&mut inflight), if !inflight.is_empty() => {
+            done = inflight.poll_next_completed(), if !inflight.is_empty() => {
                 let (request_id, response) = done;
                 if !write_unary_response(&mut writer, request_id, response, &mut write_scratch).await {
                     break;
@@ -391,7 +482,7 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     #[tokio::test(flavor = "current_thread")]
-    async fn malformed_frames_shutdown_cancellation_exit_cleanly() -> TestResult {
+    async fn bad_frames_stop_cancel_exit() -> TestResult {
         let dir = tempfile::tempdir()?;
         let engine = bistre_core::InProcessEngine::open(dir.path(), None)?;
         let apps = AttachedApps::default();
@@ -400,11 +491,10 @@ mod tests {
         let (tx, rx) = watch::channel(false);
         let (mut client, server) = tokio::io::duplex(4096);
         let serve_task = bistre_runtime::task_spawn::spawn_erased_value({
-            let engine = std::sync::Arc::clone(&engine);
+            let engine = Arc::clone(&engine);
             let apps = AttachedApps::with_epoch(apps.daemon_epoch());
             async move {
-                serve_ipc_connection_with_shutdown(engine.as_ref(), server, &apps, None, Some(rx))
-                    .await;
+                serve_ipc_connection_shutdown(engine.as_ref(), server, &apps, None, Some(rx)).await;
             }
         });
         tx.send(false)?;
@@ -433,18 +523,17 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn multiplexed_connection_stops_accepting_after_shutdown_signal() -> TestResult {
+    async fn multiplexed_conn_stops_accepting() -> TestResult {
         let dir = tempfile::tempdir()?;
         let engine = bistre_core::InProcessEngine::open(dir.path(), None)?;
         let (tx, rx) = watch::channel(false);
         let (mut client, server) = tokio::io::duplex(16 * 1024);
 
         let serve_task = bistre_runtime::task_spawn::spawn_erased_value({
-            let engine = std::sync::Arc::clone(&engine);
+            let engine = Arc::clone(&engine);
             async move {
                 let apps = AttachedApps::default();
-                serve_ipc_connection_with_shutdown(engine.as_ref(), server, &apps, None, Some(rx))
-                    .await;
+                serve_ipc_connection_shutdown(engine.as_ref(), server, &apps, None, Some(rx)).await;
             }
         });
 

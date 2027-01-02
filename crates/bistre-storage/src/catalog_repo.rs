@@ -156,7 +156,7 @@ impl StorageHandle {
                 [DEFAULT_ASSISTANT_ID],
             )?;
             exec_cached(tx, "DELETE FROM assistants", [])?;
-            crate::schema::ensure_default_assistant_if_empty(tx)?;
+            crate::schema::ensure_default_asst_if_empty(tx)?;
             exec_cached(
                 tx,
                 "UPDATE threads SET workspace_id = ?1",

@@ -132,6 +132,7 @@ fn build_daemon_runtime() -> std::io::Result<tokio::runtime::Runtime> {
 }
 
 fn main() -> ExitCode {
+    bistre_crypto::tune_process_allocator();
     match build_daemon_runtime() {
         Ok(rt) => {
             let fut: std::pin::Pin<Box<dyn Future<Output = Result<ExitCode, ExitCode>>>> =

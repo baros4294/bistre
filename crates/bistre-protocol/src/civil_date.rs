@@ -134,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_equivalence_across_centuries() {
+    fn round_trip_equivalence_centuries() {
         for days in -160_000_i64..=200_000 {
             let (year, month, day) = civil_from_days(days);
             assert!((1..=12).contains(&month));

@@ -131,9 +131,27 @@ impl StorageHandle {
             return Ok(Vec::new());
         };
         let candidate_lim = lim.saturating_mul(4).clamp(40, 400);
-        let query_lower = trimmed.to_lowercase();
-        let terms_lower: Vec<String> = terms.iter().map(|t| t.to_lowercase()).collect();
-        let is_cjk = trimmed.chars().any(is_cjk_char);
+        let is_ascii = trimmed.is_ascii();
+        let query_lower = if is_ascii {
+            trimmed.to_ascii_lowercase()
+        } else {
+            trimmed.to_lowercase()
+        };
+        let terms_lower: Vec<String> = terms
+            .iter()
+            .map(|t| {
+                if t.is_ascii() {
+                    t.to_ascii_lowercase()
+                } else {
+                    t.to_lowercase()
+                }
+            })
+            .collect();
+        let is_cjk = if is_ascii {
+            false
+        } else {
+            trimmed.chars().any(is_cjk_char)
+        };
 
         let candidates = with_deferred_snapshot(self, "hybrid_search", |snap| {
             let (workspace_id, thread_head, has_branch_folds) =
@@ -228,7 +246,7 @@ impl StorageHandle {
             };
             return self.or_scan_on_fts_corrupt(res, scan);
         }
-        self.run_fts_and_or_fallback(
+        self.run_fts_or_fallback(
             trimmed,
             terms.len(),
             |fq| query_hybrid_nodes_fts(conn, NodeFtsIndex::Word, fq, &[], scope, limit),
@@ -260,7 +278,7 @@ impl StorageHandle {
             };
             return self.or_scan_on_fts_corrupt(res, scan);
         }
-        self.run_fts_and_or_fallback(
+        self.run_fts_or_fallback(
             trimmed,
             terms.len(),
             |fq| run(MemoryFtsIndex::Word, fq, &[]),

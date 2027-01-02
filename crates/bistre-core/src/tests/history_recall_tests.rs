@@ -38,7 +38,7 @@ fn a_long_message_opens_in_parts() -> TestResult {
 }
 
 #[test]
-fn history_recall_offers_unfolds_folded_masked() -> TestResult {
+fn hist_recall_offers_unfolds() -> TestResult {
     use bistre_protocol::{DagNode, NodeId, NodePayload};
 
     let dir = tempfile::tempdir()?;
@@ -93,7 +93,7 @@ fn history_recall_offers_unfolds_folded_masked() -> TestResult {
         json!([tool.id]).to_string(),
     )?;
 
-    let projected_on = crate::turn_context::project_turn_history_with_options(
+    let projected_on = crate::turn_context::project_turn_history_options(
         &storage,
         &thread.id,
         &tail.id,
@@ -109,7 +109,7 @@ fn history_recall_offers_unfolds_folded_masked() -> TestResult {
         .ok_or("missing masked tool")?;
     assert!(masked_on.content.contains("history_open"));
 
-    let projected_off = crate::turn_context::project_turn_history_with_options(
+    let projected_off = crate::turn_context::project_turn_history_options(
         &storage,
         &thread.id,
         &tail.id,
@@ -165,7 +165,7 @@ fn history_recall_offers_unfolds_folded_masked() -> TestResult {
 }
 
 #[test]
-fn history_search_cross_thread_isolation() -> TestResult {
+fn history_search_cross_thread_iso() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("ws_iso.db"))?;
     let a1 = storage.create_thread(Some("ws-a".into()), "A1", ThreadMode::Act, None, None)?;
@@ -232,7 +232,7 @@ fn history_search_cross_thread_isolation() -> TestResult {
 }
 
 #[test]
-fn history_search_unifies_dag_memory_with_untrusted_framing_cjk() -> TestResult {
+fn hist_srch_unifies_dag_mem_raw() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("hybrid_recall.db"))?;
     let t = storage.create_thread(Some("ws-hr".into()), "HR", ThreadMode::Act, None, None)?;
@@ -307,7 +307,7 @@ fn history_search_unifies_dag_memory_with_untrusted_framing_cjk() -> TestResult 
 }
 
 #[test]
-fn history_recall_typed_args_preserve_error_codes() -> TestResult {
+fn hist_recall_typed_args_preserve() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("args_err.db"))?;
     let thread = storage.create_thread(None, "ArgsErr", ThreadMode::Act, None, None)?;
@@ -382,7 +382,7 @@ fn history_recall_typed_args_preserve_error_codes() -> TestResult {
 }
 
 #[test]
-fn history_open_rejects_non_integer_offset_variants_with_bad_offset() -> TestResult {
+fn hist_open_rej_non_integer_off() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("raw_offset_types.db"))?;
     let thread = storage.create_thread(None, "Offsets", ThreadMode::Act, None, None)?;

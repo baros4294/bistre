@@ -197,7 +197,7 @@ class MainActivity : FlutterActivity() {
                 return
             }
             REQ_PERM_NOTIFICATION -> {
-                powerBridge?.handleNotificationPermissionResult(granted)
+                powerBridge?.onNotificationPermResult(granted)
                 return
             }
         }

@@ -14,10 +14,10 @@ use serde_json::Value;
 use crate::tools::ToolExecutionOutput;
 #[cfg(feature = "desktop-host")]
 use crate::tools::rules::{
-    KV_THREAD_INJECTED_RULES_PREFIX, discover_nested_and_scoped_rules, normalize_rule_rel,
+    KV_THREAD_INJECTED_RULES_PREFIX, discover_nested_scoped_rules, normalize_rule_rel,
 };
 use crate::tools::rules::{
-    MAX_STATIC_INSTRUCTIONS_BYTES, discover_user_global_instructions, external_user_dirs_enabled,
+    MAX_STATIC_INSTRUCTIONS_BYTES, discover_user_glb_instructions, external_user_dirs_enabled,
 };
 use crate::tools::skills;
 
@@ -44,7 +44,7 @@ pub(crate) fn build_static_instructions_block(
 ) -> String {
     let mut instr = String::new();
     let mut remaining = MAX_STATIC_INSTRUCTIONS_BYTES;
-    for (label, text) in discover_user_global_instructions(
+    for (label, text) in discover_user_glb_instructions(
         storage.db_path().parent(),
         home_dir,
         external_user_dirs_enabled(storage),
@@ -115,7 +115,7 @@ pub(crate) fn append_lazy_rules_for_tool(
     else {
         return;
     };
-    let discovered = discover_nested_and_scoped_rules(root, &touched);
+    let discovered = discover_nested_scoped_rules(root, &touched);
     if discovered.is_empty() {
         return;
     }

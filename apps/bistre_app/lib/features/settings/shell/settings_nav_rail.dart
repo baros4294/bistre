@@ -381,79 +381,75 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
       canRequestFocus: false,
       skipTraversal: true,
       onKeyEvent: (_, event) => _handleNavKey(event, visible),
-      child: RepaintBoundary(
-        child: ScrollEdgeFade(
-          fadeColor: theme.bgSurface,
-          child: ListView(
-            primary: false,
-            padding: BistreSpacing.steb(12, 16, 12, 20),
-            children: [
-              BistreSearchField(
-                controller: _query,
-                focusNode: _focus,
-                placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-                semanticsLabel: l10n.t(L10nKey.settingsSearchPlaceholder),
-                clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                counterKey: const ValueKey<String>('settings_nav_search_count'),
-                counterText: q.isNotEmpty
-                    ? '$matchedCount / $totalCount'
+      child: ScrollEdgeFade(
+        fadeColor: theme.bgSurface,
+        child: ListView(
+          primary: false,
+          padding: BistreSpacing.steb(12, 16, 12, 20),
+          children: [
+            BistreSearchField(
+              controller: _query,
+              focusNode: _focus,
+              placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+              semanticsLabel: l10n.t(L10nKey.settingsSearchPlaceholder),
+              clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+              counterKey: const ValueKey<String>('settings_nav_search_count'),
+              counterText: q.isNotEmpty ? '$matchedCount / $totalCount' : null,
+              compact: true,
+              canvasBase: false,
+              onSubmitted: () {
+                if (visible.isEmpty) return;
+                final firstTab = visible.first.$1;
+                final matches = settingsMatchingEntries(
+                  l10n,
+                  widget.projection,
+                  firstTab,
+                  q,
+                );
+                widget.onSelected(
+                  firstTab,
+                  matches.isNotEmpty ? matches.first : null,
+                );
+              },
+              onChanged: (_) => setState(_expandedTabs.clear),
+              onClear: _clearQuery,
+            ),
+            const SizedBox(height: BistreSpacing.s8),
+            if (visible.isNotEmpty)
+              SlidingRubricSelectionRail<SettingsTab>(
+                selected: visible.any((t) => t.$1 == widget.selected)
+                    ? widget.selected
                     : null,
-                compact: true,
-                canvasBase: false,
-                onSubmitted: () {
-                  if (visible.isEmpty) return;
-                  final firstTab = visible.first.$1;
-                  final matches = settingsMatchingEntries(
+                itemIds: [for (final t in visible) t.$1],
+                reduceMotionOverride: widget.reduceMotionOverride,
+                fillColor: theme.bgElevated,
+                boxShadow: folioCardShadows(theme),
+                showBookmarkBar: true,
+                barStartInset: 5,
+                builder: (_, keyFor, gliding) => bistreColumn(
+                  _buildNavGroupChildren(
+                    context,
+                    theme,
                     l10n,
-                    widget.projection,
-                    firstTab,
+                    visible,
                     q,
-                  );
-                  widget.onSelected(
-                    firstTab,
-                    matches.isNotEmpty ? matches.first : null,
-                  );
-                },
-                onChanged: (_) => setState(_expandedTabs.clear),
-                onClear: _clearQuery,
-              ),
-              const SizedBox(height: BistreSpacing.s8),
-              if (visible.isNotEmpty)
-                SlidingRubricSelectionRail<SettingsTab>(
-                  selected: visible.any((t) => t.$1 == widget.selected)
-                      ? widget.selected
-                      : null,
-                  itemIds: [for (final t in visible) t.$1],
-                  reduceMotionOverride: widget.reduceMotionOverride,
-                  fillColor: theme.bgElevated,
-                  boxShadow: folioCardShadows(theme),
-                  showBookmarkBar: true,
-                  barStartInset: 5,
-                  builder: (_, keyFor, gliding) => bistreColumn(
-                    _buildNavGroupChildren(
-                      context,
-                      theme,
-                      l10n,
-                      visible,
-                      q,
-                      keyFor,
-                      gliding,
-                    ),
+                    keyFor,
+                    gliding,
                   ),
-                )
-              else
-                FolioEmptyState.compact(
-                  icon: BistreUiIcon.search,
-                  title: l10n.t(L10nKey.settingsSearchEmpty),
-                  actionLabel: q.isNotEmpty
-                      ? l10n.t(L10nKey.settingsClearSearch)
-                      : null,
-                  onAction: q.isNotEmpty ? _clearQuery : null,
-                  padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
-                  announce: true,
                 ),
-            ],
-          ),
+              )
+            else
+              FolioEmptyState.compact(
+                icon: BistreUiIcon.search,
+                title: l10n.t(L10nKey.settingsSearchEmpty),
+                actionLabel: q.isNotEmpty
+                    ? l10n.t(L10nKey.settingsClearSearch)
+                    : null,
+                onAction: q.isNotEmpty ? _clearQuery : null,
+                padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
+                announce: true,
+              ),
+          ],
         ),
       ),
     );

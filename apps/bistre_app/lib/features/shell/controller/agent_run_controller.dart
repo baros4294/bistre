@@ -80,7 +80,7 @@ class AgentRunController {
     );
   }
 
-  Future<void> refreshRunsAndPower({bool preserveStarted = false}) =>
+  Future<void> refreshRunsPower({bool preserveStarted = false}) =>
       _folio.nonFatalVoid('runs_power_refresh', () async {
         final snapshotSeq = _ses.nextRunSnapshotSeq();
         final (activeRuns, recentRuns, power) = await (
@@ -110,7 +110,7 @@ class AgentRunController {
       runId: runId,
       confirmCompleted: confirmCompleted,
     );
-    await refreshRunsAndPower();
+    await refreshRunsPower();
   });
 
   ThreadRunState threadRunState(String threadId) {
@@ -313,7 +313,7 @@ class AgentRunController {
     _ses
       ..fullAgentRunsLoaded = true
       ..recentRunsStale = false;
-    await refreshRunsAndPower();
+    await refreshRunsPower();
   }
 
   void swapLiveTurnFor(String? previousThreadId, String nextThreadId) {

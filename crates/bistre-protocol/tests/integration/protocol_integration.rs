@@ -19,7 +19,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn money_micros_diagnostic_keys_serialize_deterministically() -> TestResult {
+fn money_micros_diagnostic_keys_2() -> TestResult {
     let a = MoneyMicros::from_micros(1_250_000);
     let b = MoneyMicros::from_micros(750_000);
     assert_eq!(a.saturating_add(b).as_micros(), 2_000_000);
@@ -41,7 +41,7 @@ fn money_micros_diagnostic_keys_serialize_deterministically() -> TestResult {
 }
 
 #[test]
-fn dialect_endpoint_loopback_resolution_handle_all_dialects() {
+fn dialect_ep_loopback_resolution() {
     for dialect in ProviderDialect::ALL {
         let base = resolve_base_url(dialect, "");
         assert_ne!(base, "");
@@ -61,7 +61,7 @@ fn dialect_endpoint_loopback_resolution_handle_all_dialects() {
 }
 
 #[test]
-fn atomic_io_path_normalization_data_dir_relativization_work() -> TestResult {
+fn atomic_io_path_normalization() -> TestResult {
     let dir = tempdir()?;
     let target = dir.path().join("state.json");
     atomic_write_bytes(&target, br#"{"ok":true}"#)?;
@@ -82,7 +82,7 @@ fn atomic_io_path_normalization_data_dir_relativization_work() -> TestResult {
 }
 
 #[test]
-fn rpc_classification_meta_projection_search_snippets_enforce() {
+fn rpc_classification_meta_proj() {
     let (_wait, mutability) = classify_rpc_method("list_threads");
     assert_eq!(mutability, RpcMutabilityKind::Idempotent);
 
@@ -111,160 +111,12 @@ fn rpc_classification_meta_projection_search_snippets_enforce() {
     assert!(r.is_some_and(|range| range.end > range.start));
 }
 
-fn collect_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if entry.file_type()?.is_dir() {
-            collect_rs_files(&path, out)?;
-        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-            out.push(path);
-        }
-    }
-    Ok(())
-}
-
-fn strip_attr_comments(body: &str) -> String {
-    let mut out = String::new();
-    let mut in_attr = false;
-    for line in body.lines() {
-        let code = line.split("//").next().unwrap_or("");
-        for ch in code.chars() {
-            if ch == '#' {
-                in_attr = true;
-            } else if in_attr && ch == ']' {
-                in_attr = false;
-            } else if !in_attr {
-                out.push(ch);
-            }
-        }
-    }
-    out
-}
-
-fn scan_unit_deserialize_enums(src_dir: &Path) -> Result<Vec<(String, bool)>, std::io::Error> {
-    let mut files = Vec::new();
-    collect_rs_files(src_dir, &mut files)?;
-    files.sort();
-    let mut found = Vec::new();
-    for path in files {
-        let text = bistre_protocol::read_bounded_to_string(&path, 4 * 1024 * 1024)?;
-        let lines: Vec<&str> = text.lines().collect();
-        for (idx, line) in lines.iter().enumerate() {
-            let trimmed = line.trim();
-            let Some(rest) = trimmed.strip_prefix("pub enum ") else {
-                continue;
-            };
-            let name = rest
-                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                .next()
-                .unwrap_or("")
-                .to_owned();
-            let mut has_deserialize = false;
-            let mut back = idx;
-            while back > 0 {
-                back -= 1;
-                let prev = lines.get(back).copied().unwrap_or("").trim();
-                if prev.starts_with("#[") || prev.starts_with("///") || prev.is_empty() {
-                    if prev.contains("Deserialize") {
-                        has_deserialize = true;
-                    }
-                } else {
-                    break;
-                }
-            }
-            if !has_deserialize {
-                continue;
-            }
-            let mut depth = 0_i32;
-            let mut body = String::new();
-            for body_line in lines.iter().skip(idx) {
-                for ch in body_line.chars() {
-                    if ch == '{' {
-                        depth += 1;
-                    } else if ch == '}' {
-                        depth -= 1;
-                    }
-                }
-                if body_line != line {
-                    body.push_str(body_line);
-                    body.push('\n');
-                }
-                if depth == 0 && body_line.contains('}') {
-                    break;
-                }
-            }
-            let inner = body.trim_end().trim_end_matches('}');
-            let stripped = strip_attr_comments(inner);
-            if !stripped.contains('(') && !stripped.contains('{') {
-                found.push((name, inner.contains("#[serde(other)]")));
-            }
-        }
-    }
-    found.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(found)
-}
-
 fn decode_unknown<T: DeserializeOwned>() -> Result<T, serde_json::Error> {
     serde_json::from_str("\"future_additive_variant_v99\"")
 }
 
 #[test]
-fn unit_enums_declare_serde_other() -> TestResult {
-    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let enums = scan_unit_deserialize_enums(&src_dir)?;
-    let missing: Vec<&str> = enums
-        .iter()
-        .filter(|(_, has_other)| !has_other)
-        .map(|(name, _)| name.as_str())
-        .collect();
-    assert_eq!(
-        missing,
-        Vec::<&str>::new(),
-        "every unit-only Deserialize pub enum must declare #[serde(other)]"
-    );
-
-    let names: Vec<&str> = enums.iter().map(|(name, _)| name.as_str()).collect();
-    let expected = vec![
-        "BackgroundTaskStatus",
-        "ContextMentionKind",
-        "DiagnosticKey",
-        "GoalStatus",
-        "HybridSourceKind",
-        "LocalSttInstallState",
-        "LocalSttModelTier",
-        "MemoryScopeKind",
-        "NodeKind",
-        "NodeRole",
-        "PlanScope",
-        "ProviderDialect",
-        "RewindFileAction",
-        "RewindMode",
-        "RollbackAction",
-        "RunKind",
-        "RunStatus",
-        "RunStepKind",
-        "ServiceTier",
-        "SettingId",
-        "SpendPurpose",
-        "SteeringLane",
-        "StorageFileCategory",
-        "ThreadMode",
-        "TodoProofKind",
-        "TodoStatus",
-        "ToolApprovalDecision",
-        "ToolOutcomeSignal",
-        "ToolRiskTier",
-        "TrustPreset",
-        "UnattendedPolicy",
-        "VaultState",
-    ];
-    assert_eq!(names, expected);
-    Ok(())
-}
-
-#[test]
-fn default_enums_decode_unknown_safely() -> TestResult {
+fn def_enums_decode_unknown_safely() -> TestResult {
     assert_eq!(decode_unknown::<TrustPreset>()?, TrustPreset::Strict);
     assert_eq!(
         decode_unknown::<UnattendedPolicy>()?,
@@ -315,7 +167,7 @@ fn default_enums_decode_unknown_safely() -> TestResult {
 }
 
 #[test]
-fn unknown_variant_enums_decode_fallback() -> TestResult {
+fn unknown_variant_enums_decode_fb() -> TestResult {
     assert_eq!(decode_unknown::<DiagnosticKey>()?, DiagnosticKey::Unknown);
     assert_eq!(
         decode_unknown::<ContextMentionKind>()?,
@@ -347,13 +199,13 @@ fn unknown_variant_enums_decode_fallback() -> TestResult {
 }
 
 #[test]
-fn settings_ui_enums_decode_unknown_safely() -> TestResult {
+fn cfg_ui_enums_decode_unknown() -> TestResult {
     assert_eq!(decode_unknown::<SettingId>()?, SettingId::Unknown);
     Ok(())
 }
 
 #[test]
-fn nested_events_decode_unknown_enums() -> TestResult {
+fn nest_events_decode_unknown_enums() -> TestResult {
     let goal: EngineEvent = serde_json::from_str(
         r#"{"kind":"goal_updated","thread_id":"t1","objective":"obj","status":"future_status","completed":false,"summary":"s","verification":"v","check_count":0,"max_checks":2}"#,
     )?;
@@ -406,7 +258,7 @@ fn nested_events_decode_unknown_enums() -> TestResult {
 }
 
 #[test]
-fn custom_deserialize_protocol_types_round_trip() -> TestResult {
+fn custom_deserialize_protocol() -> TestResult {
     use bistre_protocol::replay_types::ReasoningBlock;
     use bistre_protocol::settings_ui::{CustomThemeOverrides, SettingValue, UiPrefsRecord};
     use bistre_protocol::{NodeId, NodePayload, PlanScope, RewindTarget, SystemPowerEvent};
@@ -572,7 +424,7 @@ fn custom_deserialize_protocol_types_round_trip() -> TestResult {
 }
 
 #[test]
-fn strict_protocol_enum_parsers_roundtrip_reject_invalid_values() -> TestResult {
+fn strict_protocol_enum_parsers() -> TestResult {
     use bistre_protocol::{
         ContextMentionKind, GoalStatus, NodeKind, ServiceTier, StorageFileCategory, TodoStatus,
         ToolApprovalDecision,

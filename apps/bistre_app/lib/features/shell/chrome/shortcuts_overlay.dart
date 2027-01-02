@@ -176,7 +176,7 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
       editingValue: queryController.value,
       itemCount: filtered.length,
       selectedIndex: clamped,
-      onSelect: (idx) => selectAndRevealIndex(idx, totalCount: filtered.length),
+      onSelect: (idx) => selectRevealIndex(idx, totalCount: filtered.length),
       onClearQuery: _clearQuery,
       onActivate: () {
         if (filtered.isNotEmpty) _activateEntry(filtered[clamped]);

@@ -12,6 +12,10 @@ const FORBIDDEN_SUPPRESSED_LINTS: &[&str] = &[
     "clippy::all",
     "clippy::pedantic",
     "clippy::complexity",
+    "clippy::correctness",
+    "clippy::suspicious",
+    "clippy::perf",
+    "clippy::nursery",
     "clippy::not_unsafe_ptr_arg_deref",
     "warnings",
     "clippy::unwrap_used",
@@ -187,6 +191,7 @@ fn find_serde_attr_kinds(attrs: &[Attribute], targets: &[&str]) -> Vec<(usize, &
                         "untagged" => "untagged",
                         "tag" => "tag",
                         "flatten" => "flatten",
+                        "other" => "other",
                         _ => "",
                     };
                     if !kind.is_empty() {
@@ -234,7 +239,8 @@ pub(crate) fn check_struct_item(rel: &str, node: &syn::ItemStruct, findings: &mu
     }
 }
 
-/// Checks production `enum` items for serde content-buffering derives.
+/// Checks production `enum` items for serde content-buffering derives and
+/// forward-compatible `#[serde(other)]` fallbacks on unit-only `bistre-protocol` enums.
 pub(crate) fn check_enum_item(rel: &str, node: &syn::ItemEnum, findings: &mut Vec<Finding>) {
     check_serde_content_buffering(
         rel,
@@ -242,6 +248,32 @@ pub(crate) fn check_enum_item(rel: &str, node: &syn::ItemEnum, findings: &mut Ve
         node.variants.iter().flat_map(|v| v.fields.iter()),
         findings,
     );
+    if rel.starts_with("crates/bistre-protocol/src/")
+        && matches!(node.vis, syn::Visibility::Public(_))
+        && derives_trait(&node.attrs, "Deserialize")
+        && !node.variants.is_empty()
+        && node
+            .variants
+            .iter()
+            .all(|v| matches!(v.fields, syn::Fields::Unit))
+    {
+        let has_other = node
+            .variants
+            .iter()
+            .any(|v| !find_serde_attr_kinds(&v.attrs, &["other"]).is_empty());
+        if !has_other {
+            findings.push(Finding::error(
+                rel,
+                node.ident.span().start().line,
+                "protocol-enum-serde-other",
+                format!(
+                    "Forward-compat violation: unit-only `pub enum {}` deriving `Deserialize` lacks a `#[serde(other)]` fallback variant.",
+                    node.ident
+                ),
+                "Mark a fail-closed fallback variant with `#[serde(other)]` so newer wire values decode safely (see `docs/ARCHITECTURE.md`).",
+            ));
+        }
+    }
 }
 
 fn check_serde_content_buffering<'a>(

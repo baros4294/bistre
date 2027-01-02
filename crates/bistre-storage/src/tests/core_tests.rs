@@ -33,7 +33,7 @@ fn seed_dual_dag_branches(storage: &StorageHandle, thread_id: &str, root_id: &st
 }
 
 #[test]
-fn dag_branching_draft_fts5_plan_checkpoint() -> TestResult {
+fn dag_branching_draft_fts5_plan() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
 
@@ -113,7 +113,7 @@ fn dag_branching_draft_fts5_plan_checkpoint() -> TestResult {
     Ok(())
 }
 
-fn verify_provider_deletion_persistence(storage: &StorageHandle) -> TestResult {
+fn verify_prov_deletion_persistence(storage: &StorageHandle) -> TestResult {
     let providers = storage.list_providers()?;
     assert_eq!(providers.len(), 4);
     let openrouter = providers.iter().find(|p| p.id == "openrouter");
@@ -144,7 +144,7 @@ fn verify_provider_deletion_persistence(storage: &StorageHandle) -> TestResult {
     Ok(())
 }
 
-fn verify_settings_trust_preset_roundtrip(storage: &StorageHandle) -> TestResult {
+fn verify_cfg_trust_preset(storage: &StorageHandle) -> TestResult {
     let saved = Some(storage.save_settings(AppSettings {
         theme: "night".to_owned(),
         trust_preset: TrustPreset::Strict,
@@ -174,7 +174,7 @@ fn verify_settings_trust_preset_roundtrip(storage: &StorageHandle) -> TestResult
 }
 
 #[test]
-fn schema_v1_assistants_delete_cascade_backup() -> TestResult {
+fn sch_v1_assts_del_cascade_backup() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("schema_v1.sqlite");
 
@@ -204,14 +204,14 @@ fn schema_v1_assistants_delete_cascade_backup() -> TestResult {
     assert_eq!(ordered.first().map(|t| t.is_pinned), Some(true));
 
     // Round-trip settings in kv_meta including Unlimited spending (None) & continuous typography.
-    verify_settings_trust_preset_roundtrip(&storage)?;
+    verify_cfg_trust_preset(&storage)?;
 
     assert!(storage.delete_thread(newer.id).is_ok());
     assert_eq!(storage.list_threads(None)?.len(), 1);
 
     // Verify ALL providers (the Big 3 and OpenRouter starters) are freely deletable and do NOT
     // return on reopen.
-    verify_provider_deletion_persistence(&storage)?;
+    verify_prov_deletion_persistence(&storage)?;
     assert!(storage.shutdown().is_ok());
     drop(storage);
 
@@ -232,7 +232,7 @@ fn schema_v1_assistants_delete_cascade_backup() -> TestResult {
 }
 
 #[test]
-fn node_delete_export_wallet_spend_atomic() -> TestResult {
+fn node_del_exp_wallet_spend_atomic() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("ops.sqlite"))?;
 
@@ -286,7 +286,7 @@ fn node_delete_export_wallet_spend_atomic() -> TestResult {
 }
 
 #[test]
-fn default_assistant_crud_invariants() -> TestResult {
+fn default_asst_crud_invariants() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("asst.sqlite"))?;
 
@@ -326,7 +326,7 @@ fn default_assistant_crud_invariants() -> TestResult {
 }
 
 #[test]
-fn schema_v6_durable_runs_steering_queue() -> TestResult {
+fn sch_v6_durable_runs_steering_q() -> TestResult {
     use bistre_protocol::{RunStatus, RunStepKind, ToolRiskTier, UnattendedPolicy};
 
     let dir = tempdir()?;
@@ -383,7 +383,7 @@ fn schema_v6_durable_runs_steering_queue() -> TestResult {
 }
 
 #[test]
-fn schema_v6_checkpoints_memory_cron_replay() -> TestResult {
+fn sch_v6_ckpts_memory_cron_replay() -> TestResult {
     use bistre_protocol::{CronJobRecord, EngineEvent, UnattendedPolicy};
 
     let dir = tempdir()?;
@@ -459,7 +459,7 @@ fn schema_v6_checkpoints_memory_cron_replay() -> TestResult {
 }
 
 #[test]
-fn schema_v9_indexes_eliminate_temp_sorts() -> TestResult {
+fn sch_v9_indexes_eliminate_temp() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("v9_plan.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -515,7 +515,7 @@ fn schema_v9_indexes_eliminate_temp_sorts() -> TestResult {
 /// A reservation is refused when it would carry today's spend past the ceiling, not only
 /// when the ceiling is already reached.
 #[test]
-fn reservation_exceeding_ceiling_is_refused() -> TestResult {
+fn reservation_exceeding_ceiling() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
     let ceiling = Some(MoneyMicros::from_micros(1_000_000));
@@ -529,7 +529,7 @@ fn reservation_exceeding_ceiling_is_refused() -> TestResult {
         bistre_protocol::WalletLedgerStatus::Settled,
         SpendPurpose::Chat,
     )?;
-    let over = storage.reserve_wallet_spend_with_chat_cap(
+    let over = storage.reserve_wallet_spend_chat_cap(
         None,
         "p".to_owned(),
         "m".to_owned(),
@@ -545,7 +545,7 @@ fn reservation_exceeding_ceiling_is_refused() -> TestResult {
         "$0.99 spent + $4.00 estimate must not fit a $1.00 ceiling"
     );
     // Exactly reaching the ceiling still fits; anything past it, or a full ceiling, does not.
-    let fits = storage.reserve_wallet_spend_with_chat_cap(
+    let fits = storage.reserve_wallet_spend_chat_cap(
         None,
         "p".to_owned(),
         "m".to_owned(),
@@ -556,7 +556,7 @@ fn reservation_exceeding_ceiling_is_refused() -> TestResult {
         SpendPurpose::Chat,
     );
     assert!(fits.is_ok(), "{fits:?}");
-    let full = storage.reserve_wallet_spend_with_chat_cap(
+    let full = storage.reserve_wallet_spend_chat_cap(
         None,
         "p".to_owned(),
         "m".to_owned(),
@@ -570,7 +570,7 @@ fn reservation_exceeding_ceiling_is_refused() -> TestResult {
         full.err().map(|e| e.key),
         Some(DiagnosticKey::WalletCeilingExceeded)
     );
-    let negative = storage.reserve_wallet_spend_with_chat_cap(
+    let negative = storage.reserve_wallet_spend_chat_cap(
         None,
         "p".to_owned(),
         "m".to_owned(),
@@ -590,7 +590,7 @@ fn reservation_exceeding_ceiling_is_refused() -> TestResult {
 /// The per-chat cap is checked on the writer against the wallet ledger (settled and
 /// reserved spend of that chat), together with the new estimate.
 #[test]
-fn chat_cap_counts_ledger_spend_estimate() -> TestResult {
+fn chat_cap_counts_ledger_spend() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
     let thread = storage.create_thread(None, "capped", ThreadMode::Act, None, None)?;
@@ -607,7 +607,7 @@ fn chat_cap_counts_ledger_spend_estimate() -> TestResult {
     )?;
     let cap = Some(MoneyMicros::from_micros(1_000_000));
     let reserve = |tid: &str, micros: i64| {
-        storage.reserve_wallet_spend_with_chat_cap(
+        storage.reserve_wallet_spend_chat_cap(
             Some(tid.to_owned()),
             "p".to_owned(),
             "m".to_owned(),
@@ -659,7 +659,7 @@ fn seed_mixed_wallet_entries(storage: &StorageHandle) -> TestResult {
     book(SpendPurpose::Chat, 5_000, 900, 400)?;
     book(SpendPurpose::Title, 200, 12, 3)?;
     // A reservation keeps its purpose through settlement; an open one is not counted.
-    let settled = storage.reserve_wallet_spend_with_chat_cap(
+    let settled = storage.reserve_wallet_spend_chat_cap(
         None,
         "p".to_owned(),
         "m".to_owned(),
@@ -669,7 +669,7 @@ fn seed_mixed_wallet_entries(storage: &StorageHandle) -> TestResult {
         None,
         SpendPurpose::Voice,
     )?;
-    storage.settle_wallet_reservation_for_request(
+    storage.settle_wallet_reservation_req(
         settled,
         None,
         MoneyMicros::from_micros(700),
@@ -677,7 +677,7 @@ fn seed_mixed_wallet_entries(storage: &StorageHandle) -> TestResult {
         0,
         bistre_protocol::WalletLedgerStatus::Settled,
     )?;
-    storage.reserve_wallet_spend_with_chat_cap(
+    storage.reserve_wallet_spend_chat_cap(
         None,
         "p".to_owned(),
         "m".to_owned(),
@@ -693,7 +693,7 @@ fn seed_mixed_wallet_entries(storage: &StorageHandle) -> TestResult {
 /// A node's parent must belong to the same thread; a parent from another chat would graft
 /// one conversation onto another and corrupt its history graph.
 #[test]
-fn settled_spend_summed_excluding_reservations() -> TestResult {
+fn settled_spend_summed_excluding() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
     seed_mixed_wallet_entries(&storage)?;
@@ -735,7 +735,7 @@ fn settled_spend_summed_excluding_reservations() -> TestResult {
         bistre_protocol::WalletLedgerStatus::Settled,
         SpendPurpose::Chat,
     )?;
-    storage.reserve_wallet_spend_with_chat_cap(
+    storage.reserve_wallet_spend_chat_cap(
         Some(thread.id.clone()),
         "p".to_owned(),
         "m".to_owned(),
@@ -753,7 +753,7 @@ fn settled_spend_summed_excluding_reservations() -> TestResult {
 }
 
 #[test]
-fn assistant_emoji_icon_utf8_rejects_invalid() -> TestResult {
+fn asst_emoji_icon_utf8_rej_invalid() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("emoji.db"))?;
     let a = storage.create_assistant("Owl", "Helper", "Be brief.", ThreadMode::Act, "OW")?;
@@ -787,7 +787,7 @@ fn assistant_emoji_icon_utf8_rejects_invalid() -> TestResult {
 }
 
 #[test]
-fn durable_work_counts_includes_parked_runs_excludes() -> TestResult {
+fn durable_work_counts_includes() -> TestResult {
     use bistre_protocol::{CronJobRecord, RunStatus, UnattendedPolicy};
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("work_counts.sqlite"))?;

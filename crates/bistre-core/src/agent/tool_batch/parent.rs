@@ -3,10 +3,11 @@
 
 #[cfg(feature = "desktop-host")]
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Instant;
 
 use bistre_protocol::ToolRiskTier;
-use bistre_storage::ToolStepSettlement;
+use bistre_storage::{ToolIntentState, ToolStepSettlement};
 use serde_json::Value;
 
 #[cfg(feature = "desktop-host")]
@@ -38,6 +39,7 @@ pub(super) struct ParentBatchAdapter<'a, 'b> {
     #[cfg(feature = "desktop-host")]
     pub(super) current_prefetched: Option<PrefetchedToolCall>,
     pub(super) current_pre_dispatch: Option<ToolPreDispatchOutcome>,
+    current_call_id: Option<String>,
     pub(super) current_started: Option<Instant>,
     pub(super) current_duration_ms: i64,
 }
@@ -71,6 +73,7 @@ impl<'a, 'b> ParentBatchAdapter<'a, 'b> {
             #[cfg(feature = "desktop-host")]
             current_prefetched: None,
             current_pre_dispatch: None,
+            current_call_id: None,
             current_started: None,
             current_duration_ms: 0,
         }
@@ -78,7 +81,17 @@ impl<'a, 'b> ParentBatchAdapter<'a, 'b> {
 
     pub(super) fn into_outcome(mut self, calls_empty: bool) -> ToolBatchOutcome {
         self.outcome.all_failed = !calls_empty && self.outcome.all_failed;
-        self.outcome
+        std::mem::replace(
+            &mut self.outcome,
+            ToolBatchOutcome {
+                last_node_id: String::new(),
+                any_succeeded: false,
+                all_failed: false,
+                cancelled: false,
+                waiting_for_user: false,
+                steered: false,
+            },
+        )
     }
 
     async fn prepare_live_dispatch(
@@ -203,9 +216,10 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
         &mut self,
         #[cfg(feature = "desktop-host")] call_idx: usize,
         #[cfg(not(feature = "desktop-host"))] _call_idx: usize,
-        _call: &StoredToolCall,
+        call: &StoredToolCall,
     ) -> CallGate {
         self.current_pre_dispatch = None;
+        self.current_call_id = Some(call.call_id.clone());
         self.current_started = None;
         self.current_duration_ms = 0;
         #[cfg(feature = "desktop-host")]
@@ -291,17 +305,11 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
         Box::pin(async move {
             match outcome {
                 CallOutcome::InvalidArgs => {
-                    #[cfg(feature = "desktop-host")]
-                    {
-                        self.current_prefetched = None;
-                    }
-                    self.commit_failed(
+                    self.settle_prefetched_or_reject(
                         call,
                         ToolRiskTier::Tier0ReadOnly,
-                        None,
-                        ToolStepSettlement::Skip,
+                        "failed",
                         "Tool arguments are not valid JSON; the call was not run.",
-                        0,
                     )
                     .await;
                 }
@@ -347,5 +355,73 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
                 }
             }
         })
+    }
+}
+
+impl Drop for ParentBatchAdapter<'_, '_> {
+    fn drop(&mut self) {
+        let mut unsettled: Vec<(String, Option<String>, ToolIntentState, i64)> = Vec::new();
+        #[cfg(feature = "desktop-host")]
+        {
+            for (_, hit) in std::mem::take(&mut self.prefetched) {
+                unsettled.push((
+                    hit.call_id,
+                    hit.pre_dispatch.step_id,
+                    ToolIntentState::Failed,
+                    hit.duration_ms,
+                ));
+            }
+            if let Some(hit) = self.current_prefetched.take() {
+                unsettled.push((
+                    hit.call_id,
+                    hit.pre_dispatch.step_id,
+                    ToolIntentState::Failed,
+                    hit.duration_ms,
+                ));
+            }
+        }
+        if let (Some(pre), Some(call_id)) = (
+            self.current_pre_dispatch.take(),
+            self.current_call_id.take(),
+        ) {
+            let state = if pre.replay_safe {
+                ToolIntentState::Failed
+            } else {
+                ToolIntentState::Indeterminate
+            };
+            unsettled.push((call_id, pre.step_id, state, self.current_duration_ms));
+        }
+        if unsettled.is_empty() {
+            return;
+        }
+        let storage = Arc::clone(self.ctx.storage);
+        let run_id = self.ctx.run_id.to_owned();
+        let finish = move || {
+            let now_ms = crate::turn_context::utc_now_unix_ms();
+            let output_json = r#"{"error":"tool_batch_dropped"}"#.to_owned();
+            for (call_id, step_id, intent_state, duration_ms) in unsettled {
+                if let Some(step_id) = step_id {
+                    let res = storage.complete_run_step(
+                        step_id,
+                        bistre_protocol::RunStepStatus::Cancelled,
+                        output_json.clone(),
+                        duration_ms,
+                    );
+                    note_write("batch_drop_step_settle", res);
+                }
+                let res = storage.transition_tool_execution_intent(
+                    run_id.clone(),
+                    call_id,
+                    intent_state,
+                    now_ms,
+                );
+                note_write("batch_drop_intent_settle", res);
+            }
+        };
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            drop(crate::task_spawn::spawn_blocking_on_erased(&handle, finish));
+        } else {
+            finish();
+        }
     }
 }

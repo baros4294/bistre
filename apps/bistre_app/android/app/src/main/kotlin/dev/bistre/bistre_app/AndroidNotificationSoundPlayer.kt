@@ -49,7 +49,7 @@ internal class AndroidNotificationSoundPlayer(
     internal interface TrackHandle {
         fun writePcm(pcm: ByteArray): Int
         fun play()
-        fun stopAndRelease()
+        fun releasePlayer()
     }
 
     private val lock = Any()
@@ -71,7 +71,7 @@ internal class AndroidNotificationSoundPlayer(
 
         val gen = generation.incrementAndGet()
         val previous = detachActiveLocked()
-        previous?.stopAndRelease()
+        previous?.releasePlayer()
 
         val handle = runCatching { trackFactory(parsed) }
             .onFailure { err ->
@@ -86,7 +86,7 @@ internal class AndroidNotificationSoundPlayer(
             }
             .getOrDefault(-1)
         if (written < parsed.pcmBytes.size) {
-            handle.stopAndRelease()
+            handle.releasePlayer()
             return false
         }
 
@@ -95,7 +95,7 @@ internal class AndroidNotificationSoundPlayer(
             true
         }.onFailure { err ->
             Log.w("Bistre", "Notification chime playback start failed: ${err.message}")
-            handle.stopAndRelease()
+            handle.releasePlayer()
         }.getOrDefault(false)
         if (!started) return false
 
@@ -112,7 +112,7 @@ internal class AndroidNotificationSoundPlayer(
             }
         }
         if (!installed) {
-            handle.stopAndRelease()
+            handle.releasePlayer()
             return false
         }
 
@@ -124,7 +124,7 @@ internal class AndroidNotificationSoundPlayer(
     fun stop() {
         generation.incrementAndGet()
         val previous = detachActiveLocked()
-        previous?.stopAndRelease()
+        previous?.releasePlayer()
     }
 
     fun destroy() {
@@ -140,7 +140,7 @@ internal class AndroidNotificationSoundPlayer(
             activeTrack = null
             current
         }
-        toRelease?.stopAndRelease()
+        toRelease?.releasePlayer()
     }
 
     private fun detachActiveLocked(): TrackHandle? = synchronized(lock) {
@@ -161,7 +161,7 @@ internal class AndroidNotificationSoundPlayer(
             track.play()
         }
 
-        override fun stopAndRelease() {
+        override fun releasePlayer() {
             runCatching {
                 if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
                     track.stop()

@@ -252,7 +252,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn classify_tool_replay_safety_distinguishes_reads_side_effects() {
+    fn classify_tool_replay_safety_2() {
         for safe in ["read", "grep", "glob"] {
             assert_eq!(
                 classify_tool_replay_safety(safe),

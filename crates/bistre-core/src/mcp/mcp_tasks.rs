@@ -134,22 +134,34 @@ pub(crate) trait TaskRpc {
 }
 
 /// Resolves a `tools/call` response (either an immediate result or an async task) into a parsed
-/// [`McpToolCallOutput`].
+/// [`McpToolCallOutput`]. Offloads media base64 decoding, MIME sniffing, disk writes, and large
+/// payload parsing off the async Tokio worker.
 pub(super) async fn resolve_call_output(
     resp: &JsonRpcResponse,
     rpc: &mut (impl TaskRpc + Send),
     data_dir: Option<&Path>,
     cancel: &CancellationToken,
 ) -> BistreResult<McpToolCallOutput> {
-    let owned;
-    let raw = match read_call_answer(resp)? {
-        CallAnswer::Result(result) => result,
+    let raw_owned: Box<RawValue> = match read_call_answer(resp)? {
+        CallAnswer::Result(result) => {
+            if data_dir.is_none() && result.get().len() <= 64 * 1024 {
+                return parse_mcp_call_result_raw(result, None);
+            }
+            result.to_owned()
+        }
         CallAnswer::Task { task_id, poll } => {
-            owned = await_task(rpc, &task_id, poll, MAX_TASK_WAIT, cancel).await?;
-            owned.as_ref()
+            let owned = await_task(rpc, &task_id, poll, MAX_TASK_WAIT, cancel).await?;
+            if data_dir.is_none() && owned.get().len() <= 64 * 1024 {
+                return parse_mcp_call_result_raw(owned.as_ref(), None);
+            }
+            owned
         }
     };
-    parse_mcp_call_result_raw(raw, data_dir)
+    let dir_owned = data_dir.map(Path::to_path_buf);
+    crate::off_worker::blocking(move || {
+        parse_mcp_call_result_raw(raw_owned.as_ref(), dir_owned.as_deref())
+    })
+    .await
 }
 
 /// Follows `task_id` until it ends and returns its result. It polls at the server's interval
@@ -254,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn a_task_handle_is_told_apart_from_a_result() -> TestResult {
+    fn a_task_handle_told_apart_result() -> TestResult {
         let plain = JsonRpcResponse::from_json_str(r#"{ "result": { "content": [] } }"#)?;
         assert!(matches!(read_call_answer(&plain)?, CallAnswer::Result(_)));
         let task = JsonRpcResponse::from_json_str(
@@ -278,7 +290,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_task_is_polled_until_it_completes() -> TestResult {
+    async fn a_task_polled_until_it_completes() -> TestResult {
         let mut done = state("completed");
         if let Some(obj) = done.as_object_mut() {
             obj.insert(
@@ -299,7 +311,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_task_that_fails_needs_input_or_runs_too_long_is_an_error() -> TestResult {
+    async fn a_task_fails_needs_inp_or_runs() -> TestResult {
         let mut failed = state("failed");
         if let Some(obj) = failed.as_object_mut() {
             obj.insert(

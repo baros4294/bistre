@@ -299,6 +299,35 @@ pub(crate) fn dpapi_unprotect_bytes(
     Ok(plain)
 }
 
+/// Tunes the glibc Linux allocator before worker threads spawn (`M_ARENA_MAX = 2`,
+/// `M_MMAP_THRESHOLD = 128 KiB`, `M_TRIM_THRESHOLD = 128 KiB`) so daemon bursts release
+/// freed native memory promptly. No-op on non-glibc platforms.
+pub fn tune_process_allocator() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        const M_TRIM_THRESHOLD: core::ffi::c_int = -1;
+        const M_MMAP_THRESHOLD: core::ffi::c_int = -3;
+        const M_ARENA_MAX: core::ffi::c_int = -8;
+        #[expect(
+            unsafe_code,
+            reason = "Standard glibc mallopt(M_ARENA_MAX, M_MMAP_THRESHOLD, M_TRIM_THRESHOLD) bounds per-thread arenas before worker threads start."
+        )]
+        unsafe extern "C" {
+            fn mallopt(param: core::ffi::c_int, value: core::ffi::c_int) -> core::ffi::c_int;
+        }
+        #[expect(
+            unsafe_code,
+            reason = "Invoked once on the main thread before spawning Tokio workers with documented glibc mallopt constants."
+        )]
+        // SAFETY: Documented glibc mallopt option codes called before worker threads spawn.
+        unsafe {
+            let _arena_ok = mallopt(M_ARENA_MAX, 2);
+            let _mmap_ok = mallopt(M_MMAP_THRESHOLD, 128 * 1024);
+            let _trim_ok = mallopt(M_TRIM_THRESHOLD, 128 * 1024);
+        }
+    }
+}
+
 /// Returns freed native heap pages back to the OS via Android Bionic Scudo `mallopt`
 /// (`M_DECAY_TIME` + `M_PURGE`), glibc Linux `malloc_trim(0)`, or Win32 `HeapCompact`.
 /// No-op on other platforms.

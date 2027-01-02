@@ -1,8 +1,8 @@
-//! Typed portable JSON chat archive (v1/v2) serialization and single-pass import/export.
+//! Typed portable JSON chat archive (v1) serialization and single-pass import/export.
 //!
 //! Included: thread title, mode, topic, pin state, full DAG `nodes` (`id`, `parent_id`, `role`,
 //! `content`, and sanitized portable `provider_meta_json` with attachment references).
-//! Intentionally excluded local/ephemeral tables (schemas v6..v16): `agent_runs`, `run_steps`,
+//! Intentionally excluded local/ephemeral tables: `agent_runs`, `run_steps`,
 //! `agent_run_chunks`, `steering_queue`, `workspace_checkpoints`, `background_tasks`,
 //! `engine_events_log`, `wallet_ledger`, `ota_state`, `nodes_fts*`, and opaque provider signatures.
 
@@ -17,10 +17,10 @@ use bistre_storage::{
 use serde::Serialize;
 
 use crate::{internal_err, invalid_input};
-use bistre_platform::archive_validate::validate_and_collect_attachments_meta;
+use bistre_platform::archive_validate::validate_collect_files_meta;
 
-/// Highest supported `ChatArchiveBundle.format_version`.
-const SUPPORTED_CHAT_ARCHIVE_MAX_VERSION: u32 = 2;
+/// Permanent `ChatArchiveBundle.format_version` (locked at v1).
+const CHAT_ARCHIVE_VERSION: u32 = 1;
 /// Maximum JSON size accepted when importing chats or settings (`32 MiB`).
 pub(crate) const MAX_IMPORT_JSON_BYTES: usize = 32 * 1024 * 1024;
 /// Maximum threads accepted in a single JSON chat import (explicitly enforced; never silently truncated).
@@ -65,34 +65,12 @@ struct ExportedNodeBundle {
     provider_meta_json: Option<String>,
 }
 
-#[derive(Debug, ThinDeserialize)]
-struct ExportedThreadMeta {
-    title: String,
-    mode: ThreadMode,
-    #[thin_serde(default)]
-    topic: String,
-    #[thin_serde(default)]
-    is_pinned: bool,
-    #[thin_serde(default)]
-    active_head_node_id: Option<String>,
-}
-
-/// Union-shaped envelope covering all 3 accepted import formats without DOM buffering:
-/// 1. `ChatArchiveBundle` (`format_version` + `exported_at_ms` + `threads`)
-/// 2. Single-thread bundle (`title` + `mode` + `nodes` + optional metadata)
-/// 3. Legacy `{thread, nodes}` export format
+/// Strict v1 chat archive envelope parsed without DOM buffering (`format_version == 1`).
 #[derive(Debug, ThinDeserialize)]
 struct RawChatArchiveEnvelope {
     format_version: Option<u32>,
     exported_at_ms: Option<i64>,
     threads: Option<Vec<ExportedThreadBundle>>,
-    thread: Option<ExportedThreadMeta>,
-    title: Option<String>,
-    mode: Option<ThreadMode>,
-    topic: Option<String>,
-    is_pinned: Option<bool>,
-    active_head_node_id: Option<String>,
-    nodes: Option<Vec<ExportedNodeBundle>>,
 }
 
 #[derive(ThinDeserialize)]
@@ -181,7 +159,7 @@ pub(crate) fn export_all_threads_with_blobs(
         });
     }
     let bundle = ChatArchiveBundle {
-        format_version: SUPPORTED_CHAT_ARCHIVE_MAX_VERSION,
+        format_version: CHAT_ARCHIVE_VERSION,
         exported_at_ms: crate::engine_runs::utc_now_unix_ms(),
         threads: exported,
     };
@@ -202,42 +180,19 @@ pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<S
 fn parse_archive_bundles(raw_json: &str) -> BistreResult<Vec<ExportedThreadBundle>> {
     let envelope: RawChatArchiveEnvelope =
         serde_json::from_str(raw_json).map_err(|_| invalid_input("import_threads_invalid_json"))?;
-    if let (Some(format_version), Some(_exported_at_ms), Some(threads)) = (
+    let (Some(format_version), Some(_exported_at_ms), Some(threads)) = (
         envelope.format_version,
         envelope.exported_at_ms,
         envelope.threads,
-    ) {
-        if format_version == 0 || format_version > SUPPORTED_CHAT_ARCHIVE_MAX_VERSION {
-            return Err(invalid_input(format!(
-                "import_unsupported_version:v{format_version}"
-            )));
-        }
-        return Ok(threads);
+    ) else {
+        return Err(invalid_input("import_threads_invalid_json"));
+    };
+    if format_version != CHAT_ARCHIVE_VERSION {
+        return Err(invalid_input(format!(
+            "import_unsupported_version:v{format_version}"
+        )));
     }
-    match (
-        envelope.title,
-        envelope.mode,
-        envelope.thread,
-        envelope.nodes,
-    ) {
-        (Some(title), Some(mode), _, Some(nodes)) => Ok(vec![ExportedThreadBundle {
-            title,
-            mode,
-            topic: envelope.topic.unwrap_or_default(),
-            is_pinned: envelope.is_pinned.unwrap_or(false),
-            active_head_node_id: envelope.active_head_node_id,
-            nodes,
-        }]),
-        (_, _, Some(meta), Some(nodes)) => Ok(vec![ExportedThreadBundle {
-            title: meta.title,
-            mode: meta.mode,
-            topic: meta.topic,
-            is_pinned: meta.is_pinned,
-            active_head_node_id: meta.active_head_node_id,
-            nodes,
-        }]),
-        _ => Err(invalid_input("import_threads_invalid_json")),
-    }
+    Ok(threads)
 }
 
 /// Parses and validates a chat archive JSON string in a single pass, enforcing size/count caps,
@@ -267,7 +222,7 @@ pub(crate) fn prepare_chat_import(
         }
         let mut nodes = Vec::with_capacity(bundle.nodes.len());
         for node in bundle.nodes {
-            validate_and_collect_attachments_meta(
+            validate_collect_files_meta(
                 data_dir,
                 node.provider_meta_json.as_deref(),
                 &mut referenced_blobs,

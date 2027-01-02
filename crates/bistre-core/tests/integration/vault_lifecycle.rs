@@ -51,7 +51,7 @@ async fn create_test_provider(
 
 #[cfg(not(windows))]
 #[tokio::test]
-async fn locked_startup_reports_unavailable_creds() -> TestResult {
+async fn locked_boot_reports_unavailable() -> TestResult {
     let dir = TempDir::new()?;
 
     let provider_id = {
@@ -117,7 +117,7 @@ async fn locked_startup_reports_unavailable_creds() -> TestResult {
 }
 
 #[tokio::test]
-async fn key_mismatch_preserves_vault_needs_reset() -> TestResult {
+async fn key_mismatch_keeps_vault_needs() -> TestResult {
     let dir = TempDir::new()?;
 
     {
@@ -173,7 +173,7 @@ async fn key_mismatch_preserves_vault_needs_reset() -> TestResult {
 }
 
 #[tokio::test]
-async fn corrupt_json_future_prefix_open_degraded() -> TestResult {
+async fn corrupt_json_future_pfx_open() -> TestResult {
     for (label, content) in [
         ("corrupt_json", "{not valid json"),
         (
@@ -204,7 +204,7 @@ async fn corrupt_json_future_prefix_open_degraded() -> TestResult {
 }
 
 #[tokio::test]
-async fn pending_wipe_clears_vault_before_reopen() -> TestResult {
+async fn pending_wipe_clears_vault_reopen() -> TestResult {
     let dir = TempDir::new()?;
     {
         let engine = InProcessEngine::open(dir.path(), Some(key_bytes(0x55)?))?;
@@ -241,7 +241,7 @@ async fn pending_wipe_clears_vault_before_reopen() -> TestResult {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn corrupt_local_key_recovers_after_confirmed_reset() -> TestResult {
+async fn corrupt_loc_key_fix_confirmed() -> TestResult {
     for (label, corrupt_bytes) in [
         ("empty_key", &b""[..]),
         ("short_key", &b"too-short-key"[..]),
@@ -314,7 +314,7 @@ async fn corrupt_local_key_recovers_after_confirmed_reset() -> TestResult {
 }
 
 #[tokio::test]
-async fn cold_boot_snapshot_hydrates_configured_provider_preserves() -> TestResult {
+async fn cold_boot_snap_hydrates() -> TestResult {
     let dir = TempDir::new()?;
     let make_key = || -> Result<Option<VaultKey>, Box<dyn std::error::Error>> {
         if cfg!(windows) {
@@ -368,7 +368,7 @@ async fn cold_boot_snapshot_hydrates_configured_provider_preserves() -> TestResu
 
 #[cfg(not(windows))]
 #[tokio::test]
-async fn concurrent_unlock_preserves_unlocked_vault() -> TestResult {
+async fn parallel_unlock_keeps_unlocked() -> TestResult {
     let dir = TempDir::new()?;
     let engine = InProcessEngine::open(dir.path(), Some(key_bytes(0x77)?))?;
     let provider = create_test_provider(

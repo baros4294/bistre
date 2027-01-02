@@ -141,7 +141,7 @@ class BistreNativeBridge {
   );
   late final _SyncBuf2Dart _resolveEndpointBin = _lib
       .lookupFunction<_SyncBuf2Native, _SyncBuf2Dart>(
-        'bistre_resolve_provider_endpoint_bin',
+        'bistre_resolve_endpoint_bin',
       );
   late final _SyncBuf1FlagDart _projectDisplayFrameBin = _lib
       .lookupFunction<_SyncBuf1FlagNative, _SyncBuf1FlagDart>(
@@ -153,20 +153,20 @@ class BistreNativeBridge {
       );
   late _SyncStreamPushIntoDart _streamProjectorPushInto = _lib
       .lookupFunction<_SyncStreamPushIntoNative, _SyncStreamPushIntoDart>(
-        'bistre_stream_projector_push_into',
+        'bistre_projector_push_into',
       );
   late _SyncStreamReadOutDart _streamProjectorReadLastOut = _lib
       .lookupFunction<_SyncStreamReadOutNative, _SyncStreamReadOutDart>(
-        'bistre_stream_projector_read_last_out',
+        'bistre_projector_read_last',
       );
   _StreamProjectorScratchPool? _streamScratch;
   late final _Async2UsizeDart _initAndBootSnapshotBin = _lib
       .lookupFunction<_Async2UsizeNative, _Async2UsizeDart>(
-        'bistre_init_and_boot_snapshot_bin',
+        'bistre_init_boot_snapshot_bin',
       );
   late final _SyncBuf1UsizeDart _tryTakePrewarmedBootSnapshotBin = _lib
       .lookupFunction<_SyncBuf1UsizeNative, _SyncBuf1UsizeDart>(
-        'bistre_try_take_prewarmed_boot_snapshot_bin',
+        'bistre_take_prewarmed_boot_bin',
       );
   late final _SyncBuf1UsizeDart _parseActionTriggerBin = _lib
       .lookupFunction<_SyncBuf1UsizeNative, _SyncBuf1UsizeDart>(
@@ -319,7 +319,7 @@ class BistreNativeBridge {
   }
 
   Uint8List providerDialectDescriptorsBin() =>
-      _takeBufBytes(_syncBuf0('bistre_provider_dialect_descriptors_bin')());
+      _takeBufBytes(_syncBuf0('bistre_dialect_descriptors_bin')());
   Uint8List providerPresetsBin() =>
       _takeBufBytes(_syncBuf0('bistre_provider_presets_bin')());
   String defaultTitlePrompt() =>
@@ -364,7 +364,7 @@ class BistreNativeBridge {
       _syncBytes1('bistre_project_diff_frame_bin', utf8.encode(diffText));
 
   String projectMarkdownPlainText(String markdown) => utf8.decode(
-    _syncBytes1('bistre_project_markdown_plain_text', utf8.encode(markdown)),
+    _syncBytes1('bistre_project_markdown_text', utf8.encode(markdown)),
   );
 
   int streamProjectorCreate() => _streamProjectorCreate();
@@ -392,7 +392,7 @@ class BistreNativeBridge {
   Uint8List queryActionStreamBin(Uint8List requestBytes) =>
       _syncBytes1('bistre_query_action_stream_bin', requestBytes);
   Uint8List projectBranchCompareBin(Uint8List requestBytes) =>
-      _syncBytes1('bistre_project_branch_compare_bin', requestBytes);
+      _syncBytes1('bistre_branch_compare_bin', requestBytes);
 
   Future<String> initRuntime({required String dataDir, Uint8List? vaultKey}) {
     final fn = _async2('bistre_init_runtime');
@@ -419,7 +419,7 @@ class BistreNativeBridge {
     return bytes.isEmpty ? null : bytes;
   }
 
-  Future<Uint8List> initAndBootSnapshotBin({
+  Future<Uint8List> initBootSnapshotBin({
     required String dataDir,
     Uint8List? vaultKey,
     int nodeWindowLimit = 80,
@@ -509,7 +509,7 @@ class BistreNativeBridge {
   }
 
   Future<String> transcribeDictationAudio({required List<int> wavBytes}) {
-    final fn = _async1('bistre_transcribe_dictation_audio');
+    final fn = _async1('bistre_transcribe_audio');
     return _withBytes(
       wavBytes,
       (p, l) => _expectString(_invokeAsync((id, cb) => fn(id, p, l, cb))),
@@ -580,10 +580,10 @@ class BistreNativeBridge {
 
   Future<ClipboardAttachments> linuxClipboardAttachments() async {
     if (!kTargetIsLinux) {
-      throw UnsupportedError('bistre_linux_clipboard_attachments');
+      throw UnsupportedError('bistre_linux_clipboard_files');
     }
     final bytes = await _expectBytes(
-      _invokeAsync(_async0('bistre_linux_clipboard_attachments')),
+      _invokeAsync(_async0('bistre_linux_clipboard_files')),
     );
     if (bytes.length < 4) {
       return const ClipboardAttachments(files: <String>[]);

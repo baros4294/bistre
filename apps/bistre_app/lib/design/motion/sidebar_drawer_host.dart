@@ -198,19 +198,7 @@ class _SidebarDockState extends State<SidebarDock>
         ),
       );
       final slidePos = panelOnRight ? _slideRight : _slideLeft;
-      final animated = _reduce
-          ? framed
-          : AnimatedBuilder(
-              animation: _spring.unit,
-              child: SlideTransition(position: slidePos, child: framed),
-              builder: (_, child) {
-                final t = _spring.unit.value.clamp(0.0, 1.0);
-                return Transform.scale(
-                  scale: t >= 0.999 ? 1.0 : 0.986 + 0.014 * t,
-                  child: child,
-                );
-              },
-            );
+      final animated = SlideTransition(position: slidePos, child: framed);
       panelSlot = SidebarDockSlotWidget(
         key: const ValueKey<SidebarDockSlot>(SidebarDockSlot.panel),
         slot: SidebarDockSlot.panel,

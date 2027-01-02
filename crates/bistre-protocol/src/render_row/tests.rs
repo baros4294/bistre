@@ -65,7 +65,7 @@ fn empty_thread_projects_zero_rows() {
 }
 
 #[test]
-fn normal_turns_project_badges_actions_dividers() {
+fn normal_turns_project_badges() {
     let u = make_node("u1", None, NodeRole::User, "Hello", None);
     let a = make_node(
         "a1",
@@ -181,7 +181,7 @@ fn tool_turn_groups_thinking_steps() {
 }
 
 #[test]
-fn standalone_plan_approval_card_projects() {
+fn solo_plan_approval_card_projects() {
     let u = make_node("u1", None, NodeRole::User, "Plan it", None);
     let call = make_node(
         "a1",
@@ -226,7 +226,7 @@ fn standalone_plan_approval_card_projects() {
 }
 
 #[test]
-fn branch_fold_banner_projects_turns() -> crate::BistreResult<()> {
+fn br_fold_banner_projects_turns() -> crate::BistreResult<()> {
     let folded_head = NodeId::parse(&"a".repeat(64))?;
     let fold_dag = DagNode::new(
         "t1".to_owned(),
@@ -271,7 +271,7 @@ fn branch_fold_banner_projects_turns() -> crate::BistreResult<()> {
 }
 
 #[test]
-fn user_rows_project_structured_context_chips_with_clean_prose() {
+fn user_rows_project_structured_ctx() {
     let structured = make_node(
         "u1",
         None,
@@ -320,7 +320,7 @@ fn user_rows_project_structured_context_chips_with_clean_prose() {
 }
 
 #[test]
-fn windowed_projection_tracks_cursor_suppresses_synthetic_root() {
+fn windowed_proj_trk_cursor() {
     let old_branch = make_node("a_old", Some("u0"), NodeRole::Assistant, "Old branch", None);
     let u_new = make_node("u2", Some("u0"), NodeRole::User, "Latest branch", None);
     let a_new = make_node("a2", Some("u2"), NodeRole::Assistant, "Reply", None);
@@ -350,7 +350,7 @@ fn windowed_projection_tracks_cursor_suppresses_synthetic_root() {
 }
 
 #[test]
-fn compaction_summary_standalone_actions_are_empty() {
+fn compact_sum_solo_actions_empty() {
     let idle_actions = super::project_turn::standalone_actions(
         RenderRowKind::CompactionSummary,
         true,
@@ -368,7 +368,7 @@ fn compaction_summary_standalone_actions_are_empty() {
 }
 
 #[test]
-fn branch_fold_in_nodes_renders_banner_once() -> crate::BistreResult<()> {
+fn br_fold_nodes_renders_banner() -> crate::BistreResult<()> {
     let folded_head = NodeId::parse(&"a".repeat(64))?;
     let active_fold = DagNode::new(
         "t1".to_owned(),
@@ -446,7 +446,7 @@ fn branch_fold_in_nodes_renders_banner_once() -> crate::BistreResult<()> {
 }
 
 #[test]
-fn message_rows_carry_complete_display_fields() {
+fn msg_rows_carry_done_display() {
     let u = make_node(
         "u1",
         None,
@@ -536,7 +536,7 @@ fn message_rows_carry_complete_display_fields() {
 }
 
 #[test]
-fn passage_actions_gate_by_role_idle_non_empty_body() {
+fn passage_actions_gate_role_idle() {
     let u_full = make_node("u1", None, NodeRole::User, "Hello", None);
     let a_full = make_node("a1", Some("u1"), NodeRole::Assistant, "Reply", None);
     let a_empty = make_node("a2", Some("a1"), NodeRole::Assistant, "   ", None);
@@ -599,7 +599,7 @@ fn passage_actions_gate_by_role_idle_non_empty_body() {
 }
 
 #[test]
-fn render_projection_binary_round_trips_all_row_actions() -> crate::BistreResult<()> {
+fn render_proj_bin_round_trips_row() -> crate::BistreResult<()> {
     let all_actions = vec![
         RenderRowAction::Copy,
         RenderRowAction::CopyPlain,
@@ -648,7 +648,7 @@ fn render_projection_binary_round_trips_all_row_actions() -> crate::BistreResult
 }
 
 #[test]
-fn multi_request_turn_aggregates_and_round_trips_all_16_usage_fields() -> crate::BistreResult<()> {
+fn multi_req_turn_aggregates_round() -> crate::BistreResult<()> {
     let u = make_node("u1", None, NodeRole::User, "Inspect files", None);
     let a1 = make_node(
         "a1",
@@ -826,7 +826,7 @@ fn sample_full_wire_row() -> super::RenderRow {
 }
 
 #[test]
-fn row_content_hash_is_deterministic_and_excludes_non_wire_badges() -> crate::BistreResult<()> {
+fn row_content_hash_det_excludes() -> crate::BistreResult<()> {
     let base = sample_full_wire_row();
     let h1 = super::binary::encode_row_content_hash(&base)?;
     let h2 = super::binary::encode_row_content_hash(&base.clone())?;
@@ -844,7 +844,7 @@ fn row_content_hash_is_deterministic_and_excludes_non_wire_badges() -> crate::Bi
 }
 
 #[test]
-fn row_content_hash_changes_when_any_wire_field_mutates() -> crate::BistreResult<()> {
+fn row_content_hash_changes_any() -> crate::BistreResult<()> {
     type RowMutator = (&'static str, fn(&mut super::RenderRow));
     let base = sample_full_wire_row();
     let base_hash = super::binary::encode_row_content_hash(&base)?;
@@ -912,7 +912,7 @@ fn row_content_hash_changes_when_any_wire_field_mutates() -> crate::BistreResult
 }
 
 #[test]
-fn render_binary_codecs_use_wire_version_3_and_reject_v2() -> crate::BistreResult<()> {
+fn render_bin_codecs_use_wire_ver_1() -> crate::BistreResult<()> {
     let u = make_node("u1", None, NodeRole::User, "Hi", None);
     let a1 = make_node("a1", Some("u1"), NodeRole::Assistant, "Draft 1", None);
     let a2 = make_node("a2", Some("u1"), NodeRole::Assistant, "Draft 2", None);
@@ -927,7 +927,7 @@ fn render_binary_codecs_use_wire_version_3_and_reject_v2() -> crate::BistreResul
         has_earlier: false,
     });
     let proj_bytes = super::encode_render_projection(&proj)?;
-    assert_eq!(proj_bytes.first().copied(), Some(3));
+    assert_eq!(proj_bytes.first().copied(), Some(1));
     let decoded_proj = super::decode_render_projection(&proj_bytes)?;
     assert_eq!(
         decoded_proj.rows.first().map(|r| r.slot_key.as_str()),
@@ -937,11 +937,11 @@ fn render_binary_codecs_use_wire_version_3_and_reject_v2() -> crate::BistreResul
         decoded_proj.rows.get(1).map(|r| r.slot_key.as_str()),
         Some("row:fork:u1")
     );
-    let mut v2_proj = proj_bytes;
-    if let Some(ver) = v2_proj.first_mut() {
+    let mut bad_proj = proj_bytes;
+    if let Some(ver) = bad_proj.first_mut() {
         *ver = 2;
     }
-    assert!(super::decode_render_projection(&v2_proj).is_err());
+    assert!(super::decode_render_projection(&bad_proj).is_err());
 
     let unfold = super::UnfoldBranchResponse {
         thread_id: "t1".to_owned(),
@@ -951,22 +951,22 @@ fn render_binary_codecs_use_wire_version_3_and_reject_v2() -> crate::BistreResul
         rows: proj.rows,
     };
     let unfold_bytes = super::encode_unfold_branch_response(&unfold)?;
-    assert_eq!(unfold_bytes.first().copied(), Some(3));
+    assert_eq!(unfold_bytes.first().copied(), Some(1));
     let decoded_unfold = super::decode_unfold_branch_response(&unfold_bytes)?;
     assert_eq!(
         decoded_unfold.rows.get(1).map(|r| r.slot_key.as_str()),
         Some("row:fork:u1")
     );
-    let mut v2_unfold = unfold_bytes;
-    if let Some(ver) = v2_unfold.first_mut() {
+    let mut bad_unfold = unfold_bytes;
+    if let Some(ver) = bad_unfold.first_mut() {
         *ver = 2;
     }
-    assert!(super::decode_unfold_branch_response(&v2_unfold).is_err());
+    assert!(super::decode_unfold_branch_response(&bad_unfold).is_err());
     Ok(())
 }
 
 #[test]
-fn forked_siblings_share_slot_key_with_distinct_keys_and_hashes() -> crate::BistreResult<()> {
+fn forked_siblings_share_slot_key() -> crate::BistreResult<()> {
     let u_a = make_node("u_a", None, NodeRole::User, "Root prompt A", None);
     let u_b = make_node("u_b", None, NodeRole::User, "Root prompt B", None);
     let a1 = make_node("a1", Some("u_b"), NodeRole::Assistant, "Reply 1", None);
@@ -1055,7 +1055,7 @@ fn forked_siblings_share_slot_key_with_distinct_keys_and_hashes() -> crate::Bist
 }
 
 #[test]
-fn forked_ask_user_and_plan_approval_rows_emit_fork_slot_key() -> crate::BistreResult<()> {
+fn forked_ask_user_plan_approval() -> crate::BistreResult<()> {
     let u = make_node("u1", None, NodeRole::User, "Decide", None);
     let ask_call = make_node(
         "a_ask",

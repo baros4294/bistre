@@ -308,7 +308,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_wire_enum_variants_decode_to_fallbacks() -> Result<(), Box<dyn std::error::Error>> {
+    fn unknown_wire_enum_variants() -> Result<(), Box<dyn std::error::Error>> {
         let diag: DiagnosticKey = serde_json::from_str("\"diag.future.feature\"")?;
         assert_eq!(diag, DiagnosticKey::Unknown);
         assert_eq!(diag.as_key(), "diag.unknown");
@@ -333,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn storage_file_category_serde_parse_round_trip() -> Result<(), Box<dyn std::error::Error>> {
+    fn db_file_category_serde_parse() -> Result<(), Box<dyn std::error::Error>> {
         let cases = [
             (StorageFileCategory::Database, "database"),
             (StorageFileCategory::Attachments, "attachments"),

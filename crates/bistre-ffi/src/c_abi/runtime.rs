@@ -33,7 +33,7 @@ fn encode_event_payload(frame: EventFrame) -> Vec<u8> {
 /// Returns compact binary array of provider dialect descriptors.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub extern "C" fn bistre_provider_dialect_descriptors_bin() -> BistreBuf {
+pub extern "C" fn bistre_dialect_descriptors_bin() -> BistreBuf {
     catch_unwind(api::provider_dialect_descriptors_bin)
         .map_or_else(|_| into_raw_buf(vec![0, 0, 0, 0]), into_raw_buf)
 }
@@ -52,7 +52,7 @@ pub extern "C" fn bistre_provider_presets_bin() -> BistreBuf {
 /// Pointer/length pairs must reference valid UTF-8 memory for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_resolve_provider_endpoint_bin(
+pub unsafe extern "C" fn bistre_resolve_endpoint_bin(
     dialect_ptr: *const u8,
     dialect_len: usize,
     base_url_ptr: *const u8,
@@ -77,7 +77,7 @@ pub extern "C" fn bistre_default_title_prompt() -> BistreBuf {
 }
 
 /// Prewarms `TOKIO_RUNTIME` and starts `open_engine_with_boot_snapshot` in the background
-/// so `bistre_init_and_boot_snapshot_bin` can consume the completed snapshot immediately.
+/// so `bistre_init_boot_snapshot_bin` can consume the completed snapshot immediately.
 ///
 /// Returns [`STATUS_OK`] when prewarm was scheduled, or [`STATUS_ERR`] on invalid input or panic.
 ///
@@ -113,7 +113,7 @@ pub unsafe extern "C" fn bistre_prewarm_boot_snapshot(
 /// Pointer/length arguments must reference valid readable memory for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_init_and_boot_snapshot_bin(
+pub unsafe extern "C" fn bistre_init_boot_snapshot_bin(
     req_id: u64,
     data_dir_ptr: *const u8,
     data_dir_len: usize,
@@ -129,13 +129,14 @@ pub unsafe extern "C" fn bistre_init_and_boot_snapshot_bin(
             None
         } else {
             // SAFETY: Caller upholds valid slice bounds for the call duration.
-            Some(unsafe { read_bytes(vault_key_ptr, vault_key_len) })
+            Some(zeroize::Zeroizing::new(unsafe {
+                read_bytes(vault_key_ptr, vault_key_len)
+            }))
         };
         match data_dir {
             Ok(dir) => spawn_async(req_id, cb, async move {
-                result_bytes(
-                    api::init_and_boot_snapshot_bin(dir, vault_key, node_window_limit).await,
-                )
+                let key = vault_key.map(|mut z| std::mem::take(&mut *z));
+                result_bytes(api::init_boot_snapshot_bin(dir, key, node_window_limit).await)
             }),
             Err(err) => {
                 let buf = string_to_buf(err);
@@ -170,11 +171,14 @@ pub unsafe extern "C" fn bistre_init_runtime(
             None
         } else {
             // SAFETY: Caller upholds valid slice bounds for the call duration.
-            Some(unsafe { read_bytes(vault_key_ptr, vault_key_len) })
+            Some(zeroize::Zeroizing::new(unsafe {
+                read_bytes(vault_key_ptr, vault_key_len)
+            }))
         };
         match data_dir {
             Ok(dir) => spawn_async(req_id, cb, async move {
-                result_string(api::init_runtime(dir, vault_key).await)
+                let key = vault_key.map(|mut z| std::mem::take(&mut *z));
+                result_string(api::init_runtime(dir, key).await)
             }),
             Err(err) => {
                 let buf = string_to_buf(err);
@@ -344,7 +348,7 @@ pub unsafe extern "C" fn bistre_synthesize_speech(
 /// `wav_ptr` must be valid for `wav_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_transcribe_dictation_audio(
+pub unsafe extern "C" fn bistre_transcribe_audio(
     req_id: u64,
     wav_ptr: *const u8,
     wav_len: usize,

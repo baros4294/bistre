@@ -148,11 +148,11 @@ impl ExactTokenCountCache {
         st.entries.retain(|k, _| k.provider_id != trimmed);
     }
 
-    /// Removes all cached entries.
+    /// Removes all cached entries and shrinks table capacity.
     pub fn clear(&self) {
-        lock_or_recover(&self.state, "exact_token_cache")
-            .entries
-            .clear();
+        let mut st = lock_or_recover(&self.state, "exact_token_cache");
+        st.entries.clear();
+        st.entries.shrink_to_fit();
     }
 
     /// Returns the number of entries currently stored in the cache.

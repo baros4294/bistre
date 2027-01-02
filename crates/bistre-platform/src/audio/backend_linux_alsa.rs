@@ -67,6 +67,24 @@ unsafe impl Sync for AlsaLib {}
 
 static ALSA_LIB: OnceLock<Option<AlsaLib>> = OnceLock::new();
 
+#[expect(unsafe_code, reason = "Loading documented ALSA PCM API symbols.")]
+unsafe fn load_alsa_symbols(handle: *mut c_void) -> Option<AlsaLib> {
+    // SAFETY: `handle` is non-null and symbols match official `alsa/asoundlib.h` signatures.
+    unsafe {
+        Some(AlsaLib {
+            open: load_sym(handle, c"snd_pcm_open")?,
+            set_params: load_sym(handle, c"snd_pcm_set_params")?,
+            writei: load_sym(handle, c"snd_pcm_writei")?,
+            readi: load_sym(handle, c"snd_pcm_readi")?,
+            drain: load_sym(handle, c"snd_pcm_drain")?,
+            drop_pcm: load_sym(handle, c"snd_pcm_drop")?,
+            recover: load_sym(handle, c"snd_pcm_recover")?,
+            close: load_sym(handle, c"snd_pcm_close")?,
+            strerror: load_sym(handle, c"snd_strerror")?,
+        })
+    }
+}
+
 pub(super) fn alsa_lib() -> Option<&'static AlsaLib> {
     ALSA_LIB
         .get_or_init(|| {
@@ -81,21 +99,20 @@ pub(super) fn alsa_lib() -> Option<&'static AlsaLib> {
             if handle.is_null() {
                 return None;
             }
-            #[expect(unsafe_code, reason = "Loading documented ALSA PCM API symbols.")]
-            // SAFETY: `handle` is non-null and symbols match official `alsa/asoundlib.h` signatures.
-            unsafe {
-                Some(AlsaLib {
-                    open: load_sym(handle, c"snd_pcm_open")?,
-                    set_params: load_sym(handle, c"snd_pcm_set_params")?,
-                    writei: load_sym(handle, c"snd_pcm_writei")?,
-                    readi: load_sym(handle, c"snd_pcm_readi")?,
-                    drain: load_sym(handle, c"snd_pcm_drain")?,
-                    drop_pcm: load_sym(handle, c"snd_pcm_drop")?,
-                    recover: load_sym(handle, c"snd_pcm_recover")?,
-                    close: load_sym(handle, c"snd_pcm_close")?,
-                    strerror: load_sym(handle, c"snd_strerror")?,
-                })
+            #[expect(
+                unsafe_code,
+                reason = "Resolving ALSA symbols and releasing handle via dlclose on failure."
+            )]
+            // SAFETY: `handle` is non-null and closed if symbol resolution fails.
+            let loaded = unsafe { load_alsa_symbols(handle) };
+            if loaded.is_none() {
+                #[expect(unsafe_code, reason = "Closing failed dlopen handle to avoid leak.")]
+                // SAFETY: `handle` failed symbol loading and is not retained.
+                unsafe {
+                    let _rc = libc::dlclose(handle);
+                }
             }
+            loaded
         })
         .as_ref()
 }
@@ -179,40 +196,53 @@ pub(super) fn play_via_alsa(
         return Err(map_alsa_error(lib, param_rc, false, false));
     }
 
-    let align = usize::from(fmt.block_align);
+    let align = usize::from(fmt.block_align).max(1);
     let chunk_frames = ((fmt.sample_rate as usize) / 25).max(1);
     let mut result = Ok(());
-    for chunk in pcm_s16.chunks(chunk_frames.saturating_mul(align)) {
-        if is_cancelled() {
-            #[expect(unsafe_code, reason = "Dropping ALSA stream on cancellation.")]
-            // SAFETY: `handle` is open and closed immediately after drop.
-            unsafe {
-                let _drop_rc = (lib.drop_pcm)(handle);
-                let _close_rc = (lib.close)(handle);
+    'chunks: for chunk in pcm_s16.chunks(chunk_frames.saturating_mul(align)) {
+        let total_frames = chunk.len() / align;
+        let mut offset_frames = 0_usize;
+        let mut recoveries = 0_u8;
+        while offset_frames < total_frames {
+            if is_cancelled() {
+                #[expect(unsafe_code, reason = "Dropping ALSA stream on cancellation.")]
+                // SAFETY: `handle` is open and closed immediately after drop.
+                unsafe {
+                    let _drop_rc = (lib.drop_pcm)(handle);
+                    let _close_rc = (lib.close)(handle);
+                }
+                return Ok(());
             }
-            return Ok(());
-        }
-        let frames = chunk.len() / align;
-        #[expect(unsafe_code, reason = "Writing interleaved PCM16 frames to ALSA.")]
-        // SAFETY: `chunk` contains at least `frames * align` readable bytes.
-        let written = unsafe { (lib.writei)(handle, chunk.as_ptr().cast::<c_void>(), frames) };
-        if written < 0 {
-            let err_code = c_int::try_from(written).unwrap_or(-libc::EIO);
-            #[expect(unsafe_code, reason = "Recovering ALSA underrun/suspend once.")]
+            let remaining = total_frames - offset_frames;
+            let Some(slice) = chunk.get(offset_frames.saturating_mul(align)..) else {
+                break;
+            };
+            #[expect(unsafe_code, reason = "Writing interleaved PCM16 frames to ALSA.")]
+            // SAFETY: `slice` contains at least `remaining * align` readable bytes.
+            let written =
+                unsafe { (lib.writei)(handle, slice.as_ptr().cast::<c_void>(), remaining) };
+            if written > 0 {
+                let advanced = usize::try_from(written).unwrap_or(remaining).min(remaining);
+                offset_frames = offset_frames.saturating_add(advanced);
+                recoveries = 0;
+                continue;
+            }
+            let err_code = if written < 0 {
+                c_int::try_from(written).unwrap_or(-libc::EIO)
+            } else {
+                -libc::EPIPE
+            };
+            recoveries = recoveries.saturating_add(1);
+            if recoveries > 3 {
+                result = Err(map_alsa_error(lib, err_code, false, true));
+                break 'chunks;
+            }
+            #[expect(unsafe_code, reason = "Recovering ALSA underrun/suspend.")]
             // SAFETY: `handle` is valid.
             let rec = unsafe { (lib.recover)(handle, err_code, 1) };
             if rec < 0 {
                 result = Err(map_alsa_error(lib, rec, false, true));
-                break;
-            }
-            #[expect(unsafe_code, reason = "Retrying ALSA write after recovery.")]
-            // SAFETY: `chunk` contains at least `frames * align` readable bytes.
-            let retry_written =
-                unsafe { (lib.writei)(handle, chunk.as_ptr().cast::<c_void>(), frames) };
-            if retry_written < 0 {
-                let retry_err = c_int::try_from(retry_written).unwrap_or(-libc::EIO);
-                result = Err(map_alsa_error(lib, retry_err, false, true));
-                break;
+                break 'chunks;
             }
         }
     }

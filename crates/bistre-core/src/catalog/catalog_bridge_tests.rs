@@ -30,7 +30,7 @@ fn sample_catalog_entry(id: &str) -> CatalogEntry {
 }
 
 #[test]
-fn provider_model_info_defaults_catalog_none() -> TestResult {
+fn prov_mdl_info_defs_catalog_none() -> TestResult {
     let legacy_json = r#"{"id":"test-chat-model","display_name":"Test Chat"}"#;
     let decoded: ProviderModelInfo = serde_json::from_str(legacy_json)?;
     assert_eq!(decoded.id, "test-chat-model");
@@ -40,7 +40,7 @@ fn provider_model_info_defaults_catalog_none() -> TestResult {
 }
 
 #[tokio::test]
-async fn fetch_provider_models_enriches_known_catalog() -> TestResult {
+async fn fetch_prov_mdls_enriches_known() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     engine
@@ -101,7 +101,7 @@ async fn fetch_provider_models_enriches_known_catalog() -> TestResult {
 }
 
 #[tokio::test]
-async fn resolve_model_catalog_batches_offline() -> TestResult {
+async fn res_mdl_catalog_batches_offline() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let mut settings = engine.load_settings().await?;
@@ -133,7 +133,7 @@ async fn resolve_model_catalog_batches_offline() -> TestResult {
 }
 
 #[tokio::test]
-async fn delete_provider_prunes_orphaned_prefs() -> TestResult {
+async fn delete_prov_prunes_orph_prefs() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let custom = engine
@@ -220,7 +220,7 @@ where
 }
 
 #[test]
-fn fetch_lookup_model_catalog_offload_to_blocking_pool() -> TestResult {
+fn fetch_lookup_mdl_catalog_offload() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     engine
@@ -259,7 +259,7 @@ fn fetch_lookup_model_catalog_offload_to_blocking_pool() -> TestResult {
 }
 
 #[tokio::test]
-async fn lookup_model_catalog_info_exposes_modalities_tools_embeddings() -> TestResult {
+async fn lookup_mdl_catalog_info_exposes() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     engine.pricing().publish(vec![

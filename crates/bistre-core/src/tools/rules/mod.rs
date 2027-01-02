@@ -90,7 +90,7 @@ fn read_rule_text(canon_root: &Path, rel: &Path) -> Option<String> {
 /// Discovers user-global instruction files: Bistre's app-managed `<data_dir>/AGENTS.md` by default,
 /// plus opt-in external `$HOME/.agents/AGENTS.md` when `include_external` is `true`.
 #[must_use]
-pub fn discover_user_global_instructions(
+pub fn discover_user_glb_instructions(
     data_dir: Option<&Path>,
     home_dir: Option<&Path>,
     include_external: bool,
@@ -121,7 +121,7 @@ pub fn discover_user_global_instructions(
 /// Discovers static workspace root instruction files in deterministic precedence order:
 /// `AGENTS.md` and `AGENTS.override.md`.
 #[must_use]
-pub fn discover_workspace_static_instructions(workspace_root: &Path) -> Vec<(PathBuf, String)> {
+pub fn discover_ws_static_instructions(workspace_root: &Path) -> Vec<(PathBuf, String)> {
     let Ok(canon_root) = std::fs::canonicalize(workspace_root).map(normalize_windows_verbatim)
     else {
         return Vec::new();
@@ -138,7 +138,7 @@ pub fn discover_workspace_static_instructions(workspace_root: &Path) -> Vec<(Pat
 /// Discovers nested ancestor directory rule files (`AGENTS.md`, `AGENTS.override.md`)
 /// matching `touched_paths`.
 #[must_use]
-pub fn discover_nested_and_scoped_rules(
+pub fn discover_nested_scoped_rules(
     workspace_root: &Path,
     touched_paths: &[String],
 ) -> Vec<(String, String)> {

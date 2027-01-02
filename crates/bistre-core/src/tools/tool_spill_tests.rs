@@ -35,7 +35,7 @@ fn assert_blob_err(
 }
 
 #[test]
-fn same_thread_read_grep_handle_optional_blob_prefix() -> TestResult {
+fn same_th_read_grep_handle_opt() -> TestResult {
     let dir = tempdir()?;
     let filename = seed_blob(
         dir.path(),
@@ -75,7 +75,7 @@ fn same_thread_read_grep_handle_optional_blob_prefix() -> TestResult {
 }
 
 #[test]
-fn cross_thread_double_blob_prefix_are_denied() -> TestResult {
+fn cross_th_double_blob_pfx_denied() -> TestResult {
     let dir = tempdir()?;
     let filename = seed_blob(dir.path(), "thread-a", "call_2.txt", "secret line\n")?;
 
@@ -122,7 +122,7 @@ fn cross_thread_double_blob_prefix_are_denied() -> TestResult {
 }
 
 #[test]
-fn invalid_blob_names_extensions_are_denied() -> TestResult {
+fn bad_blob_names_extensions_denied() -> TestResult {
     let dir = tempdir()?;
     let prefix = thread_blob_prefix("thread-a");
     let too_long = format!("{prefix}{}.txt", "a".repeat(120));
@@ -154,7 +154,7 @@ fn invalid_blob_names_extensions_are_denied() -> TestResult {
 }
 
 #[test]
-fn missing_blob_missing_directory_return_not_found() -> TestResult {
+fn missing_blob_missing_dir_return() -> TestResult {
     let dir = tempdir()?;
     let missing = format!("{}missing.txt", thread_blob_prefix("thread-a"));
 
@@ -190,7 +190,7 @@ fn missing_blob_missing_directory_return_not_found() -> TestResult {
 }
 
 #[test]
-fn write_blob_atomically_enforces_filename_confinement_utf8() -> TestResult {
+fn write_blob_atomic_keeps_filename() -> TestResult {
     let dir = tempdir()?;
     let blobs = dir.path().join("tool_blobs");
     for bad in ["../escape.txt", "sub/file.txt", "bad.log", "a..b.txt", ""] {
@@ -216,7 +216,7 @@ fn write_blob_atomically_enforces_filename_confinement_utf8() -> TestResult {
 }
 
 #[test]
-fn copy_thread_blobs_for_fork_copies_regular_files_skips_symlinks() -> TestResult {
+fn copy_th_blobs_fork_copies() -> TestResult {
     let dir = tempdir()?;
     let filename = seed_blob(dir.path(), "src-thread", "call_fork.txt", "hello fork\n")?;
 

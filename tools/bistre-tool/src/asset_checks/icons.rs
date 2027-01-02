@@ -1,16 +1,33 @@
 //! Flutter `.vec` icon directory hygiene and `bistre_icons.dart` catalog parsers.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use super::icon_refs::{check_unused_ui_icons, has_dart_string_reference};
 use crate::Finding;
-use crate::io_util::path_is_dir;
+use crate::io_util::{path_is_dir, path_is_file, read_bytes_opt, read_string_opt};
 use crate::scan_util::strip_slash_line_comments;
 use crate::workspace::WorkspaceIndex;
 
 pub(super) const ICONS_DART_REL: &str = "apps/bistre_app/lib/design/primitives/bistre_icons.dart";
 const ROOT_APP_ICON_ASSET: &str = "assets/icons/bistre_icon.vec";
+const BRAND_ICON_MANIFEST_REL: &str = ".guard/brand_icon_hashes.json";
+const BRAND_ICON_TRACKED_FILES: &[&str] = &[
+    "apps/bistre_app/assets/icons/bistre-icon.svg",
+    "apps/bistre_app/assets/icons/bistre_icon.vec",
+    "apps/bistre_app/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_foreground.xml",
+    "apps/bistre_app/linux/assets/bistre.png",
+    "apps/bistre_app/windows/runner/resources/app_icon.ico",
+];
+
+#[derive(Deserialize)]
+struct BrandIconManifest {
+    format: u32,
+    files: BTreeMap<String, String>,
+}
 
 pub(super) struct UiIconDecl {
     pub(super) variant: String,
@@ -66,6 +83,74 @@ pub(super) fn check_icon_vec_hygiene(idx: &WorkspaceIndex, findings: &mut Vec<Fi
         report_missing_stems("labs", &lab_stems, findings);
     }
     check_unused_ui_icons(idx, &ui_icons, findings);
+    check_brand_icon_sync(&idx.repo_root, findings);
+}
+
+pub(crate) fn check_brand_icon_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
+    let manifest_path = repo_root.join(BRAND_ICON_MANIFEST_REL);
+    let ico_path = repo_root.join("apps/bistre_app/windows/runner/resources/app_icon.ico");
+    if !path_is_file(&manifest_path) && !path_is_file(&ico_path) {
+        return;
+    }
+    let Some(raw) = read_string_opt(&manifest_path) else {
+        findings.push(Finding::error(
+            BRAND_ICON_MANIFEST_REL,
+            1,
+            "brand-icon-sync",
+            "Missing brand icon hash manifest `.guard/brand_icon_hashes.json`.",
+            "Run `just sync-icons` to regenerate all platform icons and record their SHA-256 hashes.",
+        ));
+        return;
+    };
+    let Ok(manifest) = serde_json::from_str::<BrandIconManifest>(&raw) else {
+        findings.push(Finding::error(
+            BRAND_ICON_MANIFEST_REL,
+            1,
+            "brand-icon-sync",
+            "Invalid JSON in `.guard/brand_icon_hashes.json`.",
+            "Run `just sync-icons` to regenerate `.guard/brand_icon_hashes.json`.",
+        ));
+        return;
+    };
+    if manifest.format != 1 {
+        findings.push(Finding::error(
+            BRAND_ICON_MANIFEST_REL,
+            1,
+            "brand-icon-sync",
+            format!(
+                "Unsupported brand icon hash manifest format {} (expected 1).",
+                manifest.format
+            ),
+            "Run `just sync-icons` to regenerate `.guard/brand_icon_hashes.json` at format 1.",
+        ));
+        return;
+    }
+    for rel in BRAND_ICON_TRACKED_FILES {
+        let full = repo_root.join(rel);
+        let Some(bytes) = read_bytes_opt(&full) else {
+            findings.push(Finding::error(
+                rel,
+                1,
+                "brand-icon-sync",
+                format!("Missing derived brand icon file `{rel}`."),
+                "Run `just sync-icons` to regenerate all brand icon outputs from `bistre-icon.svg`.",
+            ));
+            continue;
+        };
+        let actual = hex::encode(Sha256::digest(&bytes));
+        let expected = manifest.files.get(*rel).map(String::as_str);
+        if expected != Some(actual.as_str()) {
+            findings.push(Finding::error(
+                rel,
+                1,
+                "brand-icon-sync",
+                format!(
+                    "Brand icon drift in `{rel}`: hash does not match `.guard/brand_icon_hashes.json`."
+                ),
+                "Run `just sync-icons` after editing `apps/bistre_app/assets/icons/bistre-icon.svg`.",
+            ));
+        }
+    }
 }
 
 fn check_icon_root_entries(

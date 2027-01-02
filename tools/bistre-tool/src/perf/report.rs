@@ -12,23 +12,14 @@ use crate::size_check::TargetPlatform;
 use super::process::{LinuxRssBreakdown, ProcessMemory};
 use super::vm_service::IsolateMemory;
 
-/// Committed desktop performance and memory budgets (30 ms release AOT boot budget; 60 ms first-frame and 180 ms chat-ready hard-fail).
-pub const DESKTOP_FIRST_FRAME_BUDGET_MS: u64 = 30;
-pub const DESKTOP_FIRST_FRAME_HARD_FAIL_MS: u64 = 60;
-pub const DESKTOP_CHAT_READY_BUDGET_MS: u64 = 30;
-pub const DESKTOP_CHAT_READY_HARD_FAIL_MS: u64 = 180;
-pub const LINUX_IDLE_PRIVATE_BUDGET_MIB: u64 = 75;
-pub const LINUX_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 110;
-pub const WINDOWS_IDLE_RSS_BUDGET_MIB: u64 = 120;
-pub const WINDOWS_IDLE_RSS_HARD_FAIL_MIB: u64 = 160;
-pub const WINDOWS_IDLE_PRIVATE_BUDGET_MIB: u64 = 75;
-pub const WINDOWS_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 110;
-pub const DAEMON_IDLE_RSS_BUDGET_MIB: u64 = 24;
-pub const DAEMON_IDLE_RSS_HARD_FAIL_MIB: u64 = 32;
-pub const DAEMON_IDLE_PRIVATE_BUDGET_MIB: u64 = 12;
-pub const DAEMON_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 24;
-pub const DART_VM_IDLE_HEAP_BUDGET_MIB: u64 = 30;
-pub const DART_VM_IDLE_HEAP_HARD_FAIL_MIB: u64 = 40;
+/// Relative regression tolerances applied when `bistre-tool perf --baseline <json>` compares
+/// a run against a saved same-machine baseline report.
+pub const BASELINE_WARN_PCT: u64 = 15;
+pub const BASELINE_FAIL_PCT: u64 = 30;
+pub const BASELINE_MS_MIN_WARN_DELTA: u64 = 10;
+pub const BASELINE_MS_MIN_FAIL_DELTA: u64 = 25;
+pub const BASELINE_MIB_MIN_WARN_DELTA: u64 = 8;
+pub const BASELINE_MIB_MIN_FAIL_DELTA: u64 = 16;
 
 const MIB: u64 = 1024 * 1024;
 
@@ -216,26 +207,44 @@ fn append_linux_memory_telemetry(metrics: &mut Vec<PerfMetric>, app_mem: Process
     }
 }
 
-fn platform_idle_memory_budgets(
-    platform: TargetPlatform,
-) -> (Option<u64>, Option<u64>, Option<u64>, Option<u64>) {
-    match platform {
-        TargetPlatform::Linux => (
-            None,
-            None,
-            Some(LINUX_IDLE_PRIVATE_BUDGET_MIB),
-            Some(LINUX_IDLE_PRIVATE_HARD_FAIL_MIB),
-        ),
-        TargetPlatform::Windows => (
-            Some(WINDOWS_IDLE_RSS_BUDGET_MIB),
-            Some(WINDOWS_IDLE_RSS_HARD_FAIL_MIB),
-            Some(WINDOWS_IDLE_PRIVATE_BUDGET_MIB),
-            Some(WINDOWS_IDLE_PRIVATE_HARD_FAIL_MIB),
-        ),
+/// Applies relative-delta regression gating against a saved same-machine `PerfReport` baseline.
+///
+/// Each metric matched by `(mode, name, unit)` receives adaptive warn (`Over`) and hard-fail
+/// (`Fail`) caps computed from `baseline * (1 + pct)` with unit-appropriate noise floors so
+/// fast metrics do not flake on 1-2 ms/MiB jitter.
+pub fn apply_relative_baseline(metrics: &mut [PerfMetric], baseline: &PerfReport) {
+    for m in metrics.iter_mut() {
+        let Some(base) = baseline
+            .metrics
+            .iter()
+            .find(|b| b.name == m.name && b.mode == m.mode && b.unit == m.unit)
+        else {
+            continue;
+        };
+        let (min_warn, min_fail) = match m.unit.as_str() {
+            "ms" => (BASELINE_MS_MIN_WARN_DELTA, BASELINE_MS_MIN_FAIL_DELTA),
+            "MiB" => (BASELINE_MIB_MIN_WARN_DELTA, BASELINE_MIB_MIN_FAIL_DELTA),
+            _ => (1, 2),
+        };
+        let warn_delta = (base.value.saturating_mul(BASELINE_WARN_PCT) / 100).max(min_warn);
+        let fail_delta = (base.value.saturating_mul(BASELINE_FAIL_PCT) / 100).max(min_fail);
+        let budget = base.value.saturating_add(warn_delta);
+        let hard_fail = base.value.saturating_add(fail_delta);
+        *m = evaluate_metric(
+            &m.name,
+            &m.mode,
+            m.value,
+            &m.unit,
+            Some(budget),
+            Some(hard_fail),
+        );
     }
 }
 
-/// Evaluates release startup, chat-ready, and 10s idle app/daemon memory budgets.
+/// Evaluates release startup, chat-ready, and idle app/daemon memory telemetry.
+///
+/// Hardware-dependent ms/MiB metrics are telemetry-only unless gated via `--baseline <json>`
+/// on the same machine; missing readiness markers or dead daemon still fail closed.
 pub fn evaluate_release_metrics(
     platform: TargetPlatform,
     first_frames: &[u64],
@@ -259,7 +268,6 @@ pub fn evaluate_release_metrics(
         .ok_or_else(|| "bistre-daemon idle private memory sample is missing".to_owned())?;
 
     let mut metrics = build_release_metric_list(
-        platform,
         median_ff,
         median_chat_ready,
         app_mem,
@@ -273,7 +281,7 @@ pub fn evaluate_release_metrics(
     if let Ok(combined) =
         super::interactive::CombinedMemoryFootprint::from_pair(app_mem, daemon_mem)
     {
-        super::interactive::append_combined_footprint_metrics(
+        super::interactive::append_combined_footprint(
             &mut metrics,
             "release",
             "combined_idle",
@@ -284,7 +292,6 @@ pub fn evaluate_release_metrics(
 }
 
 fn build_release_metric_list(
-    platform: TargetPlatform,
     median_ff: u64,
     median_chat_ready: u64,
     app_mem: ProcessMemory,
@@ -292,52 +299,29 @@ fn build_release_metric_list(
     daemon_mem: ProcessMemory,
     daemon_priv: u64,
 ) -> Vec<PerfMetric> {
-    let (rss_budget, rss_hard_fail, priv_budget, priv_hard_fail) =
-        platform_idle_memory_budgets(platform);
-    let mib_metric = |name, bytes: u64, budget, hard_fail| {
-        evaluate_metric(name, "release", bytes / MIB, "MiB", budget, hard_fail)
-    };
+    let mib_metric =
+        |name, bytes: u64| evaluate_metric(name, "release", bytes / MIB, "MiB", None, None);
     vec![
         evaluate_metric(
             "desktop_first_frame_ms",
             "release",
             median_ff,
             "ms",
-            Some(DESKTOP_FIRST_FRAME_BUDGET_MS),
-            Some(DESKTOP_FIRST_FRAME_HARD_FAIL_MS),
+            None,
+            None,
         ),
         evaluate_metric(
             "desktop_chat_ready_ms",
             "release",
             median_chat_ready,
             "ms",
-            Some(DESKTOP_CHAT_READY_BUDGET_MS),
-            Some(DESKTOP_CHAT_READY_HARD_FAIL_MS),
+            None,
+            None,
         ),
-        mib_metric(
-            "desktop_idle_rss_mib",
-            app_mem.working_set_bytes,
-            rss_budget,
-            rss_hard_fail,
-        ),
-        mib_metric(
-            "desktop_idle_private_mib",
-            app_priv,
-            priv_budget,
-            priv_hard_fail,
-        ),
-        mib_metric(
-            "daemon_idle_rss_mib",
-            daemon_mem.working_set_bytes,
-            Some(DAEMON_IDLE_RSS_BUDGET_MIB),
-            Some(DAEMON_IDLE_RSS_HARD_FAIL_MIB),
-        ),
-        mib_metric(
-            "daemon_idle_private_mib",
-            daemon_priv,
-            Some(DAEMON_IDLE_PRIVATE_BUDGET_MIB),
-            Some(DAEMON_IDLE_PRIVATE_HARD_FAIL_MIB),
-        ),
+        mib_metric("desktop_idle_rss_mib", app_mem.working_set_bytes),
+        mib_metric("desktop_idle_private_mib", app_priv),
+        mib_metric("daemon_idle_rss_mib", daemon_mem.working_set_bytes),
+        mib_metric("daemon_idle_private_mib", daemon_priv),
     ]
 }
 
@@ -367,7 +351,7 @@ pub fn evaluate_smoke_metrics(
     ])
 }
 
-/// Evaluates profile Dart VM idle heap budgets after verifying `chat_ready_ms` and daemon liveness.
+/// Evaluates profile Dart VM idle heap telemetry after verifying `chat_ready_ms` and daemon liveness.
 pub fn evaluate_profile_metrics(
     chat_ready_ms: Option<u64>,
     idle_daemon_mem: Option<ProcessMemory>,
@@ -383,8 +367,8 @@ pub fn evaluate_profile_metrics(
             "profile",
             iso.owned_bytes() / MIB,
             "MiB",
-            Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
-            Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+            None,
+            None,
         ),
         evaluate_metric(
             "dart_vm_heap_usage_mib",

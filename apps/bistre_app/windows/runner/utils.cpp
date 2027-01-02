@@ -95,7 +95,7 @@ bool IsBlockedWindowsDeviceOrUncPath(const std::wstring& path) {
   return false;
 }
 
-void CreateAndAttachConsole() {
+void AttachDebugConsole() {
   if (::AllocConsole()) {
     FILE *unused;
     if (freopen_s(&unused, "CONOUT$", "w", stdout)) {

@@ -3,12 +3,42 @@
 const MAX_RETAINED_PENDING_BYTES: usize = 16 * 1024;
 const PENDING_SHRINK_THRESHOLD_BYTES: usize = 4 * 1024;
 const MAX_RETAINED_EVENT_DATA_BYTES: usize = 16 * 1024;
+const MAX_RETAINED_META_BYTES: usize = 256;
 
-/// Active event block being assembled between blank-line separators.
+/// SWAR 8-byte scanner locating the first `\n` (`0x0A`) or `\r` (`0x0D`) byte in `haystack`.
+#[inline]
+pub(super) fn find_crlf_swar(haystack: &[u8]) -> Option<usize> {
+    const LO: u64 = 0x0101_0101_0101_0101;
+    const HI: u64 = 0x8080_8080_8080_8080;
+    const LF_MASK: u64 = 0x0A0A_0A0A_0A0A_0A0A;
+    const CR_MASK: u64 = 0x0D0D_0D0D_0D0D_0D0D;
+
+    let mut offset = 0_usize;
+    let (chunks, rem) = haystack.as_chunks::<8>();
+    for &chunk in chunks {
+        let word = u64::from_le_bytes(chunk);
+        let x_lf = word ^ LF_MASK;
+        let x_cr = word ^ CR_MASK;
+        let hits = (x_lf.wrapping_sub(LO) & !x_lf & HI) | (x_cr.wrapping_sub(LO) & !x_cr & HI);
+        if hits != 0 {
+            let byte_pos = usize::try_from(hits.trailing_zeros() >> 3).unwrap_or(0);
+            return Some(offset + byte_pos);
+        }
+        offset += 8;
+    }
+    rem.iter()
+        .position(|&b| b == b'\n' || b == b'\r')
+        .map(|pos| offset + pos)
+}
+
+/// Active event block being assembled between blank-line separators, reusing `event`, `id`,
+/// and `data` scratch buffers across frames to avoid per-event heap allocations.
 #[derive(Debug, Default)]
 pub(super) struct EventBlock {
-    pub(super) event: Option<String>,
-    pub(super) id: Option<String>,
+    event: String,
+    has_event: bool,
+    id: String,
+    has_id: bool,
     pub(super) data: String,
     data_line_count: usize,
     data_bytes: usize,
@@ -17,8 +47,28 @@ pub(super) struct EventBlock {
 impl EventBlock {
     pub(super) fn buffered_bytes(&self) -> usize {
         self.data_bytes
-            .saturating_add(self.event.as_ref().map_or(0, String::len))
-            .saturating_add(self.id.as_ref().map_or(0, String::len))
+            .saturating_add(if self.has_event { self.event.len() } else { 0 })
+            .saturating_add(if self.has_id { self.id.len() } else { 0 })
+    }
+
+    pub(super) fn set_event(&mut self, value: &str) {
+        self.event.clear();
+        if value.is_empty() {
+            self.has_event = false;
+        } else {
+            self.event.push_str(value);
+            self.has_event = true;
+        }
+    }
+
+    pub(super) fn set_id(&mut self, value: &str) {
+        self.id.clear();
+        if value.is_empty() {
+            self.has_id = false;
+        } else {
+            self.id.push_str(value);
+            self.has_id = true;
+        }
     }
 
     pub(super) fn has_single_complete_json(&self) -> bool {
@@ -38,18 +88,27 @@ impl EventBlock {
         &mut self,
         on_frame: &mut F,
     ) {
-        let event = self.event.take();
-        let id = self.id.take();
-        if self.data_line_count == 0 {
-            return;
+        let has_event = core::mem::replace(&mut self.has_event, false);
+        let has_id = core::mem::replace(&mut self.has_id, false);
+        if self.data_line_count > 0 {
+            let ev = has_event.then_some(self.event.as_str());
+            let id = has_id.then_some(self.id.as_str());
+            on_frame(ev, id, &self.data);
+            self.data.clear();
+            if self.data.capacity() > MAX_RETAINED_EVENT_DATA_BYTES {
+                self.data.shrink_to(MAX_RETAINED_EVENT_DATA_BYTES);
+            }
+            self.data_line_count = 0;
+            self.data_bytes = 0;
         }
-        on_frame(event.as_deref(), id.as_deref(), &self.data);
-        self.data.clear();
-        if self.data.capacity() > MAX_RETAINED_EVENT_DATA_BYTES {
-            self.data.shrink_to(MAX_RETAINED_EVENT_DATA_BYTES);
+        self.event.clear();
+        if self.event.capacity() > MAX_RETAINED_META_BYTES {
+            self.event.shrink_to(MAX_RETAINED_META_BYTES);
         }
-        self.data_line_count = 0;
-        self.data_bytes = 0;
+        self.id.clear();
+        if self.id.capacity() > MAX_RETAINED_META_BYTES {
+            self.id.shrink_to(MAX_RETAINED_META_BYTES);
+        }
     }
 
     pub(super) fn release_buffers(&mut self) {

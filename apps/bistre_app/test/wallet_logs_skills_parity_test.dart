@@ -1,14 +1,11 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/bridge/record_bin_harness.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/settings/agent/app_skills_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -71,41 +68,6 @@ WalletSpendBreakdown _richSpendBreakdown() => const WalletSpendBreakdown(
     ),
   ],
 );
-
-Uint8List _encodeSkillStateEntryWire({
-  required String slug,
-  required String name,
-  required String description,
-  required String source,
-  required bool enabledGlobal,
-  required bool? enabledThread,
-  required bool effectiveEnabled,
-  required bool notSent,
-}) {
-  final out = BytesBuilder(copy: false);
-  void writeStr(String s) {
-    final bytes = utf8.encode(s);
-    final len = ByteData(4)..setUint32(0, bytes.length, Endian.little);
-    out
-      ..add(len.buffer.asUint8List())
-      ..add(bytes);
-  }
-
-  writeStr(slug);
-  writeStr(name);
-  writeStr(description);
-  writeStr(source);
-  out
-    ..addByte(enabledGlobal ? 1 : 0)
-    ..addByte(switch (enabledThread) {
-      null => 0,
-      false => 1,
-      true => 2,
-    })
-    ..addByte(effectiveEnabled ? 1 : 0)
-    ..addByte(notSent ? 1 : 0);
-  return out.toBytes();
-}
 
 void main() {
   setUpAll(() async {
@@ -271,7 +233,7 @@ void main() {
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
       addTearDown(ctrl.dispose);
       await ctrl.lifecycleController.bootstrap('memory');
-      await ctrl.memoryCronController.refreshMemorySkillsAndCron();
+      await ctrl.memoryCronController.refreshWorkspaceCaches();
       final activeTid = ctrl.activeThread!.id;
 
       expect(ctrl.catalog.isSkillEnabledGlobal('Code Review'), isTrue);
@@ -342,27 +304,93 @@ void main() {
   );
 
   test(
-    'decodeSkillStateEntryBin decodes wire format without removed policy bools',
-    () {
-      final bytes = _encodeSkillStateEntryWire(
-        slug: 'code-review',
-        name: 'Code Review',
-        description: 'Checks diffs',
-        source: 'markdown',
-        enabledGlobal: true,
-        enabledThread: false,
-        effectiveEnabled: false,
-        notSent: true,
+    'WalletSpendBreakdown wire parsing, MCP redaction, and resetVault state',
+    () async {
+      expect(WalletSpendBreakdown.empty.isEmpty, isTrue);
+      final breakdown = WalletSpendBreakdown.fromWireMap(<String, Object?>{
+        'total_requests': 5,
+        'total_input_tokens': 1200,
+        'total_output_tokens': 300,
+        'total_cost': 4200,
+        'by_model': <Object?>[
+          <String, Object?>{
+            'key': kTestChatModel,
+            'requests': 5,
+            'input_tokens': 1200,
+            'output_tokens': 300,
+            'cost': 4200,
+          },
+        ],
+        'by_provider': <Object?>[
+          <String, Object?>{
+            'key': 'openai',
+            'requests': 5,
+            'input_tokens': 1200,
+            'output_tokens': 300,
+            'cost': 4200,
+          },
+        ],
+        'by_purpose': <Object?>[
+          <String, Object?>{
+            'purpose': 'chat',
+            'requests': 5,
+            'input_tokens': 1200,
+            'output_tokens': 300,
+            'cost': 4200,
+          },
+        ],
+        'by_day': <Object?>[
+          <String, Object?>{
+            'day_utc': '2026-03-14',
+            'requests': 5,
+            'input_tokens': 1200,
+            'output_tokens': 300,
+            'cost': 4200,
+          },
+        ],
+      });
+      expect(breakdown.isEmpty, isFalse);
+      expect(
+        (
+          breakdown.totalRequests,
+          breakdown.totalInputTokens,
+          breakdown.totalOutputTokens,
+          breakdown.totalCostMicros,
+        ),
+        (5, 1200, 300, 4200),
       );
-      final decoded = decodeSkillStateEntryBin(bytes);
-      expect(decoded.slug, 'code-review');
-      expect(decoded.name, 'Code Review');
-      expect(decoded.description, 'Checks diffs');
-      expect(decoded.source, 'markdown');
-      expect(decoded.enabledGlobal, isTrue);
-      expect(decoded.enabledThread, isFalse);
-      expect(decoded.effectiveEnabled, isFalse);
-      expect(decoded.notSent, isTrue);
+      expect(breakdown.byModel.single.key, kTestChatModel);
+      expect(breakdown.byProvider.single.key, 'openai');
+      expect(breakdown.byPurpose.single.key, 'chat');
+      expect(
+        (breakdown.byDay.single.dayUtc, breakdown.byDay.single.costMicros),
+        ('2026-03-14', 4200),
+      );
+
+      const cfg = EngineMcpServerConfig(
+        id: 's1',
+        name: 'GitHub',
+        transport: 'http',
+        url: 'https://mcp.example.com',
+        env: <String, String>{'TOKEN': 'secret'},
+      );
+      expect(cfg.withoutPlaintextEnv().envSecretKeys, <String>['TOKEN']);
+      expect(
+        const EngineRewindTarget.checkpoint('cp1').toWireMap(),
+        <String, Object?>{'kind': 'checkpoint', 'checkpoint_id': 'cp1'},
+      );
+
+      final stub = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(
+        gateway: stub,
+        defaultThreadTitle: 'New chat',
+      );
+      addTearDown(ctrl.dispose);
+      final revBefore = ctrl.catalog.providerKeysRevision;
+      expect(await ctrl.otaStorageController.resetVault(), isTrue);
+      expect(ctrl.catalog.providerKeysRevision, revBefore + 1);
+      expect(ctrl.providers.every((p) => !p.hasApiKey), isTrue);
+      expect(ctrl.toastKey, L10nKey.settingsVaultResetDone);
     },
   );
 }

@@ -43,7 +43,7 @@ mod test_support_helpers;
 #[cfg(test)]
 mod tests;
 #[cfg(any(test, feature = "test-support"))]
-pub use test_support_helpers::{WriterLifecycleState, build_legacy_schema_fixture};
+pub use test_support_helpers::WriterLifecycleState;
 mod thread_batch_repo;
 mod thread_commit;
 mod thread_nodes_repo;
@@ -124,8 +124,8 @@ pub use bistre_protocol::{
     TodoProofKind, TodoProofLink, TodoStatus, UpdateTodoPatch,
 };
 
-/// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 2;
+/// Permanent canonical SQLite schema version (`PRAGMA user_version`, locked at v1).
+pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";
@@ -219,7 +219,7 @@ impl StorageHandle {
     }
 
     fn open_with_sync(db_path: &Path, fast_test_sync: bool) -> BistreResult<Arc<Self>> {
-        let opened = boot_snapshot::open_and_init_writer(db_path, fast_test_sync)?;
+        let opened = boot_snapshot::open_init_writer(db_path, fast_test_sync)?;
         let db_path: Arc<Path> = Arc::from(db_path);
         let read_pool = ReadPool::new(Arc::clone(&db_path));
         let writer = WriterActor::new_pending(
@@ -257,6 +257,7 @@ impl StorageHandle {
     /// back to `Pending { conn: None }` (or staying `Running` if new writes arrive during shrink),
     /// and releases process-wide SQLite cached pages.
     pub fn reclaim_idle_memory(&self) -> BistreResult<()> {
+        self.shared.event_ring.trim_for_idle();
         self.read_pool.drain_idle();
         let mut result = Ok(());
         if !self.shared.writer_poisoned.load(Ordering::Acquire) && !self.is_shutting_down() {
@@ -275,7 +276,7 @@ impl StorageHandle {
         let Some(reader) = self.read_pool.try_checkout_interruptible()? else {
             return Ok(BackgroundIntegrityOutcome::Cancelled);
         };
-        durability::verify_db_integrity_interruptible(&reader, &self.db_path)
+        durability::verify_db_intg_interruptible(&reader, &self.db_path)
     }
 
     /// Total synchronous write transactions executed on the single-writer thread since `open`.

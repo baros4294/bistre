@@ -330,7 +330,7 @@ impl WhisperServerRuntime {
             "whisper_server_not_found".to_owned(),
         ))
     }
-    async fn spawn_and_wait_worker(
+    async fn spawn_wait_worker(
         &self,
         bin: &Path,
         model_path: &Path,
@@ -424,7 +424,7 @@ impl SttRuntime for WhisperServerRuntime {
 
             let mut last_exit: Option<std::process::ExitStatus> = None;
             for attempt in 0..MAX_WORKER_START_ATTEMPTS {
-                match self.spawn_and_wait_worker(&bin, model_path, &client).await {
+                match self.spawn_wait_worker(&bin, model_path, &client).await {
                     Ok(handle) => return Ok(Box::new(handle) as Box<dyn LoadedWorkerHandle>),
                     Err(WorkerStartError::Fatal(err)) => return Err(err),
                     Err(WorkerStartError::ExitedEarly(status)) => {

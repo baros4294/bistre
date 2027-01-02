@@ -45,14 +45,14 @@ fn is_work_rpc(method: &str) -> bool {
         "lookup_model_catalog_info"
             | "resolve_provider_model_catalog"
             | "fetch_provider_models"
-            | "send_and_stream_reply"
-            | "send_and_stream_reply_with_attachments"
-            | "send_and_stream_reply_with_context"
+            | "stream_reply"
+            | "stream_reply_with_files"
+            | "stream_reply_with_context"
             | "import_threads_json"
             | "clean_unused_storage_files"
             | "start_live_voice_session"
             | "regenerate_reply"
-            | "edit_user_node_and_stream"
+            | "stream_edited_user_node"
             | "fork_thread"
             | "edit_reply"
             | "ask_side_question"
@@ -187,7 +187,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unknown_methods_fail_closed_to_mutating_reply() {
+    fn unknown_methods_fail_closed() {
         assert_eq!(
             classify_rpc_method("unknown_future_rpc"),
             (RpcWaitKind::Reply, RpcMutabilityKind::Mutating)
@@ -197,7 +197,7 @@ mod tests {
             (RpcWaitKind::Reply, RpcMutabilityKind::Idempotent)
         );
         assert_eq!(
-            classify_rpc_method("send_and_stream_reply"),
+            classify_rpc_method("stream_reply"),
             (RpcWaitKind::Work, RpcMutabilityKind::Mutating)
         );
         assert_eq!(

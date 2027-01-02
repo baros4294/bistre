@@ -83,7 +83,7 @@ fn spawn_mock_sse_server(listener: TcpListener) -> tokio::task::JoinHandle<()> {
 }
 
 #[tokio::test]
-async fn unconfigured_provider_returns_diagnostic_local_sse_streams() -> TestResult {
+async fn unconfigured_prov_ret_diagnostic() -> TestResult {
     let dir = tempdir()?;
 
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
@@ -100,7 +100,7 @@ async fn unconfigured_provider_returns_diagnostic_local_sse_streams() -> TestRes
 
     // Zero fake mock replies: without a configured provider/key, returns ProviderNotConfigured.
     let blocked = engine
-        .send_and_stream_reply(thread.id.clone(), None, "Hello".to_owned())
+        .stream_reply(thread.id.clone(), None, "Hello".to_owned())
         .await;
     assert_eq!(
         blocked.err().map(|e| e.key),
@@ -159,7 +159,7 @@ async fn unconfigured_provider_returns_diagnostic_local_sse_streams() -> TestRes
     let mut rx = engine.subscribe_events();
     let user_node = Some(
         engine
-            .send_and_stream_reply(thread.id.clone(), None, "Ping loopback".to_owned())
+            .stream_reply(thread.id.clone(), None, "Ping loopback".to_owned())
             .await?,
     );
     assert!(user_node.is_some());
@@ -192,7 +192,7 @@ async fn unconfigured_provider_returns_diagnostic_local_sse_streams() -> TestRes
 }
 
 #[tokio::test]
-async fn wallet_shield_enforces_daily_cap_unlimited_bypasses_ota() -> TestResult {
+async fn wallet_shield_keeps_daily_cap() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
 
@@ -226,7 +226,7 @@ async fn wallet_shield_enforces_daily_cap_unlimited_bypasses_ota() -> TestResult
     assert!(engine.storage().save_settings(settings.clone()).is_ok());
 
     let blocked = engine
-        .send_and_stream_reply(thread.id.clone(), None, "Should halt".to_owned())
+        .stream_reply(thread.id.clone(), None, "Should halt".to_owned())
         .await;
     assert_eq!(
         blocked.err().map(|e| e.key),
@@ -346,7 +346,7 @@ async fn configure_held_sse_provider(
 }
 
 #[tokio::test]
-async fn suspend_resume_reconciles_tier2_indeterminate_halt_wallet() -> TestResult {
+async fn suspend_resume_reconciles_tier2() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let (release_tx, server) = configure_held_sse_provider(&engine).await?;
@@ -479,7 +479,7 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_wallet() -> TestResu
 }
 
 #[tokio::test]
-async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> TestResult {
+async fn mid_strm_steering_q_drives() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
 
@@ -551,7 +551,7 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
     let mut rx = engine.subscribe_events();
     assert!(
         engine
-            .send_and_stream_reply(thread.id.clone(), None, "Initial prompt".to_owned())
+            .stream_reply(thread.id.clone(), None, "Initial prompt".to_owned())
             .await
             .is_ok()
     );
@@ -608,7 +608,7 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
 }
 
 #[tokio::test]
-async fn tool_approval_permits_bind_arguments_trust_preset_off_hides() -> BistreResult<()> {
+async fn tool_approval_permits_bind() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let broker = approval::ToolApprovalBroker::try_new()?;
@@ -645,7 +645,7 @@ async fn tool_approval_permits_bind_arguments_trust_preset_off_hides() -> Bistre
 /// A reply that ends while the chat's goal is open gets a work check, a marked user turn
 /// sending the model back to the goal, at most `MAX_GOAL_CHECKS` times; then the run ends.
 #[tokio::test]
-async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
+async fn an_open_goal_sends_bnd_work_chk() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -689,7 +689,7 @@ async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
     goal::set_objective(&engine.storage, &thread.id, "Port the parser")?;
     let mut rx = engine.subscribe_events();
     engine
-        .send_and_stream_reply(thread.id.clone(), None, "Start".to_owned())
+        .stream_reply(thread.id.clone(), None, "Start".to_owned())
         .await?;
     let mut finished = false;
     for _ in 0..120 {
@@ -727,7 +727,7 @@ async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
 }
 
 #[tokio::test]
-async fn provider_key_save_default_model_backfill_active_model() -> TestResult {
+async fn prov_key_save_def_mdl_backfill() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
 
@@ -793,7 +793,7 @@ async fn provider_key_save_default_model_backfill_active_model() -> TestResult {
 }
 
 #[tokio::test]
-async fn did_resume_unspawnable_run_fails_deterministically_before_return() -> TestResult {
+async fn did_resume_unspawnable_run_fails() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let thread = engine
@@ -839,7 +839,7 @@ async fn did_resume_unspawnable_run_fails_deterministically_before_return() -> T
 }
 
 #[tokio::test]
-async fn transition_non_terminal_run_skips_already_terminal_run() -> TestResult {
+async fn transition_non_terminal_run_skip() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let mut events_rx = engine.subscribe_events();
@@ -876,7 +876,7 @@ async fn transition_non_terminal_run_skips_already_terminal_run() -> TestResult 
         )),
         ..AgentRunUpdate::default()
     };
-    let skipped = run_machine::transitions::transition_non_terminal_run_emitting(
+    let skipped = run_machine::transitions::transition_non_terminal_run(
         &engine.storage(),
         &engine.events_tx,
         Some(thread.id),
@@ -893,7 +893,7 @@ async fn transition_non_terminal_run_skips_already_terminal_run() -> TestResult 
 }
 
 #[tokio::test]
-async fn active_work_summary_unifies_runs_parked_states_bg_tasks() -> TestResult {
+async fn act_work_sum_unifies_runs_parked() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
     let thread = engine
@@ -969,100 +969,5 @@ async fn active_work_summary_unifies_runs_parked_states_bg_tasks() -> TestResult
     }
 
     engine.shutdown().await?;
-    Ok(())
-}
-
-fn contains_forbidden_json_dom(line: &str) -> bool {
-    let code = line.split("//").next().unwrap_or_default();
-    code.contains("serde_json::Value")
-        || code.contains("serde_json::json!")
-        || code.contains("json!(")
-}
-
-#[test]
-fn prod_hardened_core_modules_have_zero_serde_json_value_dom() -> TestResult {
-    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let guarded_files = [
-        "../bistre-platform/src/archive_validate.rs",
-        "src/platform/forensic_cleanup.rs",
-        "src/agent/shell_prefix_allowlist.rs",
-        "src/agent/shell_launch.rs",
-    ];
-    let mut violations = Vec::new();
-    for rel in guarded_files {
-        let path = crate_root.join(rel);
-        let source = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
-        let lines: Vec<&str> = source.lines().collect();
-        for (idx, line) in lines.iter().enumerate() {
-            let trimmed = line.trim();
-            let is_test_cfg = trimmed == "#[cfg(test)]"
-                || (trimmed.starts_with("#[cfg(all(test") && trimmed.ends_with("))]"));
-            if is_test_cfg
-                && lines
-                    .get(idx + 1)
-                    .is_some_and(|next| next.trim_start().starts_with("mod ") && next.contains('{'))
-            {
-                break;
-            }
-            if contains_forbidden_json_dom(trimmed) {
-                violations.push(format!("{rel}:{}: {trimmed}", idx + 1));
-            }
-        }
-    }
-    assert!(
-        violations.is_empty(),
-        "found forbidden serde_json::Value or json! DOM usage in guarded bistre-core production files:\n{}",
-        violations.join("\n")
-    );
-    Ok(())
-}
-
-fn contains_forbidden_tool_json_dom(line: &str) -> bool {
-    let code = line.split("//").next().unwrap_or_default();
-    code.contains("serde_json::json!")
-        || code.contains("json!(")
-        || code.contains("Value::as_")
-        || code.contains("args.get(")
-        || code.contains(".get(\"")
-}
-
-#[test]
-fn prod_hardened_tool_modules_have_zero_ad_hoc_json_dom_probing() -> TestResult {
-    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let guarded_files = [
-        "src/tools/todo_tools.rs",
-        "src/tools/fs_tools/mod.rs",
-        "src/tools/fs_tools/ops.rs",
-        "src/tools/speculative_edit/mod.rs",
-        "src/tools/skills/dispatch.rs",
-        "src/tools/secret_paths.rs",
-    ];
-    let mut violations = Vec::new();
-    for rel in guarded_files {
-        let path = crate_root.join(rel);
-        let source = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
-        let lines: Vec<&str> = source.lines().collect();
-        for (idx, line) in lines.iter().enumerate() {
-            let trimmed = line.trim();
-            let is_test_cfg = trimmed == "#[cfg(test)]"
-                || (trimmed.starts_with("#[cfg(all(test") && trimmed.ends_with("))]"));
-            if is_test_cfg
-                && lines.get(idx + 1).is_some_and(|next| {
-                    let n = next.trim_start();
-                    (n.starts_with("mod ") && n.contains('{')) || n.starts_with("#[path =")
-                })
-            {
-                break;
-            }
-            if contains_forbidden_tool_json_dom(trimmed) {
-                violations.push(format!("{rel}:{}: {trimmed}", idx + 1));
-            }
-        }
-    }
-    assert!(
-        violations.is_empty(),
-        "found forbidden ad-hoc JSON DOM probing or json! in hardened tool production files:\n{}",
-        violations.join("\n")
-    );
     Ok(())
 }

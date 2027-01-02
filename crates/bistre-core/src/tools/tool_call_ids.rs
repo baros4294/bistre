@@ -374,7 +374,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn xml_tag_scanner_handles_multiline_mixed_unclosed_non_json_tags() {
+    fn xml_tag_scanner_runs_multiline() {
         let raw = concat!(
             "Intro\n",
             "<tool_call>not json</tool_call>\n",
@@ -403,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn sanitize_tool_calls_filtered_rejects_unallowed_defaults() {
+    fn clean_tool_calls_flt_rej() {
         let allowed: HashSet<String> = ["read", "list"].into_iter().map(str::to_owned).collect();
         let raw = concat!(
             "Before\n",

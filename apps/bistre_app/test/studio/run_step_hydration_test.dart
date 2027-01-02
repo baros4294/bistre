@@ -251,7 +251,7 @@ void main() {
         final ctrl = await _bootController(gw);
         addTearDown(ctrl.dispose);
 
-        await ctrl.agentRunController.refreshRunsAndPower();
+        await ctrl.agentRunController.refreshRunsPower();
         await ctrl.toolApprovalController.hydrateRunSteps('run-live');
         ctrl.toolApprovalController.onToolActivityEvent(
           ToolExecutionUpdatedEvent(

@@ -26,14 +26,14 @@ pub(crate) use crate::provider_backoff::parse_retry_hint;
 use crate::providers::WireRequest;
 
 #[cfg(test)]
-pub(crate) use classify::should_fallback_gemini_to_generate_content;
+pub(crate) use classify::should_fb_gemini_generate;
 pub(crate) use classify::{
     FailureKind, MAX_ERROR_BODY_SCAN_BYTES, classify_http_failure, failure_error,
     says_reasoning_unsupported, should_fallback_wire,
 };
 pub(crate) use heals::SAFE_COMPAT_LADDER;
 pub use heals::{HealEvent, Http400Heal};
-pub(crate) use mutate::fallback_input_files_with_extracted;
+pub(crate) use mutate::fallback_input_files_extracted;
 
 /// Maximum resends after HTTP 400 heals for one request.
 pub(crate) const MAX_HTTP_400_HEALS: usize = 6;
@@ -58,7 +58,7 @@ fn apply_next_heal_classified<S: BuildHasher>(
     let lower = classify::scan(error_body);
     for heal in heals::matching_targeted_heals(dialect, &lower) {
         let applied = if heal == Http400Heal::FallbackInputFileToExtractedText {
-            fallback_input_files_with_extracted(body, extracted_files)
+            fallback_input_files_extracted(body, extracted_files)
         } else {
             heal.apply(body)
         };

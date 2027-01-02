@@ -25,8 +25,12 @@ check: tool-build
 check: tool-build
     $jTool = Start-Job -ScriptBlock { param($d) Set-Location $d; & ./target/release/bistre-tool.exe check --with-fmt; $LASTEXITCODE } -ArgumentList $PWD.Path; $jDart = Start-Job -ScriptBlock { param($d) Set-Location $d; dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints; $LASTEXITCODE } -ArgumentList $PWD.Path; $rTool = Receive-Job -Job $jTool -Wait -AutoRemoveJob; $rDart = Receive-Job -Job $jDart -Wait -AutoRemoveJob; $ecTool = @($rTool)[-1]; $ecDart = @($rDart)[-1]; if ($rTool.Count -gt 1) { $rTool[0..($rTool.Count - 2)] }; if ($rDart.Count -gt 1) { $rDart[0..($rDart.Count - 2)] }; if ($ecTool -ne 0) { exit $ecTool }; if ($ecDart -ne 0) { exit $ecDart }
 
-# Full local verification: check + lint + fast tests.
-check-all: check lint test
+# Full local verification: check + lint + fast tests + SSD-safe generational prune.
+check-all: check lint test prune
+
+# Generational prune of stale Cargo/Flutter/temp artifacts while keeping warm build caches.
+prune *flags: tool-build
+    ./target/release/bistre-tool prune {{flags}}
 
 # Complete pre-merge verification including Flutter gallery goldens.
 check-full: check-all test-goldens
@@ -37,20 +41,22 @@ lint: lint-rust lint-dart
 # Lint Rust crates (clippy + unified FFI in-process clippy + desktop FFI isolation).
 lint-rust: tool-build
     cargo clippy --workspace --all-targets -- -D warnings
-    cargo clippy --workspace --all-targets --features bistre-ffi/in-process-engine -- -D warnings
+    cargo clippy -p bistre-ffi --features in-process-engine --all-targets -- -D warnings
     ./target/release/bistre-tool ffi-isolation
 
 # Lint Dart/Flutter app and run the standalone AOT bistre_lints CLI.
 [unix]
 lint-dart:
+    if [ ! -f tools/bistre_lints/.dart_tool/package_config.json ] || [ tools/bistre_lints/pubspec.lock -nt tools/bistre_lints/.dart_tool/package_config.json ]; then (cd tools/bistre_lints && (dart pub get --enforce-lockfile --offline || dart pub get --enforce-lockfile)); fi
     dart analyze --fatal-infos --fatal-warnings analysis_options.yaml apps/bistre_app tools/bistre_lints
-    bin="tools/bistre_lints/.dart_tool/bistre_lints"; if [ ! -x "$bin" ] || [ -n "$(find tools/bistre_lints/bin tools/bistre_lints/lib tools/bistre_lints/pubspec.yaml pubspec.lock -newer "$bin" -print -quit 2>/dev/null)" ]; then mkdir -p tools/bistre_lints/.dart_tool && dart compile exe tools/bistre_lints/bin/bistre_lints.dart -o "$bin"; fi; "$bin" apps/bistre_app tools/bistre_lints
+    bin="tools/bistre_lints/.dart_tool/bistre_lints"; if [ ! -x "$bin" ] || [ -n "$(find tools/bistre_lints/bin tools/bistre_lints/lib tools/bistre_lints/pubspec.yaml tools/bistre_lints/pubspec.lock -newer "$bin" -print -quit 2>/dev/null)" ]; then mkdir -p tools/bistre_lints/.dart_tool && dart compile exe tools/bistre_lints/bin/bistre_lints.dart -o "$bin"; fi; "$bin" apps/bistre_app tools/bistre_lints
 
 # Lint Dart/Flutter app and run the standalone AOT bistre_lints CLI.
 [windows]
 lint-dart:
+    $pkg = 'tools/bistre_lints/.dart_tool/package_config.json'; if (-not (Test-Path $pkg) -or ((Test-Path 'tools/bistre_lints/pubspec.lock') -and ((Get-Item 'tools/bistre_lints/pubspec.lock').LastWriteTimeUtc -gt (Get-Item $pkg).LastWriteTimeUtc))) { Push-Location tools/bistre_lints; try { dart pub get --enforce-lockfile --offline; if ($LASTEXITCODE -ne 0) { dart pub get --enforce-lockfile }; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } } finally { Pop-Location } }
     dart analyze --fatal-infos --fatal-warnings analysis_options.yaml apps/bistre_app tools/bistre_lints
-    $bin = 'tools/bistre_lints/.dart_tool/bistre_lints.exe'; $stale = -not (Test-Path $bin); if (-not $stale) { $binTime = (Get-Item $bin).LastWriteTimeUtc; $stale = @(Get-ChildItem -Path tools/bistre_lints/bin,tools/bistre_lints/lib -Recurse -File -Filter *.dart; Get-Item tools/bistre_lints/pubspec.yaml,pubspec.lock) | Where-Object { $_.LastWriteTimeUtc -gt $binTime } | Select-Object -First 1 }; if ($stale) { New-Item -ItemType Directory -Force tools/bistre_lints/.dart_tool | Out-Null; dart compile exe tools/bistre_lints/bin/bistre_lints.dart -o $bin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; & $bin apps/bistre_app tools/bistre_lints
+    $bin = 'tools/bistre_lints/.dart_tool/bistre_lints.exe'; $stale = -not (Test-Path $bin); if (-not $stale) { $binTime = (Get-Item $bin).LastWriteTimeUtc; $stale = @(Get-ChildItem -Path tools/bistre_lints/bin,tools/bistre_lints/lib -Recurse -File -Filter *.dart; Get-Item tools/bistre_lints/pubspec.yaml,tools/bistre_lints/pubspec.lock) | Where-Object { $_.LastWriteTimeUtc -gt $binTime } | Select-Object -First 1 }; if ($stale) { New-Item -ItemType Directory -Force tools/bistre_lints/.dart_tool | Out-Null; dart compile exe tools/bistre_lints/bin/bistre_lints.dart -o $bin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; & $bin apps/bistre_app tools/bistre_lints
 
 # Format all Rust and Dart sources in place.
 fmt:
@@ -91,7 +97,8 @@ test-flutter:
 [unix]
 test-tools:
     cargo test -p bistre-tool
-    dart test tools/bistre_lints
+    if [ ! -f tools/bistre_lints/.dart_tool/package_config.json ] || [ tools/bistre_lints/pubspec.lock -nt tools/bistre_lints/.dart_tool/package_config.json ]; then (cd tools/bistre_lints && (dart pub get --enforce-lockfile --offline || dart pub get --enforce-lockfile)); fi
+    cd tools/bistre_lints && dart test
     python3 -B -m unittest discover -s .github/scripts -p "test_*.py" -v
     python3 -B -m unittest discover -s tools -p "test_*.py" -v
 
@@ -99,7 +106,8 @@ test-tools:
 [windows]
 test-tools:
     cargo test -p bistre-tool
-    dart test tools/bistre_lints
+    $pkg = 'tools/bistre_lints/.dart_tool/package_config.json'; if (-not (Test-Path $pkg) -or ((Test-Path 'tools/bistre_lints/pubspec.lock') -and ((Get-Item 'tools/bistre_lints/pubspec.lock').LastWriteTimeUtc -gt (Get-Item $pkg).LastWriteTimeUtc))) { Push-Location tools/bistre_lints; try { dart pub get --enforce-lockfile --offline; if ($LASTEXITCODE -ne 0) { dart pub get --enforce-lockfile }; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } } finally { Pop-Location } }
+    Push-Location tools/bistre_lints; try { dart test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } } finally { Pop-Location }
     $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py -B -m unittest discover -s .github/scripts -p "test_*.py" -v
     $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py -B -m unittest discover -s tools -p "test_*.py" -v
 
@@ -115,20 +123,20 @@ test-goldens:
 test-goldens:
     $env:BISTRE_CAPTURE_GALLERY='1'; $env:BISTRE_GOLDENS='compare'; flutter test --no-pub -P gallery -j 4
 
-# Capture via direct raw-RGBA ffmpeg pipe at CRF 14 and audit 1080p60 H.264 MP4 walkthroughs
+# Capture via direct raw-RGBA ffmpeg pipe at balanced CRF 18 and audit 1080p60 H.264 MP4 walkthroughs
 # and static hero PNGs under apps/bistre_app/build/demo_mp4/. Publish all 4 assembled assets
 # to the orphan `assets` branch (`demos/bistre-demo-desktop.png`, `demos/bistre-demo-mobile.png`,
 # `demos/bistre-demo-60fps.mp4`, and `demos/bistre-demo-mobile-60fps.mp4`) to keep `main` lightweight.
 [unix]
 demo-mp4 *flags:
-    cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none -j 2 test/demo_capture_desktop_test.dart test/demo_capture_mobile_test.dart
-    python3 tools/assemble_demo_mp4.py {{ if flags == "" { "--all --audit-only" } else { flags } }}
+    cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none -P demo -j 2 test/demo_capture_desktop_test.dart test/demo_capture_mobile_test.dart
+    python3 -B tools/assemble_demo_mp4.py {{ if flags == "" { "--all --audit-only" } else { flags } }}
 
-# Capture via direct raw-RGBA ffmpeg pipe at CRF 14 and audit 1080p60 H.264 MP4 walkthroughs and hero PNGs.
+# Capture via direct raw-RGBA ffmpeg pipe at balanced CRF 18 and audit 1080p60 H.264 MP4 walkthroughs and hero PNGs.
 [windows]
 demo-mp4 *flags:
-    Set-Location apps/bistre_app; $env:BISTRE_CAPTURE_DEMO='1'; flutter test --no-pub --timeout=none -j 2 test/demo_capture_desktop_test.dart test/demo_capture_mobile_test.dart
-    $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py tools/assemble_demo_mp4.py {{ if flags == "" { "--all --audit-only" } else { flags } }}
+    Set-Location apps/bistre_app; $env:BISTRE_CAPTURE_DEMO='1'; flutter test --no-pub --timeout=none -P demo -j 2 test/demo_capture_desktop_test.dart test/demo_capture_mobile_test.dart
+    $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py -B tools/assemble_demo_mp4.py {{ if flags == "" { "--all --audit-only" } else { flags } }}
 
 # Build shipping release-daemon and run desktop binary size and performance ratchets.
 [unix]
@@ -155,6 +163,16 @@ i18n-check: tool-build
 # Regenerate l10n_keys.g.dart and compact locale assets.
 i18n-gen: tool-build
     ./target/release/bistre-tool i18n-gen
+
+# Regenerate all platform brand icon assets from apps/bistre_app/assets/icons/bistre-icon.svg.
+[unix]
+sync-icons *flags:
+    python3 -B tools/sync_brand_icons.py {{flags}}
+
+# Regenerate all platform brand icon assets from apps/bistre_app/assets/icons/bistre-icon.svg.
+[windows]
+sync-icons *flags:
+    $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py -B tools/sync_brand_icons.py {{flags}}
 
 # Verify Android 15+ 16 KiB ELF PT_LOAD alignment on an APK, .so, or directory.
 verify-16kb path: tool-build

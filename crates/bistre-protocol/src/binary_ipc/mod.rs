@@ -305,7 +305,7 @@ impl BinaryIpcFrame for DaemonRpcResponse {
                 .map_err(|_| frame_len_err());
         }
         if let Some(payload) = &self.binary_payload {
-            let (tag, bytes) = payload.wire_tag_and_bytes();
+            let (tag, bytes) = payload.wire_tag_bytes();
             w.reserve(18_usize.saturating_add(bytes.len()));
             w.write_u8(FrameKind::RpcResponse as u8);
             w.write_u32(self.protocol_version);

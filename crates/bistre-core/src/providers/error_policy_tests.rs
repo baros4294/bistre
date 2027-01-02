@@ -40,7 +40,7 @@ pub(crate) fn try_apply_wire_heal<S: BuildHasher>(
 /// Only a 400 that says reasoning is unsupported marks the model as "no reasoning";
 /// a signature, adaptive/disabled syntax rejection, or unrelated 400 does not.
 #[test]
-fn only_an_unsupported_reasoning_error_marks_the_model() {
+fn only_unsupported_think_err_marks() {
     assert!(says_reasoning_unsupported(
         r#"{"error":{"message":"thinking is not supported for this model"}}"#
     ));
@@ -66,7 +66,7 @@ fn only_an_unsupported_reasoning_error_marks_the_model() {
 }
 
 #[test]
-fn classifies_quota_overflow_transient_auth() {
+fn classifies_quota_ovf_transient() {
     assert_eq!(
         classify_http_failure(429, r#"{"error":{"code":"insufficient_quota"}}"#),
         FailureKind::QuotaExhausted
@@ -135,7 +135,7 @@ fn retry_hint_priority_formats() {
 /// normalizations and NEVER blindly strip thought signatures, prompt cache controls,
 /// `include`, reasoning, or built-in tools.
 #[test]
-fn unrelated_400_never_blindly_strips_quality_or_cache_fields() {
+fn unrelated_400_never_blindly() {
     let mut body = json!({
         "model": "m",
         "include": ["reasoning.encrypted_content"],
@@ -175,7 +175,7 @@ fn unrelated_400_never_blindly_strips_quality_or_cache_fields() {
 /// Targeted error messages apply only the implicated heal (effort step-down, service tier,
 /// ZDR, built-in tools, reasoning drop, and real extracted text for `input_file`).
 #[test]
-fn targeted_400_errors_apply_exact_surgical_heal() {
+fn targeted_400_errs_apply_exact() {
     let mut body = json!({
         "reasoning_effort": "max",
         "service_tier": "priority",
@@ -238,7 +238,7 @@ fn targeted_400_errors_apply_exact_surgical_heal() {
 }
 
 #[test]
-fn fallback_input_file_substitutes_real_extracted_text_available() {
+fn fb_inp_file_substitutes_real() {
     let mut body = json!({
         "input": [{
             "role": "user",
@@ -252,7 +252,7 @@ fn fallback_input_file_substitutes_real_extracted_text_available() {
         "report.pdf".to_owned(),
         "Quarter revenue summary".to_owned(),
     );
-    assert!(fallback_input_files_with_extracted(&mut body, &extracted));
+    assert!(fallback_input_files_extracted(&mut body, &extracted));
     assert_eq!(
         body.pointer("/input/0/content/0/text"),
         Some(&json!("Quarter revenue summary"))
@@ -260,7 +260,7 @@ fn fallback_input_file_substitutes_real_extracted_text_available() {
 }
 
 #[test]
-fn try_apply_wire_heal_injects_extracted_text_rejected_input_file() {
+fn try_apply_wire_heal_injects() {
     let mut wire = WireRequest {
         dialect: ProviderDialect::OpenAi,
         url: "https://api.openai.com/v1/responses".to_owned(),
@@ -299,7 +299,7 @@ fn try_apply_wire_heal_injects_extracted_text_rejected_input_file() {
 }
 
 #[test]
-fn effort_heals_cover_anthropic_gemini_interactions_fields() {
+fn effort_heals_cover_anthropic() {
     let mut anthropic = json!({
         "thinking": {"type": "adaptive"},
         "output_config": {"effort": "max"}
@@ -338,7 +338,7 @@ fn effort_heals_cover_anthropic_gemini_interactions_fields() {
 }
 
 #[test]
-fn anthropic_400_never_renames_max_tokens_transient_400_is_tagged() {
+fn anthropic_400_never_renames_max() {
     let mut body = json!({
         "model": crate::test_support::TEST_ANTHROPIC_MODEL,
         "max_tokens": 4096,
@@ -377,7 +377,7 @@ fn anthropic_400_never_renames_max_tokens_transient_400_is_tagged() {
 }
 
 #[test]
-fn strips_opaque_thought_signatures_prompt_cache_controls_on_400() {
+fn strips_opaque_thought_sigs_prm() {
     let mut anth = json!({
         "model": crate::test_support::TEST_ANTHROPIC_MODEL,
         "max_tokens": 16384,
@@ -431,40 +431,34 @@ fn strips_opaque_thought_signatures_prompt_cache_controls_on_400() {
 }
 
 #[test]
-fn gemini_fallback_policy_blocks_schema_effort_errors_allows() {
-    assert!(should_fallback_gemini_to_generate_content(404, "Not found"));
-    assert!(should_fallback_gemini_to_generate_content(
-        405,
-        "Method not allowed"
-    ));
-    assert!(should_fallback_gemini_to_generate_content(
-        501,
-        "Not implemented"
-    ));
-    assert!(should_fallback_gemini_to_generate_content(
+fn gemini_fb_policy_blk_sch_effort() {
+    assert!(should_fb_gemini_generate(404, "Not found"));
+    assert!(should_fb_gemini_generate(405, "Method not allowed"));
+    assert!(should_fb_gemini_generate(501, "Not implemented"));
+    assert!(should_fb_gemini_generate(
         400,
         "This model is not supported on the Interactions API."
     ));
-    assert!(!should_fallback_gemini_to_generate_content(
+    assert!(!should_fb_gemini_generate(
         400,
         "When using the steps-based API version, use step_list input format instead of turn_list."
     ));
-    assert!(!should_fallback_gemini_to_generate_content(
+    assert!(!should_fb_gemini_generate(
         400,
         "API key not valid. Please pass a valid API key."
     ));
-    assert!(!should_fallback_gemini_to_generate_content(
+    assert!(!should_fb_gemini_generate(
         400,
         "Invalid thinking_level: must be one of low, medium, high"
     ));
-    assert!(!should_fallback_gemini_to_generate_content(
+    assert!(!should_fb_gemini_generate(
         400,
         "Input is too long: maximum context length exceeded"
     ));
 }
 
 #[test]
-fn parses_live_models_payloads_without_hardcoding() {
+fn parses_live_mdls_pays_hardcoding() {
     use crate::test_support::{
         TEST_CHAT_MODEL, TEST_GEMINI_MODEL, TEST_GEMINI_MODEL_PATH, TEST_LOCAL_MODEL,
         TEST_REASONING_MODEL,
@@ -497,7 +491,7 @@ fn parses_live_models_payloads_without_hardcoding() {
 }
 
 #[test]
-fn user_visible_heal_codes_match_flutter_composer_notice() -> std::io::Result<()> {
+fn user_visible_heal_codes_match() -> std::io::Result<()> {
     let composer_notice = bistre_protocol::read_bounded_to_string(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../apps/bistre_app/lib/features/chat/composer/composer_notice.dart"),
@@ -572,7 +566,7 @@ fn user_visible_heal_codes_match_flutter_composer_notice() -> std::io::Result<()
 }
 
 #[test]
-fn files_api_header_heal_toggle_max_tokens_direction_never() {
+fn files_api_hdr_heal_toggle_max() {
     use crate::capability_cache::CachedCapability;
     use bistre_platform::http_types::{HeaderMap, HeaderValue};
 
@@ -638,7 +632,7 @@ fn files_api_header_heal_toggle_max_tokens_direction_never() {
 }
 
 #[test]
-fn failure_error_redacts_echoed_openai_api_key() {
+fn failure_err_redacts_echoed() {
     let secret = ["sk-", "proj-TestSecretKey1234567890"].concat();
     let body = format!(
         r#"{{"error":{{"message":"Incorrect API key provided: {secret}. You can find your API key in the dashboard."}}}}"#

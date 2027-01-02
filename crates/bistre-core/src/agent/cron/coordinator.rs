@@ -128,7 +128,7 @@ impl CronClaimCoordinator {
     ) -> BistreResult<CronClaimGuard> {
         let mut claims = lock_or_recover(&self.claims, "cron_claim");
         let mut all = storage.list_cron_jobs()?;
-        let _reconciled = reconcile_cron_job_statuses_in_place(storage, &mut all, &mut claims)?;
+        let _reconciled = sync_cron_job_statuses_place(storage, &mut all, &mut claims)?;
 
         let claim_key = Self::key(storage, job_id);
         let existing = all.iter().find(|job| job.id == job_id);
@@ -240,7 +240,7 @@ impl CronClaimCoordinator {
     ) -> BistreResult<CronPollOutcome> {
         let mut claims = lock_or_recover(&self.claims, "cron_claim");
         let mut all = storage.list_cron_jobs()?;
-        let _reconciled = reconcile_cron_job_statuses_in_place(storage, &mut all, &mut claims)?;
+        let _reconciled = sync_cron_job_statuses_place(storage, &mut all, &mut claims)?;
 
         let db = storage.db_path().to_path_buf();
         let mut due_jobs = Vec::new();
@@ -406,7 +406,7 @@ fn can_settle_job_row(
     }
 }
 
-fn reconcile_cron_job_statuses_in_place(
+fn sync_cron_job_statuses_place(
     storage: &StorageHandle,
     jobs: &mut [CronJobRecord],
     claims: &mut HashMap<CronClaimKey, u64>,

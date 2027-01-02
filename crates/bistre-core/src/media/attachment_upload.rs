@@ -3,12 +3,12 @@
 use crate::attachments::{
     GEMINI_URI_TTL_MS, REMOTE_FILE_TTL_MS, gemini_needs_files_api,
     inline_byte_limit_for_attachment, lookup_remote_cache_async, parse_node_attachments,
-    read_attachment_base64_for_dialect, remote_file_cache_key, resolve_blob_path,
+    read_attachment_base64_dialect, remote_file_cache_key, resolve_blob_path,
     store_remote_cache_async,
 };
 use crate::media::attachment_multipart::{
     GeminiFileResponse, ProviderFileIdResponse, build_gemini_multipart_upload,
-    build_provider_files_multipart_upload, poll_gemini_file_active, post_multipart_json,
+    build_prov_files_multipart_ul, poll_gemini_file_active, post_multipart_json,
 };
 pub(crate) use crate::remote_cleanup::DurablePreuploadCtx;
 use crate::remote_cleanup::track_ephemeral_upload;
@@ -180,10 +180,10 @@ pub async fn upload_provider_file_api(
 ) -> Option<String> {
     let ctx =
         DurablePreuploadCtx::standalone(client, dialect, base, api_key, Some(data_dir), use_cache);
-    upload_provider_file_api_with_policy(&ctx, data_dir, att).await
+    upload_provider_file_api_policy(&ctx, data_dir, att).await
 }
 
-async fn upload_provider_file_api_with_policy(
+async fn upload_provider_file_api_policy(
     ctx: &DurablePreuploadCtx<'_>,
     data_dir: &Path,
     att: &StoredAttachment,
@@ -199,7 +199,7 @@ async fn upload_provider_file_api_with_policy(
         return Some(id);
     }
     let (headers, body) =
-        build_provider_files_multipart_upload(ctx.dialect, data_dir, att, ctx.api_key).await?;
+        build_prov_files_multipart_ul(ctx.dialect, data_dir, att, ctx.api_key).await?;
     let url = format!("{}/files", ctx.base.trim_end_matches('/'));
     let parsed: ProviderFileIdResponse =
         post_multipart_json(ctx.client, &url, headers, body, ctx.dialect.as_str()).await?;
@@ -240,7 +240,7 @@ pub async fn prepare_anthropic_image_delivery(
     let dir = data_dir.to_path_buf();
     let att_owned = att.clone();
     let inline_res = crate::off_worker::blocking(move || {
-        read_attachment_base64_for_dialect(&dir, &att_owned, ProviderDialect::Anthropic)
+        read_attachment_base64_dialect(&dir, &att_owned, ProviderDialect::Anthropic)
     })
     .await;
     match inline_res {
@@ -269,7 +269,7 @@ pub async fn prepare_anthropic_image_delivery(
 }
 
 /// Pre-uploads attachments for the active dialect concurrently under a bounded semaphore.
-pub async fn preupload_attachments_for_dialect(
+pub async fn preupload_attachments_dialect(
     client: &bistre_platform::http_clients::HttpClient,
     dialect: ProviderDialect,
     base: &str,
@@ -325,7 +325,7 @@ async fn upload_candidate(
             if effective_attachment_size(dir, &att).await <= limit {
                 return None;
             }
-            let id = upload_provider_file_api_with_policy(ctx, dir, &att).await?;
+            let id = upload_provider_file_api_policy(ctx, dir, &att).await?;
             let ephem = if ctx.store_server_state {
                 None
             } else {

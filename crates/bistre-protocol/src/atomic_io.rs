@@ -248,7 +248,7 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     #[test]
-    fn atomic_write_replaces_file_leaves_no_temp_sibling() -> TestResult {
+    fn atomic_write_rep_file_leaves_no() -> TestResult {
         let dir = tempfile::tempdir()?;
         let dest = dir.path().join("state.json");
         atomic_write_bytes(&dest, b"v1")?;
@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn is_transient_sharing_error_matches_expected_os_codes() {
+    fn is_transient_sharing_err_mch() {
         assert!(is_transient_sharing_error(
             &std::io::Error::from_raw_os_error(32)
         ));
@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn rename_sharing_retry_sync_renames_propagates_non_transient() -> TestResult {
+    fn rename_sharing_retry_sync() -> TestResult {
         let dir = tempfile::tempdir()?;
         let src = dir.path().join("src.bin");
         let dst = dir.path().join("dst.bin");
@@ -305,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn read_bounded_enforces_exact_cap_utf8() -> TestResult {
+    fn read_bnd_keeps_exact_cap_utf8() -> TestResult {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("sample.txt");
         atomic_write_bytes(&path, b"hello")?;

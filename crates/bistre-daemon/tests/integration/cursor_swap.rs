@@ -142,7 +142,7 @@ async fn restore_resets_stream_replay() -> TestResult {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn restore_wakes_due_cron_job_promptly() -> TestResult {
+async fn rst_wakes_due_cron_job_promptly() -> TestResult {
     let dir = tempfile::tempdir()?;
     let backup_dir = tempfile::tempdir()?;
     let backup_path = backup_dir.path().join("due_cron.sqlite");
@@ -194,7 +194,7 @@ async fn restore_wakes_due_cron_job_promptly() -> TestResult {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn data_wipe_restart_resets_client_cursor() -> TestResult {
+async fn data_wipe_restart_resets_cli() -> TestResult {
     let dir = tempfile::tempdir()?;
     let endpoint = daemon_ipc_endpoint(dir.path());
     let (child1, _guard1) = spawn_daemon(dir.path(), &endpoint).await?;

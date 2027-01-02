@@ -71,13 +71,13 @@ mixin FrbVaultRpcMixin implements EngineVaultGateway {
   Future<String?> _resolveAndroidVaultKeyBase64() async =>
       switch (await VaultKeyHooks.obtainKey()) {
         AndroidVaultKeyNotApplicable() || AndroidVaultKeyDeferred() => null,
-        AndroidVaultKeyReady(:final bytes) => _encodeAndWipe(bytes),
+        AndroidVaultKeyReady(:final bytes) => _encodeThenWipe(bytes),
         AndroidVaultKeyFailure(:final diagnosticDetail) => throw StateError(
           'Android vault key unavailable: $diagnosticDetail',
         ),
       };
 
-  String _encodeAndWipe(Uint8List bytes) {
+  String _encodeThenWipe(Uint8List bytes) {
     try {
       return base64Encode(bytes);
     } finally {
@@ -90,7 +90,7 @@ mixin FrbVaultRpcMixin implements EngineVaultGateway {
 /// power guard, approvals, host actions, and diagnostics (`SessionStore`).
 abstract interface class EngineSessionGateway implements EngineVaultGateway {
   Future<EngineHealth> init(String dataDir);
-  Future<EngineBootSnapshot> initAndLoadBootSnapshot(
+  Future<EngineBootSnapshot> openBootSnapshot(
     String dataDir, {
     int nodeWindowLimit = 24,
   });

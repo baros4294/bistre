@@ -29,10 +29,7 @@ struct SpeculativeVerifyArgs {
 }
 
 #[cfg(feature = "desktop-host")]
-pub(super) fn speculative_verify_needs_interpreter(
-    raw_args_json: &str,
-    primary_ws: Option<&Path>,
-) -> bool {
+pub(super) fn speculative_verify_needs(raw_args_json: &str, primary_ws: Option<&Path>) -> bool {
     let Ok(parsed) = serde_json::from_str::<SpeculativeVerifyArgs>(raw_args_json) else {
         return true;
     };
@@ -70,7 +67,7 @@ pub(crate) fn resolve_shell_approval_context(
     };
     let shell_needs_interpreter = match tool_name {
         "shell" => direct_shell.is_none(),
-        "speculative_edit" => speculative_verify_needs_interpreter(raw_args_json, primary_ws),
+        "speculative_edit" => speculative_verify_needs(raw_args_json, primary_ws),
         _ => false,
     };
     let allowlisted_prefix = direct_shell
@@ -133,7 +130,7 @@ pub(crate) fn resolve_shell_approval_context(
 
 /// Async authorization-path wrapper that offloads blocking SQLite (`kv_meta`) and
 /// `fs::canonicalize` / executable resolution onto Tokio's blocking pool via `task_spawn`.
-pub(crate) async fn resolve_shell_approval_context_off_worker(
+pub(crate) async fn res_shell_approval_ctx_off_wrk(
     storage: &Arc<StorageHandle>,
     tool_name: &str,
     risk: bistre_protocol::ToolRiskTier,

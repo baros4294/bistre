@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn normalized_cwd_matches_canonical_current_dir() -> Result<(), Box<dyn std::error::Error>> {
+fn normalized_cwd_mch_canon_cur_dir() -> Result<(), Box<dyn std::error::Error>> {
     let cwd = std::env::current_dir()?;
     let expected = canonicalize_or_normalize(&cwd);
     let actual = normalized_cwd().ok_or("normalized_cwd returned None")?;
@@ -13,7 +13,7 @@ fn normalized_cwd_matches_canonical_current_dir() -> Result<(), Box<dyn std::err
 }
 
 #[test]
-fn canonicalize_helpers_distinguish_path_states() -> Result<(), Box<dyn std::error::Error>> {
+fn canonicalize_helpers_distinguish() -> Result<(), Box<dyn std::error::Error>> {
     let dir_a = tempfile::tempdir()?;
     let dir_b = tempfile::tempdir()?;
     let missing = dir_a.path().join("does-not-exist");

@@ -268,7 +268,7 @@ pub(crate) fn insert_fork_plan_rows(
     now: i64,
     fts_active: bool,
 ) -> BistreResult<()> {
-    crate::dag::insert_verified_dag_nodes_batch_in_tx(tx, &plan.dag_nodes, fts_active)?;
+    crate::dag::insert_verified_dag_nodes_batch(tx, &plan.dag_nodes, fts_active)?;
     if let Some(head_id) = plan.head_id {
         crate::dag::upsert_dag_ref_in_tx(
             tx,

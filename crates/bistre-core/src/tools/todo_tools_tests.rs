@@ -52,7 +52,7 @@ fn todo_tool_crud_branch_resolution() -> TestResult {
 }
 
 #[test]
-fn todo_tool_blocks_cross_thread_mutations() -> TestResult {
+fn todo_tool_blk_cross_th_mutations() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("todo_tool_iso.sqlite"))?;
     let t_a = storage.create_thread(None, "Thread A", ThreadMode::Act, None, None)?;
@@ -137,7 +137,7 @@ fn todo_tool_blocks_cross_thread_mutations() -> TestResult {
 }
 
 #[test]
-fn todo_tool_rejects_unknown_status_clears_completed_anchor_reopen() -> TestResult {
+fn todo_tool_rej_unknown_st_clears() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("todo_status.sqlite"))?;
     let thread = storage.create_thread(None, "Status", ThreadMode::Act, None, None)?;
@@ -208,7 +208,7 @@ fn todo_tool_rejects_unknown_status_clears_completed_anchor_reopen() -> TestResu
 }
 
 #[test]
-fn todo_tool_rejects_malformed_args_exposes_schema() -> TestResult {
+fn todo_tool_rej_bad_args_exposes() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("todo_malformed.sqlite"))?;
     let thread = storage.create_thread(None, "Malformed", ThreadMode::Act, None, None)?;
@@ -227,7 +227,7 @@ fn todo_tool_rejects_malformed_args_exposes_schema() -> TestResult {
 }
 
 #[test]
-fn todo_tool_rejects_invalid_ids_priorities_proof_links_silent() -> TestResult {
+fn todo_tool_rej_bad_ids_priorities() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("todo_strict.sqlite"))?;
     let thread = storage.create_thread(None, "Strict", ThreadMode::Act, None, None)?;
@@ -291,7 +291,7 @@ fn todo_tool_rejects_invalid_ids_priorities_proof_links_silent() -> TestResult {
 }
 
 #[test]
-fn sort_todos_deterministically_orders_by_position_created_at_id() {
+fn sort_todos_deterministically_2() {
     let make = |id: &str, position: i64, created_at_ms: i64| TodoItemRecord {
         id: id.to_owned(),
         thread_id: "t".to_owned(),

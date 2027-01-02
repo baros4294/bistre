@@ -13,7 +13,7 @@ fn page(servers: &serde_json::Value) -> Result<Vec<u8>, serde_json::Error> {
 }
 
 #[test]
-fn runnable_servers_become_profiles_that_start_turned_off() -> TestResult {
+fn runnable_servers_become_profiles() -> TestResult {
     let body = page(&serde_json::json!([
         { "server": {
             "name": "io.github.acme/notes",
@@ -91,7 +91,7 @@ fn runnable_servers_become_profiles_that_start_turned_off() -> TestResult {
 }
 
 #[test]
-fn servers_that_need_input_or_look_unsafe_are_left_out() -> TestResult {
+fn servers_need_inp_or_look_unsafe() -> TestResult {
     let stdio = |id: &str, extra: serde_json::Value| {
         let mut p = serde_json::json!({
             "registryType": "npm", "identifier": id, "version": "1.0.0",
@@ -129,7 +129,7 @@ fn servers_that_need_input_or_look_unsafe_are_left_out() -> TestResult {
 }
 
 #[test]
-fn registry_rejects_loopback_private_remotes_traversal_package() -> TestResult {
+fn reg_rej_loopback_priv_remotes() -> TestResult {
     let body = page(&serde_json::json!([
         { "server": { "name": "x/loop1", "remotes": [
             { "type": "streamable-http", "url": "https://127.0.0.1:8443/mcp" }
@@ -169,7 +169,7 @@ fn registry_rejects_loopback_private_remotes_traversal_package() -> TestResult {
 }
 
 #[test]
-fn malformed_shapes_escaped_strings_page_cap() -> TestResult {
+fn bad_shapes_escaped_strs_page_cap() -> TestResult {
     assert!(parse_registry_page(b"{\"servers\": \"not-an-array\"}").is_err());
     assert!(parse_registry_page(b"{\"servers\": null}").is_err());
     assert!(parse_registry_page(b"{\"servers\": {}}").is_err());
@@ -209,7 +209,7 @@ fn malformed_shapes_escaped_strings_page_cap() -> TestResult {
 }
 
 #[test]
-fn package_version_byte_validators_match_exact_grammars() {
+fn pkg_ver_byte_validators_match() {
     assert!(is_safe_npm_package("~pkg_1.2-beta@1.0.0-RC.1+build"));
     assert!(is_safe_npm_package("@~scope/pkg@1.2.3"));
     assert!(!is_safe_npm_package(""));

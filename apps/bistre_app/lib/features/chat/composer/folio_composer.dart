@@ -294,29 +294,27 @@ class _FolioComposerState extends State<FolioComposer> {
     final keyboardOpen =
         ViewportLayoutScope.keyboardOpenOf(context) ||
         MediaQuery.viewInsetsOf(context).bottom > 0;
-    final sheet = RepaintBoundary(
-      child: ComposerPopoverAnchorScope(
-        sheetKey: _sheetKey,
-        child: ListenableBuilder(
-          listenable: widget.focusNode,
-          builder: (ctx, child) => bistreComposerSheet(
-            theme,
-            key: _sheetKey,
-            focused: widget.focusNode.hasFocus,
-            reduceMotionOverride: BistreMotion.shouldReduceMotion(
-              ctx,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-            ),
-            child: child!,
+    final sheet = ComposerPopoverAnchorScope(
+      sheetKey: _sheetKey,
+      child: ListenableBuilder(
+        listenable: widget.focusNode,
+        builder: (ctx, child) => bistreComposerSheet(
+          theme,
+          key: _sheetKey,
+          focused: widget.focusNode.hasFocus,
+          reduceMotionOverride: BistreMotion.shouldReduceMotion(
+            ctx,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
           ),
-          child: _buildSheetBody(
-            theme,
-            l10n,
-            ctrl.diagnosticsController.activeModelInfo,
-            compact: compact,
-            shortCompact: short,
-            scale: scale,
-          ),
+          child: child!,
+        ),
+        child: _buildSheetBody(
+          theme,
+          l10n,
+          ctrl.diagnosticsController.activeModelInfo,
+          compact: compact,
+          shortCompact: short,
+          scale: scale,
         ),
       ),
     );

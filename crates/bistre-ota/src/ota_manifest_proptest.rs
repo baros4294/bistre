@@ -10,7 +10,7 @@ proptest! {
     /// Arbitrary untrusted bytes never panic `OtaManifestV2::parse` and always fail closed with
     /// an OTA diagnostic key.
     #[test]
-    fn ota_manifest_parse_never_panics_on_arbitrary_bytes(
+    fn ota_man_parse_never_panics(
         bytes in prop::collection::vec(any::<u8>(), 0..512),
     ) {
         if let Err(err) = OtaManifestV2::parse(&bytes) {
@@ -23,7 +23,7 @@ proptest! {
 
     /// `Sha256Hex::try_from` accepts iff length is 64 ASCII hex chars and normalizes to lowercase.
     #[test]
-    fn sha256_hex_validates_exact_length_and_lowercases(raw in ".{0,80}") {
+    fn sha256_hex_validates_exact_len(raw in ".{0,80}") {
         let valid = raw.len() == 64 && raw.bytes().all(|b| b.is_ascii_hexdigit());
         match Sha256Hex::try_from(raw.clone()) {
             Ok(hex) => {
@@ -36,7 +36,7 @@ proptest! {
 
     /// Valid v2 manifests round-trip through JSON, skip unknown targets, and enforce freshness.
     #[test]
-    fn valid_v2_manifest_roundtrips_and_enforces_expiry(
+    fn valid_v2_man_roundtrips_keeps(
         major in 0_u32..50,
         minor in 0_u32..50,
         patch in 0_u32..50,

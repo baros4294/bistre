@@ -300,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn fragments_join_by_index_keep_every_raw_field() -> Result<(), serde_json::Error> {
+    fn fragments_join_idx_keep_raw() -> Result<(), serde_json::Error> {
         let (out, readable) = assemble(&[
             r#"{"type":"reasoning.text","index":0,"format":"anthropic-claude-v1","text":"Let me "}"#,
             r#"{"type":"reasoning.text","index":0,"text":"check."}"#,
@@ -317,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn distinct_encrypted_blocks_are_never_merged() {
+    fn distinct_enc_blocks_never_merged() {
         let (out, _) = assemble(&[
             r#"{"type":"reasoning.encrypted","index":0,"id":"tool_1","data":"AAA"}"#,
             r#"{"type":"reasoning.encrypted","index":0,"id":"tool_2","data":"BBB"}"#,
@@ -352,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn readable_text_skips_encrypted_placeholder_entries() {
+    fn readable_text_skips_enc_ph_ents() {
         let (_, readable) = assemble(&[
             r#"{"type":"reasoning.text","text":"Plan."}"#,
             r#"{"type":"reasoning.encrypted","data":"opaque"}"#,
@@ -364,8 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn push_raw_ignores_non_objects_handles_escapes_replaces_null_merge()
-    -> Result<(), serde_json::Error> {
+    fn push_raw_ign_non_objects_runs() -> Result<(), serde_json::Error> {
         let (out, readable) = assemble(&[
             "null",
             "42",
@@ -384,8 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn replay_is_whole_for_the_origin_portable_only_after_a_switch() -> Result<(), serde_json::Error>
-    {
+    fn replay_whole_origin_portable() -> Result<(), serde_json::Error> {
         let details = vec![
             RawJsonValue::from_raw_str(r#"{"type":"reasoning.text","text":"a","signature":"s"}"#)?,
             RawJsonValue::from_raw_str(r#"{"type":"reasoning.summary","summary":"b"}"#)?,

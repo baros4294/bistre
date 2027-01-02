@@ -150,14 +150,16 @@ pub(crate) fn parse_mcp_call_result_raw(
         McpCallResultWire::default()
     };
     let is_error = wire.is_error_camel.0.or(wire.is_error.0).unwrap_or(false);
-    let mut text_parts: Vec<String> = Vec::new();
+    let mut text_acc = BoundedTextAccumulator::default();
     let mut media_attachments: Vec<StoredAttachment> = Vec::new();
 
     for item_raw in wire.content.0 {
-        parse_content_item(item_raw, data_dir, &mut text_parts, &mut media_attachments);
+        parse_content_item(item_raw, data_dir, &mut text_acc, &mut media_attachments);
     }
 
-    let mut rendered = if text_parts.is_empty() {
+    let rendered = if text_acc.has_part {
+        text_acc.finish()
+    } else {
         if raw_str.len() > MAX_MCP_TOOL_RESULT_BYTES {
             let cut = raw_str.floor_char_boundary(MAX_MCP_TOOL_RESULT_BYTES);
             let prefix = raw_str.get(..cut).unwrap_or(raw_str);
@@ -168,14 +170,7 @@ pub(crate) fn parse_mcp_call_result_raw(
             });
         }
         raw_str.to_owned()
-    } else {
-        text_parts.join("\n")
     };
-    if rendered.len() > MAX_MCP_TOOL_RESULT_BYTES {
-        let cut = rendered.floor_char_boundary(MAX_MCP_TOOL_RESULT_BYTES);
-        rendered.truncate(cut);
-        rendered.push_str("...[truncated_256kib]");
-    }
     Ok(McpToolCallOutput {
         text: rendered,
         is_error,
@@ -183,10 +178,48 @@ pub(crate) fn parse_mcp_call_result_raw(
     })
 }
 
+#[derive(Default)]
+struct BoundedTextAccumulator {
+    buf: String,
+    has_part: bool,
+    truncated: bool,
+}
+
+impl BoundedTextAccumulator {
+    fn push(&mut self, piece: &str) {
+        if self.truncated {
+            return;
+        }
+        if self.has_part {
+            if self.buf.len() >= MAX_MCP_TOOL_RESULT_BYTES {
+                self.truncated = true;
+                return;
+            }
+            self.buf.push('\n');
+        }
+        self.has_part = true;
+        let remaining = MAX_MCP_TOOL_RESULT_BYTES.saturating_sub(self.buf.len());
+        if piece.len() <= remaining {
+            self.buf.push_str(piece);
+        } else {
+            let cut = piece.floor_char_boundary(remaining);
+            self.buf.push_str(piece.get(..cut).unwrap_or(""));
+            self.truncated = true;
+        }
+    }
+
+    fn finish(mut self) -> String {
+        if self.truncated {
+            self.buf.push_str("...[truncated_256kib]");
+        }
+        self.buf
+    }
+}
+
 fn parse_content_item(
     item_raw: &RawValue,
     data_dir: Option<&Path>,
-    text_parts: &mut Vec<String>,
+    text_acc: &mut BoundedTextAccumulator,
     media_attachments: &mut Vec<StoredAttachment>,
 ) {
     let raw_str = item_raw.get();
@@ -205,11 +238,11 @@ fn parse_content_item(
     match kind {
         "text" => {
             if let Some(t) = item.text.as_deref() {
-                text_parts.push(t.to_owned());
+                text_acc.push(t);
             }
         }
         "image" | "audio" => {
-            handle_media_item(&item, kind, data_dir, text_parts, media_attachments);
+            handle_media_item(&item, kind, data_dir, text_acc, media_attachments);
         }
         "resource" => {
             if let Some(res_raw) = item.resource {
@@ -227,18 +260,25 @@ fn parse_content_item(
                 };
                 let uri = res.uri.as_deref().unwrap_or("resource");
                 if let Some(t) = res.text.as_deref() {
-                    text_parts.push(format!("[Resource: {uri}]\n{t}"));
+                    if !text_acc.truncated {
+                        text_acc.push(&format!("[Resource: {uri}]\n{t}"));
+                    }
                 } else {
-                    text_parts.push(format!("[Binary resource: {uri}]"));
+                    text_acc.push(&format!("[Binary resource: {uri}]"));
                 }
             }
         }
         "resource_link" => {
             let uri = item.uri.as_deref().unwrap_or("");
             let name = item.name.as_deref().unwrap_or(uri);
-            text_parts.push(format!("[Resource link: {name} ({uri})]"));
+            text_acc.push(&format!("[Resource link: {name} ({uri})]"));
         }
-        _ => text_parts.push(compact_raw_json(raw_str)),
+        _ => {
+            if !text_acc.truncated {
+                let compacted = compact_raw_json_bounded(raw_str, MAX_MCP_TOOL_RESULT_BYTES + 1);
+                text_acc.push(&compacted);
+            }
+        }
     }
 }
 
@@ -246,7 +286,7 @@ fn handle_media_item(
     item: &ContentItemWire<'_>,
     kind: &str,
     data_dir: Option<&Path>,
-    text_parts: &mut Vec<String>,
+    text_acc: &mut BoundedTextAccumulator,
     media_attachments: &mut Vec<StoredAttachment>,
 ) {
     let claimed_mime = item
@@ -259,27 +299,26 @@ fn handle_media_item(
             "audio/wav"
         });
     if media_attachments.len() >= MAX_MCP_MEDIA_ATTACHMENTS {
-        text_parts.push(format!("[MCP {kind} omitted: attachment cap reached]"));
+        text_acc.push(&format!("[MCP {kind} omitted: attachment cap reached]"));
         return;
     }
     if let Some(b64) = item.data.as_deref()
         && let Some(dir) = data_dir
         && let Some(att) = persist_mcp_media_blob(dir, kind, claimed_mime, b64)
     {
-        text_parts.push(format!("[MCP {kind}: {} ({})]", att.name, att.mime_type));
+        text_acc.push(&format!("[MCP {kind}: {} ({})]", att.name, att.mime_type));
         media_attachments.push(att);
     } else {
-        text_parts.push(format!("[MCP {kind} content ({claimed_mime})]"));
+        text_acc.push(&format!("[MCP {kind} content ({claimed_mime})]"));
     }
 }
 
-fn compact_raw_json(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
+fn compact_raw_json_bounded(raw: &str, max_bytes: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_bytes));
     let mut in_string = false;
     let mut escaped = false;
     for ch in raw.chars() {
-        if in_string {
-            out.push(ch);
+        let should_push = if in_string {
             if escaped {
                 escaped = false;
             } else if ch == '\\' {
@@ -287,10 +326,17 @@ fn compact_raw_json(raw: &str) -> String {
             } else if ch == '"' {
                 in_string = false;
             }
+            true
         } else if ch == '"' {
             in_string = true;
-            out.push(ch);
-        } else if !ch.is_ascii_whitespace() {
+            true
+        } else {
+            !ch.is_ascii_whitespace()
+        };
+        if should_push {
+            if out.len().saturating_add(ch.len_utf8()) > max_bytes {
+                break;
+            }
             out.push(ch);
         }
     }

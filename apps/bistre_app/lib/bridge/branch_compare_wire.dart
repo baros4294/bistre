@@ -3,7 +3,7 @@ import 'dart:typed_data' show Uint8List;
 import 'api.dart' show projectBranchCompareBinOrNull;
 import 'bin_reader.dart';
 
-const int _kBranchCompareBinVersion = 2;
+const int _kBranchCompareBinVersion = 1;
 
 /// Semantic polarity for one ordered line in a branch comparison diff.
 enum BranchDiffRowKind { unchanged, added, removed }

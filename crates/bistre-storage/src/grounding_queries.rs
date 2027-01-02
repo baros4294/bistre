@@ -18,7 +18,7 @@ impl StorageHandle {
     /// exists; otherwise returns grounding-bearing assistant nodes plus full turn spans (with
     /// lightweight turn boundaries) for turns containing `web_fetch`/`web_search` tool nodes.
     pub fn list_grounding_candidate_nodes(&self, thread_id: &str) -> BistreResult<Vec<NodeRecord>> {
-        list_grounding_candidate_nodes_on(&*self.open_reader()?, thread_id)
+        query_grounding_candidates(&*self.open_reader()?, thread_id)
     }
 }
 
@@ -84,7 +84,7 @@ fn query_boundary(
 }
 
 /// Returns only the nodes needed to aggregate web grounding for `thread_id` in `rowid ASC` order.
-pub(crate) fn list_grounding_candidate_nodes_on(
+pub(crate) fn query_grounding_candidates(
     conn: &Connection,
     thread_id: &str,
 ) -> BistreResult<Vec<NodeRecord>> {
@@ -100,11 +100,11 @@ pub(crate) fn list_grounding_candidate_nodes_on(
                 )?,
             ))
         })?;
-    load_grounding_candidates_from_hits_on(conn, thread_id, &hits)
+    load_grounding_candidates_hits(conn, thread_id, &hits)
 }
 
 /// Resolves full grounding candidate nodes from pre-fetched `(rowid, role)` hits in `rowid ASC` order.
-pub(crate) fn load_grounding_candidates_from_hits_on(
+pub(crate) fn load_grounding_candidates_hits(
     conn: &Connection,
     thread_id: &str,
     hits: &[(i64, NodeRole)],

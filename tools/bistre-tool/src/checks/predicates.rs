@@ -104,8 +104,11 @@ fn is_non_secret_field_name(lower: &str) -> bool {
         || lower.starts_with("last_token")
 }
 
-/// Returns true when a SQL string literal defines a `WITHOUT ROWID` table containing TEXT or BLOB
-/// columns (severe B-tree write amplification / overflow splits in SQLite).
+/// Returns true when a SQL string literal defines a `WITHOUT ROWID` table containing BLOB columns
+/// or non-identifier `TEXT` payload columns (severe B-tree write amplification / overflow splits).
+///
+/// Compact foreign-key join tables whose only `TEXT` columns are bounded `*_id` keys (at most 4)
+/// and that carry zero `BLOB` columns are permitted (for example `dag_edges`).
 pub(crate) fn is_without_rowid_large_table(sql: &str) -> bool {
     let upper = sql.to_ascii_uppercase();
     if !upper.contains("WITHOUT ROWID") || !upper.contains("CREATE TABLE") {
@@ -113,14 +116,79 @@ pub(crate) fn is_without_rowid_large_table(sql: &str) -> bool {
     }
     // Check every `CREATE TABLE ... WITHOUT ROWID` statement in the string.
     for stmt in upper.split(';') {
-        if stmt.contains("CREATE TABLE")
-            && stmt.contains("WITHOUT ROWID")
-            && (contains_sql_word(stmt, "TEXT") || contains_sql_word(stmt, "BLOB"))
-        {
+        if !stmt.contains("CREATE TABLE") || !stmt.contains("WITHOUT ROWID") {
+            continue;
+        }
+        if contains_sql_word(stmt, "BLOB") {
+            return true;
+        }
+        if contains_sql_word(stmt, "TEXT") && !is_compact_id_join_table(stmt) {
             return true;
         }
     }
     false
+}
+
+fn is_compact_id_join_table(stmt: &str) -> bool {
+    let Some(open) = stmt.find('(') else {
+        return false;
+    };
+    let Some(close) = stmt.rfind(')') else {
+        return false;
+    };
+    if close <= open {
+        return false;
+    }
+    let body = stmt.get(open + 1..close).unwrap_or("");
+    let mut text_id_cols = 0_usize;
+    let mut depth = 0_usize;
+    let mut start = 0_usize;
+    for (idx, ch) in body.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                if !check_compact_col_clause(body.get(start..idx).unwrap_or(""), &mut text_id_cols)
+                {
+                    return false;
+                }
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    if !check_compact_col_clause(body.get(start..).unwrap_or(""), &mut text_id_cols) {
+        return false;
+    }
+    text_id_cols > 0 && text_id_cols <= 4
+}
+
+fn check_compact_col_clause(raw_clause: &str, text_id_cols: &mut usize) -> bool {
+    let clause = raw_clause.trim();
+    if clause.is_empty() {
+        return true;
+    }
+    if clause.starts_with("PRIMARY ")
+        || clause.starts_with("UNIQUE")
+        || clause.starts_with("CHECK")
+        || clause.starts_with("FOREIGN ")
+        || clause.starts_with("CONSTRAINT ")
+    {
+        return true;
+    }
+    if !contains_sql_word(clause, "TEXT") {
+        return true;
+    }
+    let col_name = clause
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches(['"', '`', '[', ']']);
+    if !col_name.ends_with("_ID") || col_name.len() <= 3 {
+        return false;
+    }
+    *text_id_cols += 1;
+    true
 }
 
 fn contains_sql_word(haystack: &str, word: &str) -> bool {

@@ -35,8 +35,23 @@ fn main() {
     );
 
     let is_linux = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux");
+    let is_msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
     let is_size_profile = std::env::var("OPT_LEVEL").as_deref() == Ok("z");
     let is_release = std::env::var("PROFILE").as_deref() == Ok("release");
+    if is_msvc {
+        // Delay-load heavy Win32 DLLs not needed before IPC bind; restrict DLL search path.
+        println!("cargo:rustc-link-lib=delayimp");
+        println!("cargo:rustc-link-arg-bin=bistre-daemon=/DEPENDENTLOADFLAG:0x0A00");
+        for dll in [
+            "winhttp.dll",
+            "ws2_32.dll",
+            "user32.dll",
+            "powrprof.dll",
+            "crypt32.dll",
+        ] {
+            println!("cargo:rustc-link-arg-bin=bistre-daemon=/DELAYLOAD:{dll}");
+        }
+    }
     if is_linux && (is_size_profile || is_release) {
         println!("cargo:rustc-link-arg-bin=bistre-daemon=-Wl,--no-eh-frame-hdr");
         if is_size_profile {

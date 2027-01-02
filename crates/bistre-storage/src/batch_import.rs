@@ -123,7 +123,7 @@ fn insert_imported_thread(
         last_inserted_id = Some(dag_node.id);
         prepared.push((dag_node, payload_json));
     }
-    crate::dag::insert_verified_dag_nodes_batch_in_tx(tx, &prepared, fts_active)?;
+    crate::dag::insert_verified_dag_nodes_batch(tx, &prepared, fts_active)?;
     let head_id = bundle
         .active_head_old_id
         .as_deref()

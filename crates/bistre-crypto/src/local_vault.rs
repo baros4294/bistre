@@ -1,8 +1,9 @@
 //! Interior-mutable local secret vault state machine (`LocalSecretVault`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::SystemTime;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, VaultState, lock_or_recover};
 use zeroize::Zeroizing;
@@ -10,12 +11,37 @@ use zeroize::Zeroizing;
 #[cfg(windows)]
 use crate::{DPAPI_VAULT_FILE, dpapi, dpapi_protect_bytes, dpapi_unprotect_bytes};
 use crate::{
-    KEY_CHECK_ENTRY, KEY_CHECK_PLAIN, LOCAL_VAULT_FILE, RESERVED_PREFIX, VaultKey, pipe_identity,
-    sealed, write_atomic_restricted,
+    KEY_CHECK_ENTRY, KEY_CHECK_PLAIN, LOCAL_VAULT_FILE, RESERVED_PREFIX, VaultKey, sealed,
+    write_atomic_restricted,
 };
 
 /// Maximum local vault JSON size (4 MiB) before failing closed as corrupt.
 const MAX_VAULT_FILE_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum cached decrypted entries kept in memory (zeroized on eviction, write, lock, or drop).
+const MAX_VAULT_READ_CACHE_ENTRIES: usize = 64;
+
+#[derive(Default)]
+struct VaultReadCache {
+    file_stamp: Option<(u64, Option<SystemTime>)>,
+    entries: HashMap<String, Option<Zeroizing<Vec<u8>>>>,
+    present_keys: Option<HashSet<String>>,
+}
+
+impl std::fmt::Debug for VaultReadCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VaultReadCache")
+            .field("entries", &self.entries.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl VaultReadCache {
+    fn clear(&mut self) {
+        self.file_stamp = None;
+        self.entries.clear();
+        self.present_keys = None;
+    }
+}
 
 /// How [`LocalSecretVault`] protects entries at rest (interior-mutable state machine).
 #[derive(Debug)]
@@ -84,6 +110,13 @@ impl VaultProtection {
 pub struct LocalSecretVault {
     vault_path: PathBuf,
     state: Mutex<VaultProtection>,
+    read_cache: Mutex<VaultReadCache>,
+}
+
+impl Drop for LocalSecretVault {
+    fn drop(&mut self) {
+        lock_or_recover(&self.read_cache, "vault_cache").clear();
+    }
 }
 
 enum MapRead {
@@ -121,13 +154,12 @@ impl LocalSecretVault {
             state: Mutex::new(VaultProtection::Locked {
                 reason: Some(reason.to_owned()),
             }),
+            read_cache: Mutex::new(VaultReadCache::default()),
         }
     }
 
     pub(crate) fn with_protection(dir: &Path, initial: VaultProtection) -> BistreResult<Self> {
         bistre_protocol::ensure_private_dir(dir)
-            .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
-        pipe_identity::restrict_path_owner_only(dir)
             .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
         let filename = match initial {
             #[cfg(windows)]
@@ -140,9 +172,25 @@ impl LocalSecretVault {
         let vault = Self {
             vault_path: dir.join(filename),
             state: Mutex::new(initial),
+            read_cache: Mutex::new(VaultReadCache::default()),
         };
         vault.initialize_state()?;
         Ok(vault)
+    }
+
+    pub fn clear_read_cache(&self) {
+        lock_or_recover(&self.read_cache, "vault_cache").clear();
+    }
+
+    fn current_file_stamp(&self) -> Option<(u64, Option<SystemTime>)> {
+        let Ok(meta) = std::fs::symlink_metadata(&self.vault_path) else {
+            return None;
+        };
+        let modified = match meta.modified() {
+            Ok(t) => Some(t),
+            Err(_) => None,
+        };
+        Some((meta.len(), modified))
     }
 
     fn initialize_state(&self) -> BistreResult<()> {
@@ -190,10 +238,13 @@ impl LocalSecretVault {
                     reason: Some("vault_unsupported_version".to_owned()),
                 }));
             }
-            if sealed::unseal(key, KEY_CHECK_ENTRY, check).is_err() {
-                return Ok(Some(VaultProtection::KeyMismatch {
-                    reason: Some("vault_key_mismatch".to_owned()),
-                }));
+            match sealed::unseal(key, KEY_CHECK_ENTRY, check) {
+                Ok(plain) if plain.as_slice() == KEY_CHECK_PLAIN => {}
+                _ => {
+                    return Ok(Some(VaultProtection::KeyMismatch {
+                        reason: Some("vault_key_mismatch".to_owned()),
+                    }));
+                }
             }
         }
         for (name, value) in &map {
@@ -291,12 +342,14 @@ impl LocalSecretVault {
                 .detail()
                 .unwrap_or_else(|| "vault_unavailable".to_owned());
             *guard = failed_state;
+            self.clear_read_cache();
             return Err(BistreError::with_detail(
                 DiagnosticKey::CryptoVaultUnavailable,
                 detail,
             ));
         }
         *guard = VaultProtection::Unlocked(key);
+        self.clear_read_cache();
         Ok(VaultState::Unlocked)
     }
 
@@ -304,6 +357,7 @@ impl LocalSecretVault {
     /// at the caller boundary) and initializes a fresh vault under `key` (or DPAPI on Windows).
     pub fn reset_with_archive(&self, key: Option<VaultKey>) -> BistreResult<VaultState> {
         let mut guard = self.lock_state();
+        self.clear_read_cache();
         let suffix = match &*guard {
             VaultProtection::KeyMismatch { .. } => "key-mismatch",
             VaultProtection::Corrupt { .. } => "corrupt",
@@ -346,8 +400,8 @@ impl LocalSecretVault {
                 "vault_set_aside",
             ));
         }
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let stamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
         let mut aside = self.vault_path.clone().into_os_string();
         aside.push(format!(".{label}-{stamp}"));
@@ -391,6 +445,7 @@ impl LocalSecretVault {
     pub(crate) fn write_map(&self, map: &BTreeMap<String, String>) -> BistreResult<()> {
         let encoded = serde_json::to_string(map)
             .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
+        self.clear_read_cache();
         write_atomic_restricted(&self.vault_path, encoded.as_bytes())
     }
 
@@ -421,6 +476,12 @@ impl LocalSecretVault {
         reject_reserved(key)?;
         let guard = self.lock_state();
         match &*guard {
+            VaultProtection::Locked { reason } => {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::CryptoVaultUnavailable,
+                    reason.as_deref().unwrap_or("no_vault_key"),
+                ));
+            }
             VaultProtection::KeyMismatch { reason } | VaultProtection::Corrupt { reason } => {
                 return Err(BistreError::with_detail(
                     DiagnosticKey::CryptoVaultUnavailable,
@@ -429,41 +490,66 @@ impl LocalSecretVault {
             }
             _ => {}
         }
+        let stamp = self.current_file_stamp();
+        if let Some(stamp_val) = stamp {
+            let cache = lock_or_recover(&self.read_cache, "vault_cache");
+            if cache.file_stamp == Some(stamp_val)
+                && let Some(cached) = cache.entries.get(key)
+            {
+                return Ok(cached.clone());
+            }
+        }
         let map = self.read_map()?;
-        let Some(value) = map.get(key) else {
-            return Ok(None);
+        let result = match map.get(key) {
+            None => None,
+            Some(value) => {
+                let plain = match &*guard {
+                    #[cfg(windows)]
+                    VaultProtection::Dpapi => {
+                        dpapi::unprotect_entry_with(key, value, &dpapi_unprotect_bytes)?
+                    }
+                    VaultProtection::Unlocked(vault_key)
+                        if value.starts_with(sealed::SEALED_PREFIX) =>
+                    {
+                        sealed::unseal(vault_key, key, value)?
+                    }
+                    VaultProtection::Unlocked(_) if sealed::has_versioned_sealed_prefix(value) => {
+                        return Err(BistreError::with_detail(
+                            DiagnosticKey::CryptoVaultUnavailable,
+                            "vault_unsupported_version",
+                        ));
+                    }
+                    VaultProtection::Unlocked(_) => {
+                        return Err(BistreError::with_detail(
+                            DiagnosticKey::CryptoVaultUnavailable,
+                            "vault_entry_corrupt",
+                        ));
+                    }
+                    VaultProtection::Locked { .. }
+                    | VaultProtection::KeyMismatch { .. }
+                    | VaultProtection::Corrupt { .. } => {
+                        return Err(BistreError::new(DiagnosticKey::CryptoVaultUnavailable));
+                    }
+                };
+                Some(plain)
+            }
         };
-        let plain = match &*guard {
-            #[cfg(windows)]
-            VaultProtection::Dpapi => {
-                dpapi::unprotect_entry_with(key, value, &dpapi_unprotect_bytes)?
+        if let (Some(before), Some(after)) = (stamp, self.current_file_stamp())
+            && before == after
+        {
+            let mut cache = lock_or_recover(&self.read_cache, "vault_cache");
+            if cache.file_stamp != Some(after) {
+                cache.entries.clear();
+                cache.file_stamp = Some(after);
             }
-            VaultProtection::Unlocked(vault_key) if value.starts_with(sealed::SEALED_PREFIX) => {
-                sealed::unseal(vault_key, key, value)?
+            if cache.entries.len() >= MAX_VAULT_READ_CACHE_ENTRIES
+                && !cache.entries.contains_key(key)
+            {
+                cache.entries.clear();
             }
-            VaultProtection::Unlocked(_) if sealed::has_versioned_sealed_prefix(value) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::CryptoVaultUnavailable,
-                    "vault_unsupported_version",
-                ));
-            }
-            VaultProtection::Locked { reason } => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::CryptoVaultUnavailable,
-                    reason.as_deref().unwrap_or("no_vault_key"),
-                ));
-            }
-            VaultProtection::Unlocked(_) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::CryptoVaultUnavailable,
-                    "vault_entry_corrupt",
-                ));
-            }
-            VaultProtection::KeyMismatch { .. } | VaultProtection::Corrupt { .. } => {
-                return Err(BistreError::new(DiagnosticKey::CryptoVaultUnavailable));
-            }
-        };
-        Ok(Some(plain))
+            cache.entries.insert(key.to_owned(), result.clone());
+        }
+        Ok(result)
     }
 
     /// Removes `key` from the local vault.
@@ -484,22 +570,35 @@ impl LocalSecretVault {
     pub fn contains(&self, key: &str) -> BistreResult<bool> {
         reject_reserved(key)?;
         let guard = self.lock_state();
-        match &*guard {
-            VaultProtection::KeyMismatch { .. } | VaultProtection::Corrupt { .. } => Ok(false),
-            VaultProtection::Locked { .. } => Ok(false),
+        let prefix = match &*guard {
+            VaultProtection::KeyMismatch { .. }
+            | VaultProtection::Corrupt { .. }
+            | VaultProtection::Locked { .. } => return Ok(false),
             #[cfg(windows)]
-            VaultProtection::Dpapi => {
-                let map = self.read_map()?;
-                Ok(map
-                    .get(key)
-                    .is_some_and(|v| v.starts_with(dpapi::DPAPI_PREFIX)))
-            }
-            VaultProtection::Unlocked(_) => {
-                let map = self.read_map()?;
-                Ok(map
-                    .get(key)
-                    .is_some_and(|v| v.starts_with(sealed::SEALED_PREFIX)))
+            VaultProtection::Dpapi => dpapi::DPAPI_PREFIX,
+            VaultProtection::Unlocked(_) => sealed::SEALED_PREFIX,
+        };
+        let stamp = self.current_file_stamp();
+        {
+            let cache = lock_or_recover(&self.read_cache, "vault_cache");
+            if cache.file_stamp == stamp
+                && let Some(keys) = cache.present_keys.as_ref()
+            {
+                return Ok(keys.contains(key));
             }
         }
+        let map = self.read_map()?;
+        let keys: HashSet<String> = map
+            .into_iter()
+            .filter_map(|(k, v)| v.starts_with(prefix).then_some(k))
+            .collect();
+        let found = keys.contains(key);
+        let mut cache = lock_or_recover(&self.read_cache, "vault_cache");
+        if cache.file_stamp != stamp {
+            cache.entries.clear();
+            cache.file_stamp = stamp;
+        }
+        cache.present_keys = Some(keys);
+        Ok(found)
     }
 }

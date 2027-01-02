@@ -8,7 +8,7 @@ import 'history_bin.dart'
 
 part 'engine_render_projection_bin.dart';
 
-const int _kRenderBinVersion = 3;
+const int _kRenderBinVersion = 1;
 
 typedef _J = Map<String, Object?>;
 

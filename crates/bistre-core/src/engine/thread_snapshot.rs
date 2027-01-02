@@ -13,7 +13,7 @@ use bistre_protocol::{
 pub use bistre_protocol::ThreadSnapshot;
 
 use crate::chat_files;
-use crate::engine_grounding::aggregate_grounding_nodes_with_counter;
+use crate::engine_grounding::aggregate_grounding_with_hook;
 use crate::goal;
 use crate::off_worker::off_worker;
 use crate::{BoxFuture, InProcessEngine};
@@ -26,7 +26,7 @@ fn build_thread_snapshot(
     let raw = storage.load_thread_snapshot(req)?;
     let excluded_node_ids = crate::context_exclusion::decode(raw.excluded_json.as_deref())?;
     let goal = goal::decode(raw.goal_json.as_deref())?;
-    let grounding = aggregate_grounding_nodes_with_counter(raw.grounding_candidate_nodes, || {});
+    let grounding = aggregate_grounding_with_hook(raw.grounding_candidate_nodes, || {});
     let chat_files = chat_files::from_nodes(raw.chat_file_nodes);
     #[expect(
         clippy::cast_possible_truncation,

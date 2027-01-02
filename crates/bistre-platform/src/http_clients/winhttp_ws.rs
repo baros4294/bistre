@@ -100,14 +100,23 @@ async fn connect_winhttp_ws_async(
         open_async_session(super::USER_AGENT)
             .map_err(|_| bistre_runtime::errors::err_internal("live_tls_config"))?,
     );
-    let conn = connect(&session, host, port)
-        .map_err(|_| bistre_runtime::errors::err_provider("live_tcp"))?;
+    let conn = Arc::new(
+        connect(&session, host, port)
+            .map_err(|_| bistre_runtime::errors::err_provider("live_tcp"))?,
+    );
     let request = open_request(&conn, "GET", path_and_query, true)
         .map_err(|_| bistre_runtime::errors::err_provider("live_tls"))?;
     let timeout_ms = i32::try_from(timeout.as_millis()).unwrap_or(15_000);
-    prepare_ws_upgrade(&request, timeout_ms);
+    prepare_ws_upgrade(&request, timeout_ms)
+        .map_err(|_| bistre_runtime::errors::err_provider("live_tls"))?;
     let mut hdrs = String::new();
     for (k, v) in headers {
+        if k.is_empty()
+            || k.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0' | b':'))
+            || v.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
+        {
+            return Err(bistre_runtime::errors::err_invalid("ws_invalid_header"));
+        }
         hdrs.push_str(k);
         hdrs.push_str(": ");
         hdrs.push_str(v);
@@ -358,7 +367,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dropping_session_during_pending_read_exits_async_reader_without_spurious_error() {
+    async fn dropping_sess_pend_read_exits() {
         let ctx = Arc::new(TestAsyncWsContext::new());
         let session = TestSession {
             ctx: Arc::clone(&ctx),
@@ -397,7 +406,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn concurrent_read_and_write_complete_independently_and_timeout_loops() {
+    async fn parallel_read_write_done() {
         let ctx = Arc::new(TestAsyncWsContext::new());
         let session = TestSession {
             ctx: Arc::clone(&ctx),
@@ -453,7 +462,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn close_timeout_and_subsequent_drop_reject_further_operations() {
+    async fn close_tmo_subsequent_drop_reject() {
         let ctx = Arc::new(TestAsyncWsContext::new());
         let session = TestSession {
             ctx: Arc::clone(&ctx),

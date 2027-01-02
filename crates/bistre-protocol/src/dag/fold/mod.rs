@@ -14,13 +14,13 @@ use std::sync::Arc;
 use crate::BistreResult;
 
 use super::encoding::{
-    compute_node_id_with_prefix_digest, compute_payload_digest_into, write_thread_prefix,
+    compute_node_id_prefix_digest, compute_payload_digest_into, write_thread_prefix,
 };
 use super::replay::ProjectedSlots;
 use super::{DagNode, NodeId, NodeKind, NodeParents, NodePayload};
 use plan::FoldSplit;
 
-pub use execute::{fold_and_project_branch_in_dag, fold_branch_in_dag};
+pub use execute::{fold_branch_in_dag, fold_project_branch_in_dag};
 pub use plan::{default_dag_node_tokens, partition_dag_turn_groups, plan_branch_fold};
 pub use summary::{
     DEFAULT_FOLD_SUMMARY_CHARS, MIN_FOLD_SUMMARY_CHARS, deterministic_fold_summary,
@@ -95,7 +95,7 @@ pub struct FoldBranchRequest<'a> {
     pub created_at_ms: i64,
 }
 
-/// Result of executing [`fold_and_project_branch_in_dag`], pairing the fold outcome with the
+/// Result of executing [`fold_project_branch_in_dag`], pairing the fold outcome with the
 /// directly emitted chronological active projected slots without a second graph walk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoldProjection {
@@ -162,7 +162,7 @@ pub fn build_branch_fold_node(
 }
 
 #[inline]
-fn build_fold_node_from_prehashed_payload(
+fn build_fold_node_prehashed_pay(
     buf: &mut Vec<u8>,
     req: &FoldBranchRequest<'_>,
     thread_id: Arc<str>,
@@ -182,7 +182,7 @@ fn build_fold_node_from_prehashed_payload(
         folded_count: split.folded_count,
     };
     let prefix_len = write_thread_prefix(buf, req.thread_id);
-    let id = compute_node_id_with_prefix_digest(
+    let id = compute_node_id_prefix_digest(
         buf,
         prefix_len,
         NodeKind::BranchFold,
@@ -222,7 +222,7 @@ fn build_fold_node_with_prefix(
     };
     let payload_digest = compute_payload_digest_into(buf, &payload)?;
     let prefix_len = write_thread_prefix(buf, req.thread_id);
-    let id = compute_node_id_with_prefix_digest(
+    let id = compute_node_id_prefix_digest(
         buf,
         prefix_len,
         NodeKind::BranchFold,

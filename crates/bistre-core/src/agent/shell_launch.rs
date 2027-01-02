@@ -385,7 +385,7 @@ pub(super) async fn dispatch_shell_tool(
     let (cancel, _cancel_guard) =
         crate::mcp::mcp_cancel::cancellation_token_from_flag(helper.cancel_flag);
     let (out, ()) = tokio::join!(
-        crate::shell_progress::tool_shell_with_progress_and_env(
+        crate::shell_progress::tool_shell_with_progress_env(
             ws,
             &shell_args.command,
             timeout_secs,

@@ -17,7 +17,7 @@ use crate::thread_repo::map_node_row;
 
 pub use bistre_protocol::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS};
 
-/// Indexed SQL used by [`StorageHandle::list_thread_attachment_meta_jsons`].
+/// Indexed SQL used by [`StorageHandle::list_thread_file_meta_jsons`].
 pub(crate) const LIST_THREAD_ATTACHMENT_META_SQL: &str = "SELECT provider_meta_json FROM nodes
  WHERE thread_id = ?1 AND instr(provider_meta_json, '\"attachments\"') > 0";
 
@@ -385,7 +385,7 @@ impl StorageHandle {
 
     /// Lists raw `provider_meta_json` strings for nodes in `thread_id` that carry attachments,
     /// skipping `content` and non-attachment rows.
-    pub fn list_thread_attachment_meta_jsons(&self, thread_id: &str) -> BistreResult<Vec<String>> {
+    pub fn list_thread_file_meta_jsons(&self, thread_id: &str) -> BistreResult<Vec<String>> {
         crate::query_all(
             &*self.open_reader()?,
             LIST_THREAD_ATTACHMENT_META_SQL,
@@ -412,7 +412,7 @@ impl StorageHandle {
         limit: usize,
     ) -> BistreResult<RenderProjectionSnapshot> {
         with_deferred_snapshot(self, "render_projection", |snap| {
-            crate::render_projection_query::load_render_projection_snapshot_batched_on(
+            crate::render_projection_query::load_render_proj_snap_batched(
                 snap,
                 thread_id,
                 before_node_id,

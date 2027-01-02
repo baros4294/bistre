@@ -342,7 +342,7 @@ mod tests {
     /// Records are bounded in count and size, cut on a character boundary, and a retry
     /// replaces its earlier record.
     #[test]
-    fn records_are_bounded_a_retry_replaces_its_record() -> Result<(), &'static str> {
+    fn records_bounded_retry_rep_record() -> Result<(), &'static str> {
         let log = RawLog::default();
         let id = |i: usize| format!("run:llm:{i}");
         for i in 0..=MAX_RAW_EXCHANGES {
@@ -376,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn lazy_pretty_prints_valid_json_falls_back_when_truncated() -> Result<(), &'static str> {
+    fn lazy_pretty_prints_valid_json() -> Result<(), &'static str> {
         let log = RawLog::default();
         let compact = br#"{"model":"test-chat-model","messages":[{"role":"user","content":"hi"}]}"#;
         log.record_raw_bytes("req_compact", "https://api.example.invalid/v1", compact);
@@ -414,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn wire_body_fails_closed_scrubs_share_codes_across_boundary() -> Result<(), &'static str> {
+    fn wire_body_fails_closed_scrubs() -> Result<(), &'static str> {
         let share_token = [
             "ai-provider:v1:",
             "eyJuYW1lIjoiVGVzdCIsImFwaUtleSI6InNlY3JldCJ9",
@@ -455,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn scrub_share_codes_handles_multiple_empty_clean_inputs() {
+    fn scrub_share_codes_runs_multi_nil() {
         assert_eq!(scrub_share_codes("plain text"), "plain text");
         assert_eq!(
             scrub_share_codes("empty prefix ai-provider:v1: only"),
@@ -468,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn append_response_caps_retained_capacity_clear_releases_ring() -> Result<(), &'static str> {
+    fn append_resp_caps_retained_cap() -> Result<(), &'static str> {
         let log = RawLog::default();
         log.record_request(
             "req_cap",
@@ -508,8 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn opt_in_capture_gates_recording_and_buffers_response_until_drop() -> Result<(), &'static str>
-    {
+    fn opt_capture_gates_rec_bufs_resp() -> Result<(), &'static str> {
         let off = lock_capture_for_test(false);
         record_request_if_allowed(
             "req_off",

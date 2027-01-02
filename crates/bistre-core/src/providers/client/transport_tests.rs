@@ -18,7 +18,7 @@ use crate::wire_stream::{StreamDisposition, StreamState};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn finish_sse_stream_short_circuits_on_cancel() -> TestResult {
+fn finish_sse_strm_short_circuits() -> TestResult {
     let mut sse = SseFramer::new();
     let pre_frames = sse.push_frames(
         b"data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"buffered-after-cancel\"}\n",
@@ -104,7 +104,7 @@ fn finish_sse_stream_short_circuits_on_cancel() -> TestResult {
 }
 
 #[tokio::test]
-async fn mid_stream_cancel_emits_zero_post_cancel_callbacks_skips() -> TestResult {
+async fn mid_strm_cancel_emit_zero_post() -> TestResult {
     let body = concat!(
         "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\\r\"}\n\n",
         "data: {\"type\":\"response.output_item.added\",\"output_index\":0,",
@@ -181,7 +181,7 @@ async fn mid_stream_cancel_emits_zero_post_cancel_callbacks_skips() -> TestResul
 }
 
 #[tokio::test]
-async fn cancelled_sse_stream_finalizes_text_reasoning_grounding() -> TestResult {
+async fn canceled_sse_strm_finalizes_text() -> TestResult {
     let mut sse = SseFramer::new();
     let unread = sse.push_frames(
         b"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"unread-after-cancel\"}]}}]}\n",

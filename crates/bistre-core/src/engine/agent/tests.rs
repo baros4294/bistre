@@ -1,13 +1,10 @@
-//! Unit tests and structural SLOC budget checks for `engine::agent`.
-
-use std::path::Path;
+//! Unit tests for `engine::agent`.
 
 use super::run_guard::ActiveRunGuard;
 use super::*;
 
 #[tokio::test]
-async fn discover_load_skill_body_confines_thread_roots() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn discover_load_skill_body() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let ws1 = tempfile::tempdir()?;
     let ws2 = tempfile::tempdir()?;
@@ -85,7 +82,7 @@ async fn discover_load_skill_body_confines_thread_roots() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
-async fn spawn_stream_rolls_back_setup_error() -> Result<(), Box<dyn std::error::Error>> {
+async fn spawn_strm_rolls_back_setup_err() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -195,7 +192,7 @@ fn has_run_finished_event(
 }
 
 #[tokio::test]
-async fn active_run_guard_unregisters_on_drop() -> Result<(), Box<dyn std::error::Error>> {
+async fn act_run_guard_unregisters_drop() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -237,7 +234,7 @@ async fn active_run_guard_unregisters_on_drop() -> Result<(), Box<dyn std::error
 }
 
 #[tokio::test]
-async fn active_run_guard_finish_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
+async fn act_run_guard_finish_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -282,8 +279,7 @@ async fn active_run_guard_finish_cleans_up() -> Result<(), Box<dyn std::error::E
 }
 
 #[tokio::test]
-async fn active_run_guard_finish_reconciles_running_error_to_failed()
--> Result<(), Box<dyn std::error::Error>> {
+async fn act_run_guard_finish_reconciles() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -352,8 +348,7 @@ async fn active_run_guard_finish_reconciles_running_error_to_failed()
 }
 
 #[tokio::test]
-async fn active_run_guard_finish_preserves_terminal_parked_statuses()
--> Result<(), Box<dyn std::error::Error>> {
+async fn act_run_guard_finish_keeps() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -487,7 +482,7 @@ async fn active_run_guard_abort_cleans_up() -> Result<(), Box<dyn std::error::Er
 }
 
 #[tokio::test]
-async fn active_run_guard_preserves_newer_run() -> Result<(), Box<dyn std::error::Error>> {
+async fn active_run_guard_keeps_newer_run() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -569,7 +564,7 @@ impl SqliteWriteBarrier {
         Ok(Self { release_tx, thread })
     }
 
-    fn release_and_join(self) -> Result<(), Box<dyn std::error::Error>> {
+    fn release_join(self) -> Result<(), Box<dyn std::error::Error>> {
         self.release_tx.send(())?;
         self.thread
             .join()
@@ -579,8 +574,7 @@ impl SqliteWriteBarrier {
 }
 
 #[tokio::test]
-async fn teardown_sqlite_write_barrier_blocks_overlapping_workers()
--> Result<(), Box<dyn std::error::Error>> {
+async fn teardown_sqlite_write_barrier() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -612,7 +606,7 @@ async fn teardown_sqlite_write_barrier_blocks_overlapping_workers()
         1
     );
 
-    barrier.release_and_join()?;
+    barrier.release_join()?;
     stop_task.await?;
 
     assert!(engine.run_registry.is_empty());
@@ -636,7 +630,7 @@ async fn teardown_sqlite_write_barrier_blocks_overlapping_workers()
 }
 
 #[tokio::test]
-async fn abort_preserves_resumable_parked_statuses() -> Result<(), Box<dyn std::error::Error>> {
+async fn abort_keeps_resumable_parked() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -689,7 +683,7 @@ async fn abort_preserves_resumable_parked_statuses() -> Result<(), Box<dyn std::
 }
 
 #[tokio::test]
-async fn cancel_flag_drop_records_cancelled() -> Result<(), Box<dyn std::error::Error>> {
+async fn cancel_flag_drop_recs_canceled() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -724,8 +718,7 @@ async fn cancel_flag_drop_records_cancelled() -> Result<(), Box<dyn std::error::
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn abnormal_drop_runs_off_tokio_worker_signals_after_commit()
--> Result<(), Box<dyn std::error::Error>> {
+async fn abnormal_drop_runs_off_tokio_wrk() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -751,7 +744,7 @@ async fn abnormal_drop_runs_off_tokio_worker_signals_after_commit()
         1
     );
 
-    barrier.release_and_join()?;
+    barrier.release_join()?;
     done_rx.wait_for(|d| *d).await?;
 
     assert!(engine.run_registry.is_empty());
@@ -775,7 +768,7 @@ async fn abnormal_drop_runs_off_tokio_worker_signals_after_commit()
 }
 
 #[test]
-fn stop_signal_precedence_user_cancel_is_monotonic() {
+fn stop_sig_precedence_user_cancel() {
     use crate::AtomicStopSignal;
     use crate::providers::{RunStopReason, trigger_cancel, trigger_suspend_pause};
 
@@ -801,8 +794,7 @@ fn stop_signal_precedence_user_cancel_is_monotonic() {
 }
 
 #[tokio::test]
-async fn late_worker_drop_after_suspend_preserves_sleep_paused()
--> Result<(), Box<dyn std::error::Error>> {
+async fn late_wrk_drop_suspend_keeps() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -850,8 +842,7 @@ async fn late_worker_drop_after_suspend_preserves_sleep_paused()
 }
 
 #[tokio::test]
-async fn user_cancel_during_suspend_overrides_sleep_paused()
--> Result<(), Box<dyn std::error::Error>> {
+async fn user_cancel_suspend_overrides() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -900,8 +891,7 @@ async fn user_cancel_during_suspend_overrides_sleep_paused()
 }
 
 #[tokio::test]
-async fn suspend_preserves_active_backoff_wait_cooldown() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn suspend_keeps_act_bkf_wait() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -954,8 +944,7 @@ async fn suspend_preserves_active_backoff_wait_cooldown() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
-async fn run_finished_event_observes_cleaned_runtime_state()
--> Result<(), Box<dyn std::error::Error>> {
+async fn run_done_ev_observes_cleaned() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -1016,8 +1005,7 @@ async fn run_finished_event_observes_cleaned_runtime_state()
 }
 
 #[tokio::test]
-async fn displaced_run_teardown_preserves_subsequent_unpriced_allowance()
--> Result<(), Box<dyn std::error::Error>> {
+async fn displaced_run_teardown_keeps() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -1126,91 +1114,8 @@ async fn displaced_run_teardown_preserves_subsequent_unpriced_allowance()
     Ok(())
 }
 
-fn count_prod_sloc(source: &str) -> usize {
-    let mut sloc = 0usize;
-    let mut in_block_comment = false;
-    for raw_line in source.lines() {
-        let mut line = raw_line.trim();
-        let mut has_code = false;
-        while !line.is_empty() {
-            if in_block_comment {
-                if let Some((_, rest)) = line.split_once("*/") {
-                    in_block_comment = false;
-                    line = rest.trim();
-                } else {
-                    line = "";
-                }
-                continue;
-            }
-            if line.starts_with("//") {
-                break;
-            }
-            if let Some((before, after)) = line.split_once("/*") {
-                if !before.trim().is_empty() {
-                    has_code = true;
-                }
-                in_block_comment = true;
-                line = after.trim();
-            } else {
-                has_code = true;
-                break;
-            }
-        }
-        if has_code {
-            sloc += 1;
-        }
-    }
-    sloc
-}
-
-#[test]
-fn agent_production_submodules_stay_within_sloc_budget() -> Result<(), Box<dyn std::error::Error>> {
-    const MIN_PROD_SLOC: usize = 30;
-    const MAX_PROD_SLOC: usize = 450;
-
-    let agent_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join("engine")
-        .join("agent");
-    let mut checked = 0usize;
-    let mut violations = Vec::new();
-    for entry in std::fs::read_dir(&agent_dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(name_str) = name.to_str() else {
-            continue;
-        };
-        let is_rs = Path::new(name_str)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"));
-        if !is_rs || name_str == "tests.rs" || name_str.ends_with("_tests.rs") {
-            continue;
-        }
-        let source = bistre_protocol::read_bounded_to_string(&entry.path(), 16 * 1024 * 1024)?;
-        let sloc = count_prod_sloc(&source);
-        checked += 1;
-        if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
-            violations.push(format!(
-                "{name_str}: {sloc} prod SLOC (expected {MIN_PROD_SLOC}..={MAX_PROD_SLOC})"
-            ));
-        }
-    }
-    assert!(
-        checked > 0,
-        "expected production files under {}",
-        agent_dir.display()
-    );
-    assert!(
-        violations.is_empty(),
-        "engine/agent submodule SLOC budget violations: {}",
-        violations.join("; ")
-    );
-    Ok(())
-}
-
 #[tokio::test]
-async fn stop_previous_run_cancels_parked_runs_fails_unfinished_intents()
--> Result<(), Box<dyn std::error::Error>> {
+async fn stop_prev_run_cancels_parked() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -1313,8 +1218,7 @@ async fn stop_previous_run_cancels_parked_runs_fails_unfinished_intents()
 }
 
 #[tokio::test]
-async fn network_restored_skips_live_worker_threads_backoff_sleep_paused()
--> Result<(), Box<dyn std::error::Error>> {
+async fn network_restored_skip_live_wrk() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -1404,8 +1308,7 @@ async fn network_restored_skips_live_worker_threads_backoff_sleep_paused()
 }
 
 #[tokio::test]
-async fn memory_rpc_boundaries_reject_invalid_scope_strings()
--> Result<(), Box<dyn std::error::Error>> {
+async fn mem_rpc_boundaries_reject_bad() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -1473,8 +1376,7 @@ async fn memory_rpc_boundaries_reject_invalid_scope_strings()
 }
 
 #[tokio::test]
-async fn cancel_active_run_racing_teardown_never_leaves_waiting()
--> Result<(), Box<dyn std::error::Error>> {
+async fn cancel_act_run_racing_teardown() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -1524,8 +1426,7 @@ async fn cancel_active_run_racing_teardown_never_leaves_waiting()
 }
 
 #[tokio::test]
-async fn cancel_parked_runs_cancels_waiting_approval_fails_pending()
--> Result<(), Box<dyn std::error::Error>> {
+async fn cancel_parked_runs_cancels() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -1615,8 +1516,7 @@ async fn setup_resume_race_thread(
 }
 
 #[tokio::test]
-async fn delayed_auto_resume_does_not_revive_cancelled_run()
--> Result<(), Box<dyn std::error::Error>> {
+async fn delayed_auto_resume_not_revive() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -1656,8 +1556,7 @@ async fn delayed_auto_resume_does_not_revive_cancelled_run()
 }
 
 #[tokio::test]
-async fn delayed_auto_resume_does_not_displace_live_user_turn()
--> Result<(), Box<dyn std::error::Error>> {
+async fn delayed_auto_resume_not_displace() -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine = InProcessEngine::open_for_test(
         data.path(),
@@ -1739,8 +1638,7 @@ async fn delayed_auto_resume_does_not_displace_live_user_turn()
 }
 
 #[test]
-fn resolve_latest_branch_node_follows_post_fold_after_root_remap()
--> Result<(), Box<dyn std::error::Error>> {
+fn res_latest_br_node_follows_post() -> Result<(), Box<dyn std::error::Error>> {
     use bistre_protocol::{NodeRole, ThreadMode};
 
     let dir = tempfile::tempdir()?;

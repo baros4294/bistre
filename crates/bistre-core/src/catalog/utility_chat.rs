@@ -386,7 +386,7 @@ mod tests {
 
     /// The transcript keeps the latest messages within its bound and leaves tool results out.
     #[test]
-    fn the_transcript_keeps_the_latest_messages() {
+    fn the_text_keeps_latest_messages() {
         let long = "x".repeat(MAX_CHAT_SOURCE_CHARS);
         let history = [
             node(NodeRole::User, &long),
@@ -401,7 +401,7 @@ mod tests {
     }
 
     #[test]
-    fn the_chat_action_prompts_follow_the_prompt_rules() {
+    fn the_chat_action_prms_follow_prm() {
         assert_eq!(
             crate::test_support::prompt_rule_breaks(SIDE_QUESTION_PROMPT),
             Vec::<String>::new(),

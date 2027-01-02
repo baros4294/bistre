@@ -40,7 +40,7 @@ TOOL_PREFIXES = (
 PROTECTED_PREFIXES = SDK_PREFIXES + TOOL_PREFIXES
 DEFAULT_WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / "workflows"
 DEFAULT_ACTIONS_DIR = Path(__file__).resolve().parent.parent / "actions"
-_KEY_LINE_RE = re.compile(r"^\s*(?:cache-)?key:\s*(.+?)\s*$")
+_KEY_LINE_RE = re.compile(r"^\s*(?:(?:pub-)?cache-)?key:\s*(.+?)\s*$")
 _RUST_KEY_LINE_RE = re.compile(r"^\s*(?:cache-)?shared-key:\s*(.+?)\s*$")
 _FLUTTER_ACTION_RE = re.compile(r"(?:subosito/flutter-action|\./\.github/actions/setup-flutter)\b")
 

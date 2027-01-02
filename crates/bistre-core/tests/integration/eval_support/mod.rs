@@ -294,7 +294,7 @@ impl ReplayEnv {
     ) -> EvalResult<(bool, bool, Vec<EngineEvent>)> {
         let mut rx = self.engine.subscribe_events();
         self.engine
-            .send_and_stream_reply(self.thread_id.clone(), None, prompt)
+            .stream_reply(self.thread_id.clone(), None, prompt)
             .await?;
         wait_for_run_finished(&mut rx, &self.thread_id).await
     }

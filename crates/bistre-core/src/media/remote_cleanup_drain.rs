@@ -10,7 +10,7 @@ use zeroize::Zeroizing;
 
 use super::remote_cleanup::{
     DeleteOutcome, MAX_DELETE_ATTEMPTS, RemoteDeleteTarget, STARTUP_DRAIN_BATCH_LIMIT,
-    attempt_delete_remote_file_with_options, next_retry_delay_ms,
+    attempt_delete_remote_file_opts, next_retry_delay_ms,
 };
 use crate::credentials::KeyRing;
 use crate::custom_headers::CustomHeader;
@@ -76,11 +76,7 @@ pub async fn drain_pending_remote_deletions(
     now_ms: i64,
 ) -> BistreResult<usize> {
     let due = crate::off_worker::off_worker(storage, move |store| {
-        store.list_due_pending_remote_deletions(
-            now_ms,
-            MAX_DELETE_ATTEMPTS,
-            STARTUP_DRAIN_BATCH_LIMIT,
-        )
+        store.list_due_pending_remote_dels(now_ms, MAX_DELETE_ATTEMPTS, STARTUP_DRAIN_BATCH_LIMIT)
     })
     .await?;
     if due.is_empty() {
@@ -108,7 +104,7 @@ pub async fn drain_pending_remote_deletions(
             file_id: &row.file_id,
             allow_insecure_http: prepared.allow_insecure_http,
         };
-        match attempt_delete_remote_file_with_options(
+        match attempt_delete_remote_file_opts(
             &client,
             &target,
             prepared.auth_mode,
@@ -128,7 +124,7 @@ pub async fn drain_pending_remote_deletions(
                 let row_id = row.id;
                 let next_retry = now_ms.saturating_add(next_retry_delay_ms(row.attempts));
                 crate::off_worker::off_worker(storage, move |store| {
-                    store.mark_pending_remote_deletion_attempt(row_id, next_retry)
+                    store.mark_pending_remote_del_attempt(row_id, next_retry)
                 })
                 .await?;
             }
@@ -177,7 +173,7 @@ pub(crate) fn spawn_startup_drain(
             let s = Arc::clone(&storage);
             crate::off_worker::blocking(move || {
                 Ok(!s
-                    .list_due_pending_remote_deletions(
+                    .list_due_pending_remote_dels(
                         now,
                         MAX_DELETE_ATTEMPTS,
                         STARTUP_DRAIN_BATCH_LIMIT,

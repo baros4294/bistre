@@ -8,14 +8,14 @@ use zeroize::Zeroizing;
 
 use super::*;
 use crate::off_worker::test_util::{
-    BlockingPoolGate, assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+    BlockingPoolGate, assert_future_runs_blocking_pool, run_with_single_blocking_thread,
 };
 use crate::test_support::{MockServer, Scripted};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn current_thread_drain_pending_remote_deletions_offloads_io() -> TestResult {
+fn cur_th_drain_pend_rem_dels() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("drain.sqlite"))?;
@@ -31,7 +31,7 @@ fn current_thread_drain_pending_remote_deletions_offloads_io() -> TestResult {
             "f0".to_owned(),
             now_ms,
         )?;
-        let removed_orphan = assert_future_runs_on_blocking_pool(drain_pending_remote_deletions(
+        let removed_orphan = assert_future_runs_blocking_pool(drain_pending_remote_deletions(
             &storage,
             &vault,
             None,
@@ -60,7 +60,7 @@ fn current_thread_drain_pending_remote_deletions_offloads_io() -> TestResult {
             now_ms,
         )?;
 
-        let drained = assert_future_runs_on_blocking_pool(drain_pending_remote_deletions(
+        let drained = assert_future_runs_blocking_pool(drain_pending_remote_deletions(
             &storage,
             &vault,
             Some(bistre_platform::http_clients::provider_client()?),
@@ -77,7 +77,7 @@ fn current_thread_drain_pending_remote_deletions_offloads_io() -> TestResult {
         );
         assert_eq!(
             storage
-                .list_due_pending_remote_deletions(
+                .list_due_pending_remote_dels(
                     now_ms + MAX_RETRY_BACKOFF_MS,
                     MAX_DELETE_ATTEMPTS,
                     10,
@@ -90,7 +90,7 @@ fn current_thread_drain_pending_remote_deletions_offloads_io() -> TestResult {
 }
 
 #[test]
-fn spawn_bounded_delete_retry_enqueues_once_offloads_db_writes() -> TestResult {
+fn spawn_bnd_del_retry_enqueues() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("retry.sqlite"))?;
@@ -112,7 +112,7 @@ fn spawn_bounded_delete_retry_enqueues_once_offloads_db_writes() -> TestResult {
         tokio::task::yield_now().await;
         assert!(
             storage
-                .list_due_pending_remote_deletions(i64::MAX, MAX_DELETE_ATTEMPTS, 10)?
+                .list_due_pending_remote_dels(i64::MAX, MAX_DELETE_ATTEMPTS, 10)?
                 .is_empty(),
             "spawn_bounded_delete_retry must offload enqueue write onto the blocking pool"
         );
@@ -121,8 +121,7 @@ fn spawn_bounded_delete_retry_enqueues_once_offloads_db_writes() -> TestResult {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let mut observed = Vec::new();
         while tokio::time::Instant::now() < deadline {
-            let rows =
-                storage.list_due_pending_remote_deletions(i64::MAX, MAX_DELETE_ATTEMPTS, 10)?;
+            let rows = storage.list_due_pending_remote_dels(i64::MAX, MAX_DELETE_ATTEMPTS, 10)?;
             if rows.iter().any(|r| r.attempts >= 1) {
                 observed = rows;
                 break;
@@ -140,7 +139,7 @@ fn spawn_bounded_delete_retry_enqueues_once_offloads_db_writes() -> TestResult {
 }
 
 #[test]
-fn spawn_bounded_delete_retry_persists_once_outside_tokio_runtime() -> TestResult {
+fn spawn_bnd_del_retry_persists() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("sync_retry.sqlite"))?;
     let client = bistre_platform::http_clients::provider_client()?;
@@ -156,7 +155,7 @@ fn spawn_bounded_delete_retry_persists_once_outside_tokio_runtime() -> TestResul
         allow_insecure_http: true,
     });
 
-    let rows = storage.list_due_pending_remote_deletions(i64::MAX, MAX_DELETE_ATTEMPTS, 10)?;
+    let rows = storage.list_due_pending_remote_dels(i64::MAX, MAX_DELETE_ATTEMPTS, 10)?;
     assert_eq!(rows.len(), 1);
     let row = rows.first().ok_or("missing sync fallback row")?;
     assert_eq!(row.provider_id, "prov-sync");

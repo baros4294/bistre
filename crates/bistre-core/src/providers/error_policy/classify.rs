@@ -196,9 +196,7 @@ pub(crate) fn says_reasoning_unsupported(error_body: &str) -> bool {
 
 pub(crate) fn should_fallback_wire(dialect: ProviderDialect, status: u16, body_text: &str) -> bool {
     match dialect {
-        ProviderDialect::GoogleGemini => {
-            should_fallback_gemini_to_generate_content(status, body_text)
-        }
+        ProviderDialect::GoogleGemini => should_fb_gemini_generate(status, body_text),
         ProviderDialect::OpenAi => matches!(status, 404 | 405 | 501),
         _ => false,
     }
@@ -208,7 +206,7 @@ pub(crate) fn should_fallback_wire(dialect: ProviderDialect, status: u16, body_t
 /// `streamGenerateContent` (only on `404`/`405`/`501`, or a `400`/`422` reporting Interactions
 /// or the endpoint is unsupported).
 #[must_use]
-pub(crate) fn should_fallback_gemini_to_generate_content(status: u16, error_body: &str) -> bool {
+pub(crate) fn should_fb_gemini_generate(status: u16, error_body: &str) -> bool {
     if matches!(status, 404 | 405 | 501) {
         return true;
     }

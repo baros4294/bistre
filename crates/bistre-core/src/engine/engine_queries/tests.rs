@@ -8,7 +8,7 @@ use bistre_protocol::{
 };
 use bistre_storage::StorageHandle;
 
-use super::boot::{RECLAIM_CALL_COUNT_FOR_TEST, run_background_integrity_with_reclaim};
+use super::boot::{RECLAIM_CALL_COUNT_FOR_TEST, run_background_integrity_reclaim};
 use super::{
     TreeOutlineNode, find_assistant, load_thread_context, validate_outline_projection,
     validate_window_projection,
@@ -22,13 +22,13 @@ fn open_test_engine() -> BistreResult<(tempfile::TempDir, Arc<InProcessEngine>)>
 }
 
 #[test]
-fn background_integrity_reclaims_memory_on_success_error() -> BistreResult<()> {
+fn bg_intg_reclaims_mem_success_err() -> BistreResult<()> {
     let dir = tempfile::tempdir().map_err(|_| BistreError::new(DiagnosticKey::StorageIoError))?;
     let db_path = dir.path().join("reclaim_check.sqlite");
     {
         let storage = StorageHandle::open(&db_path)?;
         let before_ok = RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst);
-        let outcome = run_background_integrity_with_reclaim(&storage)?;
+        let outcome = run_background_integrity_reclaim(&storage)?;
         assert_eq!(
             outcome,
             bistre_storage::BackgroundIntegrityOutcome::Verified
@@ -43,7 +43,7 @@ fn background_integrity_reclaims_memory_on_success_error() -> BistreResult<()> {
     let corrupt_storage = StorageHandle::open(&db_path)?;
     assert!(corrupt_storage.boot_integrity_skipped());
     let before_err = RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst);
-    let err_outcome = run_background_integrity_with_reclaim(&corrupt_storage);
+    let err_outcome = run_background_integrity_reclaim(&corrupt_storage);
     assert!(err_outcome.is_err());
     assert!(RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst) > before_err);
 
@@ -52,7 +52,7 @@ fn background_integrity_reclaims_memory_on_success_error() -> BistreResult<()> {
 }
 
 #[tokio::test]
-async fn empty_db_queries_return_clean_empty_results() -> BistreResult<()> {
+async fn nil_db_queries_return_ok_nil_res() -> BistreResult<()> {
     let (_dir, engine) = open_test_engine()?;
     let snap = engine.boot_snapshot(20).await?;
     assert_eq!(snap.threads.len(), 0);
@@ -83,7 +83,7 @@ async fn empty_db_queries_return_clean_empty_results() -> BistreResult<()> {
 }
 
 #[tokio::test]
-async fn query_methods_reject_empty_malformed_ids() -> BistreResult<()> {
+async fn qry_methods_reject_empty_bad_ids() -> BistreResult<()> {
     let (_dir, engine) = open_test_engine()?;
     let oversize = "a".repeat(300);
     for bad_id in ["", "   ", " id ", "bad\0id", "line\nbreak", &oversize] {
@@ -142,7 +142,7 @@ async fn query_methods_reject_empty_malformed_ids() -> BistreResult<()> {
 }
 
 #[tokio::test]
-async fn missing_conversation_anchor_fail_closed() -> BistreResult<()> {
+async fn missing_chat_anchor_fail_closed() -> BistreResult<()> {
     let (_dir, engine) = open_test_engine()?;
     assert_eq!(
         load_thread_context(&engine.storage, "missing-thread")
@@ -184,7 +184,7 @@ async fn missing_conversation_anchor_fail_closed() -> BistreResult<()> {
 }
 
 #[tokio::test]
-async fn boundary_limits_malformed_filters_are_enforced() -> BistreResult<()> {
+async fn boundary_limits_bad_filters_kept() -> BistreResult<()> {
     let (_dir, engine) = open_test_engine()?;
     let zero_window = engine.boot_snapshot(0).await?;
     assert_eq!(zero_window.active_nodes.len(), 0);
@@ -264,7 +264,7 @@ async fn boundary_limits_malformed_filters_are_enforced() -> BistreResult<()> {
 }
 
 #[tokio::test]
-async fn window_outline_projections_succeed_real_branch_enforce() -> BistreResult<()> {
+async fn win_outline_projs_succeed_real() -> BistreResult<()> {
     let (_dir, engine) = open_test_engine()?;
     let thread = engine
         .storage
@@ -335,7 +335,7 @@ async fn window_outline_projections_succeed_real_branch_enforce() -> BistreResul
 }
 
 #[tokio::test]
-async fn reclaim_idle_memory_clears_raw_exchange_log() -> BistreResult<()> {
+async fn reclaim_idle_mem_clears_raw() -> BistreResult<()> {
     let _cap = crate::raw_exchange::lock_capture_for_test(true);
     let (_dir, engine) = open_test_engine()?;
     crate::raw_exchange::record_request_if_allowed(

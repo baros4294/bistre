@@ -214,6 +214,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     for flag in ("--event", "--ref", "--base-ref", "--pr-number", "--changed-file"):
         p.add_argument(flag, required=(flag == "--event"), default="")
     p.add_argument("--full", action="store_true")
+    p.add_argument("--release-pending", action="store_true")
     p.add_argument("--fallback", action="store_true")
     p.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT", ""))
     args = p.parse_args(list(argv) if argv is not None else None)
@@ -222,7 +223,9 @@ def main(argv: Iterable[str] | None = None) -> int:
     is_pr = args.event == "pull_request" or pr_dispatch
     is_nightly = args.event == "schedule" or (args.event == "workflow_dispatch" and args.full)
 
-    if args.fallback:
+    if args.release_pending:
+        plan = _full_plan(include_windows=True, nightly_audit=False)
+    elif args.fallback:
         plan = _full_plan(include_windows=not is_pr, nightly_audit=is_nightly)
     elif not should_plan_selectively(args.event, args.ref, args.base_ref, args.pr_number, full=args.full) or not args.changed_file:
         plan = _full_plan(include_windows=not is_pr, nightly_audit=is_nightly)

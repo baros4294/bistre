@@ -124,65 +124,59 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             textScaleOf(context) < 1.5,
     };
 
-    return RepaintBoundary(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          CodeWrapScope(
-            wrapByDefault: wrapByDefault,
-            overrides: _codeWrapOverrides,
-            child: BistreSelectableRegion(
-              onQuoteSelection: widget.onQuoteSelection,
-              child: Listener(
-                onPointerDown: _coordinator.handlePointerDown,
-                onPointerSignal: _coordinator.handlePointerSignal,
-                child: NotificationListener<ScrollMetricsNotification>(
-                  onNotification: _coordinator.handleMetrics,
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: _coordinator.handleScrollNotification,
-                    child: RepaintBoundary(
-                      child: BistreScrollbar(
-                        controller: _coordinator.scrollController,
-                        child: _buildFeedContent(context, l10n, ctrl),
-                      ),
-                    ),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        CodeWrapScope(
+          wrapByDefault: wrapByDefault,
+          overrides: _codeWrapOverrides,
+          child: BistreSelectableRegion(
+            onQuoteSelection: widget.onQuoteSelection,
+            child: Listener(
+              onPointerDown: _coordinator.handlePointerDown,
+              onPointerSignal: _coordinator.handlePointerSignal,
+              child: NotificationListener<ScrollMetricsNotification>(
+                onNotification: _coordinator.handleMetrics,
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _coordinator.handleScrollNotification,
+                  child: BistreScrollbar(
+                    controller: _coordinator.scrollController,
+                    child: _buildFeedContent(context, l10n, ctrl),
                   ),
                 ),
               ),
             ),
           ),
-          if (visibleNodes.isNotEmpty)
-            Align(
-              alignment: AlignmentDirectional.topCenter,
-              child: IgnorePointer(
-                child: ValueListenableBuilder<bool>(
-                  valueListenable: _coordinator.hasScrolledTop,
-                  builder: (_, scrolled, _) =>
-                      scrolled ? const FolioDivider() : const SizedBox.shrink(),
-                ),
+        ),
+        if (visibleNodes.isNotEmpty)
+          Align(
+            alignment: AlignmentDirectional.topCenter,
+            child: IgnorePointer(
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _coordinator.hasScrolledTop,
+                builder: (_, scrolled, _) =>
+                    scrolled ? const FolioDivider() : const SizedBox.shrink(),
               ),
             ),
-          if (visibleNodes.length >= 2 &&
-              (CodeHighlightGate.isReady ||
-                  ctrl.settingsController.messageNavVisibility == 'always'))
-            FolioFeedNavRail(
-              controller: ctrl,
-              coordinator: _coordinator,
-              visibleNodes: visibleNodes,
-            ),
-          ValueListenableBuilder<bool>(
-            valueListenable: _coordinator.completionNotice,
-            child: const SizedBox.square(dimension: 1),
-            builder: (_, done, child) => BistreLiveStatus(
-              announcement: done
-                  ? l10n.t(L10nKey.studioRunStatusCompleted)
-                  : '',
-              child: child!,
-            ),
           ),
-          _buildBottomOverlays(ctrl, visibleNodes),
-        ],
-      ),
+        if (visibleNodes.length >= 2 &&
+            (CodeHighlightGate.isReady ||
+                ctrl.settingsController.messageNavVisibility == 'always'))
+          FolioFeedNavRail(
+            controller: ctrl,
+            coordinator: _coordinator,
+            visibleNodes: visibleNodes,
+          ),
+        ValueListenableBuilder<bool>(
+          valueListenable: _coordinator.completionNotice,
+          child: const SizedBox.square(dimension: 1),
+          builder: (_, done, child) => BistreLiveStatus(
+            announcement: done ? l10n.t(L10nKey.studioRunStatusCompleted) : '',
+            child: child!,
+          ),
+        ),
+        _buildBottomOverlays(ctrl, visibleNodes),
+      ],
     );
   }
 
@@ -290,14 +284,16 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       onFocusComposer: widget.onFocusComposer,
       onRewindCheckpoint: _rewindCheckpoint,
       onSaveCode: _saveCodeBlock,
-      onSelectBranch: _coordinator.selectBranchAndClamp,
-      onSelectBranchIndex: _coordinator.selectBranchIndexAndClamp,
+      onSelectBranch: _coordinator.selectBranchClamped,
+      onSelectBranchIndex: _coordinator.selectBranchIndexClamped,
     );
 
     return AnchoredFeedScrollView(
       controller: _coordinator.scrollController,
       scrollCacheExtent: ScrollCacheExtent.pixels(
-        CodeHighlightGate.isReady ? kFeedScrollCacheExtent : 0,
+        CodeHighlightGate.isReady
+            ? (ctrl.isStreaming ? kFeedScrollCacheExtent : 160.0)
+            : 0,
       ),
       // Only absorb growth via single-pass paint-offset shifting while actively
       // streaming; settled thread loads and stream completion run a full sliver

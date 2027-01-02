@@ -20,7 +20,7 @@ use super::download::{
     download_model_with_retry, installed_file_size, remove_model_files_confined, validate_model_url,
 };
 use super::runtime::{
-    cleanup_stale_runtime_dirs, download_and_install_runtime, is_managed_runtime_installed,
+    cleanup_stale_runtime_dirs, download_install_runtime, is_managed_runtime_installed,
     verified_runtime_binary_path,
 };
 use super::worker::{
@@ -137,7 +137,7 @@ impl LocalSttManager {
     }
 
     /// Returns the selected model ID if installed on disk, or the first installed curated model.
-    pub(crate) fn installed_selected_or_any_model_id(&self) -> Option<String> {
+    pub(crate) fn installed_selected_or_any_mdl_id(&self) -> Option<String> {
         let selected = lock_or_recover(&self.tracker, "local_stt_tracker")
             .selected_model_id
             .clone();
@@ -215,11 +215,10 @@ impl LocalSttManager {
     #[cfg(test)]
     pub(crate) async fn ensure_runtime_installed(&self) -> Result<PathBuf, LocalSttError> {
         let (_tx, mut cancel_rx) = watch::channel(false);
-        self.ensure_runtime_installed_cancellable(&mut cancel_rx)
-            .await
+        self.ensure_runtime_installed_2(&mut cancel_rx).await
     }
 
-    async fn ensure_runtime_installed_cancellable(
+    async fn ensure_runtime_installed_2(
         &self,
         cancel_rx: &mut watch::Receiver<bool>,
     ) -> Result<PathBuf, LocalSttError> {
@@ -244,8 +243,7 @@ impl LocalSttManager {
             }
         }
         let http = self.http_client()?;
-        let installed =
-            download_and_install_runtime(&self.data_dir, &http, &spec, cancel_rx).await?;
+        let installed = download_install_runtime(&self.data_dir, &http, &spec, cancel_rx).await?;
         if self.worker.active_model_id().is_none() {
             let data_dir = self.data_dir.clone();
             if let Err(err) = crate::task_spawn::spawn_blocking_erased(move || {
@@ -301,7 +299,7 @@ impl LocalSttManager {
             let slot_bg = Arc::clone(&slot);
             let handle = crate::task_spawn::spawn_erased(async move {
                 let mut rx = cancel_rx;
-                let result = match manager.ensure_runtime_installed_cancellable(&mut rx).await {
+                let result = match manager.ensure_runtime_installed_2(&mut rx).await {
                     Ok(_) => {
                         let mut forward = |progress: DownloadProgress| {
                             manager.record_progress(&progress);
@@ -354,10 +352,7 @@ impl LocalSttManager {
             cancel_rx
         };
 
-        let result = match self
-            .ensure_runtime_installed_cancellable(&mut cancel_rx)
-            .await
-        {
+        let result = match self.ensure_runtime_installed_2(&mut cancel_rx).await {
             Ok(_) => {
                 let mut forward = |progress: DownloadProgress| {
                     self.record_progress(&progress);

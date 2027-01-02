@@ -226,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn replay_tools_hash_preserves_opaque_reasoning() -> Result<(), serde_json::Error> {
+    fn replay_tools_hash_keeps_opaque() -> Result<(), serde_json::Error> {
         let tools_step0 = wire_tools_with_deferred_mcp(ProviderDialect::Anthropic, 0);
         let tools_json = serde_json::to_string(&tools_step0)?;
         let ctx0 = ReplayContext::new(
@@ -271,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn anthropic_single_deferral_stable_context() {
+    fn anthropic_one_deferral_stable() {
         let anth_tools = wire_tools_with_deferred_mcp(ProviderDialect::Anthropic, 3);
         assert!(anth_tools.contains(&crate::WireTool::anthropic_tool_search()));
         assert!(
@@ -318,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_chained_interactions_omit_system() {
+    fn gemini_chained_interactions_omit() {
         let history = vec![node("u1", NodeRole::User, "Hello", None)];
         let gem = |prev: Option<&str>, store: bool, cc: Option<&str>| {
             let opts = crate::providers::StreamRequestOptions {
@@ -353,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn effective_cache_ratio_uses_model_rates() {
+    fn effective_cache_ratio_uses_mdl() {
         let r1 = ModelRates {
             input_per_mtok: 3_000_000,
             cached_input_per_mtok: Some(300_000),
@@ -370,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_cache_accounting_matches_dialect() {
+    fn prm_cache_accounting_mch_dialect() {
         let anth_usage = UsageMetrics {
             input_tokens: 1_000,
             cached_input_tokens: 4_000,

@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::catalog::utility_prep::{
     PreparedUtilityTarget, UtilityPreStream, UtilitySettlement, UtilityTimeoutBilling,
-    finish_utility_billing, prepare_utility_target, reserve_and_load_caps, settle_utility_timeout,
+    finish_utility_billing, prepare_utility_target, reserve_load_caps, settle_utility_timeout,
 };
 use crate::engine_runs::utc_now_unix_ms;
 use crate::off_worker::{blocking, off_worker};
@@ -208,7 +208,7 @@ impl InProcessEngine {
         let model = target.model.clone();
         let rates_for_res = rates.clone();
         let pre_stream = blocking(move || {
-            reserve_and_load_caps(
+            reserve_load_caps(
                 &storage,
                 tid.as_deref(),
                 &provider,

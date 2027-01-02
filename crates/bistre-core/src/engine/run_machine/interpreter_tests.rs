@@ -38,7 +38,7 @@ fn primary_run_params(
 }
 
 #[tokio::test]
-async fn persisted_backoff_reconciles_wait_until() -> TestRes {
+async fn saved_bkf_reconciles_wait_until() -> TestRes {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),
@@ -172,7 +172,7 @@ fn seed_resumable_branch(
 }
 
 #[tokio::test]
-async fn auto_resume_hydrates_latest_branch() -> TestRes {
+async fn auto_resume_hydrates_latest_br() -> TestRes {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),
@@ -232,7 +232,7 @@ async fn auto_resume_hydrates_latest_branch() -> TestRes {
 }
 
 #[test]
-fn boot_recovery_keeps_intents_uncompleted() -> TestRes {
+fn boot_recov_keeps_intents() -> TestRes {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),
@@ -369,7 +369,7 @@ async fn setup_replay_engine(
 }
 
 #[test]
-fn waiting_for_tasks_reconciles_on_wake() -> TestRes {
+fn waiting_tasks_reconciles_wake() -> TestRes {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),
@@ -414,7 +414,7 @@ fn waiting_for_tasks_reconciles_on_wake() -> TestRes {
 }
 
 #[tokio::test]
-async fn reply_commit_waits_for_background_task_before_finalizing() -> TestRes {
+async fn reply_commit_waits_bg_task() -> TestRes {
     let dir = tempdir()?;
     let turns = vec![
         crate::wire_stream::StreamOutcome {
@@ -463,7 +463,7 @@ async fn reply_commit_waits_for_background_task_before_finalizing() -> TestRes {
         }));
     let mut rx = engine.subscribe_events();
     let _user = engine
-        .send_and_stream_reply(thread_id.clone(), None, "Go".to_owned())
+        .stream_reply(thread_id.clone(), None, "Go".to_owned())
         .await?;
     let mut statuses = Vec::new();
     let done = tokio::time::timeout(Duration::from_secs(15), async {
@@ -505,7 +505,7 @@ async fn reply_commit_waits_for_background_task_before_finalizing() -> TestRes {
 }
 
 #[tokio::test]
-async fn sleep_pause_allows_live_completion_without_did_resume_respawn() -> TestRes {
+async fn sleep_pause_alw_live_reply_did() -> TestRes {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),
@@ -562,7 +562,7 @@ async fn sleep_pause_allows_live_completion_without_did_resume_respawn() -> Test
 }
 
 #[tokio::test]
-async fn backoff_wait_cooldown_survives_will_suspend_did_resume() -> TestRes {
+async fn bkf_wait_cooldown_live_will() -> TestRes {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),
@@ -620,7 +620,7 @@ async fn backoff_wait_cooldown_survives_will_suspend_did_resume() -> TestRes {
 }
 
 #[tokio::test]
-async fn live_wake_network_restore_preserve_waiting_for_tasks() -> TestRes {
+async fn live_wake_network_rst_preserve() -> TestRes {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),
@@ -660,7 +660,7 @@ async fn live_wake_network_restore_preserve_waiting_for_tasks() -> TestRes {
 }
 
 #[tokio::test]
-async fn run_effect_loop_intercepts_cancel_before_queued_work_effect() -> TestRes {
+async fn run_effect_loop_intercepts() -> TestRes {
     use super::{RunEffectAdapter, run_effect_loop};
     use crate::engine::run_machine::{RunEffect, RunMachineState};
     use bistre_protocol::BistreResult;
@@ -741,7 +741,7 @@ async fn run_effect_loop_intercepts_cancel_before_queued_work_effect() -> TestRe
 }
 
 #[tokio::test]
-async fn resolve_latest_branch_node_returns_none_when_root_was_rewound() -> TestRes {
+async fn res_latest_br_node_ret_none_root() -> TestRes {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),
@@ -776,7 +776,7 @@ async fn resolve_latest_branch_node_returns_none_when_root_was_rewound() -> Test
 }
 
 #[tokio::test]
-async fn cancel_parked_run_clears_retry_after_ms_is_idempotent() -> TestRes {
+async fn cancel_parked_run_clears_retry() -> TestRes {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),
@@ -808,7 +808,7 @@ async fn cancel_parked_run_clears_retry_after_ms_is_idempotent() -> TestRes {
 }
 
 #[test]
-fn cold_boot_restart_reconciles_all_run_states_atomically() -> TestRes {
+fn cold_boot_restart_reconciles_run() -> TestRes {
     let dir = tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let now = utc_now_unix_ms();
@@ -954,7 +954,7 @@ fn cold_boot_restart_reconciles_all_run_states_atomically() -> TestRes {
 }
 
 #[tokio::test]
-async fn cold_boot_open_schedules_auto_resume_worker_async() -> TestRes {
+async fn cold_boot_open_schedules_auto() -> TestRes {
     let dir = tempdir()?;
     let mock = MockServer::start(vec![Scripted::sse(
         "data: {\"choices\":[{\"delta\":{\"content\":\"resumed after boot\"}}]}\n\ndata: [DONE]\n\n",

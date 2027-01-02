@@ -67,7 +67,7 @@ class LifecycleCoordinatorTest {
     }
 
     @Test
-    fun destroyAtomicallyDetachesAllFivePlatformChannelsAndRejectsLateRegistrations() {
+    fun destroyAtomicDetachesFivePlat() {
         val messenger = TrackingMessenger()
         val coordinator = AndroidLifecycleCoordinator(Handler(Looper.getMainLooper()))
         val channelNames = listOf(
@@ -106,7 +106,7 @@ class LifecycleCoordinatorTest {
     }
 
     @Test
-    fun lateExecutorSubmissionsAfterDestroyNeverThrowRejectedExecutionException() {
+    fun lateExecutorSubmissionsDestroy() {
         val coordinator = AndroidLifecycleCoordinator(Handler(Looper.getMainLooper()))
         val ranBeforeDestroy = CountDownLatch(1)
         assertTrue(coordinator.executeIo { ranBeforeDestroy.countDown() })
@@ -133,7 +133,7 @@ class LifecycleCoordinatorTest {
     }
 
     @Test
-    fun asyncResultHelpersNeverInvokeSuccessOrErrorAfterDestroy() {
+    fun asyncResHelpersNeverInvoke() {
         val coordinator = AndroidLifecycleCoordinator(Handler(Looper.getMainLooper()))
         val aliveResult = RecordingMethodResult()
         coordinator.postSuccess(aliveResult, "ok-while-alive")
@@ -162,7 +162,7 @@ class LifecycleCoordinatorTest {
     }
 
     @Test
-    fun repeatedActivityRecreationCyclesDetachCleanlyWithoutExceptions() {
+    fun repeatedActivityRecreationCycles() {
         val messenger = TrackingMessenger()
         val channelNames = listOf(
             "dev.bistre.app/power_guard",
@@ -194,7 +194,7 @@ class LifecycleCoordinatorTest {
     }
 
     @Test
-    fun defaultIoPoolAllowsCoreThreadTimeoutWithinIdleWindow() {
+    fun defIoPoolAlwCoreThTmoWithinIdle() {
         val coordinator = AndroidLifecycleCoordinator(Handler(Looper.getMainLooper()))
         try {
             val pool = coordinator.defaultIoPoolForTest
@@ -218,7 +218,7 @@ class LifecycleCoordinatorTest {
     }
 
     @Test
-    fun startupPoolRunsTwoTasksInParallelAndSupplyIoAsyncReturnsNullAfterDestroy() {
+    fun bootPoolRunsTwoTasksParallel() {
         val coordinator = AndroidLifecycleCoordinator(Handler(Looper.getMainLooper()))
         try {
             val bothEntered = CountDownLatch(2)

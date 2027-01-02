@@ -63,7 +63,7 @@ abstract class _VoiceControllerBase {
     tone: ToastTone.error,
   );
 
-  Future<String?> _captureAndTranscribeFallback(
+  Future<String?> _transcribeCapturedFallback(
     int seq, {
     void Function(String delta)? onCommitChunk,
   }) async {
@@ -138,7 +138,7 @@ abstract class _VoiceControllerBase {
         case 'mic_unavailable':
           if (allowCancelled && !_med.dictatingActive) return null;
           if (BistreHostBridge.canCaptureMic) {
-            return _captureAndTranscribeFallback(
+            return _transcribeCapturedFallback(
               seq,
               onCommitChunk: onCommitChunk,
             );

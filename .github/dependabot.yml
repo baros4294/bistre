@@ -3,7 +3,12 @@ version: 2
 # also needs verification-metadata.xml refreshed, which Dependabot cannot do (CONTRIBUTING).
 updates:
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/setup-flutter"
+      - "/.github/actions/setup-rust"
+      - "/.github/actions/setup-android"
+      - "/.github/actions/restore-linux-ffi"
     schedule:
       interval: "monthly"
     cooldown:
@@ -24,7 +29,9 @@ updates:
         update-types: ["minor", "patch"]
 
   - package-ecosystem: "pub"
-    directory: "/"
+    directories:
+      - "/"
+      - "/tools/bistre_lints"
     schedule:
       interval: "monthly"
     cooldown:

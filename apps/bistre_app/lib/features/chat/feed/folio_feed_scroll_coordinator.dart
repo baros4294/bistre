@@ -473,12 +473,12 @@ class FolioFeedScrollCoordinator {
     });
   }
 
-  void selectBranchAndClamp(String parentKey, int delta) {
+  void selectBranchClamped(String parentKey, int delta) {
     controller.branchCompareController.selectSiblingBranch(parentKey, delta);
     _clampIfPastBottom();
   }
 
-  void selectBranchIndexAndClamp(String parentKey, int index) {
+  void selectBranchIndexClamped(String parentKey, int index) {
     controller.branchCompareController.selectSiblingBranchIndex(
       parentKey,
       index,

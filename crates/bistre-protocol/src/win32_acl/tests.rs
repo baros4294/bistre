@@ -79,7 +79,7 @@ fn assert_owner_only_protected_dacl(
 }
 
 #[test]
-fn ensure_private_dir_file_helpers_apply_protected_owner_only_dacl() -> TestResult {
+fn ensure_priv_dir_file_helpers() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let sid = current_user_sid_string()?;
 
@@ -102,7 +102,7 @@ fn ensure_private_dir_file_helpers_apply_protected_owner_only_dacl() -> TestResu
 }
 
 #[test]
-fn acl_helpers_reject_reparse_points_without_following() -> TestResult {
+fn acl_helpers_reject_reparse() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let real_dir = tmp.path().join("real_dir");
     std::fs::create_dir_all(&real_dir)?;
@@ -142,7 +142,7 @@ fn acl_helpers_reject_reparse_points_without_following() -> TestResult {
 }
 
 #[test]
-fn sddl_path_helpers_reject_malformed_inputs() {
+fn sddl_path_helpers_reject_bad() {
     let bad_flags = OwnerOnlySecurityDescriptor::from_sddl_flags("OICI;GA;;;WD)");
     assert_eq!(
         bad_flags.err().map(|e| e.kind()),

@@ -7,6 +7,7 @@
 /// acoustic Live Voice pill, Studio Workbench, filigree Command Palette,
 /// floating Provider cards + antique-brass switches, and Light <-> Dark live
 /// switching before looping seamlessly back to Frame 0.
+@Tags(<String>['demo'])
 library;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
@@ -111,10 +112,10 @@ Future<void> _recordDesktopShowcase(
       label: 'Reasoning Trace Drawer',
       dwellFrames: 34,
     );
-    await glideAndTap(tester, rec, ptr, thoughtChip.first, fadeIn: true);
+    await glideTap(tester, rec, ptr, thoughtChip.first, fadeIn: true);
     await clearSpotlight(rec, cue);
     await rec.hold(54);
-    await glideAndTap(tester, rec, ptr, thoughtChip.first);
+    await glideTap(tester, rec, ptr, thoughtChip.first);
     await rec.hold(26);
   }
 
@@ -131,7 +132,7 @@ Future<void> _recordDesktopShowcase(
   );
 
   // Beat 3: Rich inline technical artifacts (golden Math, Booktabs Table, Mermaid).
-  await glideAndTap(
+  await glideTap(
     tester,
     rec,
     ptr,
@@ -157,12 +158,12 @@ Future<void> _recordDesktopShowcase(
       label: 'Model & Effort Switcher',
       dwellFrames: 28,
     );
-    await glideAndTap(tester, rec, ptr, modelSwitcher);
+    await glideTap(tester, rec, ptr, modelSwitcher);
     await clearSpotlight(rec, cue);
     await rec.hold(72);
     final proModelRow = find.text(kTestProModel);
     if (proModelRow.evaluate().isNotEmpty) {
-      await glideAndTap(tester, rec, ptr, proModelRow);
+      await glideTap(tester, rec, ptr, proModelRow);
       await rec.hold(42);
     }
   }
@@ -176,7 +177,7 @@ Future<void> _recordDesktopShowcase(
       label: 'Live Context Budget Ring',
       dwellFrames: 28,
     );
-    await glideAndTap(tester, rec, ptr, contextRing.first);
+    await glideTap(tester, rec, ptr, contextRing.first);
     await clearSpotlight(rec, cue);
     await rec.hold(76);
     await triggerDemoShortcut(
@@ -192,7 +193,7 @@ Future<void> _recordDesktopShowcase(
 
   // Beat 5: Live streaming reply + filigree split-diff Tool Approval card.
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'live_stream');
-  await glideAndTap(
+  await glideTap(
     tester,
     rec,
     ptr,
@@ -202,7 +203,7 @@ Future<void> _recordDesktopShowcase(
     of: find.byType(FolioComposer),
     matching: find.byType(EditableText),
   );
-  await glideAndTap(
+  await glideTap(
     tester,
     rec,
     ptr,
@@ -213,7 +214,7 @@ Future<void> _recordDesktopShowcase(
   await rec.hold(28);
   final sendBtn = find.bySemanticsLabel(l10n.t(L10nKey.shellComposerSend));
   if (sendBtn.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, sendBtn);
+    await glideTap(tester, rec, ptr, sendBtn);
   }
   await rec.animate(12);
   final liveUserNodeId = gw.nodesOf('t-1').lastOrNull?.id;
@@ -228,7 +229,7 @@ Future<void> _recordDesktopShowcase(
   );
 
   // Beat 6: Pillowy beveled Live Voice pill with circular bronze stop button.
-  await ctrl.providerCatalogController.setActiveProviderAndModel(
+  await ctrl.providerCatalogController.selectActiveProviderModel(
     'openai',
     kTestChatModel,
     forOpenChat: true,
@@ -264,7 +265,7 @@ Future<void> _recordDesktopShowcase(
       label: 'Studio Workbench',
       dwellFrames: 24,
     );
-    await glideAndTap(tester, rec, ptr, studioBtn);
+    await glideTap(tester, rec, ptr, studioBtn);
     await clearSpotlight(rec, cue);
   } else {
     ctrl.settingsController.openStudioPane();
@@ -273,11 +274,11 @@ Future<void> _recordDesktopShowcase(
   await rec.hold(kSimpleDwellFrames);
   final filesTab = find.text(l10n.t(L10nKey.studioTabFiles));
   if (filesTab.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, filesTab);
+    await glideTap(tester, rec, ptr, filesTab);
     await rec.hold(72);
   }
   if (studioBtn.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, studioBtn);
+    await glideTap(tester, rec, ptr, studioBtn);
   } else {
     ctrl.settingsController.toggleWorkbench();
     await rec.animate(16);
@@ -299,7 +300,7 @@ Future<void> _recordDesktopShowcase(
   await rec.hold(kSimpleDwellFrames);
   final paletteSettings = find.text(l10n.t(L10nKey.shortcutSettings));
   if (paletteSettings.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, paletteSettings);
+    await glideTap(tester, rec, ptr, paletteSettings);
   } else {
     ctrl.settingsController.closeCommandPalette();
     ctrl.settingsController.openSettings(SettingsTab.providers);
@@ -310,7 +311,7 @@ Future<void> _recordDesktopShowcase(
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'settings_providers');
   final providersTab = find.text(l10n.t(L10nKey.settingsTabProviders));
   if (providersTab.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, providersTab);
+    await glideTap(tester, rec, ptr, providersTab);
   } else {
     ctrl.settingsController.openSettings(SettingsTab.providers);
     await rec.animate(16);
@@ -319,7 +320,7 @@ Future<void> _recordDesktopShowcase(
 
   final agentTab = find.text(l10n.t(L10nKey.settingsTabAgent));
   if (agentTab.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, agentTab);
+    await glideTap(tester, rec, ptr, agentTab);
     await rec.hold(52);
     final brassSwitch = find.byType(BistreSwitch);
     if (brassSwitch.evaluate().isNotEmpty) {
@@ -331,7 +332,7 @@ Future<void> _recordDesktopShowcase(
         label: 'Antique Brass Mechanical Switch',
         dwellFrames: 34,
       );
-      await glideAndTap(tester, rec, ptr, brassSwitch.first);
+      await glideTap(tester, rec, ptr, brassSwitch.first);
       await clearSpotlight(rec, cue);
       await rec.hold(56);
     }
@@ -341,7 +342,7 @@ Future<void> _recordDesktopShowcase(
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'settings_appearance');
   final appearanceTab = find.text(l10n.t(L10nKey.settingsTabAppearance));
   if (appearanceTab.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, appearanceTab);
+    await glideTap(tester, rec, ptr, appearanceTab);
   } else {
     ctrl.settingsController.openSettings(SettingsTab.appearance);
     await rec.animate(16);
@@ -358,7 +359,7 @@ Future<void> _recordDesktopShowcase(
       label: 'Live Twilight Theme Morph',
       dwellFrames: 30,
     );
-    await glideAndTap(
+    await glideTap(
       tester,
       rec,
       ptr,
@@ -374,7 +375,7 @@ Future<void> _recordDesktopShowcase(
   // Beat 11: Dark Bistre candlelit workspace -> seamless loop back to Frame 0.
   final backToChat = find.text(l10n.t(L10nKey.settingsBackToChat));
   if (backToChat.evaluate().isNotEmpty) {
-    await glideAndTap(tester, rec, ptr, backToChat);
+    await glideTap(tester, rec, ptr, backToChat);
   } else {
     ctrl.settingsController.closeSettings();
     await rec.animate(18);

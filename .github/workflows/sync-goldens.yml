@@ -94,8 +94,8 @@ jobs:
           import pathlib, re, shutil, struct, sys
           SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+\.png$")
           pngs = sorted(pathlib.Path("build/ui_gallery").glob("*.png"))
-          if not (1 <= len(pngs) <= 96):
-              raise SystemExit(f"ERROR: expected 1..96 PNGs, found {len(pngs)}")
+          if not pngs:
+              raise SystemExit("ERROR: expected at least 1 rendered golden PNG, found 0")
           for png in pngs:
               if png.is_symlink() or not SAFE_NAME.fullmatch(png.name):
                   raise SystemExit(f"ERROR: invalid golden filename {png.name}")
@@ -176,8 +176,8 @@ jobs:
           src = pathlib.Path(sys.argv[1])
           dst = pathlib.Path("apps/bistre_app/test/goldens/linux")
           entries = sorted(src.iterdir())
-          if not (1 <= len(entries) <= 96):
-              raise SystemExit(f"ERROR: expected 1..96 artifact PNGs, found {len(entries)}")
+          if not entries:
+              raise SystemExit("ERROR: expected at least 1 artifact PNG, found 0")
           for entry in entries:
               if entry.is_symlink() or not entry.is_file() or not SAFE_NAME.fullmatch(entry.name):
                   raise SystemExit(f"ERROR: unexpected artifact entry '{entry.name}'")

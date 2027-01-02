@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn diff_frame_slices_unified_hunks_split_rows() {
+fn diff_frame_slices_unified_hunks() {
     let raw = "--- a/lib.rs\n+++ b/lib.rs\n@@ -1,3 +1,4 @@\n fn keep() {}\n-let old = 1;\n+let new = 2;\n+let extra = 3;\n tail();";
     let frame = project_diff_frame(raw);
     assert_eq!(frame.schema_version, DISPLAY_FRAME_SCHEMA_VERSION);
@@ -46,14 +46,14 @@ fn diff_frame_slices_unified_hunks_split_rows() {
 }
 
 #[test]
-fn detect_text_dir_identifies_rtl_ltr() {
+fn detect_text_dir_identifies_rtl() {
     assert_eq!(detect_text_dir("مرحبا بالعالم"), TextDir::Rtl);
     assert_eq!(detect_text_dir("Hello world"), TextDir::Ltr);
     assert_eq!(detect_text_dir("12345 !@#"), TextDir::Auto);
 }
 
 #[test]
-fn diff_render_rows_emits_patch_append_truncate() {
+fn diff_render_rows_emit_patch() {
     let make_row = |key: &str, body: &str| RenderRow {
         key: key.to_owned(),
         slot_key: key.to_owned(),
@@ -101,7 +101,7 @@ fn diff_render_rows_emits_patch_append_truncate() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn markdown_frame_flattens_runs_callouts_tables_details() {
+fn md_frame_flattens_runs_callouts() {
     let md = "# Title\n\n**Bold _both_** https://example.com [bad](javascript:alert(1))\n\n> [!WARNING]\n> Watch out\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n---\n\n<details>\n<summary>More</summary>\n\nHidden body\n\n</details>";
     let frame = project_markdown_display_frame(md, false);
     assert_eq!(frame.schema_version, DISPLAY_FRAME_SCHEMA_VERSION);
@@ -134,6 +134,33 @@ fn markdown_frame_flattens_runs_callouts_tables_details() {
         )
     );
 
+    let bypass_frame = project_markdown_display_frame(
+        "[tab](java\tscript:alert(1)) [nl](javascript\n:alert(1)) [rel](./dir/file:1)",
+        false,
+    );
+    let bypass_runs = match bypass_frame.blocks.first().map(|b| &b.kind) {
+        Some(DisplayBlockKind::Paragraph { runs, .. }) => runs.as_slice(),
+        _ => &[],
+    };
+    assert!(
+        !bypass_runs
+            .iter()
+            .any(|r| r.kind == DisplayRunKind::Link && r.text == "tab"),
+        "control-character scheme smuggling must never become a clickable link"
+    );
+    assert!(
+        !bypass_runs
+            .iter()
+            .any(|r| r.kind == DisplayRunKind::Link && r.text == "nl"),
+        "newline scheme smuggling must never become a clickable link"
+    );
+    assert!(
+        bypass_runs
+            .iter()
+            .any(|r| r.kind == DisplayRunKind::Link && r.url.as_deref() == Some("./dir/file:1")),
+        "relative path containing colon after slash remains allowed"
+    );
+
     assert!(matches!(
         frame.blocks.get(2).map(|b| &b.kind),
         Some(DisplayBlockKind::BlockQuote { callout: Some(CalloutKind::Warning), blocks }) if blocks.len() == 1
@@ -154,7 +181,7 @@ fn markdown_frame_flattens_runs_callouts_tables_details() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn markdown_frame_normalizes_tex_plain_text() {
+fn md_frame_norm_tex_plain_text() {
     let md = r"Inline \(x + 1\) and display \[y = 2\]";
     let frame = project_markdown_display_frame(md, false);
     let has_latex_inline = frame.blocks.iter().any(|b| match &b.kind {
@@ -175,7 +202,7 @@ fn markdown_frame_normalizes_tex_plain_text() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn stream_projector_emits_incremental_ops_utf16_fence() {
+fn strm_projector_emit_inc_ops() {
     let mut projector = StreamFrameProjector::new();
     let d1 = projector.push_delta("Intro 😀\n\n");
     assert_eq!(d1.frame_seq, 1);
@@ -224,7 +251,7 @@ fn stream_projector_emits_incremental_ops_utf16_fence() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn diff_display_frames_patches_only_changed_blocks() {
+fn diff_display_frames_patches() {
     let f1 = project_markdown_display_frame("First\n\nSecond", false);
     let f2 = project_markdown_display_frame("First\n\nSecond edited", false);
     let delta = diff_display_frames(&f1.blocks, &f2.blocks, 2, TextDir::Ltr);
@@ -237,7 +264,7 @@ fn diff_display_frames_patches_only_changed_blocks() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn markdown_frame_preserves_tex_in_code_spans_tilde_fences() {
+fn md_frame_keeps_tex_code_spans() {
     let md = concat!(
         "Run `grep '\\(foo\\)'` and `\\[bar\\]` or `` `\\(baz\\)` and \\[qux\\] `` now.\n\n",
         "```sh\necho '\\(tick_inline\\)'\necho '\\[tick_display\\]'\n```\n\n",
@@ -317,7 +344,7 @@ fn markdown_frame_preserves_tex_in_code_spans_tilde_fences() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn normalize_tex_isolates_unclosed_backticks_escaped_backticks() {
+fn norm_tex_isolates_unclosed() {
     let md = "Unclosed `backtick here\n\nNext paragraph \\(x + 1\\) and \\`\\(y\\)\\`.";
     let normalized = markdown::normalize_tex_delimiters(md);
     assert!(normalized.contains("$x + 1$"));
@@ -336,7 +363,7 @@ fn normalize_tex_isolates_unclosed_backticks_escaped_backticks() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn bare_url_trimming_strips_punctuation_preserves_balanced() {
+fn bare_url_trimming_strips_punct() {
     let md = concat!(
         "Check https://example.com/a. Also https://example.com/b, ",
         "https://example.com/c: https://example.com/d; ",
@@ -373,7 +400,7 @@ fn bare_url_trimming_strips_punctuation_preserves_balanced() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn untitled_details_emits_empty_summary_for_ui_localization() {
+fn untitled_details_emit_nil_sum_ui() {
     let md = "<details>\n\nHidden body.\n\n</details>";
     let frame = project_markdown_display_frame(md, false);
     assert!(matches!(
@@ -384,7 +411,7 @@ fn untitled_details_emits_empty_summary_for_ui_localization() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn normalize_tex_delimiters_uses_zero_copy_fast_paths() {
+fn norm_tex_delimiters_uses_zero() {
     use std::borrow::Cow;
 
     assert!(matches!(
@@ -420,7 +447,7 @@ fn normalize_tex_delimiters_uses_zero_copy_fast_paths() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn stabilize_streaming_tail_borrows_when_balanced_closes_unbalanced() {
+fn stabilize_strm_tail_borrows() {
     use std::borrow::Cow;
 
     assert!(matches!(
@@ -447,7 +474,7 @@ fn stabilize_streaming_tail_borrows_when_balanced_closes_unbalanced() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn table_export_escaping_plain_text_flattening_preserve_semantics() {
+fn table_exp_escaping_plain_text() {
     let md = "| Col,1 | Col \"2\" |\n|---|---|\n| a,b | c \"d\" |\n| e \\| f | g |";
     let frame = project_markdown_display_frame(md, false);
     assert!(matches!(
@@ -467,7 +494,7 @@ fn table_export_escaping_plain_text_flattening_preserve_semantics() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn projects_headings_mermaid_svg_latex_inline_math() {
+fn projects_headings_mermaid_svg() {
     let md = concat!(
         "# Title\n\n",
         "Inline $E=mc^2$ and **bold** and ~~strike~~.\n\n",
@@ -512,7 +539,7 @@ fn projects_headings_mermaid_svg_latex_inline_math() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn projects_tables_with_alignments_task_lists() {
+fn projects_tables_alignments_task() {
     let md = concat!(
         "| None | Left | Center | Right |\n",
         "| --- | :--- | :---: | ---: |\n",
@@ -551,7 +578,7 @@ fn projects_tables_with_alignments_task_lists() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn projects_callouts_details_nested_blockquotes() {
+fn projects_callouts_details_nest() {
     let md = concat!(
         "> [!NOTE] Inline note **bold**\n\n",
         "> [!TIP]\n>\n> Separate paragraph\n\n",
@@ -593,7 +620,7 @@ fn projects_callouts_details_nested_blockquotes() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn plain_text_flattens_nested_lists_images_links_math() {
+fn plain_text_flattens_nest_lists() {
     let md = concat!(
         "See [docs](https://example.com \"Title\") and ![logo](https://example.com/a.png) plus $x+1$.\n\n",
         "- Outer\n  - Inner\n\n",
@@ -607,8 +634,7 @@ fn plain_text_flattens_nested_lists_images_links_math() {
 }
 
 #[test]
-fn table_alignment_unknown_variant_round_trips_forward_compat()
--> Result<(), Box<dyn std::error::Error>> {
+fn table_alignment_unknown_variant() -> Result<(), Box<dyn std::error::Error>> {
     let frame = DisplayFrame {
         schema_version: DISPLAY_FRAME_SCHEMA_VERSION,
         frame_seq: 1,

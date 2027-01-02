@@ -33,14 +33,14 @@ class BistreAccentOption {
       dayPrimary: Color(0xFF875220),
       dayBrass: Color(0xFF8B561F),
       nightPrimary: Color(0xFFE0A862),
-      nightBrass: Color(0xFFE6B575),
+      nightBrass: Color(0xFFE8B876),
     ),
     BistreAccentOption(
       id: 'wax',
-      dayPrimary: Color(0xFF875220),
-      dayBrass: Color(0xFF8B561F),
-      nightPrimary: Color(0xFFE0A862),
-      nightBrass: Color(0xFFE6B575),
+      dayPrimary: Color(0xFF724424),
+      dayBrass: Color(0xFF7A4A26),
+      nightPrimary: Color(0xFFD9A372),
+      nightBrass: Color(0xFFE0AE7D),
     ),
     BistreAccentOption(
       id: 'umber',
@@ -253,6 +253,12 @@ class BistreThemeData {
     maxEntries: 16,
     maxBytes: 4 * 1024,
   );
+  static final BoundedByteLruCache<int, Color> _ringTrackCache =
+      BoundedByteLruCache<int, Color>(
+        name: 'theme_ring_track',
+        maxEntries: 16,
+        maxBytes: 2 * 1024,
+      );
 
   List<BoxShadow> get floatingShadow {
     if (reducedEffects) return const <BoxShadow>[];
@@ -320,20 +326,31 @@ class BistreThemeData {
   Color storageSegmentColor(String kind) =>
       Color(BistreContrast.storageSegmentArgb(kind, isDark: isDark));
 
-  Color get contextRingTrack => reducedEffects
-      ? borderControl
-      : Color(
-          BistreContrast.ensureBorderContrast(
-            isDark ? 0xFF827B72 : 0xFF9B9082,
-            <int>[
-              bgCanvas.toARGB32(),
-              bgSurface.toARGB32(),
-              bgElevated.toARGB32(),
-              if (codeBg case final code?) code.toARGB32(),
-            ],
-            isDark: isDark,
-          ),
-        );
+  Color get contextRingTrack {
+    if (reducedEffects) return borderControl;
+    final key = Object.hash(
+      isDark,
+      bgCanvas.toARGB32(),
+      bgSurface.toARGB32(),
+      bgElevated.toARGB32(),
+      codeBg?.toARGB32() ?? 0,
+    );
+    if (_ringTrackCache.get(key) case final cached?) return cached;
+    final resolved = Color(
+      BistreContrast.ensureBorderContrast(
+        isDark ? 0xFF827B72 : 0xFF9B9082,
+        <int>[
+          bgCanvas.toARGB32(),
+          bgSurface.toARGB32(),
+          bgElevated.toARGB32(),
+          if (codeBg case final code?) code.toARGB32(),
+        ],
+        isDark: isDark,
+      ),
+    );
+    _ringTrackCache.put(key, resolved, bytes: 64);
+    return resolved;
+  }
 
   Color recessedSurfaceOn(
     Color hostSurface, {
@@ -495,10 +512,7 @@ class BistreThemePreset {
     BistreThemePreset(id: 'night', theme: BistreThemeData.warmDark),
   ];
 
-  static String migratePresetId(String id) => switch (id) {
-    'night' || 'pure_black' => 'night',
-    _ => 'day',
-  };
+  static String normalizePresetId(String id) => id == 'night' ? 'night' : 'day';
 
   static BistreThemePreset? tryById(String id) =>
       presets.where((p) => p.id == id).firstOrNull;
@@ -511,12 +525,12 @@ class BistreThemePreset {
   static bool isDarkFor(String themeId, {required bool systemIsDark}) =>
       themeId.isEmpty || themeId == 'system'
       ? systemIsDark
-      : tryById(migratePresetId(themeId))!.theme.isDark;
+      : tryById(normalizePresetId(themeId))!.theme.isDark;
 
   static String activePresetId(String themeId, {required bool isDark}) =>
       themeId.isEmpty || themeId == 'system'
       ? (isDark ? 'night' : 'day')
-      : migratePresetId(themeId);
+      : normalizePresetId(themeId);
 }
 
 class BistreTheme extends InheritedWidget {

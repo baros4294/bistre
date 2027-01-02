@@ -205,7 +205,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn windows_arg_quoting_spaces_trailing_slashes() {
+    fn win_arg_quoting_spaces_trailing() {
         let mut buf = Vec::new();
         quote_windows_arg(OsStr::new(r"C:\My Folder\dir\"), &mut buf);
         assert_eq!(String::from_utf16_lossy(&buf), r#""C:\My Folder\dir\\""#);

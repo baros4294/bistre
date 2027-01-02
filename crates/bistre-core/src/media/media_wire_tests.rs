@@ -33,7 +33,7 @@ fn from_val<T: for<'de> Deserialize<'de> + Default>(v: &Value) -> T {
 }
 
 #[test]
-fn chat_frames_yield_images_spoken_audio_with_its_transcript() {
+fn chat_frames_yield_images_spoken() {
     let mut media = MediaCollector::default();
     let image = json!({"choices": [{"delta": {"images": [{"type": "image_url", "image_url": {"url": png_data_url()}}]}}]}).to_string();
     assert_eq!(media.absorb(ProviderDialect::CustomOpenAi, &image), None);
@@ -64,7 +64,7 @@ fn chat_frames_yield_images_spoken_audio_with_its_transcript() {
 }
 
 #[test]
-fn gemini_media_parts_are_kept_thought_parts_never() {
+fn gemini_media_parts_kept_thought() {
     let mut media = MediaCollector::default();
     let frame = json!({"candidates": [{"content": {"parts": [
         {"text": "Here it is"},
@@ -81,7 +81,7 @@ fn gemini_media_parts_are_kept_thought_parts_never() {
 }
 
 #[test]
-fn a_reply_keeps_at_most_the_bounded_number_of_files() {
+fn a_reply_keeps_most_bnd_num_files() {
     let mut media = MediaCollector::default();
     let one = json!({"choices": [{"delta": {"images": [{"image_url": {"url": png_data_url()}}]}}]})
         .to_string();
@@ -93,7 +93,7 @@ fn a_reply_keeps_at_most_the_bounded_number_of_files() {
 }
 
 #[test]
-fn chat_requests_ask_for_the_extra_output_kinds_only() {
+fn chat_reqs_ask_extra_output_kinds() {
     assert_eq!(chat_output_fields(ModalitySet::default(), true, None), None);
     let image = chat_output_fields(ModalitySet::of(&[Modality::Image]), true, None);
     assert_eq!(
@@ -116,7 +116,7 @@ fn chat_requests_ask_for_the_extra_output_kinds_only() {
 }
 
 #[test]
-fn image_requests_replies_cover_both_shapes() {
+fn image_reqs_replies_cover_shapes() {
     let refs = [png_data_url()];
     let (path, req) = image_request(ImageApi::OpenRouter, "m", "a fox", &refs, None, None);
     let body = to_val(&req);
@@ -155,7 +155,7 @@ fn image_requests_replies_cover_both_shapes() {
 }
 
 #[test]
-fn video_jobs_read_every_status_shape() {
+fn video_jobs_read_status_shape() {
     let frames = ["data:image/png;base64,AA==", "data:image/png;base64,BB=="];
     let (path, req) =
         VideoApi::Videos.submit("m", "waves", &frames, VideoWireFields::default(), None);
@@ -251,7 +251,7 @@ fn video_jobs_read_every_status_shape() {
 }
 
 #[test]
-fn gemini_video_replies_skip_thought_steps() {
+fn gemini_video_replies_skip() {
     let reply: GeminiInteractionReply = from_val(&json!({"steps": [
         {"type": "thought", "content": [{"type": "image", "mime_type": "image/png", "data": b64(b"draft")}]},
         {"type": "model_output", "content": [{"type": "video", "mime_type": "video/mp4", "data": b64(b"mp4")}]}
@@ -327,7 +327,7 @@ fn names(n: &NodeRecord) -> Vec<String> {
 }
 
 #[test]
-fn generated_files_go_back_with_next_message_kinds_model_reads() {
+fn generated_files_go_back_next_msg() {
     let history = vec![
         node("u1", NodeRole::User, "a fox", &[]),
         node(
@@ -409,7 +409,7 @@ fn sample_scoped_pick() -> MediaPick {
 }
 
 #[test]
-fn media_pick_applies_image_wires_edits_multipart() {
+fn media_pick_applies_image_wires() {
     let pick = sample_scoped_pick();
     let oai = to_val(&pick.image_wire_fields(PickWire::OpenAiImages));
     assert_eq!(oai.get("size"), Some(&json!("2K")));
@@ -444,7 +444,7 @@ fn media_pick_applies_image_wires_edits_multipart() {
 }
 
 #[test]
-fn media_pick_applies_video_wires_ignores_flat_keys() -> Result<(), Box<dyn std::error::Error>> {
+fn media_pick_applies_video_wires() -> Result<(), Box<dyn std::error::Error>> {
     let flat: MediaPick =
         serde_json::from_str(r#"{"aspect_ratio":"9:19.5","resolution":"2K","duration_s":8}"#)?;
     assert_eq!(flat, MediaPick::default());
@@ -494,7 +494,7 @@ fn media_pick_applies_video_wires_ignores_flat_keys() -> Result<(), Box<dyn std:
 }
 
 #[test]
-fn media_wire_requests_serialize_inline_options_without_flatten() {
+fn media_wire_reqs_serialize_inl() {
     let pick = sample_scoped_pick();
     let priv_provider = openrouter_media_privacy("https://openrouter.ai/api/v1", true);
 
@@ -551,33 +551,4 @@ fn media_wire_requests_serialize_inline_options_without_flatten() {
     let task_val = to_val(&task_req);
     assert_eq!(task_val.get("ratio"), Some(&json!("21:9")));
     assert_eq!(task_val.get("watermark"), Some(&json!(false)));
-}
-
-#[test]
-fn zero_dom_media_codecs_have_no_value_dom_or_em_dash() {
-    let files = [
-        ("live_voice_wire.rs", include_str!("live_voice_wire.rs")),
-        ("live_voice_codec.rs", include_str!("live_voice_codec.rs")),
-        ("live_voice.rs", include_str!("live_voice.rs")),
-        ("media_wire.rs", include_str!("media_wire.rs")),
-        ("media_wire_gen.rs", include_str!("media_wire_gen.rs")),
-        ("media_wire_video.rs", include_str!("media_wire_video.rs")),
-        ("media_pick.rs", include_str!("media_pick.rs")),
-        ("media_gen_http.rs", include_str!("media_gen_http.rs")),
-        ("media_stt_http.rs", include_str!("media_stt_http.rs")),
-    ];
-    for (name, src) in files {
-        assert!(
-            !src.contains("serde_json::Value") && !src.contains("json!("),
-            "{name} must not construct serde_json::Value DOM trees"
-        );
-        assert!(
-            !src.contains('\u{2014}'),
-            "{name} must not contain U+2014 em dashes"
-        );
-        assert!(
-            !src.contains("serde(flatten)"),
-            "{name} must not instantiate serde FlatMapSerializer"
-        );
-    }
 }

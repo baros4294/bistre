@@ -23,6 +23,57 @@ use super::jni_raw_types::{
     MAX_JNI_BYTE_ARRAY_LEN, MAX_JNI_STRING_UNITS, checked_jni_len, checked_non_negative_i32,
 };
 
+/// RAII-managed JNI local reference that calls `DeleteLocalRef` on drop.
+pub(super) struct LocalRef<'a> {
+    env: *mut JNIEnv,
+    raw: jobject,
+    _marker: PhantomData<&'a JNIEnv>,
+}
+
+impl LocalRef<'_> {
+    #[must_use]
+    pub(super) const fn as_raw(&self) -> jobject {
+        self.raw
+    }
+
+    #[must_use]
+    pub(super) fn is_null(&self) -> bool {
+        self.raw.is_null()
+    }
+}
+
+impl Drop for LocalRef<'_> {
+    fn drop(&mut self) {
+        if !self.raw.is_null() {
+            // SAFETY: `self.env` is valid for `'a` and `self.raw` is a live local reference.
+            unsafe {
+                let vtable = *self.env;
+                if !vtable.is_null() {
+                    ((*vtable).v1_1.DeleteLocalRef)(self.env, self.raw);
+                }
+            }
+        }
+    }
+}
+
+struct StringCharsGuard {
+    env: *mut JNIEnv,
+    jstr: jstring,
+    chars: *const jchar,
+}
+
+impl Drop for StringCharsGuard {
+    fn drop(&mut self) {
+        // SAFETY: Matches `GetStringChars` on the same `jstr` and `chars` pointer.
+        unsafe {
+            let vtable = *self.env;
+            if !vtable.is_null() {
+                ((*vtable).v1_1.ReleaseStringChars)(self.env, self.jstr, self.chars);
+            }
+        }
+    }
+}
+
 /// Non-null, process-lifetime handle to the Android `JavaVM`.
 #[derive(Clone, Copy)]
 pub(super) struct RawJavaVm {
@@ -133,39 +184,6 @@ impl Drop for GlobalRef {
     }
 }
 
-/// RAII-managed JNI local reference that calls `DeleteLocalRef` on drop.
-pub(super) struct LocalRef<'a> {
-    env: *mut JNIEnv,
-    raw: jobject,
-    _marker: PhantomData<&'a JNIEnv>,
-}
-
-impl LocalRef<'_> {
-    #[must_use]
-    pub(super) const fn as_raw(&self) -> jobject {
-        self.raw
-    }
-
-    #[must_use]
-    pub(super) fn is_null(&self) -> bool {
-        self.raw.is_null()
-    }
-}
-
-impl Drop for LocalRef<'_> {
-    fn drop(&mut self) {
-        if !self.raw.is_null() {
-            // SAFETY: `self.env` is valid for `'a` and `self.raw` is a live local reference.
-            unsafe {
-                let vtable = *self.env;
-                if !vtable.is_null() {
-                    ((*vtable).v1_1.DeleteLocalRef)(self.env, self.raw);
-                }
-            }
-        }
-    }
-}
-
 /// Thread-local JNI environment wrapper scoped to an active attachment or JNI callback.
 pub(super) struct JniEnv<'a> {
     raw: *mut JNIEnv,
@@ -202,6 +220,26 @@ impl<'a> JniEnv<'a> {
         }
     }
 
+    fn finish_non_null_local(
+        &self,
+        raw: jobject,
+        op: &'static str,
+    ) -> Result<LocalRef<'a>, JniError> {
+        let local = self.wrap_local(raw);
+        self.check_exc()?;
+        if local.is_null() {
+            return Err(JniError::NullResult(op));
+        }
+        Ok(local)
+    }
+
+    fn require_non_null<T>(ptr: *mut T, op: &'static str) -> Result<(), JniError> {
+        if ptr.is_null() {
+            return Err(JniError::NullResult(op));
+        }
+        Ok(())
+    }
+
     #[must_use]
     pub(super) fn exception_check(&self) -> bool {
         // SAFETY: `ExceptionCheck` is safe to call at any time on an attached `JNIEnv`.
@@ -228,27 +266,26 @@ impl<'a> JniEnv<'a> {
         }
     }
 
-    fn method_id(&self, obj: jobject, name: &CStr, sig: &CStr) -> Result<jmethodID, JniError> {
+    pub(super) fn get_method_id(
+        &self,
+        obj: jobject,
+        name: &CStr,
+        sig: &CStr,
+    ) -> Result<jmethodID, JniError> {
         let cls = self.get_object_class(obj)?;
         // SAFETY: `cls` is `obj`'s runtime class; `name`/`sig` are NUL-terminated descriptors.
         let mid = unsafe {
             ((*self.vtable()).v1_1.GetMethodID)(self.raw, cls.as_raw(), name.as_ptr(), sig.as_ptr())
         };
         self.check_exc()?;
-        if mid.is_null() {
-            return Err(JniError::NullResult("get_method_id"));
-        }
+        Self::require_non_null(mid, "get_method_id")?;
         Ok(mid)
     }
 
     pub(super) fn find_class(&self, name: &CStr) -> Result<LocalRef<'a>, JniError> {
         // SAFETY: `name` is a NUL-terminated UTF-8/MUTF-8 class descriptor.
         let cls = unsafe { ((*self.vtable()).v1_1.FindClass)(self.raw, name.as_ptr()) };
-        self.check_exc()?;
-        if cls.is_null() {
-            return Err(JniError::NullResult("find_class"));
-        }
-        Ok(self.wrap_local(cls))
+        self.finish_non_null_local(cls, "find_class")
     }
 
     pub(super) fn new_global_ref(
@@ -256,29 +293,19 @@ impl<'a> JniEnv<'a> {
         vm: RawJavaVm,
         obj: jobject,
     ) -> Result<GlobalRef, JniError> {
-        if obj.is_null() {
-            return Err(JniError::NullResult("new_global_ref"));
-        }
+        Self::require_non_null(obj, "new_global_ref")?;
         // SAFETY: `obj` is a valid JNI reference; `NewGlobalRef` promotes it to a global ref.
         let gref = unsafe { ((*self.vtable()).v1_1.NewGlobalRef)(self.raw, obj) };
         self.check_exc()?;
-        if gref.is_null() {
-            return Err(JniError::NullResult("new_global_ref"));
-        }
+        Self::require_non_null(gref, "new_global_ref")?;
         Ok(GlobalRef { vm, raw: gref })
     }
 
     pub(super) fn get_object_class(&self, obj: jobject) -> Result<LocalRef<'a>, JniError> {
-        if obj.is_null() {
-            return Err(JniError::NullResult("get_object_class"));
-        }
+        Self::require_non_null(obj, "get_object_class")?;
         // SAFETY: `obj` is a non-null Java object reference.
         let cls = unsafe { ((*self.vtable()).v1_1.GetObjectClass)(self.raw, obj) };
-        self.check_exc()?;
-        if cls.is_null() {
-            return Err(JniError::NullResult("get_object_class"));
-        }
-        Ok(self.wrap_local(cls))
+        self.finish_non_null_local(cls, "get_object_class")
     }
 
     pub(super) fn is_instance_of(&self, obj: jobject, class_name: &CStr) -> Result<bool, JniError> {
@@ -319,6 +346,35 @@ impl<'a> JniEnv<'a> {
         Ok(local)
     }
 
+    pub(super) fn call_object_method_id(
+        &self,
+        obj: jobject,
+        mid: jmethodID,
+        args: &[jvalue],
+    ) -> Result<LocalRef<'a>, JniError> {
+        Self::require_non_null(obj, "call_object_method_id")?;
+        Self::require_non_null(mid, "call_object_method_id")?;
+        // SAFETY: `mid` was resolved from `obj`'s class and `args` matches its signature.
+        let ret =
+            unsafe { ((*self.vtable()).v1_1.CallObjectMethodA)(self.raw, obj, mid, args.as_ptr()) };
+        let local = self.wrap_local(ret);
+        self.check_exc()?;
+        Ok(local)
+    }
+
+    pub(super) fn call_void_method_id(
+        &self,
+        obj: jobject,
+        mid: jmethodID,
+        args: &[jvalue],
+    ) -> Result<(), JniError> {
+        Self::require_non_null(obj, "call_void_method_id")?;
+        Self::require_non_null(mid, "call_void_method_id")?;
+        // SAFETY: `mid` was resolved from `obj`'s class and `args` matches its signature.
+        unsafe { ((*self.vtable()).v1_1.CallVoidMethodA)(self.raw, obj, mid, args.as_ptr()) };
+        self.check_exc()
+    }
+
     pub(super) fn call_object_method(
         &self,
         obj: jobject,
@@ -326,13 +382,8 @@ impl<'a> JniEnv<'a> {
         sig: &CStr,
         args: &[jvalue],
     ) -> Result<LocalRef<'a>, JniError> {
-        let mid = self.method_id(obj, name, sig)?;
-        // SAFETY: `args` matches `sig` as verified by the caller.
-        let ret =
-            unsafe { ((*self.vtable()).v1_1.CallObjectMethodA)(self.raw, obj, mid, args.as_ptr()) };
-        let local = self.wrap_local(ret);
-        self.check_exc()?;
-        Ok(local)
+        let mid = self.get_method_id(obj, name, sig)?;
+        self.call_object_method_id(obj, mid, args)
     }
 
     pub(super) fn call_int_method(
@@ -342,7 +393,7 @@ impl<'a> JniEnv<'a> {
         sig: &CStr,
         args: &[jvalue],
     ) -> Result<i32, JniError> {
-        let mid = self.method_id(obj, name, sig)?;
+        let mid = self.get_method_id(obj, name, sig)?;
         // SAFETY: `args` matches `sig` as verified by the caller.
         let ret =
             unsafe { ((*self.vtable()).v1_1.CallIntMethodA)(self.raw, obj, mid, args.as_ptr()) };
@@ -357,10 +408,8 @@ impl<'a> JniEnv<'a> {
         sig: &CStr,
         args: &[jvalue],
     ) -> Result<(), JniError> {
-        let mid = self.method_id(obj, name, sig)?;
-        // SAFETY: `args` matches `sig` as verified by the caller.
-        unsafe { ((*self.vtable()).v1_1.CallVoidMethodA)(self.raw, obj, mid, args.as_ptr()) };
-        self.check_exc()
+        let mid = self.get_method_id(obj, name, sig)?;
+        self.call_void_method_id(obj, mid, args)
     }
 
     pub(super) fn new_string(&self, s: &str) -> Result<LocalRef<'a>, JniError> {
@@ -368,18 +417,11 @@ impl<'a> JniEnv<'a> {
         let len = jsize::try_from(utf16.len()).map_err(|_| JniError::LengthOverflow)?;
         // SAFETY: `utf16.as_ptr()` is valid for `len` `jchar` (`u16`) elements.
         let jstr = unsafe { ((*self.vtable()).v1_1.NewString)(self.raw, utf16.as_ptr(), len) };
-        let local = self.wrap_local(jstr);
-        self.check_exc()?;
-        if local.is_null() {
-            return Err(JniError::NullResult("new_string"));
-        }
-        Ok(local)
+        self.finish_non_null_local(jstr, "new_string")
     }
 
     pub(super) fn jstring_to_string(&self, jstr: jstring) -> Result<String, JniError> {
-        if jstr.is_null() {
-            return Err(JniError::NullResult("jstring_to_string"));
-        }
+        Self::require_non_null(jstr, "jstring_to_string")?;
         // SAFETY: `jstr` is a non-null `jstring`.
         let len = unsafe { ((*self.vtable()).v1_1.GetStringLength)(self.raw, jstr) };
         self.check_exc()?;
@@ -411,11 +453,7 @@ impl<'a> JniEnv<'a> {
         let len = jsize::try_from(data.len()).map_err(|_| JniError::LengthOverflow)?;
         // SAFETY: `NewByteArray` allocates a Java `byte[len]`.
         let arr = unsafe { ((*self.vtable()).v1_1.NewByteArray)(self.raw, len) };
-        let local = self.wrap_local(arr);
-        self.check_exc()?;
-        if local.is_null() {
-            return Err(JniError::NullResult("new_byte_array"));
-        }
+        let local = self.finish_non_null_local(arr, "new_byte_array")?;
         if len > 0 {
             // SAFETY: `data` has `len` bytes; `jbyte` (`i8`) has identical layout to `u8`.
             unsafe {
@@ -459,17 +497,10 @@ impl<'a> JniEnv<'a> {
         init: jobject,
     ) -> Result<LocalRef<'a>, JniError> {
         let len = checked_non_negative_i32(len)?;
-        if cls.is_null() {
-            return Err(JniError::NullResult("new_object_array"));
-        }
+        Self::require_non_null(cls, "new_object_array")?;
         // SAFETY: `cls` is a valid class reference and `init` is null or an instance of `cls`.
         let arr = unsafe { ((*self.vtable()).v1_1.NewObjectArray)(self.raw, len, cls, init) };
-        let local = self.wrap_local(arr);
-        self.check_exc()?;
-        if local.is_null() {
-            return Err(JniError::NullResult("new_object_array"));
-        }
-        Ok(local)
+        self.finish_non_null_local(arr, "new_object_array")
     }
 
     pub(super) fn set_object_array_element(
@@ -478,9 +509,7 @@ impl<'a> JniEnv<'a> {
         idx: i32,
         val: jobject,
     ) -> Result<(), JniError> {
-        if arr.is_null() {
-            return Err(JniError::NullResult("set_object_array_element"));
-        }
+        Self::require_non_null(arr, "set_object_array_element")?;
         let idx = checked_non_negative_i32(idx)?;
         // SAFETY: `arr` is a valid object array and `val` is a compatible object reference.
         unsafe { ((*self.vtable()).v1_1.SetObjectArrayElement)(self.raw, arr, idx, val) };
@@ -488,9 +517,7 @@ impl<'a> JniEnv<'a> {
     }
 
     pub(super) fn get_array_length(&self, arr: jarray) -> Result<i32, JniError> {
-        if arr.is_null() {
-            return Err(JniError::NullResult("get_array_length"));
-        }
+        Self::require_non_null(arr, "get_array_length")?;
         // SAFETY: `arr` is a non-null Java array reference.
         let len = unsafe { ((*self.vtable()).v1_1.GetArrayLength)(self.raw, arr) };
         self.check_exc()?;
@@ -502,33 +529,13 @@ impl<'a> JniEnv<'a> {
         arr: jobjectArray,
         idx: i32,
     ) -> Result<LocalRef<'a>, JniError> {
-        if arr.is_null() {
-            return Err(JniError::NullResult("get_object_array_element"));
-        }
+        Self::require_non_null(arr, "get_object_array_element")?;
         let idx = checked_non_negative_i32(idx)?;
         // SAFETY: `arr` is a valid object array and `idx` is checked by ART.
         let elem = unsafe { ((*self.vtable()).v1_1.GetObjectArrayElement)(self.raw, arr, idx) };
         let local = self.wrap_local(elem);
         self.check_exc()?;
         Ok(local)
-    }
-}
-
-struct StringCharsGuard {
-    env: *mut JNIEnv,
-    jstr: jstring,
-    chars: *const jchar,
-}
-
-impl Drop for StringCharsGuard {
-    fn drop(&mut self) {
-        // SAFETY: Matches `GetStringChars` on the same `jstr` and `chars` pointer.
-        unsafe {
-            let vtable = *self.env;
-            if !vtable.is_null() {
-                ((*vtable).v1_1.ReleaseStringChars)(self.env, self.jstr, self.chars);
-            }
-        }
     }
 }
 

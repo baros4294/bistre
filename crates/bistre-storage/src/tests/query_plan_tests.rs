@@ -94,7 +94,7 @@ fn seed_searchable_corpus(
 }
 
 #[test]
-fn hot_queries_use_indexes_bounded_vm() -> TestResult {
+fn hot_queries_use_indexes_bnd_vm() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("plans.sqlite"))?;
     seed_searchable_corpus(&storage, 12, 40)?;
@@ -137,7 +137,7 @@ fn hot_queries_use_indexes_bounded_vm() -> TestResult {
 }
 
 #[test]
-fn fts5_word_trigram_plans_push_limit() -> TestResult {
+fn fts5_word_trigram_plans_push() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fts_plans.sqlite"))?;
     seed_searchable_corpus(&storage, 10, 30)?;
@@ -182,7 +182,7 @@ fn fts5_word_trigram_plans_push_limit() -> TestResult {
 }
 
 #[test]
-fn fork_delete_plans_avoid_child_scans() -> TestResult {
+fn fork_del_plans_avoid_child_scans() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fork_del.sqlite"))?;
     seed_searchable_corpus(&storage, 4, 25)?;
@@ -251,7 +251,7 @@ fn fork_delete_plans_avoid_child_scans() -> TestResult {
 }
 
 #[test]
-fn load_boot_snapshot_window_meta_spend() -> TestResult {
+fn load_boot_snap_window_meta_spend() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("boot.sqlite"))?;
     let empty_snap = storage.load_boot_snapshot(10)?;
@@ -388,7 +388,7 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
 }
 
 #[test]
-fn load_boot_snapshot_caps_preprojection_8_rows_older_rows() -> TestResult {
+fn load_boot_snap_caps() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("boot_cap.sqlite"))?;
     let t = storage.create_thread(None, "Long Boot Thread", ThreadMode::Act, None, None)?;
@@ -444,7 +444,7 @@ fn load_boot_snapshot_caps_preprojection_8_rows_older_rows() -> TestResult {
 }
 
 #[test]
-fn load_boot_snapshot_decodes_goal_fails_closed_on_malformed_json() -> TestResult {
+fn load_boot_snap_decodes_goal() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("boot_goal.sqlite"))?;
     let t = storage.create_thread(None, "Goal Boot", ThreadMode::Act, None, None)?;
@@ -479,7 +479,7 @@ fn load_boot_snapshot_decodes_goal_fails_closed_on_malformed_json() -> TestResul
 }
 
 #[test]
-fn boot_card_flags_derive_solely_from_chat_density() {
+fn boot_card_flags_derive_solely() {
     let compact = bistre_protocol::UiPrefsRecord::from_json(Some(r#"{"chatDensity":"compact"}"#));
     assert_eq!(
         boot_snapshot::boot_card_flags_from_ui_prefs(&compact),
@@ -508,7 +508,7 @@ fn boot_card_flags_derive_solely_from_chat_density() {
 }
 
 #[test]
-fn load_boot_snapshot_batches_kv_meta_ignores_legacy_key_reads() -> TestResult {
+fn load_boot_snap_batches_kv_meta() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("boot_kv_batch.sqlite"))?;
     let t = storage.create_thread(None, "KV Batch", ThreadMode::Act, None, None)?;
@@ -560,7 +560,7 @@ fn load_boot_snapshot_batches_kv_meta_ignores_legacy_key_reads() -> TestResult {
 }
 
 #[test]
-fn load_thread_snapshot_single_tx_reads_metadata_optional_panels() -> TestResult {
+fn load_th_snap_one_tx_reads_meta() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("thread_snap.sqlite"))?;
     let t = storage.create_thread(None, "Thread Snap", ThreadMode::Act, None, None)?;
@@ -624,7 +624,7 @@ fn load_thread_snapshot_single_tx_reads_metadata_optional_panels() -> TestResult
 }
 
 #[test]
-fn load_thread_snapshot_batched_single_query_and_plan() -> TestResult {
+fn load_th_snap_batched_one_qry() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("thread_snap_plan.sqlite"))?;
     let t = storage.create_thread(None, "Batched Thread", ThreadMode::Act, None, None)?;
@@ -753,7 +753,7 @@ fn load_thread_snapshot_batched_single_query_and_plan() -> TestResult {
 }
 
 #[test]
-fn data_dir_relocation_preserves_kv_paths() -> TestResult {
+fn data_dir_relocation_keeps_kv() -> TestResult {
     let dir_a = tempdir()?;
     let dir_b = tempdir()?;
     let external_dir = tempdir()?;
@@ -862,7 +862,7 @@ fn get_node_roles_use_id_index() -> TestResult {
 }
 
 #[test]
-fn get_node_roles_dedups_filters_thread() -> TestResult {
+fn get_node_roles_dedups_filters_th() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("node_roles.sqlite"))?;
     seed_searchable_corpus(&storage, 2, 4)?;
@@ -904,7 +904,7 @@ fn get_node_roles_dedups_filters_thread() -> TestResult {
 }
 
 #[test]
-fn attachment_meta_projections_skip_others() -> TestResult {
+fn file_meta_projs_skip_others() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("proj.sqlite"))?;
     let t1 = storage.create_thread(None, "T1", ThreadMode::Act, None, None)?;
@@ -957,7 +957,7 @@ fn attachment_meta_projections_skip_others() -> TestResult {
             storage_rel_path: "attachments/aaaa1111.pdf".to_owned(),
         }]
     );
-    let t1_meta = storage.list_thread_attachment_meta_jsons(&t1.id)?;
+    let t1_meta = storage.list_thread_file_meta_jsons(&t1.id)?;
     assert_eq!(t1_meta, vec![att_meta_1.to_owned()]);
 
     let live_att = storage.collect_live_attachment_refs()?;
@@ -981,7 +981,7 @@ fn attachment_meta_projections_skip_others() -> TestResult {
 }
 
 #[test]
-fn attachment_queries_use_partial_index() -> TestResult {
+fn file_queries_use_partial_index() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("att_plan.sqlite"))?;
     let t1 = storage.create_thread(None, "T1", ThreadMode::Act, None, None)?;
@@ -1002,16 +1002,16 @@ fn attachment_queries_use_partial_index() -> TestResult {
     )?;
     assert!(
         !has_full_table_scan(&thread_meta_plan, "nodes"),
-        "list_thread_attachment_meta_jsons scanned nodes: {thread_meta_plan:?}"
+        "list_thread_file_meta_jsons scanned nodes: {thread_meta_plan:?}"
     );
     assert!(
         thread_meta_plan.iter().any(|l| l
             .contains("SEARCH nodes USING INDEX idx_nodes_attachments_thread_rowid (thread_id=?)")),
-        "expected partial index SEARCH for list_thread_attachment_meta_jsons: {thread_meta_plan:?}"
+        "expected partial index SEARCH for list_thread_file_meta_jsons: {thread_meta_plan:?}"
     );
     assert!(
         !thread_meta_plan.iter().any(|l| l.contains("TEMP B-TREE")),
-        "unexpected temp B-tree sort for list_thread_attachment_meta_jsons: {thread_meta_plan:?}"
+        "unexpected temp B-tree sort for list_thread_file_meta_jsons: {thread_meta_plan:?}"
     );
 
     let files_plan = explain_plan(
@@ -1052,7 +1052,7 @@ fn attachment_queries_use_partial_index() -> TestResult {
 }
 
 #[test]
-fn unread_done_summary_uses_indexed_seeks() -> TestResult {
+fn unread_done_sum_uses_indexed() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("unread_plan.sqlite"))?;
     seed_searchable_corpus(&storage, 20, 150)?;
@@ -1131,7 +1131,7 @@ fn unread_done_summary_uses_indexed_seeks() -> TestResult {
 }
 
 #[test]
-fn pinned_nodes_batched_512_branch_id_dag_plans_use_indexes() -> TestResult {
+fn pinned_nodes_batched_512_br_id() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("pin_plan.sqlite"))?;
     let t1 = storage.create_thread(None, "Pins", ThreadMode::Act, None, None)?;
@@ -1224,17 +1224,16 @@ fn pinned_nodes_batched_512_branch_id_dag_plans_use_indexes() -> TestResult {
         "expected nodes unique index in subgraph plan: {subgraph_plan:?}"
     );
     assert!(
-        subgraph_plan.iter().any(|line| {
-            line.contains("COVERING INDEX idx_dag_edges_child_ord_parent")
-                && line.contains("thread_id=? AND child_id=?")
-        }),
-        "expected covering dag_edges child/ord/parent index lookup in subgraph plan: {subgraph_plan:?}"
+        subgraph_plan
+            .iter()
+            .any(|line| { line.contains("USING PRIMARY KEY (thread_id=? AND child_id=?)") }),
+        "expected clustered dag_edges WITHOUT ROWID primary key lookup in subgraph plan: {subgraph_plan:?}"
     );
     Ok(())
 }
 
 #[test]
-fn redundant_prefix_indexes_removed_queries_stay_indexed() -> TestResult {
+fn redundant_pfx_indexes_removed() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("prefix_idx.sqlite"))?;
     let conn = storage.open_reader()?;
@@ -1295,7 +1294,7 @@ fn redundant_prefix_indexes_removed_queries_stay_indexed() -> TestResult {
 }
 
 #[test]
-fn dag_threads_split_queries_use_composite_indexes() -> TestResult {
+fn dag_ths_split_queries_use() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("split_dag.sqlite"))?;
     seed_searchable_corpus(&storage, 6, 30)?;
@@ -1363,7 +1362,7 @@ fn dag_threads_split_queries_use_composite_indexes() -> TestResult {
 }
 
 #[test]
-fn steering_split_queries_use_composite_indexes() -> TestResult {
+fn steering_split_queries_use() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("split_steer.sqlite"))?;
     seed_searchable_corpus(&storage, 3, 5)?;
@@ -1423,7 +1422,7 @@ fn steering_split_queries_use_composite_indexes() -> TestResult {
 }
 
 #[test]
-fn harness_prompt_split_queries_use_indexes() -> TestResult {
+fn harness_prm_split_queries_use() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("split_hp.sqlite"))?;
     seed_searchable_corpus(&storage, 3, 5)?;
@@ -1470,7 +1469,7 @@ fn harness_prompt_split_queries_use_indexes() -> TestResult {
 }
 
 #[test]
-fn background_tasks_split_queries_use_indexes() -> TestResult {
+fn bg_tasks_split_queries_use() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("split_bg.sqlite"))?;
     let conn = storage.open_reader()?;
@@ -1536,7 +1535,7 @@ fn seed_dag_linear_thread(
 }
 
 #[test]
-fn unfolded_branch_walk_records_stay_o1_indexed() -> TestResult {
+fn unfolded_br_walk_recs_stay_o1() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("branch_o1.sqlite"))?;
     let mut cases = Vec::new();
@@ -1582,7 +1581,7 @@ fn unfolded_branch_walk_records_stay_o1_indexed() -> TestResult {
 }
 
 #[test]
-fn unfolded_branch_parity_handles_legacy_pinned_nested_folds() -> TestResult {
+fn unfolded_br_parity_runs_legacy() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("branch_folds.sqlite"))?;
     let t_legacy = storage.create_thread(None, "Legacy", ThreadMode::Act, None, None)?;
@@ -1667,7 +1666,7 @@ fn unfolded_branch_parity_handles_legacy_pinned_nested_folds() -> TestResult {
 }
 
 #[test]
-fn unfolded_branch_detects_cycles_traversal_limit() -> TestResult {
+fn unfolded_br_find_cycles() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("branch_errors.sqlite"))?;
     let t_cycle = storage.create_thread(None, "Cycle", ThreadMode::Act, None, None)?;
@@ -1708,7 +1707,7 @@ fn unfolded_branch_detects_cycles_traversal_limit() -> TestResult {
 }
 
 #[test]
-fn walk_dag_branch_single_query_with_secondary_edges() -> TestResult {
+fn walk_dag_br_one_qry_secondary() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("walk_single.sqlite"))?;
     let t = storage.create_thread(None, "WalkSingle", ThreadMode::Act, None, None)?;
@@ -1765,7 +1764,7 @@ fn walk_dag_branch_single_query_with_secondary_edges() -> TestResult {
 }
 
 #[test]
-fn render_projection_unfold_snapshots_single_query_indexed() -> TestResult {
+fn render_proj_unfold_snaps_one_qry() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("rp_single.sqlite"))?;
     let t = storage.create_thread(None, "RPSingle", ThreadMode::Act, None, None)?;
@@ -1829,7 +1828,7 @@ fn render_projection_unfold_snapshots_single_query_indexed() -> TestResult {
 }
 
 #[test]
-fn unfold_and_reachable_dag_use_covering_edges_and_open_optimize_populates_stat1() -> TestResult {
+fn unfold_reachable_dag_use() -> TestResult {
     assert!(
         !render_projection_query::UNFOLD_BRANCH_SNAPSHOT_SQL.contains("substr("),
         "UNFOLD_BRANCH_SNAPSHOT_SQL must not scan payload_json with substr()"
@@ -1923,11 +1922,10 @@ fn unfold_and_reachable_dag_use_covering_edges_and_open_optimize_populates_stat1
         ],
     )?;
     assert!(
-        unfold_plan.iter().any(|line| {
-            line.contains("COVERING INDEX idx_dag_edges_child_ord_parent")
-                && line.contains("thread_id=? AND child_id=?")
-        }),
-        "unfold plan missed covering dag_edges child lookup: {unfold_plan:?}"
+        unfold_plan
+            .iter()
+            .any(|line| { line.contains("USING PRIMARY KEY (thread_id=? AND child_id=?)") }),
+        "unfold plan missed clustered dag_edges primary key lookup: {unfold_plan:?}"
     );
     assert!(
         !has_full_table_scan(&unfold_plan, "nodes")
@@ -1941,11 +1939,10 @@ fn unfold_and_reachable_dag_use_covering_edges_and_open_optimize_populates_stat1
         params![&t.id, fold_hex.as_str(), MAX_BRANCH_DEPTH],
     )?;
     assert!(
-        reach_plan.iter().any(|line| {
-            line.contains("COVERING INDEX idx_dag_edges_child_ord_parent")
-                && line.contains("thread_id=? AND child_id=?")
-        }),
-        "reachable subgraph plan missed covering dag_edges child lookup: {reach_plan:?}"
+        reach_plan
+            .iter()
+            .any(|line| { line.contains("USING PRIMARY KEY (thread_id=? AND child_id=?)") }),
+        "reachable subgraph plan missed clustered dag_edges primary key lookup: {reach_plan:?}"
     );
     assert!(
         !has_full_table_scan(&reach_plan, "nodes")

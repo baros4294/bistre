@@ -4,7 +4,7 @@ use super::*;
 use crate::client::MAX_IPC_FRAME_BYTES;
 
 #[tokio::test]
-async fn oversized_frame_fails_locally_without_dialing() {
+async fn oversized_frame_fails_locally() {
     let pool = IpcMuxPool::new("tcp://127.0.0.1:1".to_owned());
     let coordinator = RelaunchCoordinator::default();
     let req = DaemonRpcRequest {
@@ -106,7 +106,7 @@ async fn serve_unknown_diag_then_ok(listener: tokio::net::UnixListener) {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn mux_conn_survives_unknown_diagnostic_key() -> Result<(), Box<dyn std::error::Error>> {
+async fn mux_conn_live_unknown_diagnostic() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let endpoint = format!("{}/mux-unknown-diag.sock", dir.path().display());
     let listener = tokio::net::UnixListener::bind(&endpoint)?;
@@ -262,7 +262,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn mux_calls_roundtrip_pre_encoded_frames() -> TestResult {
+    async fn mux_calls_roundtrip_pre_encoded() -> TestResult {
         let dir = tempfile::tempdir()?;
         let endpoint = format!("{}/mux_rt.sock", dir.path().display());
         let accepts = Arc::new(AtomicUsize::new(0));
@@ -322,7 +322,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn oversized_call_preserves_healthy_mux_conn() -> TestResult {
+    async fn oversized_call_keeps_healthy_mux() -> TestResult {
         let dir = tempfile::tempdir()?;
         let endpoint = format!("{}/mux_oversized.sock", dir.path().display());
         let accepts = Arc::new(AtomicUsize::new(0));
@@ -383,7 +383,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn single_shot_roundtrips_pre_encoded_request() -> TestResult {
+    async fn one_shot_roundtrips_pre_encoded() -> TestResult {
         let dir = tempfile::tempdir()?;
         let endpoint = format!("{}/single.sock", dir.path().display());
         let server = spawn_single_shot_server(&endpoint)?;
@@ -554,7 +554,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn call_raw_json_roundtrips_verbatim_rejects_bad_params() -> TestResult {
+    async fn call_raw_json_roundtrips() -> TestResult {
         let dir = tempfile::tempdir()?;
         let canon = crate::client::canonical_data_dir(dir.path());
         let endpoint = crate::client::daemon_ipc_endpoint(&canon);
@@ -592,7 +592,7 @@ mod unix_roundtrip_tests {
     }
 
     #[test]
-    fn bistre_ipc_client_has_no_base64_dependency() {
+    fn bistre_ipc_cli_no_base64() {
         let manifest = include_str!("../Cargo.toml");
         assert!(
             !manifest.contains("base64"),
@@ -653,7 +653,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn raw_client_binary_rpcs_roundtrip_without_base64() -> TestResult {
+    async fn raw_cli_bin_rpcs_roundtrip() -> TestResult {
         use crate::locks::SUBSCRIBE_EVENTS;
         use bistre_protocol::BinaryRpcPayload;
 
@@ -735,7 +735,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn daemon_restart_reaps_peer_tasks_recovers_stale_socket() -> TestResult {
+    async fn daemon_restart_reaps_peer_tasks() -> TestResult {
         let dir = tempfile::tempdir()?;
         let endpoint = format!("{}/mux-restart.sock", dir.path().display());
         prepare_unix_socket_dir(&endpoint)?;
@@ -825,7 +825,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn cancelling_inflight_call_cleans_pending_preserves_conn() -> TestResult {
+    async fn cancelling_fly_call_cleans_pend() -> TestResult {
         let dir = tempfile::tempdir()?;
         let endpoint = format!("{}/mux-cancel.sock", dir.path().display());
         prepare_unix_socket_dir(&endpoint)?;
@@ -902,7 +902,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn flapping_daemon_exhausts_bounded_connect_attempts() -> TestResult {
+    async fn flapping_daemon_exhausts_bnd() -> TestResult {
         let dir = tempfile::tempdir()?;
         let endpoint = format!("{}/mux-flap.sock", dir.path().display());
         prepare_unix_socket_dir(&endpoint)?;

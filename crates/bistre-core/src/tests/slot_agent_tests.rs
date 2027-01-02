@@ -7,7 +7,7 @@ use bistre_protocol::{DiagnosticKey, ProviderDialect, ThreadMode};
 /// Generating a chat title routes to the Title slot with its prompt template, strips
 /// surrounding quotes and trailing punctuation, and updates the stored thread title.
 #[tokio::test]
-pub(crate) async fn default_models_title_slot_generates_sanitizes_thread_title() -> TestResult {
+pub(crate) async fn def_mdls_title_slot_generates() -> TestResult {
     let title_srv = MockServer::start(vec![chat_reply("\"Rust Wallet Shield Design.\"")]).await?;
     let chat_srv = MockServer::start(Vec::new()).await?;
     let chat = local_chat(&chat_srv).await?;
@@ -68,8 +68,7 @@ pub(crate) async fn default_models_title_slot_generates_sanitizes_thread_title()
 /// Translating a message routes to the Translation slot with the configured target language
 /// and commits the translation as a new sibling version on the same parent.
 #[tokio::test]
-pub(crate) async fn default_models_translate_adds_sibling_version_in_target_language() -> TestResult
-{
+pub(crate) async fn def_mdls_translate_adds_sibling() -> TestResult {
     let trans_srv = MockServer::start(vec![chat_reply("Xin chao the gioi")]).await?;
     let chat_srv = MockServer::start(Vec::new()).await?;
     let chat = local_chat(&chat_srv).await?;
@@ -144,7 +143,7 @@ pub(crate) async fn default_models_translate_adds_sibling_version_in_target_lang
 /// default is set, and errors visibly when the provider returns empty text instead of silently
 /// leaving the old title.
 #[tokio::test]
-pub(crate) async fn title_generation_disables_reasoning_uses_1024_tokens_rejects() -> TestResult {
+pub(crate) async fn title_gen_disables_think_uses() -> TestResult {
     use crate::InProcessEngine;
     use crate::test_support::Scripted;
 
@@ -231,7 +230,7 @@ pub(crate) async fn title_generation_disables_reasoning_uses_1024_tokens_rejects
 /// The request inspector returns core's real serialized wire request without credentials
 /// (even under query auth) and fails closed on invalid custom headers.
 #[tokio::test]
-pub(crate) async fn inspect_next_request_returns_real_wire_body_without_keys() -> TestResult {
+pub(crate) async fn inspect_next_req_ret_real_wire() -> TestResult {
     let server = MockServer::start(Vec::new()).await?;
     let chat = local_chat(&server).await?;
     chat.engine
@@ -302,7 +301,7 @@ pub(crate) async fn inspect_next_request_returns_real_wire_body_without_keys() -
 /// `agent.web_search` controls whether `web_search` is exposed (empty = Off even with a
 /// workspace; `"duckduckgo"` or a custom URL = On even without a workspace).
 #[tokio::test]
-pub(crate) async fn agent_web_search_setting_controls_tool_exposure() -> TestResult {
+pub(crate) async fn agent_web_srch_cfg_controls_tool() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = bistre_storage::StorageHandle::open_test_ephemeral(dir.path().join("ws.sqlite"))?;
     let has_search =
@@ -338,7 +337,7 @@ pub(crate) async fn agent_web_search_setting_controls_tool_exposure() -> TestRes
 /// Whenever tools are on (outside Write mode), `AGENTS.md`, the workspace skills
 /// index, and saved memory entries are injected into the turn context.
 #[tokio::test]
-pub(crate) async fn agent_prompt_injects_agents_md_skills_memory_in_chat_mode() -> TestResult {
+pub(crate) async fn agent_prm_injects_agents_md() -> TestResult {
     let dir = tempfile::tempdir()?;
     bistre_protocol::atomic_write_bytes(
         &dir.path().join("AGENTS.md"),
@@ -389,7 +388,7 @@ pub(crate) async fn agent_prompt_injects_agents_md_skills_memory_in_chat_mode() 
 /// Active tool catalog keeps `skill_load` and `agent_memory` hidden when unused, and exposes them
 /// once a skill or memory entry exists.
 #[tokio::test]
-pub(crate) async fn agent_catalog_exposes_skill_load_agent_memory_tools() -> TestResult {
+pub(crate) async fn agent_catalog_exposes_skill_load() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage =
         bistre_storage::StorageHandle::open_test_ephemeral(dir.path().join("tools.sqlite"))?;
@@ -435,7 +434,7 @@ pub(crate) async fn agent_catalog_exposes_skill_load_agent_memory_tools() -> Tes
 /// `computer_use` is hidden by default, never exposed in Plan or Write mode, and only appears when
 /// explicitly enabled in `settings.ui_prefs`.
 #[tokio::test]
-pub(crate) async fn computer_use_off_default_never_exposed_plan_or_write_mode() -> TestResult {
+pub(crate) async fn computer_use_off_def_never() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage =
         bistre_storage::StorageHandle::open_test_ephemeral(dir.path().join("cu_cat.sqlite"))?;

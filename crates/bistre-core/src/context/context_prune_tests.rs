@@ -3,7 +3,7 @@ use serde_json::json;
 use super::*;
 
 #[test]
-fn context_prune_is_absent_below_threshold_offered_at_30_percent() {
+fn ctx_prune_absent_below_cap() {
     let mut cat = ActiveToolCatalog {
         trust_preset: TrustPreset::GuidedCraft,
         ..ActiveToolCatalog::default()
@@ -32,7 +32,7 @@ fn context_prune_is_absent_below_threshold_offered_at_30_percent() {
 }
 
 #[test]
-fn schema_is_cached_matches_expected_tool_definition() -> Result<(), serde_json::Error> {
+fn sch_cached_mch_expected_tool() -> Result<(), serde_json::Error> {
     let first = schema();
     let second = schema();
     assert_eq!(first, second);
@@ -104,8 +104,7 @@ fn seed_tool_mask_thread(
 }
 
 #[test]
-fn mask_supports_tool_nodes_preserving_call_id_reports_rejected()
--> Result<(), Box<dyn std::error::Error>> {
+fn mask_has_tool_nodes_preserving() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("mask.sqlite"))?;
     let (thread_id, tool, summary) = seed_tool_mask_thread(&storage)?;
@@ -209,8 +208,7 @@ fn append_tool_turn(
 }
 
 #[test]
-fn single_shot_prune_preserves_tool_pairing_stops_at_target_budget()
--> Result<(), Box<dyn std::error::Error>> {
+fn one_shot_prune_keeps_tool() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("prune_budget.sqlite"))?;
     let thread = storage.create_thread(None, "Long chat", ThreadMode::Act, None, None)?;
@@ -263,8 +261,7 @@ fn single_shot_prune_preserves_tool_pairing_stops_at_target_budget()
 }
 
 #[test]
-fn single_shot_prune_excludes_older_turns_returns_handoff_budget()
--> Result<(), Box<dyn std::error::Error>> {
+fn one_shot_prune_excludes_older() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("prune_handoff.sqlite"))?;
     let thread = storage.create_thread(None, "Deep dive", ThreadMode::Act, None, None)?;
@@ -314,8 +311,7 @@ fn single_shot_prune_excludes_older_turns_returns_handoff_budget()
 }
 
 #[test]
-fn prune_pass2_avoids_double_subtracting_masked_tools_ignores()
--> Result<(), Box<dyn std::error::Error>> {
+fn prune_pass2_avoids_double() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("prune_pass2_accounting.sqlite"))?;
     let thread = storage.create_thread(None, "Accounting", ThreadMode::Act, None, None)?;
@@ -386,7 +382,7 @@ fn prune_pass2_avoids_double_subtracting_masked_tools_ignores()
 }
 
 #[test]
-fn resolve_target_tokens_keeps_internal_headroom_without_user() {
+fn res_dst_toks_keeps_int_headroom() {
     assert_eq!(
         recovery::resolve_target_tokens(95_000, Some(100_000), None),
         85_000

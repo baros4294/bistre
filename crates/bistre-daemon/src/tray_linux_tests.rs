@@ -127,7 +127,7 @@ async fn attach_duplex_client(
 }
 
 #[tokio::test]
-async fn bistre_tray_metadata_menu_actions_dispatch() -> TestResult {
+async fn bistre_tray_meta_menu_actions() -> TestResult {
     let dir = tempfile::tempdir()?;
     let (runtime, mut shutdown_rx, _tray_rx) = test_runtime(dir.path())?;
     let mut rx = runtime.engine.subscribe_events();
@@ -190,7 +190,7 @@ async fn bistre_tray_metadata_menu_actions_dispatch() -> TestResult {
 }
 
 #[tokio::test]
-async fn trigger_quit_headless_signals_shutdown() -> TestResult {
+async fn trigger_quit_hless_signals_stop() -> TestResult {
     let dir = tempfile::tempdir()?;
     let (runtime, shutdown_rx, _tray_rx) = test_runtime(dir.path())?;
     assert!(!runtime.apps.any());
@@ -226,7 +226,7 @@ async fn trigger_quit_hung_client_timeout() -> TestResult {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn live_daemon_flushes_after_tray_quit() -> TestResult {
+async fn live_daemon_flushes_tray_quit() -> TestResult {
     let dir = tempfile::tempdir()?;
     let (runtime, mut shutdown_rx, _tray_rx) = test_runtime(dir.path())?;
     let thread = runtime.engine.storage().create_thread(
@@ -299,7 +299,7 @@ async fn live_daemon_flushes_after_tray_quit() -> TestResult {
 }
 
 #[tokio::test]
-async fn watcher_callbacks_toggle_tray_active() -> TestResult {
+async fn watcher_callbacks_toggle_tray() -> TestResult {
     let dir = tempfile::tempdir()?;
     let (runtime, _shutdown_rx, mut tray_rx) = test_runtime(dir.path())?;
     let watcher_state = Arc::new(AtomicU8::new(WATCHER_UNREGISTERED));
@@ -311,7 +311,7 @@ async fn watcher_callbacks_toggle_tray_active() -> TestResult {
 
     // If the SNI watcher reports offline during spawn, initial registration must stay false.
     tray.watcher_offline();
-    mark_initial_online_if_not_offline(&watcher_state, &runtime.tray_active);
+    mark_initial_online_if_not(&watcher_state, &runtime.tray_active);
     assert!(!*tray_rx.borrow());
 
     // When a panel later appears, watcher_online flips tray_active to true and notifies.
@@ -327,7 +327,7 @@ async fn watcher_callbacks_toggle_tray_active() -> TestResult {
 }
 
 #[tokio::test]
-async fn wire_sni_tray_handles_activate_menu_watcher() -> TestResult {
+async fn wire_sni_tray_runs_activate_menu() -> TestResult {
     use crate::dbus_conn::DbusConn;
     use crate::dbus_wire::{
         HeaderSpec, MSG_METHOD_CALL, MSG_METHOD_RETURN, MSG_SIGNAL, MsgWriter, decode_message,
@@ -519,7 +519,7 @@ async fn wire_sni_tray_handles_activate_menu_watcher() -> TestResult {
 }
 
 #[tokio::test]
-async fn reconcile_tray_lifecycle_transitions() -> TestResult {
+async fn sync_tray_lifecycle_transitions() -> TestResult {
     let dir = tempfile::tempdir()?;
     let (runtime, _shutdown_rx, tray_rx) = test_runtime(dir.path())?;
     let (_stop_tx, mut stop_rx) = watch::channel(false);
@@ -573,7 +573,7 @@ async fn reconcile_tray_lifecycle_transitions() -> TestResult {
 }
 
 #[tokio::test]
-async fn pre_cancelled_watch_exits_tray_task() -> TestResult {
+async fn pre_canceled_watch_exits_tray() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
     let (shutdown_tx, _shutdown_rx) = watch::channel(false);

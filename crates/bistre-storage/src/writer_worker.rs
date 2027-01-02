@@ -59,7 +59,7 @@ pub(crate) fn shutdown_writer_conn(
         if has_written {
             durability::run_writer_open_optimize(conn);
         }
-        durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool))?
+        durability::checkpoint_truncate_checked_pool(conn, 8, Some(read_pool))?
     };
     if mark_clean {
         let (fts_stale, latest_cursor) = if has_written {
@@ -111,18 +111,21 @@ pub(crate) fn evict_pending_conn(
 ) -> BistreResult<()> {
     let mut deferred_open = false;
     let mut deferred_pragmas = boot_state == WriterBootState::CleanDeferred;
+    let has_written = boot_state == WriterBootState::DirtyReady;
     let mut slot = Some(conn);
-    shrink_and_evict_writer(
+    shrink_evict_writer(
         &mut slot,
         db_path,
+        has_written,
         &mut deferred_open,
         &mut deferred_pragmas,
     )
 }
 
-pub(crate) fn shrink_and_evict_writer(
+pub(crate) fn shrink_evict_writer(
     slot: &mut Option<Connection>,
     db_path: &Path,
+    has_written: bool,
     deferred_open: &mut bool,
     deferred_pragmas: &mut bool,
 ) -> BistreResult<()> {
@@ -133,6 +136,17 @@ pub(crate) fn shrink_and_evict_writer(
             Err(writer_poisoned_error())
         };
     };
+    if has_written {
+        durability::run_writer_open_optimize(conn);
+        if let Err(err) =
+            conn.execute_batch("INSERT INTO nodes_fts(nodes_fts, rank) VALUES('merge', -4);")
+        {
+            tracing::debug!(error = %err, "idle FTS5 merge skipped during writer eviction");
+        }
+        if let Err(err) = conn.execute_batch("PRAGMA incremental_vacuum(64);") {
+            tracing::debug!(error = %err, "idle incremental_vacuum skipped during writer eviction");
+        }
+    }
     if !durability::wal_is_absent_or_empty(db_path) {
         conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()))
             .map_err(durability::map_sqlite_err)?;
@@ -252,9 +266,10 @@ fn run_writer_loop(
                 &mut has_written,
             ),
             WorkerAction::Evict => {
-                let outcome = shrink_and_evict_writer(
+                let outcome = shrink_evict_writer(
                     &mut slot,
                     db_path,
+                    has_written,
                     &mut deferred_open,
                     &mut deferred_pragmas,
                 );

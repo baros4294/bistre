@@ -69,12 +69,13 @@ where
     T: BinaryIpcFrame,
 {
     let mut payload = Vec::new();
-    value.encode_binary(&mut payload)?;
-    write_raw_ipc_frame(writer, &payload).await
+    write_ipc_frame_with_buf(writer, value, &mut payload).await
 }
 
 /// Writes one binary IPC message reusing a caller-owned scratch buffer.
 ///
+/// Reserves a 4-byte leading header slot so inline frames (`<= 4 MiB`) flush in ONE single
+/// `write_all` + `flush` syscall (avoiding split header/body writes on Windows named pipes).
 /// The scratch buffer is cleared and trimmed after oversized frames (`> 256 KiB`) so hot loops
 /// avoid per-frame heap allocations without retaining multi-MiB spike capacity.
 pub async fn write_ipc_frame_with_buf<W, T>(
@@ -87,12 +88,48 @@ where
     T: BinaryIpcFrame,
 {
     scratch.clear();
+    scratch.extend_from_slice(&[0_u8; 4]);
     let res = match value.encode_binary(scratch) {
-        Ok(()) => write_raw_ipc_frame(writer, scratch).await,
+        Ok(()) => write_prefixed_ipc_frame(writer, scratch).await,
         Err(err) => Err(err),
     };
     reset_scratch_after_frame(scratch);
     res
+}
+
+async fn write_prefixed_ipc_frame<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    buf: &mut [u8],
+) -> BistreResult<()> {
+    let payload_len = buf.len().saturating_sub(4);
+    if payload_len == 0 {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "ipc_invalid_frame_len",
+        ));
+    }
+    if payload_len > MAX_IPC_FRAME_BYTES {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "ipc_frame_too_large",
+        ));
+    }
+    if payload_len <= MAX_INLINE_IPC_FRAME_BYTES {
+        let len = u32::try_from(payload_len)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "ipc_frame_len"))?;
+        if let Some(hdr) = buf.get_mut(..4) {
+            hdr.copy_from_slice(&len.to_be_bytes());
+        }
+        writer
+            .write_all(buf)
+            .await
+            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+        return writer
+            .flush()
+            .await
+            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable));
+    }
+    write_raw_ipc_frame(writer, buf.get(4..).unwrap_or(&[])).await
 }
 
 /// Accumulates consecutive binary IPC frames (`[u32 big-endian header][payload]`) into a
@@ -414,8 +451,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stalled_frame_timeout_oversized_inline_rejected()
-    -> Result<(), Box<dyn std::error::Error>> {
+    async fn stalled_frame_tmo_oversized_inl() -> Result<(), Box<dyn std::error::Error>> {
         let (mut client, mut server) = tokio::io::duplex(1024);
         let declared = u32::try_from(MAX_INLINE_IPC_FRAME_BYTES)?;
         client.write_all(&declared.to_be_bytes()).await?;
@@ -450,7 +486,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn chunked_payload_4mib_roundtrips_bounded() -> Result<(), Box<dyn std::error::Error>> {
+    async fn chunked_pay_4mib_roundtrips_bnd() -> Result<(), Box<dyn std::error::Error>> {
         let frame = delta_frame(1, "x".repeat(MAX_INLINE_IPC_FRAME_BYTES + 128 * 1024));
         let (mut tx, mut rx) = tokio::io::duplex(256 * 1024);
         let expected = frame.clone();
@@ -466,7 +502,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn persistent_reader_chunked_shrinks_buffer() -> Result<(), Box<dyn std::error::Error>> {
+    async fn persistent_reader_chunked() -> Result<(), Box<dyn std::error::Error>> {
         let payload = delta_frame(1, "y".repeat(MAX_INLINE_IPC_FRAME_BYTES + 64 * 1024));
         let medium = delta_frame(2, "m".repeat(64 * 1024));
         let small = delta_frame(3, "small".to_owned());
@@ -506,7 +542,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn write_raw_frame_matches_inline_chunked() -> Result<(), Box<dyn std::error::Error>> {
+    async fn write_raw_frame_mch_inl_chunked() -> Result<(), Box<dyn std::error::Error>> {
         let inline_val = DaemonRpcRequest {
             protocol_version: IPC_PROTOCOL_VERSION,
             request_id: 7,
@@ -534,7 +570,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn write_raw_frame_rejects_empty_oversized() -> Result<(), Box<dyn std::error::Error>> {
+    async fn write_raw_frame_rej_nil() -> Result<(), Box<dyn std::error::Error>> {
         let mut wire = Vec::new();
         let empty_err = write_raw_ipc_frame(&mut wire, &[])
             .await
@@ -605,8 +641,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn batch_writer_flushes_64_frames_in_one_write_wire_identical()
-    -> Result<(), Box<dyn std::error::Error>> {
+    async fn batch_writer_flush_64_frames_one() -> Result<(), Box<dyn std::error::Error>> {
         let mut expected = Vec::new();
         let mut writer = CountingWriter::new();
         let mut scratch = Vec::new();
@@ -625,8 +660,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn batch_writer_enforces_ceiling_flushes_before_chunked_frame()
-    -> Result<(), Box<dyn std::error::Error>> {
+    async fn batch_writer_keeps_ceiling_flush() -> Result<(), Box<dyn std::error::Error>> {
         let mut writer = CountingWriter::new();
         let mut scratch = Vec::new();
         let small = delta_frame(1, "hello".to_owned());

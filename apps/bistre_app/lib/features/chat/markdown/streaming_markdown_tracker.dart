@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart' show TextDirection;
 import '../../../bridge/api.dart'
     show
         streamProjectorCreateOrNull,
-        streamProjectorDestroyIfAvailable,
+        destroyProjectorIfAvailable,
         streamProjectorPushBinOrNull,
         streamProjectorResetIfAvailable;
 import '../../../bridge/display_frame.dart';
@@ -76,7 +76,7 @@ final class StreamingMarkdownTracker {
     final handle = _handle;
     _handle = null;
     if (handle != null) {
-      streamProjectorDestroyIfAvailable(handle);
+      destroyProjectorIfAvailable(handle);
     }
     _blocks.clear();
   }

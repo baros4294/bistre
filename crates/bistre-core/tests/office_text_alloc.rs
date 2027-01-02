@@ -116,7 +116,7 @@ fn build_xlsx_zip(
 }
 
 #[test]
-fn valid_xlsx_extracts_within_heap_caps() -> TestResult {
+fn valid_xlsx_get_within_heap_caps() -> TestResult {
     let shared = "<sst><si><t>Revenue</t></si><si><t>Q1 &amp; Q2</t></si></sst>";
     let sheet1 = r#"<worksheet><sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c><c><v>4200</v></c></row></sheetData></worksheet>"#;
     let sheet2 = r#"<worksheet><sheetData><row><c t="inlineStr"><is><t>Notes</t></is></c></row></sheetData></worksheet>"#;
@@ -138,7 +138,7 @@ fn valid_xlsx_extracts_within_heap_caps() -> TestResult {
 }
 
 #[test]
-fn xlsx_shared_strings_bomb_stays_capped() -> TestResult {
+fn xlsx_shared_strs_bomb_stays() -> TestResult {
     let payload = "B".repeat(48 * 1024);
     let shared = format!("<sst><si><t>{payload}</t></si></sst>");
     let mut sheet = String::from("<worksheet><sheetData>");
@@ -173,7 +173,7 @@ fn xlsx_shared_strings_bomb_stays_capped() -> TestResult {
 }
 
 #[test]
-fn xlsx_shared_strings_deep_xml_bounded() -> TestResult {
+fn xlsx_shared_strs_deep_xml_bnd() -> TestResult {
     let mut shared = String::from("<sst>");
     for i in 0..20_000_u32 {
         shared.push_str("<si><t>entry_");
@@ -210,7 +210,7 @@ proptest::proptest! {
     })]
 
     #[test]
-    fn synthetic_xlsx_expansion_bombs_stay_under_heap_and_output_caps(
+    fn synthetic_xlsx_expansion_bombs(
         cell_len in 64_usize..=16_384,
         repeat_cells in 1_usize..=1_024,
         sheet_count in 1_usize..=3,
@@ -238,7 +238,7 @@ proptest::proptest! {
 }
 
 #[test]
-fn boot_snapshot_projection_stays_within_ceilings() -> TestResult {
+fn boot_snap_proj_stays_within() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine =
         bistre_core::InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;

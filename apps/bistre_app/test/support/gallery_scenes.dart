@@ -379,7 +379,7 @@ void seedStressFixtures(GalleryGateway gw) {
 }
 
 /// Seeds skill states and context categories (skills, memory, rules, cache hit) for gallery.
-void seedContextAndSkills(GalleryGateway gw) {
+void seedContextSkills(GalleryGateway gw) {
   const skills = <EngineSkillStateEntry>[
     EngineSkillStateEntry(
       slug: 'code-review',

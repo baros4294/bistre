@@ -11,7 +11,7 @@ use std::time::Duration;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn parse_version_probe_rejects_envelope_body_protocol_mismatch() -> TestResult {
+fn parse_ver_probe_rej_env_body() -> TestResult {
     let payload = serde_json::value::to_raw_value(&serde_json::json!({
         "protocol_version": IPC_PROTOCOL_VERSION + 1,
         "core_version": crate::CORE_VERSION,
@@ -36,7 +36,7 @@ fn parse_version_probe_rejects_envelope_body_protocol_mismatch() -> TestResult {
 }
 
 #[test]
-fn parse_version_probe_handles_malformed_health_without_panicking() -> TestResult {
+fn parse_ver_probe_runs_bad_health() -> TestResult {
     let payload = serde_json::value::to_raw_value(&serde_json::json!({
         "protocol_version": IPC_PROTOCOL_VERSION,
         "core_version": "0.1.0",
@@ -57,7 +57,7 @@ fn parse_version_probe_handles_malformed_health_without_panicking() -> TestResul
 }
 
 #[test]
-fn error_classifiers_distinguish_absent_vs_auth_timeout() {
+fn err_classifiers_distinguish() {
     let absent = BistreError::new(DiagnosticKey::DaemonUnavailable);
     let foreign =
         BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_server_foreign_user");
@@ -76,7 +76,7 @@ fn error_classifiers_distinguish_absent_vs_auth_timeout() {
 }
 
 #[test]
-fn parse_mux_boot_mismatch_covers_all_detail_variants() {
+fn parse_mux_boot_mismatch_covers() {
     let resp = DaemonRpcResponse {
         protocol_version: IPC_PROTOCOL_VERSION + 2,
         request_id: 0,
@@ -97,10 +97,7 @@ fn parse_mux_boot_mismatch_covers_all_detail_variants() {
     ));
 
     let unknown_err = BistreError::with_detail(DiagnosticKey::InvalidInput, "unknown_rpc_method");
-    assert!(matches!(
-        parse_mux_boot_mismatch(&resp, &unknown_err),
-        Some(MuxBootOutcome::NeedsVersionProbe)
-    ));
+    assert!(parse_mux_boot_mismatch(&resp, &unknown_err).is_none());
 
     let proto_err = BistreError::with_detail(
         DiagnosticKey::DaemonUnavailable,
@@ -120,7 +117,7 @@ fn parse_mux_boot_mismatch_covers_all_detail_variants() {
 }
 
 #[test]
-fn spoofed_protocol_mismatch_with_empty_core_fails_closed() {
+fn spoofed_protocol_mismatch_nil() {
     assert_eq!(
         compare_daemon_version(
             IPC_PROTOCOL_VERSION,
@@ -134,7 +131,7 @@ fn spoofed_protocol_mismatch_with_empty_core_fails_closed() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn probe_handshake_within_times_out_on_stalled_peer() -> TestResult {
+async fn probe_hshake_within_times_out() -> TestResult {
     let dir = tempfile::tempdir()?;
     let endpoint = format!("{}/stalled-probe.sock", dir.path().display());
     let listener = tokio::net::UnixListener::bind(&endpoint)?;
@@ -156,7 +153,7 @@ async fn probe_handshake_within_times_out_on_stalled_peer() -> TestResult {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn try_mux_boot_within_times_out_on_stalled_peer() -> TestResult {
+async fn try_mux_boot_within_times_out() -> TestResult {
     let dir = tempfile::tempdir()?;
     let endpoint = format!("{}/stalled-mux.sock", dir.path().display());
     let listener = tokio::net::UnixListener::bind(&endpoint)?;

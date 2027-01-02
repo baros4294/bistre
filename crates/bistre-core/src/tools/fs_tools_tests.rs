@@ -43,7 +43,7 @@ fn call(
 }
 
 #[test]
-fn list_dir_at_shows_folders_sizes_hides_secrets() -> TestResult {
+fn list_dir_shows_folders_sizes() -> TestResult {
     let (_tmp, _storage, ws, _thread) = setup()?;
     let top = list_dir_at(&ws, "")?;
     assert_eq!(top.tool_name, "read");
@@ -63,7 +63,7 @@ fn list_dir_at_shows_folders_sizes_hides_secrets() -> TestResult {
 /// A file past the read cap is never loaded: deleting or moving it is refused and the
 /// file stays; a multi-edit result carries its own tool name.
 #[test]
-fn fs_tools_refuse_files_past_the_read_cap() -> TestResult {
+fn fs_tools_refuse_files_past_read() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     let big = std::fs::File::create(ws.join("big.bin"))?;
@@ -96,7 +96,7 @@ fn fs_tools_refuse_files_past_the_read_cap() -> TestResult {
 }
 
 #[test]
-fn write_creates_rewind_removes_but_overwrite_needs_a_fresh_read() -> TestResult {
+fn write_creates_rewind_removes_but() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     let made = call(
@@ -172,7 +172,7 @@ fn write_creates_rewind_removes_but_overwrite_needs_a_fresh_read() -> TestResult
 }
 
 #[test]
-fn multi_edit_applies_all_edits_or_none() -> TestResult {
+fn multi_edit_applies_edits_or_none() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     let failed = call(
@@ -221,7 +221,7 @@ fn multi_edit_applies_all_edits_or_none() -> TestResult {
 }
 
 #[test]
-fn fs_move_never_replaces_fs_delete_rewinds() -> TestResult {
+fn fs_move_never_rep_fs_del_rewinds() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"keep")?;
@@ -299,7 +299,7 @@ fn fs_move_never_replaces_fs_delete_rewinds() -> TestResult {
 }
 
 #[test]
-fn rewinding_a_created_file_keeps_later_changes() -> TestResult {
+fn rewinding_mk_file_keeps_later() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     let made = call(
@@ -325,7 +325,7 @@ fn rewinding_a_created_file_keeps_later_changes() -> TestResult {
 }
 
 #[test]
-fn fs_write_checkpoint_failure_leaves_existing_file_untouched() -> TestResult {
+fn fs_write_ckpt_failure_leaves_old() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     ledger.record(
@@ -358,7 +358,7 @@ fn fs_write_checkpoint_failure_leaves_existing_file_untouched() -> TestResult {
 }
 
 #[test]
-fn dead_legacy_tool_permission_aliases_fail_closed_stay_absent() -> TestResult {
+fn dead_legacy_tool_perm_aliases() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     for dead in ["fs_write", "fs_multi_edit", "fs_list"] {
@@ -390,7 +390,7 @@ fn dead_legacy_tool_permission_aliases_fail_closed_stay_absent() -> TestResult {
 }
 
 #[test]
-fn fs_tools_reject_malformed_typed_arguments_fail_closed() -> TestResult {
+fn fs_tools_reject_bad_typed() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     let cases = [
@@ -414,7 +414,7 @@ fn fs_tools_reject_malformed_typed_arguments_fail_closed() -> TestResult {
 }
 
 #[test]
-fn fs_move_blocks_symlinked_ancestor_escape() -> TestResult {
+fn fs_move_blk_symlinked_ancestor() -> TestResult {
     let (tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     let outer = tmp.path().join("outer");

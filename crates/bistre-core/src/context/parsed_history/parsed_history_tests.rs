@@ -6,7 +6,7 @@ use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect};
 use serde_json::json;
 
 use super::{
-    ParsedHistory, answer_dangling_tool_calls_parsed, parse_turn_wire_meta_count,
+    ParsedHistory, answer_dangling_parsed_calls, parse_turn_wire_meta_count,
     reset_parse_turn_wire_meta_count,
 };
 use crate::compaction::enforce_role_alternation_parsed;
@@ -17,12 +17,9 @@ use crate::replay_policy::{
 };
 use crate::tool_call_ids::{OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN, ToolIdPlan};
 use crate::wire_history::{
-    build_anthropic_messages_with_opts, build_openai_compat_messages_with_opts,
-    build_openai_responses_input_with_opts,
+    build_anthropic_messages_opts, build_openai_compat_msgs_opts, build_openai_resps_input_opts,
 };
-use crate::wire_history_gemini::{
-    build_gemini_generate_contents_with_opts, build_gemini_interactions_input_with_opts,
-};
+use crate::wire_history_gemini::{bld_gemini_generate_contents, bld_gemini_interactions_inp_opts};
 
 fn synthetic_assistant_meta(
     origin: &TurnOriginMeta,
@@ -132,7 +129,7 @@ fn emit_bench_line(line: &str) {
 }
 
 #[test]
-fn streaming_meta_parser_handles_valid_malformed_legacy_inputs() {
+fn strm_meta_parse_runs_valid_bad() {
     assert!(parse_turn_wire_meta(None).origin.is_none());
     assert_eq!(parse_turn_wire_meta(Some("not json")).tool_calls.len(), 0);
     assert!(parse_turn_wire_meta(Some("[1, 2, 3]")).origin.is_none());
@@ -206,7 +203,7 @@ fn streaming_meta_parser_handles_valid_malformed_legacy_inputs() {
 }
 
 #[test]
-fn projection_stages_reuse_parsed_history_without_reparsing() {
+fn proj_stages_reuse_parsed_hist() {
     let mut branch = build_synthetic_branch(60);
     // Append an assistant turn with a dangling tool call and an empty assistant turn.
     branch.push(NodeRecord {
@@ -262,7 +259,7 @@ fn bench_replay_ctx() -> ReplayContext {
 
 fn project_branch_parsed(branch: Vec<NodeRecord>) -> Vec<NodeRecord> {
     let parsed = ParsedHistory::from_vec(branch);
-    let mut answered = answer_dangling_tool_calls_parsed(parsed);
+    let mut answered = answer_dangling_parsed_calls(parsed);
     answered.retain_with_meta(|n, meta| {
         n.role != NodeRole::Assistant || !n.content.trim().is_empty() || !meta.tool_calls.is_empty()
     });
@@ -270,39 +267,25 @@ fn project_branch_parsed(branch: Vec<NodeRecord>) -> Vec<NodeRecord> {
 }
 
 #[test]
-fn wire_history_builders_parse_each_node_once_per_dialect() {
+fn wire_hist_builders_parse_node() {
     let branch = build_synthetic_branch(100);
     let empty_refs: HashMap<String, String> = HashMap::new();
     let replay_ctx = bench_replay_ctx();
 
     reset_parse_turn_wire_meta_count();
-    let oai = build_openai_responses_input_with_opts(
-        &branch,
-        None,
-        &empty_refs,
-        Some(&replay_ctx),
-        0,
-        None,
-        true,
-    );
+    let oai =
+        build_openai_resps_input_opts(&branch, None, &empty_refs, Some(&replay_ctx), 0, None, true);
     assert_eq!(parse_turn_wire_meta_count(), branch.len());
     assert_ne!(oai.len(), 0);
 
     reset_parse_turn_wire_meta_count();
-    let anth = build_anthropic_messages_with_opts(
-        &branch,
-        None,
-        &empty_refs,
-        Some(&replay_ctx),
-        None,
-        true,
-    );
+    let anth =
+        build_anthropic_messages_opts(&branch, None, &empty_refs, Some(&replay_ctx), None, true);
     assert_eq!(parse_turn_wire_meta_count(), branch.len());
     assert_ne!(anth.len(), 0);
 
     reset_parse_turn_wire_meta_count();
-    let compat =
-        build_openai_compat_messages_with_opts(&branch, None, Some(&replay_ctx), false, None, true);
+    let compat = build_openai_compat_msgs_opts(&branch, None, Some(&replay_ctx), false, None, true);
     assert_eq!(parse_turn_wire_meta_count(), branch.len());
     assert_ne!(compat.len(), 0);
 
@@ -311,20 +294,13 @@ fn wire_history_builders_parse_each_node_once_per_dialect() {
         replay_ctx: Some(&replay_ctx),
         ..Default::default()
     };
-    let gem_int =
-        build_gemini_interactions_input_with_opts(&branch, None, &empty_refs, 0, true, &opts);
+    let gem_int = bld_gemini_interactions_inp_opts(&branch, None, &empty_refs, 0, true, &opts);
     assert_eq!(parse_turn_wire_meta_count(), branch.len());
     assert_ne!(gem_int.len(), 0);
 
     reset_parse_turn_wire_meta_count();
-    let gem_gc = build_gemini_generate_contents_with_opts(
-        &branch,
-        None,
-        &empty_refs,
-        Some(&replay_ctx),
-        None,
-        true,
-    );
+    let gem_gc =
+        bld_gemini_generate_contents(&branch, None, &empty_refs, Some(&replay_ctx), None, true);
     assert_eq!(parse_turn_wire_meta_count(), branch.len());
     assert_ne!(gem_gc.len(), 0);
 
@@ -340,38 +316,23 @@ fn run_five_wire_dialects(
     empty_refs: &HashMap<String, String>,
     replay_ctx: &ReplayContext,
 ) -> usize {
-    let oai = build_openai_responses_input_with_opts(
-        branch,
-        None,
-        empty_refs,
-        Some(replay_ctx),
-        0,
-        None,
-        true,
-    );
+    let oai =
+        build_openai_resps_input_opts(branch, None, empty_refs, Some(replay_ctx), 0, None, true);
     let anth =
-        build_anthropic_messages_with_opts(branch, None, empty_refs, Some(replay_ctx), None, true);
-    let compat =
-        build_openai_compat_messages_with_opts(branch, None, Some(replay_ctx), false, None, true);
+        build_anthropic_messages_opts(branch, None, empty_refs, Some(replay_ctx), None, true);
+    let compat = build_openai_compat_msgs_opts(branch, None, Some(replay_ctx), false, None, true);
     let opts = StreamRequestOptions {
         replay_ctx: Some(replay_ctx),
         ..Default::default()
     };
-    let gem_int =
-        build_gemini_interactions_input_with_opts(branch, None, empty_refs, 0, true, &opts);
-    let gem_gc = build_gemini_generate_contents_with_opts(
-        branch,
-        None,
-        empty_refs,
-        Some(replay_ctx),
-        None,
-        true,
-    );
+    let gem_int = bld_gemini_interactions_inp_opts(branch, None, empty_refs, 0, true, &opts);
+    let gem_gc =
+        bld_gemini_generate_contents(branch, None, empty_refs, Some(replay_ctx), None, true);
     oai.len() + anth.len() + compat.len() + gem_int.len() + gem_gc.len()
 }
 
 #[test]
-fn bench_hundred_node_branch_projection_wire_serialization() {
+fn bench_hundred_node_br_proj_wire() {
     let branch = build_synthetic_branch(100);
     let empty_refs: HashMap<String, String> = HashMap::new();
     let replay_ctx = bench_replay_ctx();
@@ -399,7 +360,7 @@ fn bench_hundred_node_branch_projection_wire_serialization() {
 }
 
 #[test]
-fn streaming_meta_parser_extracts_attachments_context() {
+fn strm_meta_parser_get_files_ctx() {
     let valid = json!({
         "attachments": [{
             "id": "att-1",
@@ -504,8 +465,7 @@ fn build_multimodal_context_branch(
 }
 
 #[test]
-fn single_pass_wire_builders_preserve_attachments_context_prefix()
--> Result<(), Box<dyn std::error::Error>> {
+fn one_pass_wire_builders_preserve() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let branch = build_multimodal_context_branch(dir.path())?;
     let empty_refs: HashMap<String, String> = HashMap::new();
@@ -518,7 +478,7 @@ fn single_pass_wire_builders_preserve_attachments_context_prefix()
     let cases: [(&str, Vec<serde_json::Value>); 5] = [
         ("openai_responses", {
             reset_parse_turn_wire_meta_count();
-            let out = build_openai_responses_input_with_opts(
+            let out = build_openai_resps_input_opts(
                 &branch,
                 Some(dir.path()),
                 &empty_refs,
@@ -532,7 +492,7 @@ fn single_pass_wire_builders_preserve_attachments_context_prefix()
         }),
         ("anthropic", {
             reset_parse_turn_wire_meta_count();
-            let out = build_anthropic_messages_with_opts(
+            let out = build_anthropic_messages_opts(
                 &branch,
                 Some(dir.path()),
                 &empty_refs,
@@ -545,7 +505,7 @@ fn single_pass_wire_builders_preserve_attachments_context_prefix()
         }),
         ("openai_compat", {
             reset_parse_turn_wire_meta_count();
-            let out = build_openai_compat_messages_with_opts(
+            let out = build_openai_compat_msgs_opts(
                 &branch,
                 Some(dir.path()),
                 Some(&replay_ctx),
@@ -558,7 +518,7 @@ fn single_pass_wire_builders_preserve_attachments_context_prefix()
         }),
         ("gemini_interactions", {
             reset_parse_turn_wire_meta_count();
-            let out = build_gemini_interactions_input_with_opts(
+            let out = bld_gemini_interactions_inp_opts(
                 &branch,
                 Some(dir.path()),
                 &empty_refs,
@@ -571,7 +531,7 @@ fn single_pass_wire_builders_preserve_attachments_context_prefix()
         }),
         ("gemini_generate_content", {
             reset_parse_turn_wire_meta_count();
-            let out = build_gemini_generate_contents_with_opts(
+            let out = bld_gemini_generate_contents(
                 &branch,
                 Some(dir.path()),
                 &empty_refs,
@@ -599,7 +559,7 @@ fn single_pass_wire_builders_preserve_attachments_context_prefix()
 }
 
 #[test]
-fn zero_dom_human_user_turn_attachment_parsers_handle_edge_cases() {
+fn zero_dom_human_user_turn_file() {
     let human_cases = [
         (r#"{"origin":"human"}"#, true),
         (r#"{"origin":"human","extra":{"nested":[1,2]}}"#, true),

@@ -97,7 +97,7 @@ mod tests {
 
     /// A left-out reply takes its tool results with it; the next reply's results stay.
     #[test]
-    fn a_left_out_reply_takes_its_tool_results_along() {
+    fn a_left_out_reply_takes_tool_res() {
         let history = vec![
             node("u1", NodeRole::User),
             node("a1", NodeRole::Assistant),
@@ -116,7 +116,7 @@ mod tests {
 
     /// Leaving out and bringing back round-trips; a tool result or an unknown id is refused.
     #[test]
-    fn only_messages_on_the_chat_can_be_left_out() -> Result<(), Box<dyn std::error::Error>> {
+    fn only_messages_chat_can_left_out() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("ex.sqlite"))?;
         let thread =

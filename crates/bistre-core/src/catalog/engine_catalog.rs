@@ -92,7 +92,7 @@ impl InProcessEngine {
 
     /// Batch-resolves catalog metadata for `model_ids` under `provider_id` from the current
     /// `PricingRegistry` snapshot and provider overrides without calling provider `/models`.
-    pub(crate) fn resolve_provider_model_catalog_inner(
+    pub(crate) fn resolve_prov_model_catalog_inner(
         &self,
         provider_id: &str,
         model_ids: &[String],

@@ -89,7 +89,7 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
     return true;
   }
 
-  Future<void> _saveFeedAndCheck() async {
+  Future<void> _saveFeedCheck() async {
     final ctrl = widget.controller;
     final url = _feedUrlCtrl.text.trim();
     if (!isValidOtaFeedInput(url)) {
@@ -281,7 +281,7 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
       ctrl.checkingUpdates
           ? L10nKey.settingsOtaChecking
           : L10nKey.settingsOtaCheckButton,
-      ctrl.checkingUpdates ? null : () => unawaited(_saveFeedAndCheck()),
+      ctrl.checkingUpdates ? null : () => unawaited(_saveFeedCheck()),
       primary: checkIsPrimary,
       icon: BistreUiIcon.download,
       iconColor: checkIsPrimary ? null : theme.inkSecondary,
@@ -382,7 +382,7 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
               markDirty();
               if (_feedUrlInvalid) setState(() => _feedUrlInvalid = false);
             },
-            onSubmitted: () => unawaited(_saveFeedAndCheck()),
+            onSubmitted: () => unawaited(_saveFeedCheck()),
             bottomExtra: _compactBtn(
               context,
               L10nKey.settingsAppearanceFontReset,

@@ -14,7 +14,7 @@ fn sibling(id: &str, model: &str, content: &str, turns: u32) -> BranchSiblingInp
 }
 
 #[test]
-fn projects_default_compare_index_ordered_diff_rows() {
+fn projects_def_compare_idx_ordered() {
     let req = BranchCompareRequest {
         parent_key: "u1".to_owned(),
         active_index: 1,
@@ -61,7 +61,7 @@ fn projects_default_compare_index_ordered_diff_rows() {
 }
 
 #[test]
-fn ordered_diff_detects_reordered_lines_matches_counts_one_to_one() {
+fn ordered_diff_find_reordered() {
     let req = BranchCompareRequest {
         parent_key: "u-order".to_owned(),
         active_index: 0,
@@ -96,7 +96,7 @@ fn ordered_diff_detects_reordered_lines_matches_counts_one_to_one() {
 }
 
 #[test]
-fn respects_explicit_compare_index_truncates_unicode_preview() {
+fn obey_exp_compare_idx_truncates() {
     let long_arabic = "مرحبا بالعالم ".repeat(20);
     let req = BranchCompareRequest {
         parent_key: "u2".to_owned(),
@@ -116,7 +116,7 @@ fn respects_explicit_compare_index_truncates_unicode_preview() {
 }
 
 #[test]
-fn supports_more_than_64_siblings_within_bounded_cap() {
+fn has_more_than_64_siblings_within() {
     let siblings = (0..80)
         .map(|i| sibling(&format!("s{i}"), "test-model", &format!("Branch {i}"), 1))
         .collect();

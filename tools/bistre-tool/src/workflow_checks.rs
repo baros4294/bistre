@@ -4,6 +4,7 @@
 //! - `workflow-toolchain-parity`: `FLUTTER_VERSION`, `ANDROID_NDK_VERSION`, `ANDROID_COMPILE_SDK`,
 //!   and `ANDROID_BUILD_TOOLS` stay synchronized across workflows and Android Gradle config.
 
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
@@ -16,6 +17,7 @@ const CI_DOC_REL: &str = "docs/CI_RELEASE.md";
 const ANDROID_GRADLE_REL: &str = "apps/bistre_app/android/app/build.gradle.kts";
 const NO_SCHEDULED_RELEASE_RULE: &str = "no-scheduled-auto-release";
 const WORKFLOW_TOOLCHAIN_PARITY_RULE: &str = "workflow-toolchain-parity";
+const WORKFLOW_ACTION_PIN_PARITY_RULE: &str = "workflow-action-pin-parity";
 
 pub(crate) static SEMVER_RE: StaticRegex = LazyLock::new(|| Regex::new(r"^\d+\.\d+\.\d+$"));
 static RUST_TOOLCHAIN_CHANNEL_RE: StaticRegex =
@@ -30,6 +32,7 @@ pub(crate) fn run_all_workflow_checks(idx: &WorkspaceIndex, findings: &mut Vec<F
     check_no_scheduled_auto_release(idx, findings);
     check_workflow_rust_versions(idx, findings);
     check_workflow_toolchain_parity(idx, findings);
+    check_action_pin_consistency(idx, findings);
 }
 
 fn is_release_workflow(wf_rel: &str) -> bool {
@@ -128,7 +131,7 @@ pub fn check_workflow_rust_versions(idx: &WorkspaceIndex, findings: &mut Vec<Fin
         return;
     };
 
-    for (rel, text) in idx.workflow_files() {
+    for (rel, text) in idx.workflow_files().chain(idx.action_files()) {
         for (idx, raw) in text.lines().enumerate() {
             let trimmed = raw.trim();
             if let Some(rest) = trimmed.strip_prefix("RUST_VERSION:") {
@@ -157,7 +160,7 @@ fn collect_workflow_env_pins<'a>(
 ) -> Vec<(&'a str, usize, String)> {
     let prefix = format!("{key}:");
     let mut pins = Vec::new();
-    for (rel, text) in idx.workflow_files() {
+    for (rel, text) in idx.workflow_files().chain(idx.action_files()) {
         for (line_idx, raw) in text.lines().enumerate() {
             if let Some(rest) = raw.trim().strip_prefix(&prefix) {
                 let val = clean_yaml_scalar(rest);
@@ -234,4 +237,46 @@ pub fn check_workflow_toolchain_parity(idx: &WorkspaceIndex, findings: &mut Vec<
         ndk_version.as_deref().map(|v| (ANDROID_GRADLE_REL, v)),
         findings,
     );
+}
+
+/// Verifies every third-party GitHub Action (`owner/repo@<ref>`) uses one consistent pinned SHA
+/// across `.github/workflows/*.yml` and `.github/actions/*/action.yml`.
+pub fn check_action_pin_consistency(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let mut anchors: BTreeMap<String, (&str, String)> = BTreeMap::new();
+    for (rel, text) in idx.workflow_files().chain(idx.action_files()) {
+        for (line_idx, raw) in text.lines().enumerate() {
+            let trimmed = strip_unquoted_hash(raw).trim().to_owned();
+            let rest = trimmed
+                .strip_prefix("- uses:")
+                .or_else(|| trimmed.strip_prefix("uses:"));
+            let Some(rest) = rest else {
+                continue;
+            };
+            let target = clean_yaml_scalar(rest);
+            if target.is_empty() || target.starts_with("./") || target.starts_with("docker://") {
+                continue;
+            }
+            let Some((action_name, pinned_ref)) = target.split_once('@') else {
+                continue;
+            };
+            let key = action_name.to_ascii_lowercase();
+            if let Some((anchor_rel, expected_ref)) = anchors.get(&key) {
+                if pinned_ref != expected_ref.as_str() {
+                    findings.push(Finding::error(
+                        rel,
+                        line_idx + 1,
+                        WORKFLOW_ACTION_PIN_PARITY_RULE,
+                        format!(
+                            "Action pin drift: `{action_name}` is pinned to `{pinned_ref}` but `{anchor_rel}` pins `{expected_ref}`."
+                        ),
+                        format!(
+                            "Align `{action_name}` across workflows and composite actions in `.github/` (see `{CI_DOC_REL}`)."
+                        ),
+                    ));
+                }
+            } else {
+                anchors.insert(key, (rel, pinned_ref.to_owned()));
+            }
+        }
+    }
 }

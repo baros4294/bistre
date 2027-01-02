@@ -91,7 +91,7 @@ pub fn apply_masked_tools(
                     format!("[tool output masked; node {}]", node.id)
                 };
                 if let Some(raw_meta) = node.provider_meta_json.as_deref()
-                    && let Some(stripped) = strip_tool_result_media_attachments(raw_meta)
+                    && let Some(stripped) = strip_tool_result_media_files(raw_meta)
                 {
                     node.provider_meta_json = Some(stripped);
                 }
@@ -103,7 +103,7 @@ pub fn apply_masked_tools(
 
 /// Removes `tool_result.media_attachments` without constructing a `serde_json::Value` DOM,
 /// returning `None` when absent or malformed so callers leave `provider_meta_json` untouched.
-fn strip_tool_result_media_attachments(raw_meta: &str) -> Option<String> {
+fn strip_tool_result_media_files(raw_meta: &str) -> Option<String> {
     if !raw_meta.contains("media_attachments") && !raw_meta.contains('\\') {
         return None;
     }

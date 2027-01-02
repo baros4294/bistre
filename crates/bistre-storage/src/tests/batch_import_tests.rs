@@ -59,7 +59,7 @@ fn sample_cron_job(id: &str, name: &str) -> CronJobRecord {
 }
 
 #[test]
-fn import_bundle_clamps_settings_applies_kv() -> TestResult {
+fn imp_bundle_clamps_cfg_applies_kv() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("bistre.sqlite"))?;
     storage.set_kv_meta("remove.me".to_owned(), "old".to_owned())?;
@@ -100,7 +100,7 @@ fn import_bundle_clamps_settings_applies_kv() -> TestResult {
 }
 
 #[test]
-fn import_bundle_normalizes_assistant_badges_icons() -> TestResult {
+fn imp_bundle_norm_asst_badges() -> TestResult {
     let dir = tempdir()?;
     let storage_import = StorageHandle::open_test_ephemeral(dir.path().join("import.sqlite"))?;
     let storage_direct = StorageHandle::open_test_ephemeral(dir.path().join("direct.sqlite"))?;
@@ -155,7 +155,7 @@ fn import_bundle_normalizes_assistant_badges_icons() -> TestResult {
 }
 
 #[test]
-fn import_bundle_memories_preserve_source_thread() -> TestResult {
+fn imp_bundle_memories_preserve_src() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("bistre.sqlite"))?;
     let thread = storage.create_thread(None, "Origin Thread", ThreadMode::Act, None, None)?;
@@ -243,7 +243,7 @@ fn import_bundle_memories_preserve_source_thread() -> TestResult {
 }
 
 #[test]
-fn import_bundle_cron_jobs_skip_empty() -> TestResult {
+fn imp_bundle_cron_jobs_skip_empty() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("bistre.sqlite"))?;
 
@@ -272,7 +272,7 @@ fn import_bundle_cron_jobs_skip_empty() -> TestResult {
 }
 
 #[test]
-fn import_bundle_rolls_back_invalid_icon() -> TestResult {
+fn imp_bundle_rolls_back_bad_icon() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("bistre.sqlite"))?;
 

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/press_feedback.dart' show oklchSurfaceState;
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/sliding_rubric_rail.dart'
     show VSyncDisclosureChevron;
@@ -104,38 +105,70 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
                 ));
     return const EdgeInsetsDirectional.only(top: 8).pad(
       bistreColumn([
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.reducedEffects ? pillBg : null,
-            gradient: folioCardSurfaceGradient(theme, base: pillBg),
-            borderRadius: BistreRadius.control,
-            border: Border.all(color: folioBorderColor(theme)),
-            boxShadow: folioKeycapShadows(theme),
-          ),
-          child: ClipRRect(
-            borderRadius: BistreRadius.control,
-            child: Folio3DBevelOverlay(
-              radius: BistreRadius.control,
-              child: EngravedButton(
-                key: const Key('inline_sources_toggle'),
-                label: label,
-                semanticsLabel: label,
-                expanded: _open,
-                compact: true,
-                borderless: true,
-                quiet: true,
-                icon: BistreUiIcon.globe,
-                iconSize: 12,
-                iconColor: iconInk,
-                trailing: VSyncDisclosureChevron(
-                  open: _open,
-                  size: 11,
-                  color: _open ? theme.inkSecondary : theme.inkMuted,
-                  reduceMotionOverride: widget.reduceMotionOverride,
+        AdaptiveTapTarget(
+          compact: true,
+          child: BistreInteractive(
+            key: const Key('inline_sources_toggle'),
+            semanticsLabel: label,
+            expanded: _open,
+            pressScale: 0.982,
+            hoverScale: 1.008,
+            onTap: () => setState(() => _open = !_open),
+            stateBuilder: (_, hovered, _, pressed) {
+              final faceBase = oklchSurfaceState(
+                pillBg,
+                theme,
+                hovered: hovered,
+                pressed: pressed,
+              );
+              final border = hovered || _open
+                  ? (theme.reducedEffects
+                        ? theme.borderControl
+                        : BistreHsv.blendOver(
+                            theme.accentBrass.withValues(
+                              alpha: theme.isDark ? 0.34 : 0.24,
+                            ),
+                            folioBorderColor(theme),
+                          ))
+                  : folioBorderColor(theme);
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  color: theme.reducedEffects ? faceBase : null,
+                  gradient: folioCardSurfaceGradient(theme, base: faceBase),
+                  borderRadius: BistreRadius.control,
+                  border: Border.all(color: border),
+                  boxShadow: theme.reducedEffects
+                      ? null
+                      : (pressed
+                            ? folioCardPressedShadows(theme)
+                            : folioKeycapShadows(theme)),
                 ),
-                onPressed: () => setState(() => _open = !_open),
-              ),
-            ),
+                child: ClipRRect(
+                  borderRadius: BistreRadius.control,
+                  child: Folio3DBevelOverlay(
+                    radius: BistreRadius.control,
+                    child: BistreSpacing.xy(10, 5).pad(
+                      bistreRow([
+                        BistreUiIcon.globe.glyph(12, iconInk),
+                        InkText.caption(
+                          label,
+                          color: theme.inkPrimary,
+                          fontWeight: FontWeight.w500,
+                          singleLine: true,
+                          tabularFigures: true,
+                        ),
+                        VSyncDisclosureChevron(
+                          open: _open,
+                          size: 11,
+                          color: _open ? theme.inkSecondary : theme.inkMuted,
+                          reduceMotionOverride: widget.reduceMotionOverride,
+                        ),
+                      ], spacing: 6),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
         ),
         DisclosureReveal(

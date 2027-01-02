@@ -60,7 +60,7 @@ fn stage_valid_release(
     let sums = format!("{}\n", sbom_lines.join("\n"));
     bistre_protocol::atomic_write_bytes(&dist_dir.join(SBOM_CHECKSUMS_FILENAME), sums.as_bytes())?;
     Ok(serde_json::json!({
-        "format": 2,
+        "format": 1,
         "semver": tag.strip_prefix('v').unwrap_or(tag),
         "track": "track_b",
         "release_notes": format!("Bistre {tag} release notes."),
@@ -74,7 +74,7 @@ fn argv(items: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn cli_build_writes_valid_manifest_with_notes() -> TestResult {
+fn cli_build_writes_valid_man_notes() -> TestResult {
     let dir = tempfile::tempdir()?;
     let tag = format!("v{}", crate::OTA_VERSION);
     stage_dist(dir.path(), &tag)?;
@@ -102,7 +102,7 @@ fn cli_build_writes_valid_manifest_with_notes() -> TestResult {
 }
 
 #[test]
-fn cli_build_fails_on_missing_notes_or_tag_mismatch() -> TestResult {
+fn cli_bld_fails_missing_notes_or() -> TestResult {
     let dir = tempfile::tempdir()?;
     let tag = format!("v{}", crate::OTA_VERSION);
     stage_dist(dir.path(), &tag)?;
@@ -128,7 +128,7 @@ fn cli_build_fails_on_missing_notes_or_tag_mismatch() -> TestResult {
 }
 
 #[test]
-fn cli_rejects_invalid_or_removed_arguments() {
+fn cli_rej_bad_or_removed_arguments() {
     assert_eq!(run_ota_manifest_cli(&argv(&[])), ExitCode::FAILURE);
     assert_eq!(
         run_ota_manifest_cli(&argv(&["verify", "dist", "RWQx"])),
@@ -141,7 +141,7 @@ fn cli_rejects_invalid_or_removed_arguments() {
 }
 
 #[test]
-fn render_notes_classifies_artifacts_formats_sizes() -> TestResult {
+fn render_notes_classifies_arts() -> TestResult {
     let win = classify_artifact("bistre-v2.8.0-windows-x64-setup.exe").ok_or("win meta")?;
     assert_eq!(win.order, 10);
     assert_eq!(win.platform, "Windows");
@@ -171,7 +171,7 @@ fn render_notes_classifies_artifacts_formats_sizes() -> TestResult {
 }
 
 #[test]
-fn render_notes_parses_checksums_extracts_changelog() -> TestResult {
+fn render_notes_parses_checksums() -> TestResult {
     let dir = tempfile::tempdir()?;
     let sums = format!(
         "{}  *dist/bistre-v2.8.0-linux-x64.AppImage\n{}  bistre-v2.8.0-linux-x64.deb\nmalformed line\n",
@@ -211,7 +211,7 @@ fn render_notes_parses_checksums_extracts_changelog() -> TestResult {
 }
 
 #[test]
-fn render_notes_curated_precedence_prerelease_cli_output() -> TestResult {
+fn render_notes_curated_precedence() -> TestResult {
     let dir = tempfile::tempdir()?;
     let dist = dir.path().join("dist");
     std::fs::create_dir_all(&dist)?;
@@ -281,7 +281,7 @@ fn render_notes_curated_precedence_prerelease_cli_output() -> TestResult {
 }
 
 #[test]
-fn verify_pre_sign_accepts_valid_rejects_tampered_manifests() -> TestResult {
+fn verify_pre_sign_ok_valid_rej() -> TestResult {
     let dir = tempfile::tempdir()?;
     let dist = dir.path().join("dist");
     std::fs::create_dir_all(&dist)?;
@@ -341,7 +341,7 @@ fn verify_pre_sign_accepts_valid_rejects_tampered_manifests() -> TestResult {
 }
 
 #[test]
-fn verify_pre_sign_rejects_missing_or_tampered_sboms() -> TestResult {
+fn verify_pre_sign_rej_missing_or() -> TestResult {
     for remove_name in expected_sbom_filenames("v2.8.0")
         .into_iter()
         .chain(std::iter::once(SBOM_CHECKSUMS_FILENAME.to_owned()))
@@ -377,7 +377,7 @@ fn verify_pre_sign_rejects_missing_or_tampered_sboms() -> TestResult {
 }
 
 #[test]
-fn verify_post_sign_verifies_ed25519_rejects_tampered_payload() -> TestResult {
+fn verify_post_sign_vrf_ed25519_rej() -> TestResult {
     let dir = tempfile::tempdir()?;
     let mpath = dir.path().join("manifest.json");
     let sig_path = dir.path().join("manifest.json.minisig");
@@ -412,7 +412,7 @@ fn verify_post_sign_verifies_ed25519_rejects_tampered_payload() -> TestResult {
 
 #[cfg(unix)]
 #[test]
-fn verify_post_sign_cross_checks_minisign_binary() -> TestResult {
+fn verify_post_sign_cross_chk() -> TestResult {
     use std::os::unix::fs::PermissionsExt as _;
 
     let dir = tempfile::tempdir()?;

@@ -41,7 +41,7 @@ pub(super) struct SttRunner<'a> {
     pub(super) stt_sem: &'a Semaphore,
 }
 
-pub(super) async fn load_fallback_policy_and_stt(
+pub(super) async fn load_fallback_policy_stt(
     storage: &Arc<StorageHandle>,
     fallback_audio_provider: Option<(&ProviderProfile, &str)>,
 ) -> Option<(FallbackPolicy, Option<PreparedStt>)> {
@@ -89,7 +89,7 @@ fn prepare_stt(
 }
 
 /// Trims `raw` and truncates it to a valid UTF-8 boundary of at most `max_bytes` bytes.
-pub(super) fn trim_and_cap_utf8_bytes(raw: &str, max_bytes: usize) -> String {
+pub(super) fn trim_cap_utf8_bytes(raw: &str, max_bytes: usize) -> String {
     let trimmed = raw.trim();
     if trimmed.len() <= max_bytes {
         return trimmed.to_owned();
@@ -119,14 +119,14 @@ async fn call_stt_trimmed(
             return Err(crate::tool_spill::err_provider("stt_unsupported_dialect"));
         }
     };
-    let trimmed = trim_and_cap_utf8_bytes(&resp.text, MAX_TRANSCRIPT_BYTES);
+    let trimmed = trim_cap_utf8_bytes(&resp.text, MAX_TRANSCRIPT_BYTES);
     if trimmed.is_empty() {
         return Err(crate::tool_spill::err_provider("stt_empty_text"));
     }
     Ok((resp.reported_seconds, resp.usage, trimmed))
 }
 
-async fn reserve_and_transcribe(
+async fn reserve_transcribe(
     storage: &Arc<StorageHandle>,
     client: &bistre_platform::http_clients::HttpClient,
     stt: &PreparedStt,
@@ -195,7 +195,7 @@ pub(super) async fn transcribe_audio_cached(
     let Ok(permit) = runner.stt_sem.acquire().await else {
         return None;
     };
-    let res = reserve_and_transcribe(runner.storage, runner.client, stt, None, att, &bytes).await;
+    let res = reserve_transcribe(runner.storage, runner.client, stt, None, att, &bytes).await;
     drop(permit);
     let trimmed = crate::events::ok_or_warn(res, "audio fallback transcription skipped")?;
     if !runner.policy.private_requests {
@@ -214,7 +214,7 @@ pub(super) async fn transcribe_audio_cached(
 
 /// Transcribes an already-prepared ephemeral WAV clip whose provider config and Wallet Shield
 /// reservation were loaded in a single blocking hop.
-pub(crate) async fn transcribe_prepared_ephemeral_wav(
+pub(crate) async fn transcribe_prepared_temp_wav(
     client: &bistre_platform::http_clients::HttpClient,
     stt: &PreparedStt,
     reservation: SttReservation,
@@ -255,7 +255,7 @@ pub(crate) async fn transcribe_local_ephemeral_wav(
         })
         .await
         .map_err(crate::media::local_stt::LocalSttError::into_bistre_error)?;
-    let trimmed = trim_and_cap_utf8_bytes(&result.text, MAX_TRANSCRIPT_BYTES);
+    let trimmed = trim_cap_utf8_bytes(&result.text, MAX_TRANSCRIPT_BYTES);
     if trimmed.is_empty() {
         return Err(crate::tool_spill::err_provider("stt_empty_text"));
     }
@@ -309,5 +309,5 @@ pub(crate) async fn transcribe_ephemeral_wav(
         model: clean_model.to_owned(),
         cfg,
     };
-    transcribe_prepared_ephemeral_wav(client, &stt, reservation, wav_bytes).await
+    transcribe_prepared_temp_wav(client, &stt, reservation, wav_bytes).await
 }

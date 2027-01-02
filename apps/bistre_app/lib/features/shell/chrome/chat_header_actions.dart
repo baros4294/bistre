@@ -37,7 +37,7 @@ enum ChatExportFormat {
     bool? includeThinking,
     bool? includeTools,
   }) => unawaited(
-    ctrl.threadTransferController.exportActiveThreadToFileOrClipboard(
+    ctrl.threadTransferController.saveOrCopyActiveThread(
       name,
       saveTitle: l10n.t(inspectorKey),
       filterLabel: l10n.t(filterKey),

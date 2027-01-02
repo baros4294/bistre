@@ -3,9 +3,9 @@ use super::*;
 const Z: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 #[test]
-fn a_v2_manifest_round_trips_picks_each_platform() -> BistreResult<()> {
+fn a_v2_man_round_trips_picks_plat() -> BistreResult<()> {
     let raw = format!(
-        r#"{{"format":2,"semver":"0.2.0","track":"track_b","release_notes":"","targets":{{"windows-x64":{{"url":"https://x.invalid/w.exe","sha256":"{Z}","size_bytes":5}}}}}}"#
+        r#"{{"format":1,"semver":"0.2.0","track":"track_b","release_notes":"","targets":{{"windows-x64":{{"url":"https://x.invalid/w.exe","sha256":"{Z}","size_bytes":5}}}}}}"#
     );
     let m = OtaManifestV2::parse(raw.as_bytes())?;
     assert_eq!(
@@ -27,7 +27,7 @@ fn a_v2_manifest_round_trips_picks_each_platform() -> BistreResult<()> {
 }
 
 #[test]
-fn the_v1_shape_malformed_fields_are_refused() {
+fn the_v1_shape_bad_fields_refused() {
     let v1 = br#"{"semver":"0.2.0","track":"track_b","assets":[]}"#;
     assert_eq!(
         OtaManifestV2::parse(v1)
@@ -38,13 +38,13 @@ fn the_v1_shape_malformed_fields_are_refused() {
             Some("format_missing".to_owned())
         ))
     );
-    let bad_digest = br#"{"format":2,"semver":"1.0.0","track":"track_b","targets":{"linux-x64":{"url":"https://x/a","sha256":"abc","size_bytes":1}}}"#;
+    let bad_digest = br#"{"format":1,"semver":"1.0.0","track":"track_b","targets":{"linux-x64":{"url":"https://x/a","sha256":"abc","size_bytes":1}}}"#;
     assert_eq!(
         OtaManifestV2::parse(bad_digest).err().map(|e| e.key),
         Some(DiagnosticKey::OtaCheckFailed)
     );
     let zero_size = format!(
-        r#"{{"format":2,"semver":"1.0.0","track":"track_b","targets":{{"linux-x64":{{"url":"https://x/a","sha256":"{Z}","size_bytes":0}}}}}}"#
+        r#"{{"format":1,"semver":"1.0.0","track":"track_b","targets":{{"linux-x64":{{"url":"https://x/a","sha256":"{Z}","size_bytes":0}}}}}}"#
     );
     assert!(OtaManifestV2::parse(zero_size.as_bytes()).is_err());
 
@@ -67,7 +67,7 @@ fn the_v1_shape_malformed_fields_are_refused() {
         ))
     );
     let dup_expiry = format!(
-        r#"{{"format":2,"semver":"1.0.0","track":"track_b","expires_at":null,"expires_at_unix_ms":1700000000000,"targets":{{"linux-x64":{{"url":"https://x/a","sha256":"{Z}","size_bytes":1}}}}}}"#
+        r#"{{"format":1,"semver":"1.0.0","track":"track_b","expires_at":null,"expires_at_unix_ms":1700000000000,"targets":{{"linux-x64":{{"url":"https://x/a","sha256":"{Z}","size_bytes":1}}}}}}"#
     );
     assert_eq!(
         OtaManifestV2::parse(dup_expiry.as_bytes())
@@ -81,10 +81,9 @@ fn the_v1_shape_malformed_fields_are_refused() {
 }
 
 #[test]
-fn manifest_assets_accept_unknown_optional_fields_while_guarding()
--> Result<(), Box<dyn std::error::Error>> {
+fn man_assets_accept_unknown_opt() -> Result<(), Box<dyn std::error::Error>> {
     let raw = format!(
-        r#"{{"format":2,"semver":"1.4.0","track":"track_b","expires_at":"2030-06-15T12:00:00Z","future_flag":true,"targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":42,"attestation_url":"https://x.invalid/a.sig"}}}}}}"#
+        r#"{{"format":1,"semver":"1.4.0","track":"track_b","expires_at":"2030-06-15T12:00:00Z","future_flag":true,"targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":42,"attestation_url":"https://x.invalid/a.sig"}}}}}}"#
     );
     let m = OtaManifestV2::parse(raw.as_bytes())?;
     assert_eq!(m.semver, "1.4.0");
@@ -116,8 +115,7 @@ fn manifest_assets_accept_unknown_optional_fields_while_guarding()
 }
 
 #[test]
-fn release_builder_lists_every_target_verifier_checks_each_file()
--> Result<(), Box<dyn std::error::Error>> {
+fn release_builder_lists_dst() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     for target in OtaTarget::ALL {
         bistre_protocol::atomic_write_bytes(
@@ -161,7 +159,7 @@ fn release_builder_lists_every_target_verifier_checks_each_file()
 }
 
 #[test]
-fn each_target_names_the_file_it_installs() {
+fn each_dst_names_file_it_installs() {
     assert_eq!(
         OtaTarget::WindowsX64.asset_file_name("v1.0.0"),
         "bistre-v1.0.0-windows-x64-setup.exe"
@@ -177,7 +175,7 @@ fn each_target_names_the_file_it_installs() {
 }
 
 #[test]
-fn a_target_this_build_does_not_know_is_skipped() -> Result<(), Box<dyn std::error::Error>> {
+fn a_dst_this_build_not_know_skip() -> Result<(), Box<dyn std::error::Error>> {
     let asset = serde_json::json!({"url": "https://example.com/a", "sha256": "a".repeat(64), "size_bytes": 1});
     let raw = serde_json::json!({
         "format": MANIFEST_FORMAT, "semver": "9.0.0", "track": "track_b",
@@ -192,10 +190,9 @@ fn a_target_this_build_does_not_know_is_skipped() -> Result<(), Box<dyn std::err
 }
 
 #[test]
-fn manifest_parses_rfc3339_expiry_enforces_freshness_strict_semver()
--> Result<(), Box<dyn std::error::Error>> {
+fn man_parses_rfc3339_expiry_keeps() -> Result<(), Box<dyn std::error::Error>> {
     let raw = format!(
-        r#"{{"format":2,"semver":"1.2.3","track":"track_b","expires_at":"2030-06-15T12:00:00Z","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
+        r#"{{"format":1,"semver":"1.2.3","track":"track_b","expires_at":"2030-06-15T12:00:00Z","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
     );
     let m = OtaManifestV2::parse(raw.as_bytes())?;
     let exp = m.expires_at_unix_ms.ok_or("expected parsed expiry")?;
@@ -207,14 +204,14 @@ fn manifest_parses_rfc3339_expiry_enforces_freshness_strict_semver()
         Some("ota_manifest_expired".to_owned())
     );
     let bad_ver = format!(
-        r#"{{"format":2,"semver":"1.2.3garbage","track":"track_b","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
+        r#"{{"format":1,"semver":"1.2.3garbage","track":"track_b","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
     );
     assert!(OtaManifestV2::parse(bad_ver.as_bytes()).is_err());
     Ok(())
 }
 
 #[test]
-fn windows_install_in_requires_regular_uninstaller() -> Result<(), Box<dyn std::error::Error>> {
+fn win_inst_req_regular_uninstaller() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     assert_eq!(
         OtaTarget::windows_install_in(dir.path(), "self_managed"),
@@ -261,11 +258,10 @@ fn windows_install_in_requires_regular_uninstaller() -> Result<(), Box<dyn std::
 }
 
 #[test]
-fn expiry_value_visitor_handles_ints_borrowed_escaped_strings()
--> Result<(), Box<dyn std::error::Error>> {
+fn expiry_val_visitor_runs_ints() -> Result<(), Box<dyn std::error::Error>> {
     let manifest_with = |expiry_field: &str| {
         format!(
-            r#"{{"format":2,"semver":"1.2.3","track":"track_b",{expiry_field},"targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
+            r#"{{"format":1,"semver":"1.2.3","track":"track_b",{expiry_field},"targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
         )
     };
 
@@ -306,11 +302,11 @@ fn expiry_value_visitor_handles_ints_borrowed_escaped_strings()
 }
 
 #[test]
-fn truncated_empty_bad_schema_fields_report_explicit_errors() {
+fn trunc_nil_bad_sch_fields_report() {
     for truncated in [
         b"" as &[u8],
         b"{",
-        br#"{"format":2,"semver":"1.0.0""#,
+        br#"{"format":1,"semver":"1.0.0""#,
         &[0xff, 0xfe],
     ] {
         assert_eq!(
@@ -324,7 +320,7 @@ fn truncated_empty_bad_schema_fields_report_explicit_errors() {
         );
     }
     let bad_track = format!(
-        r#"{{"format":2,"semver":"1.0.0","track":" ","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
+        r#"{{"format":1,"semver":"1.0.0","track":" ","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
     );
     assert_eq!(
         OtaManifestV2::parse(bad_track.as_bytes())
@@ -334,7 +330,7 @@ fn truncated_empty_bad_schema_fields_report_explicit_errors() {
     );
     for bad_sig in [r#""""#, "123", r#""bad\nsig""#] {
         let raw = format!(
-            r#"{{"format":2,"semver":"1.0.0","track":"track_b","signature":{bad_sig},"targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
+            r#"{{"format":1,"semver":"1.0.0","track":"track_b","signature":{bad_sig},"targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
         );
         assert_eq!(
             OtaManifestV2::parse(raw.as_bytes())
@@ -346,14 +342,14 @@ fn truncated_empty_bad_schema_fields_report_explicit_errors() {
 }
 
 #[test]
-fn malformed_sha256_checksums_are_rejected_with_explicit_detail() {
+fn bad_sha256_checksums_rej_exp() {
     let long_hex = "a".repeat(65);
     let prefixed = format!("sha256:{Z}");
     let spaced = format!(" {Z}");
     let non_hex = "g".repeat(64);
     for bad_sha in ["", "deadbeef", &long_hex, &prefixed, &spaced, &non_hex] {
         let raw = format!(
-            r#"{{"format":2,"semver":"1.0.0","track":"track_b","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{bad_sha}","size_bytes":1}}}}}}"#
+            r#"{{"format":1,"semver":"1.0.0","track":"track_b","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{bad_sha}","size_bytes":1}}}}}}"#
         );
         assert_eq!(
             OtaManifestV2::parse(raw.as_bytes())
@@ -368,7 +364,7 @@ fn malformed_sha256_checksums_are_rejected_with_explicit_detail() {
 }
 
 #[test]
-fn untrusted_download_urls_path_traversal_are_refused() -> Result<(), Box<dyn std::error::Error>> {
+fn raw_dl_urls_path_traversal() -> Result<(), Box<dyn std::error::Error>> {
     let bad_urls = [
         "",
         "http://github.com/baros4294/bistre/releases/download/v1.0.0/a.exe",
@@ -408,7 +404,7 @@ fn untrusted_download_urls_path_traversal_are_refused() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn asset_url_host_allowlist_enforces_exact_subdomain_matching() {
+fn asset_url_host_allow_keeps_exact() {
     let allow = ["github.com", "githubusercontent.com"];
     assert!(
         validate_asset_url_with_hosts(
@@ -433,8 +429,7 @@ fn asset_url_host_allowlist_enforces_exact_subdomain_matching() {
 }
 
 #[test]
-fn downgrade_version_mismatch_signature_verification_fail_closed()
--> Result<(), Box<dyn std::error::Error>> {
+fn downgrade_ver_mismatch_sig() -> Result<(), Box<dyn std::error::Error>> {
     let fixture = OtaManifestV2::parse_verified(
         crate::test_fixtures::FIXTURE_MANIFEST.as_bytes(),
         crate::test_fixtures::FIXTURE_SIG,
@@ -491,8 +486,7 @@ fn downgrade_version_mismatch_signature_verification_fail_closed()
 }
 
 #[test]
-fn release_builder_rejects_malformed_traversal_repo_slugs() -> Result<(), Box<dyn std::error::Error>>
-{
+fn release_builder_rej_bad() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     for bad_repo in [
         "",

@@ -467,7 +467,7 @@ fn finish_prepare_step_sync(
         &stream_prefs,
     )
     .map_or((branch_tokens, schema_tokens), |exact| (exact, 0));
-    let (reservation, surcharge_reservation, estimated_input_tokens) = reserve_step_budget_sync(
+    let (reservation, estimated_input_tokens) = reserve_step_budget_sync(
         input,
         &pending.prov_adv,
         &pending.loaded.history,
@@ -489,7 +489,6 @@ fn finish_prepare_step_sync(
         chain,
         estimated_input_tokens,
         reservation,
-        surcharge_reservation,
         hop_is_continuation: false,
         stream_prefs,
         step_rec_id: None,
@@ -597,7 +596,7 @@ fn inject_step_goal_reminder_sync(
     if let Some(added) = loaded.history.get(len_before..)
         && !added.is_empty()
     {
-        let delta = compaction::estimate_history_tokens_for_model(added, Some(&input.model));
+        let delta = compaction::estimate_history_tokens_model(added, Some(&input.model));
         *branch_tokens = branch_tokens.saturating_add(delta);
     } else if let (Some(old), Some(last)) = (replaced_tokens, loaded.history.last()) {
         let new_t = compaction::estimate_node_tokens_for_model(last, Some(&input.model));

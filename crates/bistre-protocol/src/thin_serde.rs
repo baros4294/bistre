@@ -310,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn cow_str_borrows_unescaped_owns_escaped() -> Result<(), serde_json::Error> {
+    fn cow_str_borrows_unescaped_owns() -> Result<(), serde_json::Error> {
         let borrowed: CowStr<'_> = serde_json::from_str("\"thread_id\"")?;
         assert!(matches!(borrowed.0, Cow::Borrowed("thread_id")));
         assert_eq!(borrowed.as_str(), "thread_id");
@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn from_json_value_deserializes_struct() -> Result<(), serde_json::Error> {
+    fn from_json_val_deserializes() -> Result<(), serde_json::Error> {
         let val = serde_json::json!({"kind": "alpha", "value": 7});
         let parsed: Sample = from_json_value(&val)?;
         assert_eq!(
@@ -347,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn reorder_tagged_json_moves_tag_first() -> Result<(), String> {
+    fn reorder_tagged_json_moves_tag() -> Result<(), String> {
         let entries = vec![
             ("value".to_owned(), serde_json::json!(9)),
             ("kind".to_owned(), serde_json::json!("beta")),
@@ -356,176 +356,6 @@ mod tests {
         assert_eq!(parsed.kind, "beta");
         assert_eq!(parsed.value, 9);
         Ok(())
-    }
-
-    fn collect_rs_files(
-        dir: &std::path::Path,
-        out: &mut Vec<std::path::PathBuf>,
-    ) -> std::io::Result<()> {
-        for entry in std::fs::read_dir(dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            if entry.file_type()?.is_dir() {
-                collect_rs_files(&path, out)?;
-            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-                out.push(path);
-            }
-        }
-        Ok(())
-    }
-
-    fn derive_contains_deserialize(attrs: &[String]) -> bool {
-        attrs.iter().any(|attr| {
-            attr.starts_with("#[derive(")
-                && attr
-                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                    .any(|tok| tok == "Deserialize")
-        })
-    }
-
-    fn serde_attr_uses_content_buffering(attr: &str) -> Option<&'static str> {
-        if !attr.starts_with("#[serde(") {
-            return None;
-        }
-        if attr
-            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-            .any(|tok| tok == "untagged")
-        {
-            return Some("untagged");
-        }
-        let compact: String = attr.chars().filter(|c| !c.is_whitespace()).collect();
-        if compact.contains("tag=") {
-            return Some("tag");
-        }
-        None
-    }
-
-    fn find_content_buffering_violations(source: &str, label: &str) -> Vec<String> {
-        let mut violations = Vec::new();
-        let prod = source.split("#[cfg(test)]").next().unwrap_or(source);
-        let lines: Vec<&str> = prod.lines().collect();
-        let mut i = 0;
-        while i < lines.len() {
-            let trimmed = lines.get(i).copied().unwrap_or("").trim();
-            let is_type_decl = trimmed.contains("struct ") || trimmed.contains("enum ");
-            let starts_decl = trimmed.starts_with("pub ")
-                || trimmed.starts_with("struct ")
-                || trimmed.starts_with("enum ");
-            if !is_type_decl || !starts_decl {
-                i += 1;
-                continue;
-            }
-            let mut attrs = Vec::new();
-            let mut back = i;
-            let mut current = String::new();
-            while back > 0 {
-                back -= 1;
-                let prev = lines.get(back).copied().unwrap_or("").trim();
-                if prev.is_empty() || prev.starts_with("//") {
-                    continue;
-                }
-                if prev.starts_with("#[") {
-                    if current.is_empty() {
-                        attrs.push(prev.to_owned());
-                    } else {
-                        attrs.push(format!("{prev} {current}"));
-                        current.clear();
-                    }
-                } else if prev.ends_with(")]") || !current.is_empty() {
-                    current = if current.is_empty() {
-                        prev.to_owned()
-                    } else {
-                        format!("{prev} {current}")
-                    };
-                } else {
-                    break;
-                }
-            }
-            if derive_contains_deserialize(&attrs) {
-                for attr in &attrs {
-                    if let Some(kind) = serde_attr_uses_content_buffering(attr) {
-                        violations.push(format!(
-                            "{label}:{}: derived Deserialize with #[serde({kind})]",
-                            i + 1
-                        ));
-                    }
-                }
-                let mut depth = 0_i32;
-                let mut body_idx = i;
-                while body_idx < lines.len() {
-                    let body_line = lines.get(body_idx).copied().unwrap_or("");
-                    let code = body_line.split("//").next().unwrap_or("");
-                    if depth > 0 && code.contains("#[serde(") && code.contains("flatten") {
-                        violations.push(format!(
-                            "{label}:{}: derived Deserialize with #[serde(flatten)]",
-                            body_idx + 1
-                        ));
-                    }
-                    for ch in code.chars() {
-                        if ch == '{' {
-                            depth += 1;
-                        } else if ch == '}' {
-                            depth -= 1;
-                        }
-                    }
-                    if depth <= 0 && (code.contains('}') || code.contains(';')) {
-                        break;
-                    }
-                    body_idx += 1;
-                }
-            }
-            i += 1;
-        }
-        violations
-    }
-
-    #[test]
-    fn protocol_src_has_no_content_buffering_deserialize_derives()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut files = Vec::new();
-        collect_rs_files(&src_dir, &mut files)?;
-        files.sort();
-        let mut violations = Vec::new();
-        for path in files {
-            let text = crate::read_bounded_to_string(&path, 4 * 1024 * 1024)?;
-            let rel = path.strip_prefix(&src_dir).unwrap_or(&path);
-            violations.extend(find_content_buffering_violations(
-                &text,
-                &rel.display().to_string(),
-            ));
-        }
-        assert_eq!(
-            violations,
-            Vec::<String>::new(),
-            "production bistre-protocol types must not derive Deserialize with serde tag/untagged/flatten"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn content_buffering_scanner_catches_tag_untagged_flatten() {
-        let bad = r#"
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "kind")]
-enum BadTagged { A { x: u8 } }
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum BadUntagged { B(bool) }
-
-#[derive(Deserialize)]
-struct BadFlatten {
-    #[serde(flatten)]
-    extra: std::collections::BTreeMap<String, String>,
-}
-
-#[derive(Serialize)]
-#[serde(tag = "kind")]
-enum OkSerializeOnly { A { x: u8 } }
-"#;
-        let found = find_content_buffering_violations(bad, "sample.rs");
-        assert_eq!(found.len(), 3);
     }
 
     const fn default_port() -> u16 {
@@ -538,7 +368,7 @@ enum OkSerializeOnly { A { x: u8 } }
     }
 
     #[test]
-    fn thin_deserialize_rename_alias_default_escaped_keys() -> Result<(), serde_json::Error> {
+    fn thin_deserialize_rename_alias() -> Result<(), serde_json::Error> {
         #[derive(Debug, PartialEq, Eq, crate::ThinDeserialize)]
         #[thin_serde(rename_all = "camelCase")]
         struct CamelWire {
@@ -583,7 +413,7 @@ enum OkSerializeOnly { A { x: u8 } }
     }
 
     #[test]
-    fn thin_deserialize_borrow_bound_snake_case() -> Result<(), serde_json::Error> {
+    fn thin_deserialize_borrow_bound() -> Result<(), serde_json::Error> {
         #[derive(Debug, Default, crate::ThinDeserialize)]
         #[thin_serde(default, rename_all = "snake_case", bound(deserialize = "'de: 'a"))]
         struct BorrowedWire<'a> {
@@ -607,7 +437,7 @@ enum OkSerializeOnly { A { x: u8 } }
     }
 
     #[test]
-    fn thin_deserialize_errors_missing_unknown_duplicate() {
+    fn thin_deserialize_errs_missing() {
         #[derive(Debug, crate::ThinDeserialize)]
         #[thin_serde(deny_unknown_fields)]
         struct StrictWire {

@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::*;
 
 #[test]
-fn resolves_count_tokens_urls_for_major_providers_rejects_custom() {
+fn res_cnt_toks_urls_major_provs() {
     assert_eq!(
         count_tokens_url(
             ProviderDialect::Anthropic,
@@ -57,8 +57,7 @@ fn resolves_count_tokens_urls_for_major_providers_rejects_custom() {
 }
 
 #[test]
-fn builds_provider_specific_count_bodies_strips_streaming_fields()
--> Result<(), Box<dyn std::error::Error>> {
+fn builds_prov_specific_cnt_bodies() -> Result<(), Box<dyn std::error::Error>> {
     let anth_stream = br#"{
         "model": "test-chat-model",
         "max_tokens": 4096,
@@ -124,7 +123,7 @@ fn builds_provider_specific_count_bodies_strips_streaming_fields()
 }
 
 #[test]
-fn parses_provider_responses_rejects_empty_or_non_array_requests() {
+fn parses_prov_resps_rej_nil_or_non() {
     assert_eq!(
         parse_count_tokens_response(ProviderDialect::Anthropic, br#"{"input_tokens":321}"#),
         Some(321)
@@ -175,7 +174,7 @@ fn parses_provider_responses_rejects_empty_or_non_array_requests() {
 }
 
 #[test]
-fn cache_handles_hits_ttl_expiry_lru_eviction_provider_invalidation() -> Result<(), &'static str> {
+fn cache_runs_hits_ttl_expiry_lru() -> Result<(), &'static str> {
     let cache = ExactTokenCountCache::with_limits(2, Duration::from_secs(60));
     let t0 = Instant::now();
     let body_a = build_count_tokens_body(
@@ -239,7 +238,7 @@ fn cache_handles_hits_ttl_expiry_lru_eviction_provider_invalidation() -> Result<
 }
 
 #[test]
-fn calibrates_category_tokens_to_exact_total_with_zero_error() {
+fn calibrates_category_toks_exact() {
     let calibrated = calibrate_category_tokens(&[100, 50, 25], 210);
     assert_eq!(calibrated.iter().sum::<u64>(), 210);
     assert_eq!(calibrated, vec![120, 60, 30]);

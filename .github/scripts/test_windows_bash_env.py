@@ -239,7 +239,7 @@ def _env_var_excluded(var_name: str, excl_values: Iterable[str]) -> bool:
     return False
 
 
-def find_unguarded_windows_slash_env_vars(text: str, *, source: str, is_action: bool = False) -> List[str]:
+def find_unguarded_win_slash_env(text: str, *, source: str, is_action: bool = False) -> List[str]:
     """Return human-readable violation strings for unguarded /FLAG env vars in Windows bash steps."""
     violations: List[str] = []
     for label, _shell, env_entries, run_lines in _extract_windows_bash_steps(text, is_action=is_action):
@@ -297,7 +297,7 @@ def find_unguarded_windows_slash_env_vars(text: str, *, source: str, is_action: 
 
 
 class WindowsBashEnvGuardTests(unittest.TestCase):
-    def test_detects_pr1432_indirect_cl_flag_pattern(self) -> None:
+    def test_find_pr1432_indirect_cl(self) -> None:
         bad_wf = """\
 name: CI
 jobs:
@@ -314,11 +314,11 @@ jobs:
           fi
           CMAKE_BUILD_PARALLEL_LEVEL=2 CL="$flutter_cl_flags" bash build.sh
 """
-        hits = find_unguarded_windows_slash_env_vars(bad_wf, source="synthetic.yml")
+        hits = find_unguarded_win_slash_env(bad_wf, source="synthetic.yml")
         self.assertEqual(len(hits), 1, f"expected 1 violation, got {hits}")
         self.assertIn("CL=", hits[0])
 
-    def test_detects_direct_cl_and_yaml_env_and_export(self) -> None:
+    def test_find_direct_cl_yaml_env_exp(self) -> None:
         bad_wf = """\
 name: CI
 jobs:
@@ -339,10 +339,10 @@ jobs:
           CL: /MP4
         run: flutter build windows
 """
-        hits = find_unguarded_windows_slash_env_vars(bad_wf, source="synthetic.yml")
+        hits = find_unguarded_win_slash_env(bad_wf, source="synthetic.yml")
         self.assertEqual(len(hits), 3, f"expected 3 violations, got {hits}")
 
-    def test_allows_guarded_and_non_flag_values(self) -> None:
+    def test_alw_guarded_non_flag_values(self) -> None:
         ok_wf = """\
 name: CI
 jobs:
@@ -366,14 +366,14 @@ jobs:
         shell: bash
         run: CL="/MP4" echo ok
 """
-        hits = find_unguarded_windows_slash_env_vars(ok_wf, source="synthetic.yml")
+        hits = find_unguarded_win_slash_env(ok_wf, source="synthetic.yml")
         self.assertEqual(hits, [])
 
-    def test_repo_workflows_and_actions_have_no_unguarded_windows_slash_env_vars(self) -> None:
+    def test_repo_workflows_actions_no(self) -> None:
         all_hits: List[str] = []
         for wf in sorted(WORKFLOWS_DIR.glob("*.yml")):
             all_hits.extend(
-                find_unguarded_windows_slash_env_vars(
+                find_unguarded_win_slash_env(
                     wf.read_text(encoding="utf-8"),
                     source=str(wf.relative_to(GITHUB_DIR.parent)),
                     is_action=False,
@@ -381,7 +381,7 @@ jobs:
             )
         for action in sorted(ACTIONS_DIR.glob("*/action.yml")):
             all_hits.extend(
-                find_unguarded_windows_slash_env_vars(
+                find_unguarded_win_slash_env(
                     action.read_text(encoding="utf-8"),
                     source=str(action.relative_to(GITHUB_DIR.parent)),
                     is_action=True,

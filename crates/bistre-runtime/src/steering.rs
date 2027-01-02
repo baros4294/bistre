@@ -26,6 +26,7 @@ fn slice_is_empty<T>(items: &[T]) -> bool {
 struct EncodedSteeringPayload<'a> {
     #[serde(skip_serializing_if = "slice_is_empty")]
     attachments: &'a [StoredAttachment],
+    #[serde(skip_serializing_if = "slice_is_empty")]
     context_attachments: &'a [ResolvedContextItem],
 }
 
@@ -42,22 +43,13 @@ pub struct SteeringTurnMeta<'a> {
     pub context_attachments: &'a [ResolvedContextItem],
 }
 
-/// Serializes steering attachments and context attachments for queue storage.
+/// Serializes steering attachments and context attachments as a JSON object for queue storage.
 pub fn encode_steering_payload(
     stored_attachments: &[StoredAttachment],
     context_attachments: &[ResolvedContextItem],
 ) -> String {
     if stored_attachments.is_empty() && context_attachments.is_empty() {
-        return "[]".to_owned();
-    }
-    if context_attachments.is_empty() {
-        return match serde_json::to_string(stored_attachments) {
-            Ok(json) => json,
-            Err(err) => {
-                tracing::warn!(error = %err, "failed to serialize steering attachments");
-                "[]".to_owned()
-            }
-        };
+        return "{}".to_owned();
     }
     let payload = EncodedSteeringPayload {
         attachments: stored_attachments,
@@ -157,14 +149,7 @@ impl<'de> Deserialize<'de> for DecodedSteeringPayload {
             type Value = DecodedSteeringPayload;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a steering payload array or object")
-            }
-
-            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
-                Ok(DecodedSteeringPayload {
-                    attachments: decode_tolerant_seq(seq)?,
-                    context_attachments: Vec::new(),
-                })
+                f.write_str("a steering payload object")
             }
 
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
@@ -195,10 +180,10 @@ impl<'de> Deserialize<'de> for DecodedSteeringPayload {
     }
 }
 
-/// Parses a steering payload JSON string (legacy array or object form), ignoring malformed items.
+/// Parses a steering payload JSON object, ignoring unknown fields and malformed items.
 pub fn parse_steering_payload(raw: &str) -> (Vec<StoredAttachment>, Vec<ResolvedContextItem>) {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed == "[]" {
+    if trimmed.is_empty() {
         return (Vec::new(), Vec::new());
     }
     match serde_json::from_str::<DecodedSteeringPayload>(trimmed) {
@@ -281,17 +266,11 @@ mod tests {
     }
 
     #[test]
-    fn parse_steering_payload_handles_legacy_array_object_malformed()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn parse_steering_pay_runs_object() -> Result<(), Box<dyn std::error::Error>> {
         let att = sample_att("att_1");
         let att_json = serde_json::to_string(&att)?;
-        let encoded_legacy = encode_steering_payload(std::slice::from_ref(&att), &[]);
-        let (atts, ctx) = parse_steering_payload(&encoded_legacy);
-        assert_eq!(atts.len(), 1);
-        assert_eq!(ctx.len(), 0);
-
-        let mixed_legacy = format!(r#"[{att_json},"bad_item",{{}}]"#);
-        let (atts, ctx) = parse_steering_payload(&mixed_legacy);
+        let encoded = encode_steering_payload(std::slice::from_ref(&att), &[]);
+        let (atts, ctx) = parse_steering_payload(&encoded);
         assert_eq!(atts.len(), 1);
         assert_eq!(ctx.len(), 0);
 
@@ -304,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn format_turn_meter_formats_context_cache_and_cost() {
+    fn fmt_turn_meter_formats_ctx_cache() {
         let meter = format_turn_meter(
             3,
             12_500,

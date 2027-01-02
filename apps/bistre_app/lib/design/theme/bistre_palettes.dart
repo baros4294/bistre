@@ -276,6 +276,22 @@ class BistreHsv {
 
   static Color oklchToColor(BistreOklch oklch) => Color(oklch.toArgb());
 
+  static final Map<(int, int), Color> _oklchShiftCache = <(int, int), Color>{};
+
+  /// Perceptually shifts [color] lightness in OKLCH space by [deltaL] while
+  /// preserving alpha and caching results by `(argb, quantizedDelta)` so paint
+  /// paths do zero per-frame OKLCH gamut searches.
+  static Color shiftOklchLightness(Color color, double deltaL) {
+    final argb = color.toARGB32();
+    final qDelta = (deltaL * 1000.0).round();
+    final key = (argb, qDelta);
+    if (_oklchShiftCache[key] case final cached?) return cached;
+    final shifted = BistreOklch.shiftArgbLightness(argb, qDelta / 1000.0);
+    final result = Color((argb & 0xFF000000) | (shifted & 0x00FFFFFF));
+    if (_oklchShiftCache.length >= 256) _oklchShiftCache.clear();
+    return _oklchShiftCache[key] = result;
+  }
+
   static List<Color> oklchLightnessRampColors(
     double chroma,
     double hue, {

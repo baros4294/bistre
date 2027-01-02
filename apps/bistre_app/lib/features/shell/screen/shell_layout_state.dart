@@ -352,21 +352,19 @@ class ShellSplitPane extends StatelessWidget {
   final bool reduceMotionOverride, hideIdleLine;
   final Widget Function(BuildContext context, double width) paneBuilder;
 
-  Widget _divider(double w, double maxW) => RepaintBoundary(
-    child: ResizeDivider(
-      key: ValueKey<String>('shell.${paneId}_resize_divider'),
-      width: w,
-      defaultWidth: defaultWidth,
-      minWidth: minWidth,
-      maxWidth: maxW,
-      paneSide: paneSide,
-      reduceMotionOverride: reduceMotionOverride,
-      hideIdleLine: hideIdleLine,
-      semanticsLabel: semanticsLabel,
-      semanticsHint: semanticsHint,
-      onChanged: (n) =>
-          widthNotifier.value = normalizeSplitPaneWidth(n, defaultWidth),
-    ),
+  Widget _divider(double w, double maxW) => ResizeDivider(
+    key: ValueKey<String>('shell.${paneId}_resize_divider'),
+    width: w,
+    defaultWidth: defaultWidth,
+    minWidth: minWidth,
+    maxWidth: maxW,
+    paneSide: paneSide,
+    reduceMotionOverride: reduceMotionOverride,
+    hideIdleLine: hideIdleLine,
+    semanticsLabel: semanticsLabel,
+    semanticsHint: semanticsHint,
+    onChanged: (n) =>
+        widthNotifier.value = normalizeSplitPaneWidth(n, defaultWidth),
   );
 
   @override
@@ -385,7 +383,7 @@ class ShellSplitPane extends StatelessWidget {
           children: [
             bistreRow([
               const SizedBox(width: 1),
-              RepaintBoundary(child: paneBuilder(ctx, resolved)),
+              paneBuilder(ctx, resolved),
             ], crossAxisAlignment: CrossAxisAlignment.stretch),
             PositionedDirectional(
               start: 0,
@@ -396,7 +394,7 @@ class ShellSplitPane extends StatelessWidget {
           ],
         );
       }
-      final pane = RepaintBoundary(child: paneBuilder(ctx, resolved));
+      final pane = paneBuilder(ctx, resolved);
       return LayoutBuilder(
         builder: (_, c) {
           final maxFit = c.hasBoundedWidth

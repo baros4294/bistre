@@ -225,7 +225,7 @@ extension _PassageSections on _PassageItemState {
       ],
       spacing: BistreSpacing.s8,
       max: true,
-    ).constrain(minHeight: isAssistant && !isPhoneWidth(context) ? 28 : 0);
+    ).constrain(minHeight: isAssistant && !isPhoneWidth(context) ? 32 : 0);
   }
 
   Widget _collapsedIfLong(

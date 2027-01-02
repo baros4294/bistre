@@ -159,7 +159,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_tray_enabled_rejects_bad_json() {
+    fn parses_tray_enabled_rej_bad_json() {
         assert!(parse_tray_enabled(r#"{"systemTrayEnabled":true}"#));
         assert!(parse_tray_enabled(
             r#"{"unknown":{"nested":1},"systemTrayEnabled":true}"#
@@ -174,7 +174,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_tray_labels_escapes_mnemonics() {
+    fn parses_tray_labels_escapes() {
         let labels = parse_tray_labels(r#"{"open":"Open_Bistre","quit":"Quit_Now"}"#);
         assert_eq!(labels.open, "Open_Bistre");
         assert_eq!(labels.quit, "Quit_Now");
@@ -207,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn fallback_icon_has_expected_argb32_dimensions() {
+    fn fb_icon_expected_argb32() {
         let (w, h, data) = fallback_argb32_icon_24();
         assert_eq!((w, h), (24, 24));
         assert_eq!(data.len(), 24 * 24 * 4);
@@ -215,7 +215,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn storage_helpers_read_tray_prefs_labels() -> Result<(), Box<dyn std::error::Error>> {
+    async fn db_helpers_read_tray_prefs() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let engine = InProcessEngine::open(dir.path(), None)?;
         assert!(!tray_enabled_in_storage(&engine));

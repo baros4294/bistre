@@ -89,8 +89,7 @@ fn decode_in_steps(input: &[u8], step: usize) -> Result<(Vec<u8>, Vec<usize>), &
 }
 
 #[test]
-fn gzip_decoder_handles_all_optional_header_flags_incrementally()
--> Result<(), Box<dyn std::error::Error>> {
+fn gzip_dec_runs_opt_hdr_flags() -> Result<(), Box<dyn std::error::Error>> {
     let payload = b"hello from rfc1952 with optional header fields";
     let full = build_gzip_frame(
         payload,
@@ -117,7 +116,7 @@ fn gzip_decoder_handles_all_optional_header_flags_incrementally()
 }
 
 #[test]
-fn gzip_decoder_rejects_truncated_headers_trailers() -> Result<(), Box<dyn std::error::Error>> {
+fn gzip_dec_rej_trunc_hdrs_trailers() -> Result<(), Box<dyn std::error::Error>> {
     let full = build_gzip_frame(
         b"truncated test body",
         Some(b"1234"),
@@ -158,8 +157,7 @@ fn gzip_decoder_rejects_truncated_headers_trailers() -> Result<(), Box<dyn std::
 }
 
 #[test]
-fn gzip_decoder_rejects_invalid_magic_crc_or_isize_mismatch()
--> Result<(), Box<dyn std::error::Error>> {
+fn gzip_dec_rej_bad_magic_crc_or() -> Result<(), Box<dyn std::error::Error>> {
     let mut bad_magic = build_gzip_frame(b"data", None, None, None, false)?;
     if let Some(first) = bad_magic.first_mut() {
         *first = 0x00;
@@ -193,7 +191,7 @@ fn gzip_decoder_rejects_invalid_magic_crc_or_isize_mismatch()
 }
 
 #[test]
-fn gzip_decoder_emits_bounded_8kib_chunks() -> Result<(), Box<dyn std::error::Error>> {
+fn gzip_dec_emits_bnd_8kib_chunks() -> Result<(), Box<dyn std::error::Error>> {
     let payload = vec![b'z'; MAX_OUTPUT_CHUNK * 3 + 513];
     let frame = build_gzip_frame(&payload, None, None, None, false)?;
     let (decoded, chunk_sizes) = decode_in_steps(&frame, frame.len())?;
@@ -208,8 +206,7 @@ fn gzip_decoder_emits_bounded_8kib_chunks() -> Result<(), Box<dyn std::error::Er
 }
 
 #[test]
-fn gzip_decoder_decodes_concatenated_multi_member_streams() -> Result<(), Box<dyn std::error::Error>>
-{
+fn gzip_dec_decodes_concatenated() -> Result<(), Box<dyn std::error::Error>> {
     let m1 = build_gzip_frame(b"first-member-", Some(b"ex"), Some(b"a.txt"), None, true)?;
     let m2 = build_gzip_frame(b"", None, None, Some(b"empty"), false)?;
     let part3 = vec![b'q'; MAX_OUTPUT_CHUNK + 123];
@@ -239,8 +236,7 @@ fn gzip_decoder_decodes_concatenated_multi_member_streams() -> Result<(), Box<dy
 }
 
 #[test]
-fn gzip_decoder_rejects_corrupt_or_truncated_second_member()
--> Result<(), Box<dyn std::error::Error>> {
+fn gzip_dec_rej_corrupt_or_trunc() -> Result<(), Box<dyn std::error::Error>> {
     let m1 = build_gzip_frame(b"member-one", None, None, None, false)?;
     let m2 = build_gzip_frame(b"member-two", None, None, None, false)?;
 
@@ -279,8 +275,7 @@ fn gzip_decoder_rejects_corrupt_or_truncated_second_member()
 }
 
 #[test]
-fn gzip_decoder_rejects_bomb_ratio_oversized_header_reserved()
--> Result<(), Box<dyn std::error::Error>> {
+fn gzip_dec_rej_bomb_ratio() -> Result<(), Box<dyn std::error::Error>> {
     // 2 MiB of zeros compresses to ~2 KiB -> aborts on decompression ratio cap.
     let bomb = build_gzip_frame(&vec![0_u8; 2 * 1024 * 1024], None, None, None, false)?;
     assert_eq!(

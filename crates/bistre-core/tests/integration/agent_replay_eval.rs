@@ -90,7 +90,7 @@ async fn eval_tool_loop_deterministic() -> EvalResult {
 }
 
 #[tokio::test]
-async fn eval_prefetch_durability_transitions() -> EvalResult {
+async fn eval_prefetch_durability() -> EvalResult {
     let fx: PrefetchFixture = load_fixture("v1_prefetch_durability.json")?;
     assert_eq!(fx.schema_version, 1);
     let mut turn1 = StreamOutcome::default();
@@ -151,7 +151,7 @@ async fn eval_prefetch_durability_transitions() -> EvalResult {
 }
 
 #[tokio::test]
-async fn eval_steer_interruption_dual_lane() -> EvalResult {
+async fn eval_steer_interruption_dual() -> EvalResult {
     let fx: SteerFixture = load_fixture("v1_steer_interruption.json")?;
     assert_eq!(fx.schema_version, 1);
     let env = ReplayEnv::open(
@@ -325,7 +325,7 @@ async fn eval_tool_failure_breaker() -> EvalResult {
 }
 
 #[tokio::test]
-async fn eval_crash_power_recovery_durable_run() -> EvalResult {
+async fn eval_crash_power_recov_durable() -> EvalResult {
     let fx: CrashPowerFixture = load_fixture("v1_crash_power_recovery.json")?;
     assert_eq!(fx.schema_version, 1);
     let (data_dir, ws_dir) = (tempfile::tempdir()?, tempfile::tempdir()?);
@@ -347,7 +347,7 @@ async fn eval_crash_power_recovery_durable_run() -> EvalResult {
         .await?;
     let mut rx_a = engine_a.subscribe_events();
     engine_a
-        .send_and_stream_reply(
+        .stream_reply(
             thread.id.clone(),
             None,
             fx.boot_recovery.user_prompt.clone(),
@@ -366,7 +366,7 @@ async fn eval_crash_power_recovery_durable_run() -> EvalResult {
         .build()?;
     let mut rx_b = engine_b.subscribe_events();
     engine_b
-        .send_and_stream_reply(thread.id.clone(), None, "Continue after restart".to_owned())
+        .stream_reply(thread.id.clone(), None, "Continue after restart".to_owned())
         .await?;
     let (c_b, f_b, _) = wait_for_run_finished(&mut rx_b, &thread.id).await?;
     assert!(!c_b && !f_b);
@@ -384,7 +384,7 @@ async fn eval_crash_power_recovery_durable_run() -> EvalResult {
     write_workspace_files(pwr.ws_path()?, &fx.workspace_files)?;
     let mut pwr_rx = pwr.engine.subscribe_events();
     pwr.engine
-        .send_and_stream_reply(
+        .stream_reply(
             pwr.thread_id.clone(),
             None,
             fx.power_recovery.user_prompt.clone(),
@@ -456,7 +456,7 @@ async fn eval_mcp_transport_failover() -> EvalResult {
 }
 
 #[tokio::test]
-async fn eval_overflow_compaction_recovery() -> EvalResult {
+async fn eval_overflow_compact_recovery() -> EvalResult {
     let fx: OverflowCompactionFixture = load_fixture("v1_overflow_compaction.json")?;
     assert_eq!(fx.schema_version, 1);
     let env = ReplayEnv::open(
@@ -484,7 +484,7 @@ async fn eval_overflow_compaction_recovery() -> EvalResult {
     }
     let mut rx = env.engine.subscribe_events();
     env.engine
-        .send_and_stream_reply(env.thread_id.clone(), parent, fx.user_prompt.clone())
+        .stream_reply(env.thread_id.clone(), parent, fx.user_prompt.clone())
         .await?;
     let (cancelled, failed, _) = wait_for_run_finished(&mut rx, &env.thread_id).await?;
     assert!(!cancelled && !failed);
@@ -575,7 +575,7 @@ fn seed_indeterminate_tool_run(env: &ReplayEnv, call_id: &str) -> EvalResult<Str
 }
 
 #[tokio::test]
-async fn eval_resolve_indeterminate_run_resumes_worker() -> EvalResult {
+async fn eval_res_indeterminate_run() -> EvalResult {
     let mut turn = StreamOutcome::default();
     turn.full_text = "Resumed after indeterminate halt.".to_owned();
     turn.finish = Some(FinishKind::Stop);
@@ -620,7 +620,7 @@ async fn eval_resolve_indeterminate_run_resumes_worker() -> EvalResult {
 }
 
 #[tokio::test]
-async fn eval_indeterminate_retry_keeps_dangling() -> EvalResult {
+async fn eval_indeterminate_retry_keeps() -> EvalResult {
     let mut turn = StreamOutcome::default();
     turn.full_text = "Retrying after authorization.".to_owned();
     turn.finish = Some(FinishKind::Stop);
@@ -719,7 +719,7 @@ async fn eval_power_suspend_resume_tool() -> EvalResult {
     let mut rx_a = env_a.engine.subscribe_events();
     env_a
         .engine
-        .send_and_stream_reply(env_a.thread_id.clone(), None, "Deploy A".to_owned())
+        .stream_reply(env_a.thread_id.clone(), None, "Deploy A".to_owned())
         .await?;
     tokio::time::timeout(Duration::from_secs(5), started_rx).await??;
     assert_eq!(
@@ -751,7 +751,7 @@ async fn eval_power_suspend_resume_tool() -> EvalResult {
     let mut rx_b = env_b.engine.subscribe_events();
     env_b
         .engine
-        .send_and_stream_reply(env_b.thread_id.clone(), None, "Deploy B".to_owned())
+        .stream_reply(env_b.thread_id.clone(), None, "Deploy B".to_owned())
         .await?;
     tokio::time::timeout(Duration::from_secs(5), started_rx).await??;
     env_b
@@ -821,7 +821,7 @@ impl bistre_core::run_machine::ToolExecutionTransport for BlockingSafeToolTransp
 }
 
 #[tokio::test]
-async fn eval_power_suspend_resume_safe_run_auto_resumes() -> EvalResult {
+async fn eval_power_suspend_resume_safe() -> EvalResult {
     let mut t1 = StreamOutcome::default();
     t1.full_text = "Reading file.".to_owned();
     t1.finish = Some(FinishKind::ToolUse);
@@ -849,7 +849,7 @@ async fn eval_power_suspend_resume_safe_run_auto_resumes() -> EvalResult {
     .await?;
     let mut rx = env.engine.subscribe_events();
     env.engine
-        .send_and_stream_reply(env.thread_id.clone(), None, "Read notes".to_owned())
+        .stream_reply(env.thread_id.clone(), None, "Read notes".to_owned())
         .await?;
     tokio::time::timeout(Duration::from_secs(5), started_rx).await??;
 
@@ -875,7 +875,7 @@ async fn eval_power_suspend_resume_safe_run_auto_resumes() -> EvalResult {
 }
 
 #[tokio::test]
-async fn eval_power_user_cancel_on_sleep_paused_prevents_resume() -> EvalResult {
+async fn eval_power_user_cancel_sleep() -> EvalResult {
     let mut t1 = StreamOutcome::default();
     t1.full_text = "Reading file.".to_owned();
     t1.finish = Some(FinishKind::ToolUse);
@@ -903,7 +903,7 @@ async fn eval_power_user_cancel_on_sleep_paused_prevents_resume() -> EvalResult 
     .await?;
     let mut rx = env.engine.subscribe_events();
     env.engine
-        .send_and_stream_reply(env.thread_id.clone(), None, "Read notes".to_owned())
+        .stream_reply(env.thread_id.clone(), None, "Read notes".to_owned())
         .await?;
     tokio::time::timeout(Duration::from_secs(5), started_rx).await??;
 
@@ -927,7 +927,7 @@ async fn eval_power_user_cancel_on_sleep_paused_prevents_resume() -> EvalResult 
 }
 
 #[tokio::test]
-async fn eval_waiting_tasks_state_ownership() -> EvalResult {
+async fn eval_waiting_tasks_st_ownership() -> EvalResult {
     let mut t1 = StreamOutcome::default();
     t1.full_text = "Starting background task.".to_owned();
     t1.finish = Some(FinishKind::ToolUse);

@@ -4,16 +4,14 @@ use bistre_crypto::fs_confinement::normalize_windows_verbatim;
 use bistre_protocol::DiagnosticKey;
 use tempfile::tempdir;
 
-use super::discovery::{
-    discover_skills_for_thread_with_home, load_skill_body_for_thread_with_home,
-};
+use super::discovery::{discover_skills_thread_home, load_skill_body_thread_home};
 use super::fs::relative_skill_path;
 use super::*;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn a_skill_outside_the_workspace_is_a_path_denial() -> TestResult {
+fn a_skill_outside_ws_path_denial() -> TestResult {
     let ws = tempdir()?;
     let outside = tempdir()?;
     let file = outside.path().join("SKILL.md");
@@ -26,7 +24,7 @@ fn a_skill_outside_the_workspace_is_a_path_denial() -> TestResult {
 }
 
 #[test]
-fn discovers_skill_frontmatter_loads_body_on_demand() -> TestResult {
+fn discovers_skill_frontmatter() -> TestResult {
     let dir = tempdir()?;
     let skill_dir = dir.path().join(".agents").join("skills").join("review");
     assert!(std::fs::create_dir_all(&skill_dir).is_ok());
@@ -80,7 +78,7 @@ fn write_skill(
 }
 
 #[test]
-fn thread_scoped_discovery_includes_primary_secondary_user_app() -> TestResult {
+fn th_scoped_discovery_includes() -> TestResult {
     let data = tempdir()?;
     let ws1 = tempdir()?;
     let ws2 = tempdir()?;
@@ -133,8 +131,7 @@ fn thread_scoped_discovery_includes_primary_secondary_user_app() -> TestResult {
     )?;
     write_skill(data.path(), "skills/shared", "shared", "App loses", "a2")?;
 
-    let found =
-        discover_skills_for_thread_with_home(&storage, data.path(), None, Some(home.path()));
+    let found = discover_skills_thread_home(&storage, data.path(), None, Some(home.path()));
     let names: Vec<&str> = found.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, vec!["shared", "secondary", "user-only", "app-only"]);
     assert_eq!(
@@ -145,7 +142,7 @@ fn thread_scoped_discovery_includes_primary_secondary_user_app() -> TestResult {
 }
 
 #[test]
-fn thread_scoped_body_load_confines_app_user_workspace_roots() -> TestResult {
+fn th_scoped_body_load_confines_app() -> TestResult {
     let data = tempdir()?;
     let home = tempdir()?;
     let outside = tempdir()?;
@@ -166,36 +163,21 @@ fn thread_scoped_body_load_confines_app_user_workspace_roots() -> TestResult {
     )?;
     let outside_skill = write_skill(outside.path(), "evil", "evil", "Outside", "Secret")?;
 
-    let app_body = load_skill_body_for_thread_with_home(
-        &storage,
-        data.path(),
-        None,
-        &app_skill,
-        Some(home.path()),
-    )?;
+    let app_body =
+        load_skill_body_thread_home(&storage, data.path(), None, &app_skill, Some(home.path()))?;
     assert!(app_body.contains("App instructions"));
 
-    let user_denied = load_skill_body_for_thread_with_home(
-        &storage,
-        data.path(),
-        None,
-        &user_skill,
-        Some(home.path()),
-    )
-    .map_err(|e| e.key);
+    let user_denied =
+        load_skill_body_thread_home(&storage, data.path(), None, &user_skill, Some(home.path()))
+            .map_err(|e| e.key);
     assert_eq!(user_denied, Err(DiagnosticKey::ToolPathDenied));
 
     storage.set_kv_meta("agent.external_user_dirs".to_owned(), "true".to_owned())?;
-    let user_body = load_skill_body_for_thread_with_home(
-        &storage,
-        data.path(),
-        None,
-        &user_skill,
-        Some(home.path()),
-    )?;
+    let user_body =
+        load_skill_body_thread_home(&storage, data.path(), None, &user_skill, Some(home.path()))?;
     assert!(user_body.contains("User instructions"));
 
-    let outside_denied = load_skill_body_for_thread_with_home(
+    let outside_denied = load_skill_body_thread_home(
         &storage,
         data.path(),
         None,
@@ -208,7 +190,7 @@ fn thread_scoped_body_load_confines_app_user_workspace_roots() -> TestResult {
 }
 
 #[test]
-fn relative_skill_path_matches_canonical_uncanonicalized_rejects() -> TestResult {
+fn relative_skill_path_mch_canon() -> TestResult {
     let base = tempdir()?;
     let root = base.path().join("real").join(".agents").join("skills");
     let skill = write_skill(&root, "global", "global", "User", "Safe body")?;
@@ -299,7 +281,7 @@ fn relative_skill_path_matches_canonical_uncanonicalized_rejects() -> TestResult
 }
 
 #[test]
-fn dispatch_skill_load_accepts_slug_enforces_global_thread_disabled() -> TestResult {
+fn dispatch_skill_load_ok_slug() -> TestResult {
     let data = tempdir()?;
     let ws = tempdir()?;
     let storage = bistre_storage::StorageHandle::open(data.path().join("db.sqlite"))?;

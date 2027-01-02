@@ -41,7 +41,7 @@ proptest! {
     })]
 
     #[test]
-    fn us_and_eu_spring_forward_nonexistent_minutes_fire_once_at_transition_and_advance(
+    fn us_eu_spring_forward_missing(
         year in 2020_i64..=2035,
         minute in 0_u32..60,
         is_eu in any::<bool>(),
@@ -76,7 +76,7 @@ proptest! {
     }
 
     #[test]
-    fn us_and_eu_fall_back_ambiguous_minutes_fire_once_on_first_occurrence(
+    fn us_eu_fall_back_ambiguous(
         year in 2020_i64..=2035,
         minute in 0_u32..60,
         is_eu in any::<bool>(),
@@ -109,7 +109,7 @@ proptest! {
     }
 
     #[test]
-    fn southern_hemisphere_and_general_schedules_are_strictly_monotonic(
+    fn southern_hemisphere_general(
         tz_idx in 0_usize..6,
         minute in 0_u32..60,
         hour in 0_u32..24,
@@ -137,7 +137,7 @@ proptest! {
     }
 
     #[test]
-    fn misfire_policy_and_invalid_inputs_behave_deterministically(
+    fn misfire_policy_bad_inputs_behave(
         lateness_ms in 0_i64..1_000_000,
         interval_mins in 1_i64..=60,
         bad_tz in "[A-Z]{2,6}/[A-Z]{2,8}",

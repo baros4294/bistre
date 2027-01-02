@@ -11,8 +11,7 @@ use bistre_crypto::Sha256Stream;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 use super::semver_util::{
-    is_same_semver, is_semver_newer, remove_file_with_sharing_retry_sync,
-    rename_with_sharing_retry_sync,
+    is_same_semver, is_semver_newer, remove_file_sharing_retry_sync, rename_with_sharing_retry_sync,
 };
 use super::updater::{VerifiedManifest, normalize_sha256, require_secure_url};
 use crate::{OtaByteStream, OtaHttpTransport};
@@ -69,7 +68,7 @@ pub async fn stage_update_artifact_with_mode(
     active_runs: u32,
     allow_reinstall: bool,
 ) -> BistreResult<String> {
-    stage_update_artifact_with_progress(
+    stage_update_artifact_progress(
         http,
         data_dir,
         check,
@@ -117,7 +116,7 @@ fn prepare_partial_file(data_dir: &Path, version: &str) -> BistreResult<(PathBuf
         .map_err(|_| err_internal("ota_staging_dir"))?;
     let artifact_path = staging_dir.join("payload.bin");
     let partial_path = staging_dir.join("payload.bin.partial");
-    if let Err(err) = remove_file_with_sharing_retry_sync(&partial_path) {
+    if let Err(err) = remove_file_sharing_retry_sync(&partial_path) {
         tracing::debug!(error = %err, "could not clear stale partial payload before download");
     }
     let mut opts = std::fs::OpenOptions::new();
@@ -134,7 +133,7 @@ fn prepare_partial_file(data_dir: &Path, version: &str) -> BistreResult<(PathBuf
 }
 
 fn cleanup_partial_file(path: &Path) {
-    if remove_file_with_sharing_retry_sync(path).is_err() {
+    if remove_file_sharing_retry_sync(path).is_err() {
         tracing::debug!("could not remove unverified OTA partial payload");
     }
 }
@@ -165,36 +164,49 @@ async fn stream_chunks_to_partial<F>(
     total_bytes: u64,
     expected_size: u64,
     on_progress: &mut F,
-) -> Result<(File, Sha256Stream, u64, u64), (u64, BistreError)>
+) -> Result<(Sha256Stream, u64, u64), (u64, BistreError)>
 where
     F: FnMut(UpdateProgress),
 {
-    let mut hasher = Sha256Stream::new();
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(8);
+    let writer = bistre_runtime::task_spawn::spawn_blocking_erased(move || {
+        let mut hasher = Sha256Stream::new();
+        while let Some(chunk) = rx.blocking_recv() {
+            hasher.update(&chunk);
+            file.write_all(&chunk)
+                .map_err(|_| err_internal("ota_staging_write"))?;
+        }
+        file.sync_all()
+            .map_err(|_| err_internal("ota_staging_write"))?;
+        Ok::<Sha256Stream, BistreError>(hasher)
+    });
     let mut written: u64 = 0;
     let mut last_emitted_bytes: u64 = 0;
     let mut last_emitted_pct: u64 = 0;
     let mut last_emit = Instant::now();
-    while let Some(chunk) = resp
-        .next_chunk()
-        .await
-        .map_err(|()| (written, ota_check("download_read")))?
-    {
+    let mut stream_err: Option<BistreError> = None;
+    loop {
+        let chunk = match resp.next_chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(()) => {
+                stream_err = Some(ota_check("download_read"));
+                break;
+            }
+        };
         written = written.saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
         if written > MAX_OTA_PAYLOAD_BYTES {
-            return Err((written, ota_integrity("ota_payload_too_large")));
+            stream_err = Some(ota_integrity("ota_payload_too_large"));
+            break;
         }
         if expected_size > 0 && written > expected_size {
-            return Err((written, ota_integrity("ota_size_mismatch")));
+            stream_err = Some(ota_integrity("ota_size_mismatch"));
+            break;
         }
-        hasher.update(&chunk);
-        file = bistre_runtime::task_spawn::spawn_blocking_erased(move || {
-            file.write_all(&chunk)
-                .map_err(|_| err_internal("ota_staging_write"))?;
-            Ok::<File, BistreError>(file)
-        })
-        .await
-        .map_err(|_| (written, err_internal("ota_staging_write")))?
-        .map_err(|err| (written, err))?;
+        if tx.send(chunk).await.is_err() {
+            stream_err = Some(err_internal("ota_staging_write"));
+            break;
+        }
         let pct = written
             .saturating_mul(100)
             .checked_div(total_bytes)
@@ -212,7 +224,16 @@ where
             last_emit = Instant::now();
         }
     }
-    Ok((file, hasher, written, last_emitted_bytes))
+    drop(tx);
+    let writer_res = writer
+        .await
+        .map_err(|_| err_internal("ota_staging_write"))
+        .and_then(|res| res);
+    if let Some(err) = stream_err {
+        return Err((written, err));
+    }
+    let hasher = writer_res.map_err(|err| (written, err))?;
+    Ok((hasher, written, last_emitted_bytes))
 }
 
 struct StreamDigestCheck<'a> {
@@ -272,7 +293,7 @@ async fn fail_stage(
     }
 }
 
-async fn stream_and_verify_partial<F>(
+async fn stream_verify_partial<F>(
     resp: &mut dyn OtaByteStream,
     file: File,
     total_bytes: u64,
@@ -283,19 +304,8 @@ async fn stream_and_verify_partial<F>(
 where
     F: FnMut(UpdateProgress),
 {
-    let (open_file, hasher, written, last_emitted_bytes) =
+    let (hasher, written, last_emitted_bytes) =
         stream_chunks_to_partial(resp, file, total_bytes, expected_size, on_progress).await?;
-    let synced = bistre_runtime::task_spawn::spawn_blocking_erased(move || {
-        open_file
-            .sync_all()
-            .map_err(|_| err_internal("ota_staging_write"))
-    })
-    .await
-    .map_err(|_| err_internal("ota_staging_write"))
-    .and_then(|res| res);
-    if let Err(err) = synced {
-        return Err((written, err));
-    }
     verify_stream_digest(
         &StreamDigestCheck {
             written,
@@ -312,7 +322,7 @@ where
 }
 
 /// Downloads, hashes, and atomically stages a verified update payload, emitting throttled progress.
-pub async fn stage_update_artifact_with_progress<F>(
+pub async fn stage_update_artifact_progress<F>(
     http: &dyn OtaHttpTransport,
     data_dir: &Path,
     check: &VerifiedManifest,
@@ -342,7 +352,7 @@ where
         .await
         .map_err(|_| err_internal("ota_staging_dir"))??;
 
-    let written = match stream_and_verify_partial(
+    let written = match stream_verify_partial(
         resp.as_mut(),
         file,
         total_bytes,
@@ -399,7 +409,7 @@ fn safe_ota_slot_name(version: &str) -> String {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-' || *c == '_')
         .collect();
-    if safe_ver.is_empty() {
+    if safe_ver.is_empty() || safe_ver == "." || safe_ver == ".." || safe_ver.contains("..") {
         "staged".to_owned()
     } else {
         safe_ver

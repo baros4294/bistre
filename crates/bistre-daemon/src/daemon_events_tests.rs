@@ -111,7 +111,7 @@ async fn decode_all_frames(bytes: Vec<u8>, count: usize) -> TestResult<Vec<Daemo
 }
 
 #[test]
-fn broadcast_event_prevents_invalid_cursor_pairing() {
+fn bcast_ev_stop_bad_cursor_pairing() {
     let delta = EngineEvent::ThinkingDelta {
         thread_id: "t1".to_owned(),
         node_id: "n1".to_owned(),
@@ -134,7 +134,7 @@ fn broadcast_event_prevents_invalid_cursor_pairing() {
 }
 
 #[tokio::test]
-async fn handle_live_burst_flushes_64_deltas_in_single_write() -> TestResult {
+async fn handle_live_burst_flush_64() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), None)?;
     let source = CountingEventSource::new(&engine);
@@ -181,7 +181,7 @@ async fn handle_live_burst_flushes_64_deltas_in_single_write() -> TestResult {
 }
 
 #[tokio::test]
-async fn replay_flushes_200_event_page_in_single_write() -> TestResult {
+async fn replay_flush_200_ev_page_one() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), None)?;
     for i in 1..=200_u32 {
@@ -215,7 +215,7 @@ async fn replay_flushes_200_event_page_in_single_write() -> TestResult {
 }
 
 #[tokio::test]
-async fn persisted_no_gap_paths_deliver_intact_content_with_zero_replays() -> TestResult {
+async fn saved_no_gap_paths_deliver() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), None)?;
     let thread = engine
@@ -338,7 +338,7 @@ async fn persisted_no_gap_paths_deliver_intact_content_with_zero_replays() -> Te
 }
 
 #[tokio::test]
-async fn cursor_gap_epoch_reset_replay_once_preserving_live_content() -> TestResult {
+async fn cursor_gap_epoch_reset_replay() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), None)?;
     let thread = engine
@@ -424,7 +424,7 @@ async fn cursor_gap_epoch_reset_replay_once_preserving_live_content() -> TestRes
 }
 
 #[test]
-fn latest_event_cursor_and_live_no_gap_delivery_use_zero_blocking_hops() -> TestResult {
+fn latest_ev_cursor_live_no_gap() -> TestResult {
     use std::future::Future;
     use std::sync::mpsc;
     use std::task::Waker;
@@ -534,4 +534,49 @@ fn latest_event_cursor_and_live_no_gap_delivery_use_zero_blocking_hops() -> Test
         assert_eq!(frames.len(), 1);
         Ok(())
     })
+}
+
+#[tokio::test]
+async fn live_ev_gap_200_paginates_cursor() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), None)?;
+    let thread = engine
+        .storage()
+        .create_thread(None, "LargeGap", ThreadMode::Act, None, None)?;
+    let node = engine.storage().append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::Assistant,
+        "after 250 missed events".to_owned(),
+        None,
+    )?;
+    let source = CountingEventSource::new(&engine);
+    let mut rx = source.subscribe_events();
+    let mut state = active_cursor(&source, 800).await?;
+    let mut writer = CountingWriter::new();
+    let mut scratch = Vec::new();
+
+    for i in 1..=250_u32 {
+        engine.storage().append_engine_event_log(
+            Some(thread.id.clone()),
+            &EngineEvent::DiagnosticRaised {
+                key: DiagnosticKey::ProviderStreamInterrupted,
+                detail_code: Some(format!("gap_{i}")),
+            },
+        )?;
+    }
+    engine.emit_logged_for_test(Some(thread.id), EngineEvent::NodeCommitted { node });
+    let env = rx.recv_envelope().await?;
+    deliver_live_logged_event(&source, &mut writer, 800, &mut state, env, &mut scratch).await?;
+
+    assert_eq!(state, EventStreamCursor::new(800, 251));
+    assert_eq!(source.replay_calls(), 2);
+    let frames = decode_all_frames(writer.bytes, 251).await?;
+    assert_eq!(frames.first().map(|f| f.cursor), Some(1));
+    assert_eq!(frames.last().map(|f| f.cursor), Some(251));
+    assert!(matches!(
+        frames.last().and_then(|f| f.event.as_ref()),
+        Some(EngineEvent::NodeCommitted { node }) if node.content == "after 250 missed events"
+    ));
+    Ok(())
 }

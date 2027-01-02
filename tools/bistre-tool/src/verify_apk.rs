@@ -10,12 +10,14 @@ use std::path::{Path, PathBuf};
 use crate::apk_zip;
 use crate::elf::verify_apk_elf_entries;
 use crate::io_util::{file_size_bytes, path_is_file, run_program};
-use crate::size_check::{SizeBudget, SizeStatus, evaluate_size};
+use crate::size_check::{SizeBudget, SizeStatus, apply_android_baseline_override, evaluate_size};
 
 /// Hard-fail Android APK size budget (`25.0 MiB`).
 pub const ANDROID_APK_HARD_FAIL_BYTES: u64 = 25 * 1024 * 1024;
 /// Hard-fail `libbistre_ffi.so` (`arm64-v8a`) size budget (`4.0 MiB`).
 pub const ANDROID_FFI_SO_HARD_FAIL_BYTES: u64 = 4 * 1024 * 1024;
+/// Soft-warning `libapp.so` (`arm64-v8a`) size budget (`7.0 MiB`).
+pub const ANDROID_APP_SO_BUDGET_BYTES: u64 = 7 * 1024 * 1024;
 /// Hard-fail `libapp.so` (`arm64-v8a`) size budget (`7.2 MiB`).
 pub const ANDROID_APP_SO_HARD_FAIL_BYTES: u64 = 7_548_928;
 
@@ -49,7 +51,7 @@ const APP_SO_BUDGET: SizeBudget = SizeBudget {
     name: "libapp.so",
     relative_path: APP_SO_ENTRY,
     is_dir: false,
-    budget_bytes: ANDROID_APP_SO_HARD_FAIL_BYTES,
+    budget_bytes: ANDROID_APP_SO_BUDGET_BYTES,
     hard_fail_bytes: ANDROID_APP_SO_HARD_FAIL_BYTES,
 };
 
@@ -104,6 +106,20 @@ fn resolve_build_tool(override_path: Option<&Path>, tool_name: &str) -> Result<P
     Ok(path)
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "Human-readable KiB headroom formatting only needs 1 decimal place."
+)]
+fn format_headroom_kib(bytes: u64, hard_fail_bytes: u64) -> String {
+    if bytes <= hard_fail_bytes {
+        let rem_kib = (hard_fail_bytes - bytes) as f64 / 1024.0;
+        format!("+{rem_kib:.1} KiB headroom")
+    } else {
+        let over_kib = (bytes - hard_fail_bytes) as f64 / 1024.0;
+        format!("-{over_kib:.1} KiB over cap")
+    }
+}
+
 fn check_so_budget(
     entries: &[apk_zip::ZipEntry],
     entry_path: &str,
@@ -120,10 +136,17 @@ fn check_so_budget(
         return;
     };
     let measurement = evaluate_size(budget, entry.uncomp_size);
+    let headroom = format_headroom_kib(measurement.bytes, budget.hard_fail_bytes);
     report.lines.push(format!(
-        "{} size ({apk_display}): {} bytes",
+        "{} size ({apk_display}): {} bytes ({headroom} vs {label} cap)",
         budget.name, measurement.bytes
     ));
+    if enforce_cap && measurement.status == SizeStatus::Over {
+        report.lines.push(format!(
+            "WARN: {} exceeds soft warning budget ({} > {} bytes; {headroom})",
+            budget.name, measurement.bytes, budget.budget_bytes
+        ));
+    }
     if enforce_cap && measurement.status == SizeStatus::Fail {
         report.errors.push(format!(
             "ERROR: {} exceeds {label} hard-fail budget ({} bytes)",
@@ -137,12 +160,16 @@ fn verify_apk_archive_contents(
     ci_fast: bool,
     report: &mut ApkVerifyReport,
 ) -> Result<(), String> {
+    let apk_budget = apply_android_baseline_override(APK_BUDGET)?;
+    let ffi_budget = apply_android_baseline_override(FFI_SO_BUDGET)?;
+    let app_budget = apply_android_baseline_override(APP_SO_BUDGET)?;
     let apk_display = apk_path.display().to_string();
     let apk_bytes = file_size_bytes(apk_path)?;
-    let apk_measurement = evaluate_size(&APK_BUDGET, apk_bytes);
-    report
-        .lines
-        .push(format!("APK size ({apk_display}): {apk_bytes} bytes"));
+    let apk_measurement = evaluate_size(&apk_budget, apk_bytes);
+    let apk_headroom = format_headroom_kib(apk_bytes, apk_budget.hard_fail_bytes);
+    report.lines.push(format!(
+        "APK size ({apk_display}): {apk_bytes} bytes ({apk_headroom} vs 25.0 MiB cap)"
+    ));
     if !ci_fast && apk_measurement.status == SizeStatus::Fail {
         report.errors.push(format!(
             "ERROR: {apk_display} exceeds 25.0 MiB hard-fail budget ({apk_bytes} bytes)"
@@ -157,7 +184,7 @@ fn verify_apk_archive_contents(
     check_so_budget(
         &entries,
         FFI_SO_ENTRY,
-        &FFI_SO_BUDGET,
+        &ffi_budget,
         "4.0 MiB",
         &apk_display,
         !ci_fast,
@@ -166,7 +193,7 @@ fn verify_apk_archive_contents(
     check_so_budget(
         &entries,
         APP_SO_ENTRY,
-        &APP_SO_BUDGET,
+        &app_budget,
         "7.2 MiB",
         &apk_display,
         true,
@@ -201,15 +228,12 @@ fn verify_apk_archive_contents(
 
 /// Runs pure-Rust APK budget, stripped-asset, and 16 KiB ELF checks without external tools.
 pub fn verify_apk_archive_only(apk_path: &Path) -> Result<ApkVerifyReport, String> {
-    verify_apk_archive_only_with_mode(apk_path, false)
+    verify_apk_archive_mode(apk_path, false)
 }
 
 /// Runs pure-Rust APK archive checks with optional `--ci-fast` mode (enforcing `libapp.so` while
 /// skipping shipping `APK` and `libbistre_ffi.so` caps).
-pub fn verify_apk_archive_only_with_mode(
-    apk_path: &Path,
-    ci_fast: bool,
-) -> Result<ApkVerifyReport, String> {
+pub fn verify_apk_archive_mode(apk_path: &Path, ci_fast: bool) -> Result<ApkVerifyReport, String> {
     let mut report = ApkVerifyReport {
         lines: Vec::new(),
         errors: Vec::new(),

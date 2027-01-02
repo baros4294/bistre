@@ -35,13 +35,10 @@ unsafe fn load_curl_symbols(handle: *mut c_void) -> Result<CurlLib, String> {
         Ok(CurlLib {
             easy_init: load_sym(handle, c"curl_easy_init")?,
             easy_cleanup: load_sym(handle, c"curl_easy_cleanup")?,
-            easy_setopt_ptr: load_sym(handle, c"curl_easy_setopt")?,
-            easy_setopt_long: load_sym(handle, c"curl_easy_setopt")?,
-            easy_setopt_i64: load_sym(handle, c"curl_easy_setopt")?,
-            easy_setopt_write_cb: load_sym(handle, c"curl_easy_setopt")?,
+            easy_setopt: load_sym(handle, c"curl_easy_setopt")?,
             easy_perform: load_sym(handle, c"curl_easy_perform")?,
             easy_pause: load_sym(handle, c"curl_easy_pause")?,
-            easy_getinfo_socket: load_sym(handle, c"curl_easy_getinfo")?,
+            easy_getinfo: load_sym(handle, c"curl_easy_getinfo")?,
             easy_recv: load_sym(handle, c"curl_easy_recv")?,
             easy_send: load_sym(handle, c"curl_easy_send")?,
             easy_strerror: load_sym(handle, c"curl_easy_strerror")?,
@@ -51,10 +48,7 @@ unsafe fn load_curl_symbols(handle: *mut c_void) -> Result<CurlLib, String> {
             multi_cleanup: load_sym(handle, c"curl_multi_cleanup")?,
             multi_add_handle: load_sym(handle, c"curl_multi_add_handle")?,
             multi_remove_handle: load_sym(handle, c"curl_multi_remove_handle")?,
-            multi_setopt_ptr: load_sym(handle, c"curl_multi_setopt")?,
-            multi_setopt_long: load_sym(handle, c"curl_multi_setopt")?,
-            multi_setopt_socket_cb: load_sym(handle, c"curl_multi_setopt")?,
-            multi_setopt_timer_cb: load_sym(handle, c"curl_multi_setopt")?,
+            multi_setopt: load_sym(handle, c"curl_multi_setopt")?,
             multi_socket_action: load_sym(handle, c"curl_multi_socket_action")?,
             multi_info_read: load_sym(handle, c"curl_multi_info_read")?,
         })
@@ -251,18 +245,20 @@ impl SafeEasy {
     }
 
     pub(super) fn setopt_cstr(&self, opt: c_int, val: &CStr) -> Result<(), String> {
-        // SAFETY: `self.ptr` is valid and `val` is NUL-terminated.
-        self.check_rc(unsafe { (self.lib.easy_setopt_ptr)(self.ptr, opt, val.as_ptr().cast()) })
+        // SAFETY: `self.ptr` is valid and `val` is NUL-terminated; `easy_setopt` is variadic C ABI.
+        self.check_rc(unsafe {
+            (self.lib.easy_setopt)(self.ptr, opt, val.as_ptr().cast::<c_void>())
+        })
     }
 
     pub(super) fn setopt_long(&self, opt: c_int, val: c_long) -> Result<(), String> {
-        // SAFETY: `self.ptr` is valid.
-        self.check_rc(unsafe { (self.lib.easy_setopt_long)(self.ptr, opt, val) })
+        // SAFETY: `self.ptr` is valid and `easy_setopt` expects `c_long` for integer options.
+        self.check_rc(unsafe { (self.lib.easy_setopt)(self.ptr, opt, val) })
     }
 
     pub(super) fn setopt_slist(&self, opt: c_int, slist: &OwnedSlist) -> Result<(), String> {
         // SAFETY: `self.ptr` and `slist.ptr` are valid; caller keeps `slist` alive past `SafeEasy`.
-        self.check_rc(unsafe { (self.lib.easy_setopt_ptr)(self.ptr, opt, slist.ptr.cast()) })
+        self.check_rc(unsafe { (self.lib.easy_setopt)(self.ptr, opt, slist.ptr.cast::<c_void>()) })
     }
 
     pub(super) fn setopt_postfields(&self, body: &[u8]) -> Result<(), String> {
@@ -270,8 +266,12 @@ impl SafeEasy {
         // SAFETY: `self.ptr` is valid; caller keeps `body` alive for the lifetime of `SafeEasy`.
         let (r1, r2) = unsafe {
             (
-                (self.lib.easy_setopt_ptr)(self.ptr, CURLOPT_POSTFIELDS, body.as_ptr().cast()),
-                (self.lib.easy_setopt_i64)(self.ptr, CURLOPT_POSTFIELDSIZE_LARGE, len),
+                (self.lib.easy_setopt)(
+                    self.ptr,
+                    CURLOPT_POSTFIELDS,
+                    body.as_ptr().cast::<c_void>(),
+                ),
+                (self.lib.easy_setopt)(self.ptr, CURLOPT_POSTFIELDSIZE_LARGE, len),
             )
         };
         self.check_rc(r1)?;
@@ -283,21 +283,15 @@ impl SafeEasy {
         sink: &mut T,
     ) -> Result<(), String> {
         let ctx: *mut c_void = (&raw mut *sink).cast();
+        let header_cb: WriteCb = header_trampoline::<T>;
+        let write_cb: WriteCb = write_trampoline::<T>;
         // SAFETY: Caller keeps heap-allocated `sink` pinned and alive past `SafeEasy::drop`.
         let rcs = unsafe {
             [
-                (self.lib.easy_setopt_write_cb)(
-                    self.ptr,
-                    CURLOPT_HEADERFUNCTION,
-                    header_trampoline::<T>,
-                ),
-                (self.lib.easy_setopt_ptr)(self.ptr, CURLOPT_HEADERDATA, ctx),
-                (self.lib.easy_setopt_write_cb)(
-                    self.ptr,
-                    CURLOPT_WRITEFUNCTION,
-                    write_trampoline::<T>,
-                ),
-                (self.lib.easy_setopt_ptr)(self.ptr, CURLOPT_WRITEDATA, ctx),
+                (self.lib.easy_setopt)(self.ptr, CURLOPT_HEADERFUNCTION, header_cb),
+                (self.lib.easy_setopt)(self.ptr, CURLOPT_HEADERDATA, ctx),
+                (self.lib.easy_setopt)(self.ptr, CURLOPT_WRITEFUNCTION, write_cb),
+                (self.lib.easy_setopt)(self.ptr, CURLOPT_WRITEDATA, ctx),
             ]
         };
         for rc in rcs {
@@ -318,10 +312,8 @@ impl SafeEasy {
 
     pub(super) fn active_socket(&self) -> Result<RawFd, c_int> {
         let mut sock: CurlSocket = -1;
-        // SAFETY: `self.ptr` completed `CURLOPT_CONNECT_ONLY`.
-        let rc = unsafe {
-            (self.lib.easy_getinfo_socket)(self.ptr, CURLINFO_ACTIVESOCKET, &raw mut sock)
-        };
+        // SAFETY: `self.ptr` completed `CURLOPT_CONNECT_ONLY`; `easy_getinfo` is variadic C ABI.
+        let rc = unsafe { (self.lib.easy_getinfo)(self.ptr, CURLINFO_ACTIVESOCKET, &raw mut sock) };
         if rc == CURLE_OK && sock >= 0 {
             Ok(sock)
         } else {
@@ -416,14 +408,14 @@ impl SafeMulti {
         }
         let multi = Self { lib, ptr };
         let userp: *mut c_void = (&raw mut *sink).cast();
-        // SAFETY: Caller keeps `sink` pinned and alive past `SafeMulti::drop`.
+        let socket_cb: SocketCb = socket_trampoline::<S>;
+        let timer_cb: TimerCb = timer_trampoline::<S>;
+        // SAFETY: Caller keeps `sink` pinned and alive past `SafeMulti::drop`; `multi_setopt` is variadic.
         let ok = unsafe {
-            (lib.multi_setopt_socket_cb)(ptr, CURLMOPT_SOCKETFUNCTION, socket_trampoline::<S>)
-                == CURLM_OK
-                && (lib.multi_setopt_ptr)(ptr, CURLMOPT_SOCKETDATA, userp) == CURLM_OK
-                && (lib.multi_setopt_timer_cb)(ptr, CURLMOPT_TIMERFUNCTION, timer_trampoline::<S>)
-                    == CURLM_OK
-                && (lib.multi_setopt_ptr)(ptr, CURLMOPT_TIMERDATA, userp) == CURLM_OK
+            (lib.multi_setopt)(ptr, CURLMOPT_SOCKETFUNCTION, socket_cb) == CURLM_OK
+                && (lib.multi_setopt)(ptr, CURLMOPT_SOCKETDATA, userp) == CURLM_OK
+                && (lib.multi_setopt)(ptr, CURLMOPT_TIMERFUNCTION, timer_cb) == CURLM_OK
+                && (lib.multi_setopt)(ptr, CURLMOPT_TIMERDATA, userp) == CURLM_OK
         };
         if !ok {
             tracing::warn!("failed to configure libcurl multi callbacks");
@@ -431,8 +423,7 @@ impl SafeMulti {
         }
         // Enable HTTP/2 stream multiplexing on reused TLS connections; degrade gracefully if unsupported.
         // SAFETY: `ptr` is valid and `CURLMOPT_PIPELINING` takes a `c_long` bitmask.
-        let mux_rc =
-            unsafe { (lib.multi_setopt_long)(ptr, CURLMOPT_PIPELINING, CURLPIPE_MULTIPLEX) };
+        let mux_rc = unsafe { (lib.multi_setopt)(ptr, CURLMOPT_PIPELINING, CURLPIPE_MULTIPLEX) };
         if mux_rc != CURLM_OK {
             tracing::debug!(
                 rc = mux_rc,

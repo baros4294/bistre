@@ -6,7 +6,7 @@ use super::*;
 use crate::http_types::{AUTHORIZATION, COOKIE};
 
 #[test]
-fn url_validation_rejects_local_credential_scoped_targets() {
+fn url_check_rej_loc_cred_scoped() {
     assert!(validate_public_url("https://example.com/page").is_ok());
     for bad in [
         "file:///etc/passwd",
@@ -32,7 +32,7 @@ fn url_validation_rejects_local_credential_scoped_targets() {
 }
 
 #[test]
-fn ipv6_special_ranges_mapped_siit_nat64_unassigned_classified() {
+fn ipv6_special_ranges_mapped_siit() {
     // Public global unicast and NAT64 wrapping public IPv4.
     for good in [
         "93.184.216.34",
@@ -80,7 +80,7 @@ fn ipv6_special_ranges_mapped_siit_nat64_unassigned_classified() {
 }
 
 #[test]
-fn cross_origin_redirect_strips_credentials_keeps_safe_allowlist() {
+fn cross_origin_redir_strips_creds() {
     let mut headers = HeaderMap::new();
     headers.insert(AUTHORIZATION, HeaderValue::from_static("Bearer secret"));
     headers.insert(COOKIE, HeaderValue::from_static("sid=1"));
@@ -89,7 +89,7 @@ fn cross_origin_redirect_strips_credentials_keeps_safe_allowlist() {
     headers.insert(USER_AGENT, HeaderValue::from_static("Bistre/1.0"));
     headers.insert("x-custom-secret", HeaderValue::from_static("leak"));
 
-    let filtered = filter_cross_origin_redirect_headers(&headers);
+    let filtered = filter_cross_origin_redir_hdrs(&headers);
     assert!(filtered.get(AUTHORIZATION).is_none());
     assert!(filtered.get(COOKIE).is_none());
     assert!(filtered.get("x-custom-secret").is_none());
@@ -97,7 +97,7 @@ fn cross_origin_redirect_strips_credentials_keeps_safe_allowlist() {
 }
 
 #[tokio::test]
-async fn transport_refuses_loopback_even_via_dns_names() {
+async fn transport_refuses_loopback_even() {
     let transport = PublicWebTransport::new();
     let res = transport.get("http://127.0.0.1:9/", 1024).await;
     assert_eq!(
@@ -123,8 +123,7 @@ impl DnsResolver for FixedTestDns {
 }
 
 #[tokio::test]
-async fn get_with_headers_blocks_redirect_disallowed_network_host_scope()
--> Result<(), Box<dyn std::error::Error>> {
+async fn get_hdrs_blk_redir_disallowed() -> Result<(), Box<dyn std::error::Error>> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -193,7 +192,7 @@ async fn get_with_headers_blocks_redirect_disallowed_network_host_scope()
 
 proptest::proptest! {
     #[test]
-    fn rfc1918_and_link_local_ipv4_are_never_public(
+    fn rfc1918_link_loc_ipv4_never_pub(
         a in 0_u8..=255,
         b in 0_u8..=255,
         c in 0_u8..=255,

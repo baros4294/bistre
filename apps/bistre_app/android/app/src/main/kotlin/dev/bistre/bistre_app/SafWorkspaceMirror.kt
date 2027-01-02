@@ -149,11 +149,11 @@ object SafWorkspaceMirror {
                 nativeLibAvailable = false
             }
         }
-        return SafPathPolicy.isForbiddenSecretPathKotlinParity(rawPath)
+        return SafPathPolicy.isForbiddenSecretPathFallback(rawPath)
     }
 
-    internal fun isForbiddenSecretPathKotlinParity(raw: String): Boolean =
-        SafPathPolicy.isForbiddenSecretPathKotlinParity(raw)
+    internal fun isForbiddenSecretPathFallback(raw: String): Boolean =
+        SafPathPolicy.isForbiddenSecretPathFallback(raw)
 
     fun isSymlink(file: File): Boolean = SafPathPolicy.isSymlink(file)
 

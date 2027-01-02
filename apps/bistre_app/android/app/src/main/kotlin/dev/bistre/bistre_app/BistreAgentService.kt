@@ -59,7 +59,7 @@ class BistreAgentService : Service() {
                 "Foreground service restart aborted: Android delivered a null intent. " +
                     "Re-open Bistre if an agent run needs to resume.",
             )
-            teardownAndStop(startId)
+            stopAgentService(startId)
             return START_NOT_STICKY
         }
         val action = intent.action ?: ACTION_START
@@ -99,7 +99,7 @@ class BistreAgentService : Service() {
                 "Foreground service start failed: ${err.javaClass.simpleName}: ${err.message}. " +
                     "Bring Bistre to the foreground and retry.",
             )
-            teardownAndStop(startId)
+            stopAgentService(startId)
             return START_NOT_STICKY
         }
 
@@ -117,7 +117,7 @@ class BistreAgentService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (lastActiveCount <= 0) {
-            teardownAndStop(startId = null)
+            stopAgentService(startId = null)
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -164,7 +164,7 @@ class BistreAgentService : Service() {
             runCatching { recoverySchedulerHook(appCtx) }
             mainHandler.post {
                 if (!destroyed.get()) {
-                    teardownAndStop(startId)
+                    stopAgentService(startId)
                 }
             }
         }, "bistre-fgs-timeout-finish").apply { isDaemon = true }
@@ -198,7 +198,7 @@ class BistreAgentService : Service() {
             runCatching { cancelDone.await(RUN_CANCEL_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
             mainHandler.post {
                 if (!destroyed.get()) {
-                    teardownAndStop(startId)
+                    stopAgentService(startId)
                 }
             }
         }, "bistre-fgs-stop-finish").apply { isDaemon = true }
@@ -216,7 +216,7 @@ class BistreAgentService : Service() {
         super.onDestroy()
     }
 
-    private fun teardownAndStop(startId: Int?) {
+    private fun stopAgentService(startId: Int?) {
         isRunning = false
         resourcesHolder.unregisterNetworkWatcher()
         resourcesHolder.releaseLocks()

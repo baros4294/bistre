@@ -55,7 +55,7 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
     );
   }
 
-  Future<void> ensureSecondaryPostBootMetadataLoaded() {
+  Future<void> loadSecondaryBootMetadata() {
     if (_inactive || _ses.secondaryMetadataLoaded) {
       return Future<void>.value();
     }
@@ -96,7 +96,8 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
         await Future.wait([
           if (!_ses.workspaceConfigHydrated)
             _folio.threadWorkspaceController.loadAgentWorkspaceConfig(),
-          _folio.settingsController.refreshSettingsProjection(notify: false),
+          if (_folio.settingsController.settingsProjection.sections.isEmpty)
+            _folio.settingsController.refreshSettingsProjection(notify: false),
           _folio.assistantCatalogController.loadAllAssistantTools(),
           _folio.otaStorageController.loadPendingUpdate(),
           _folio.settingsController.loadExtendedKvPrefs(),
@@ -116,7 +117,7 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
           );
         }
         if (!_inactive && !_folio.hasAnyActiveRun) {
-          evictIdleCaches(notifyMemoryPressure: true, trimGpuCache: true);
+          evictIdleCaches(notifyMemoryPressure: true);
         }
       } catch (e) {
         _folio.noteNonFatal('post_boot_secondary_metadata', e);
@@ -183,7 +184,7 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
     required bool activeChanged,
   }) async {
     if (!deferSecondary) {
-      await ensureSecondaryPostBootMetadataLoaded();
+      await loadSecondaryBootMetadata();
     } else if (!_ses.secondaryMetadataLoaded &&
         _ses.secondaryMetadataFuture == null) {
       _ses.secondaryMetadataTimer?.cancel();
@@ -191,7 +192,7 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
         SessionStore.kDeferredSecondaryMetadataDelay,
         () {
           _ses.secondaryMetadataTimer = null;
-          if (!_inactive) unawaited(ensureSecondaryPostBootMetadataLoaded());
+          if (!_inactive) unawaited(loadSecondaryBootMetadata());
         },
       );
     }
@@ -227,9 +228,35 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
       evictIdleCaches(
         awaitAndroidMaintenance: true,
         notifyMemoryPressure: true,
-        trimGpuCache: true,
       );
+      if (deferSecondary) _warmInteractiveSurfaces();
     }
+  }
+
+  static const List<BistreUiIcon> _kFirstClickIcons = <BistreUiIcon>[
+    BistreUiIcon.sliders,
+    BistreUiIcon.palette,
+    BistreUiIcon.key,
+    BistreUiIcon.think,
+    BistreUiIcon.shield,
+    BistreUiIcon.terminal,
+    BistreUiIcon.server,
+    BistreUiIcon.arrowBack,
+    BistreUiIcon.search,
+    BistreUiIcon.close,
+    BistreUiIcon.check,
+    BistreUiIcon.chevronDown,
+    BistreUiIcon.chevronEnd,
+    BistreUiIcon.pin,
+    BistreUiIcon.branchTree,
+    BistreUiIcon.keyboard,
+  ];
+
+  void _warmInteractiveSurfaces() {
+    unawaited(FolioCarvedShaderRegistry.warmUp());
+    EngravedIcon.schedulePrewarm(<String>[
+      for (final icon in _kFirstClickIcons) icon.assetPath,
+    ]);
   }
 
   /// Waits for deferred `.vec` icons, lazy monospace fonts, and any resulting
@@ -264,7 +291,6 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
         evictIdleCaches(
           clearImageCache: true,
           notifyMemoryPressure: true,
-          trimGpuCache: true,
           trimHost: false,
         );
       },

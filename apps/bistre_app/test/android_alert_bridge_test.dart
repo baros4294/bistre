@@ -57,7 +57,10 @@ void main() {
       messenger.setMockMethodCallHandler(BistreHostBridge.channel, (
         call,
       ) async {
-        if (call.method == 'getTotalMemoryBytes') return null;
+        if (call.method == 'getTotalMemoryBytes' ||
+            call.method == AndroidHostContract.methodTrimHostMemory) {
+          return null;
+        }
         calls.add(call);
         return true;
       });
@@ -269,7 +272,10 @@ void main() {
       messenger.setMockMethodCallHandler(BistreHostBridge.channel, (
         call,
       ) async {
-        if (call.method == 'getTotalMemoryBytes') return null;
+        if (call.method == 'getTotalMemoryBytes' ||
+            call.method == AndroidHostContract.methodTrimHostMemory) {
+          return null;
+        }
         calls.add(call);
         return true;
       });

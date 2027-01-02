@@ -301,17 +301,6 @@ internal class AndroidFilePickerHost(
                     enqueuePendingHandoffLocked(parsed)
                 }
             }
-        } else {
-            val legacyShared = savedInstanceState.getString(STATE_SHARED_TEXT)?.trim()?.ifEmpty { null }
-            if (legacyShared != null) {
-                enqueuePendingHandoff(
-                    HostHandoff(
-                        id = UUID.randomUUID().toString(),
-                        kind = AndroidHostContract.HANDOFF_KIND_SHARED_TEXT,
-                        payload = mapOf(AndroidHostContract.HANDOFF_PAYLOAD_KEY_TEXT to legacyShared),
-                    ),
-                )
-            }
         }
         val keys = savedInstanceState.getStringArrayList(STATE_EXPORT_KEYS)
         val uris = savedInstanceState.getStringArrayList(STATE_EXPORT_URIS)
@@ -446,7 +435,6 @@ internal class AndroidFilePickerHost(
         const val DEFAULT_EXPORT_NAME = "bistre-export.bin"
         private const val MAX_SHARED_TEXT_CHARS = 128 * 1024
         private const val STATE_SAVE_DEFAULT_NAME = "bistre.pendingSaveDefaultName"
-        private const val STATE_SHARED_TEXT = "bistre.pendingSharedText"
         private const val STATE_PENDING_HANDOFFS = "bistre.pendingHandoffs"
         private const val STATE_EXPORT_KEYS = "bistre.pendingExportKeys"
         private const val STATE_EXPORT_URIS = "bistre.pendingExportUris"

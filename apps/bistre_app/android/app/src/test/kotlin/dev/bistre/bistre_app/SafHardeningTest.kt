@@ -1,7 +1,6 @@
 package dev.bistre.bistre_app
 
 import android.app.Application
-import android.app.Service
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
@@ -13,7 +12,6 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
@@ -25,7 +23,7 @@ import java.io.OutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class SafHardeningAndServiceTest {
+class SafHardeningTest {
     private lateinit var app: Application
 
     @Before
@@ -44,7 +42,7 @@ class SafHardeningAndServiceTest {
     }
 
     @Test
-    fun revokedUriPermissionFailsClosedWithoutWipingLocalMirror() {
+    fun revokedUriFailsClosedKeepsMirror() {
         val treeUri = Uri.parse("content://com.android.externalstorage.documents/tree/primary%3AHardenProj")
         val initialAccess = SimpleFakeSafTree().apply {
             put("README.md", "original readme".toByteArray())
@@ -82,7 +80,7 @@ class SafHardeningAndServiceTest {
     }
 
     @Test
-    fun partialCopyFailureRollsBackLocalTempFileAndRemoteOrphan() {
+    fun partialCopyRollsBackTempOrphan() {
         val treeUri = Uri.parse("content://com.android.externalstorage.documents/tree/primary%3ARollbackProj")
         val baseAccess = SimpleFakeSafTree().apply {
             put("notes.txt", "good baseline content".toByteArray())
@@ -136,7 +134,7 @@ class SafHardeningAndServiceTest {
     }
 
     @Test
-    fun safPathPolicyRejectsControlCharsTraversalAndSymlinks() {
+    fun safPathPolicyRejectsBadPaths() {
         assertFalse(SafPathPolicy.isSafeChildName("bad\u0000name.txt"))
         assertFalse(SafPathPolicy.isSafeChildName("line\nbreak.txt"))
         assertFalse(SafPathPolicy.isSafeChildName(".."))
@@ -148,33 +146,6 @@ class SafHardeningAndServiceTest {
         assertNull(SafWorkspaceMirror.resolveConfinedFile(root, "escape.txt"))
         SafWorkspaceMirror.symlinkDetectorOverride = null
         root.deleteRecursively()
-    }
-
-    @Test
-    fun agentServiceNullIntentRestartStopsCleanlyWithoutLeakingLocks() {
-        val controller = Robolectric.buildService(BistreAgentService::class.java).create()
-        val service = controller.get()
-        val mode = service.onStartCommand(null, 0, 7)
-        assertEquals(Service.START_NOT_STICKY, mode)
-        assertFalse(BistreAgentService.isRunning)
-        controller.destroy()
-        assertFalse(BistreAgentService.isRunning)
-    }
-
-    @Test
-    fun agentServiceResourcesAcquireAndReleaseLocksIdempotently() {
-        val resources = AgentServiceResources(
-            context = app,
-            mainHandler = android.os.Handler(android.os.Looper.getMainLooper()),
-            isServiceRunning = { true },
-        )
-        resources.acquireLocks()
-        assertTrue(resources.hasWakeLockForTest)
-        assertTrue(resources.hasWifiLockForTest)
-        resources.releaseLocks()
-        assertFalse(resources.hasWakeLockForTest)
-        assertFalse(resources.hasWifiLockForTest)
-        resources.releaseLocks()
     }
 
     private class SimpleFakeSafTree : SafWorkspaceMirror.SafTreeAccess {

@@ -19,7 +19,7 @@ void main() {
     resetGalleryView(tester);
     final g = GalleryShooter(tester);
 
-    await shootResponsiveAndAccessibilityGalleryScenes(g);
+    await shootResponsiveGalleryScenes(g);
 
     verifyGalleryShard(g, 'responsive');
   });

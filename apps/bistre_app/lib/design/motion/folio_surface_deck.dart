@@ -209,15 +209,10 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
                 final t = _baseSnap || depth == null
                     ? 0.0
                     : depth.value.clamp(0.0, 1.0);
-                final Matrix4 m;
-                if (t < 1e-4) {
-                  m = Matrix4.identity();
-                } else {
-                  final s = 1.0 - 0.036 * t;
-                  m = Matrix4.identity()
-                    ..translateByDouble(0.0, -8.0 * t, 0.0, 1.0)
-                    ..scaleByDouble(s, s, 1, 1);
-                }
+                final m = t < 1e-4
+                    ? Matrix4.identity()
+                    : (Matrix4.identity()
+                        ..translateByDouble(0.0, -8.0 * t, 0.0, 1.0));
                 return Transform(
                   alignment: Alignment.center,
                   transform: m,
@@ -241,7 +236,6 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
             enterDuration: widget.enterDuration,
             exitDuration: widget.exitDuration,
             beginOffset: widget.beginOffset,
-            beginScale: 0.972,
             reduceMotionOverride: widget.reduceMotionOverride,
             onEntered: _onEntered,
             onExitComplete: widget.onOverlayDismissed,
@@ -282,10 +276,7 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
             m = Matrix4.identity();
           } else {
             final dx = _stepSign * rtl * slidePx * (1.0 - t);
-            final s = 0.988 + 0.012 * t;
-            m = Matrix4.identity()
-              ..translateByDouble(dx, 0.0, 0.0, 1.0)
-              ..scaleByDouble(s, s, 1, 1);
+            m = Matrix4.identity()..translateByDouble(dx, 0.0, 0.0, 1.0);
           }
         }
         return Transform(alignment: Alignment.center, transform: m, child: c);

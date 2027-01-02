@@ -18,11 +18,11 @@ use tokio::{
 use uuid::Uuid;
 
 #[cfg(test)]
-use super::supervisor::persist_and_emit;
+use super::supervisor::persist_emit;
 use super::{
     BackgroundTaskManager, LiveTaskEntry, MAX_ACTIVE_TASKS_PER_THREAD, MAX_SHELL_WAIT_MS,
     STDIN_QUEUE_CAP, ShellLaunchMode,
-    launch_guard::{LaunchDropGuard, SyncTaskKillGuard, persist_initial_and_emit_async},
+    launch_guard::{LaunchDropGuard, SyncTaskKillGuard, persist_initial_emit_async},
     lifecycle::{TaskLifecycleEvent, TaskLifecycleMachine},
     supervisor::{SupervisorContext, spawn_task_supervisor},
 };
@@ -97,7 +97,7 @@ pub(super) async fn run_or_background_shell_impl(
         armed: true,
     };
     if let Some(record) = handles.initial_persist {
-        persist_initial_and_emit_async(manager, record, aborted, persisted).await;
+        persist_initial_emit_async(manager, record, aborted, persisted).await;
     }
     let Some((child, containment)) = launch_guard.disarm_into_parts() else {
         return Err(BistreError::new(DiagnosticKey::RunInterrupted));
@@ -305,7 +305,7 @@ pub(super) fn register_test_supervisor(
         None,
     );
     if let Some(record) = handles.initial_persist {
-        persist_and_emit(
+        persist_emit(
             &manager.storage,
             &manager.events_tx,
             "bg_task_upsert",
@@ -405,7 +405,7 @@ fn spawn_piped_shell_child(
     command: &str,
     root_path: &Path,
 ) -> BistreResult<(ContainedChild, ChildContainment)> {
-    if crate::tools::secret_paths::shell_command_targets_secret_path(command) {
+    if crate::tools::secret_paths::shell_cmd_targets_secret_path(command) {
         return Err(crate::tool_spill::err_tier("tier3_shell_blocked"));
     }
     let (mut cmd, _shell) =

@@ -395,7 +395,7 @@ mod unit_tests {
     use super::*;
 
     #[test]
-    fn pending_map_shrinks_to_baseline_after_burst_drains() {
+    fn pend_map_shrinks_base_burst() {
         let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
         let mut guards = Vec::with_capacity(128);
         for id in 0..128_u64 {

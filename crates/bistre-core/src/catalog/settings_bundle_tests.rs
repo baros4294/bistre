@@ -54,8 +54,7 @@ fn seed_full_source_storage(
 }
 
 #[test]
-fn v2_bundle_round_trips_all_non_provider_settings_excludes()
--> Result<(), Box<dyn std::error::Error>> {
+fn v2_bundle_round_trips_non_prov() -> Result<(), Box<dyn std::error::Error>> {
     let src_dir = tempfile::tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
     let asst = seed_full_source_storage(&src)?;
@@ -108,8 +107,7 @@ fn v2_bundle_round_trips_all_non_provider_settings_excludes()
 }
 
 #[test]
-fn import_rejects_assistant_override_loosening_without_confirmation()
--> Result<(), Box<dyn std::error::Error>> {
+fn imp_rej_asst_override_loosening() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let mut cur = storage.load_settings()?;
@@ -154,8 +152,7 @@ fn import_rejects_assistant_override_loosening_without_confirmation()
 }
 
 #[test]
-fn v2_export_omits_web_tools_enabled_import_strips_legacy_key()
--> Result<(), Box<dyn std::error::Error>> {
+fn v2_exp_omits_web_tools_enabled() -> Result<(), Box<dyn std::error::Error>> {
     let src_dir = tempfile::tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
     src.set_kv_meta("agent.web_search".to_owned(), "duckduckgo".to_owned())?;
@@ -195,8 +192,7 @@ fn v2_export_omits_web_tools_enabled_import_strips_legacy_key()
 }
 
 #[test]
-fn v2_import_accepts_unknown_fields_while_guarding_version_safety()
--> Result<(), Box<dyn std::error::Error>> {
+fn v2_imp_ok_unknown_fields() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let mut cur = storage.load_settings()?;
@@ -237,8 +233,8 @@ fn v2_import_accepts_unknown_fields_while_guarding_version_safety()
         Some("duckduckgo")
     );
 
-    // Any version other than BUNDLE_VERSION (v1, missing, or future) must fail closed.
-    for bad_version in [None, Some(1_u32), Some(99_u32)] {
+    // Any version other than BUNDLE_VERSION (missing, 0, or future) must fail closed.
+    for bad_version in [None, Some(0_u32), Some(2_u32), Some(99_u32)] {
         let mut bad_ver = bundle.clone();
         if let Some(obj) = bad_ver.as_object_mut() {
             match bad_version {
@@ -275,7 +271,7 @@ fn v2_import_accepts_unknown_fields_while_guarding_version_safety()
 }
 
 #[test]
-fn v2_bundle_preserves_favorite_models() -> Result<(), Box<dyn std::error::Error>> {
+fn v2_bundle_keeps_favorite_models() -> Result<(), Box<dyn std::error::Error>> {
     let src_dir = tempfile::tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
     let favs = serde_json::json!([
@@ -309,36 +305,36 @@ fn assert_import_loosens_safety(storage: &StorageHandle, raw: &str) {
 }
 
 #[test]
-fn import_guards_unattended_policy_loosening() -> Result<(), Box<dyn std::error::Error>> {
+fn imp_guards_auto_policy_loosening() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
-    let v2_auto = r#"{"version":2,"settings":{"unattended_policy":"sandbox_worktree_auto"}}"#;
-    let v2_pause = r#"{"version":2,"settings":{"unattended_policy":"pause_and_notify"}}"#;
-    let v2_deny = r#"{"version":2,"settings":{"unattended_policy":"deny_tier2_and_continue"}}"#;
+    let v1_auto = r#"{"version":1,"settings":{"unattended_policy":"sandbox_worktree_auto"}}"#;
+    let v1_pause = r#"{"version":1,"settings":{"unattended_policy":"pause_and_notify"}}"#;
+    let v1_deny = r#"{"version":1,"settings":{"unattended_policy":"deny_tier2_and_continue"}}"#;
 
-    assert_import_loosens_safety(&storage, v2_auto);
+    assert_import_loosens_safety(&storage, v1_auto);
     assert_eq!(
         storage.load_settings()?.unattended_policy,
         UnattendedPolicy::PauseAndNotify
     );
 
     // Unchanged and tightening succeed without confirmation.
-    assert!(import_settings_json(&storage, v2_pause, false).is_ok());
-    assert!(import_settings_json(&storage, v2_deny, false).is_ok());
+    assert!(import_settings_json(&storage, v1_pause, false).is_ok());
+    assert!(import_settings_json(&storage, v1_deny, false).is_ok());
     assert_eq!(
         storage.load_settings()?.unattended_policy,
         UnattendedPolicy::DenyTier2AndContinue
     );
 
     // Escalating DenyTier2AndContinue -> PauseAndNotify fails closed.
-    assert_import_loosens_safety(&storage, v2_pause);
+    assert_import_loosens_safety(&storage, v1_pause);
     assert_eq!(
         storage.load_settings()?.unattended_policy,
         UnattendedPolicy::DenyTier2AndContinue
     );
 
     // Retrying with allow_loosening = true persists the loosened policy.
-    let saved = import_settings_json(&storage, v2_auto, true)?;
+    let saved = import_settings_json(&storage, v1_auto, true)?;
     assert_eq!(
         saved.unattended_policy,
         UnattendedPolicy::SandboxWorktreeAuto
@@ -351,21 +347,21 @@ fn import_guards_unattended_policy_loosening() -> Result<(), Box<dyn std::error:
 }
 
 #[test]
-fn import_guards_termux_bridge_enabling() -> Result<(), Box<dyn std::error::Error>> {
+fn imp_guards_termux_bridge() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
-    let v2_on = r#"{"version":2,"settings":{"termux_bridge_enabled":true}}"#;
-    let v2_off = r#"{"version":2,"settings":{"termux_bridge_enabled":false}}"#;
+    let v1_on = r#"{"version":1,"settings":{"termux_bridge_enabled":true}}"#;
+    let v1_off = r#"{"version":1,"settings":{"termux_bridge_enabled":false}}"#;
 
-    assert_import_loosens_safety(&storage, v2_on);
+    assert_import_loosens_safety(&storage, v1_on);
     assert!(!storage.load_settings()?.termux_bridge_enabled);
-    assert!(import_settings_json(&storage, v2_off, false).is_ok());
+    assert!(import_settings_json(&storage, v1_off, false).is_ok());
 
     // Confirming with allow_loosening = true enables the bridge; unchanged/disabling stay allowed.
-    assert!(import_settings_json(&storage, v2_on, true)?.termux_bridge_enabled);
+    assert!(import_settings_json(&storage, v1_on, true)?.termux_bridge_enabled);
     assert!(storage.load_settings()?.termux_bridge_enabled);
-    assert!(import_settings_json(&storage, v2_on, false).is_ok());
-    assert!(import_settings_json(&storage, v2_off, false).is_ok());
+    assert!(import_settings_json(&storage, v1_on, false).is_ok());
+    assert!(import_settings_json(&storage, v1_off, false).is_ok());
     assert!(!storage.load_settings()?.termux_bridge_enabled);
     Ok(())
 }
@@ -397,7 +393,7 @@ fn assert_bundle_mutations_guarded(
 }
 
 #[test]
-fn v2_import_guards_schedule_memory_fields() -> Result<(), Box<dyn std::error::Error>> {
+fn v2_imp_guards_sched_mem_fields() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let _job = storage.upsert_cron_job(CronJobRecord {
@@ -461,7 +457,7 @@ fn v2_import_guards_schedule_memory_fields() -> Result<(), Box<dyn std::error::E
 }
 
 #[test]
-fn v2_import_guards_assistant_mcp_fields() -> Result<(), Box<dyn std::error::Error>> {
+fn v2_import_guards_asst_mcp_fields() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let _asst = storage.create_assistant("Guide", "Helper", "Be safe.", ThreadMode::Plan, "GD")?;
@@ -513,7 +509,7 @@ fn v2_import_guards_assistant_mcp_fields() -> Result<(), Box<dyn std::error::Err
 }
 
 #[test]
-fn v2_bundle_unknown_enums_fail_closed() -> Result<(), Box<dyn std::error::Error>> {
+fn v2_bundle_unknown_enums_fail() -> Result<(), Box<dyn std::error::Error>> {
     let dst_dir = tempfile::tempdir()?;
     let dst = StorageHandle::open(dst_dir.path().join("bistre.sqlite"))?;
     let mut bundle: Value = serde_json::from_str(&export_settings_json(&dst)?)?;
@@ -601,35 +597,35 @@ fn v2_bundle_unknown_enums_fail_closed() -> Result<(), Box<dyn std::error::Error
 }
 
 #[test]
-fn import_guards_external_user_dirs_enabling() -> Result<(), Box<dyn std::error::Error>> {
+fn imp_guards_ext_user_dirs() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
-    let v2_on = r#"{"version":2,"ui_prefs":{"externalUserDirsEnabled":true}}"#;
-    let v2_off = r#"{"version":2,"ui_prefs":{"externalUserDirsEnabled":false}}"#;
-    let v2_safe = r#"{"version":2,"ui_prefs":{"enterToSend":false}}"#;
+    let v1_on = r#"{"version":1,"ui_prefs":{"externalUserDirsEnabled":true}}"#;
+    let v1_off = r#"{"version":1,"ui_prefs":{"externalUserDirsEnabled":false}}"#;
+    let v1_safe = r#"{"version":1,"ui_prefs":{"enterToSend":false}}"#;
 
     // Enabling externalUserDirsEnabled from default (missing/false) requires confirmation.
-    assert_import_loosens_safety(&storage, v2_on);
+    assert_import_loosens_safety(&storage, v1_on);
     assert!(!crate::rules::external_user_dirs_enabled(&storage));
-    assert!(import_settings_json(&storage, v2_off, false).is_ok());
-    assert!(import_settings_json(&storage, v2_safe, false).is_ok());
+    assert!(import_settings_json(&storage, v1_off, false).is_ok());
+    assert!(import_settings_json(&storage, v1_safe, false).is_ok());
 
     // Unreadable/corrupt stored ui_prefs must fail closed and still require confirmation.
     storage.set_kv_meta("settings.ui_prefs".to_owned(), "not-json".to_owned())?;
-    assert_import_loosens_safety(&storage, v2_on);
+    assert_import_loosens_safety(&storage, v1_on);
     assert!(!crate::rules::external_user_dirs_enabled(&storage));
 
     // Confirming with allow_loosening = true persists the flag; unchanged/disabling stay allowed.
-    assert!(import_settings_json(&storage, v2_on, true).is_ok());
+    assert!(import_settings_json(&storage, v1_on, true).is_ok());
     assert!(crate::rules::external_user_dirs_enabled(&storage));
-    assert!(import_settings_json(&storage, v2_on, false).is_ok());
-    assert!(import_settings_json(&storage, v2_off, false).is_ok());
+    assert!(import_settings_json(&storage, v1_on, false).is_ok());
+    assert!(import_settings_json(&storage, v1_off, false).is_ok());
     assert!(!crate::rules::external_user_dirs_enabled(&storage));
     Ok(())
 }
 
 #[test]
-fn export_import_scrub_unc_paths_including_user_avatar() -> Result<(), Box<dyn std::error::Error>> {
+fn exp_imp_scrub_unc_paths() -> Result<(), Box<dyn std::error::Error>> {
     let src_dir = tempfile::tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
     let mut s = src.load_settings()?;
@@ -688,8 +684,7 @@ fn export_import_scrub_unc_paths_including_user_avatar() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn v2_export_omits_app_skills_import_accepts_null_optional_values()
--> Result<(), Box<dyn std::error::Error>> {
+fn v2_exp_omits_app_skills_imp_ok() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
 

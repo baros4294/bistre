@@ -52,7 +52,7 @@ where
 }
 
 #[test]
-fn delete_provider_inner_offloads_storage_vault_cleanup_blocking() -> TestResult {
+fn del_prov_inner_offloads_db_vault() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
     let provider = engine.storage.create_provider(

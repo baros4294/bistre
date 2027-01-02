@@ -102,12 +102,12 @@ async fn next_approval(
 }
 
 #[tokio::test]
-async fn deny_with_feedback_forwards_user_steering_to_model() -> TestResult {
+async fn deny_feedback_fwd_user_steering() -> TestResult {
     let server =
         MockServer::start(vec![shell_call("c1", "cargo test --help"), text_turn("ok")]).await?;
     let (_d, eng, tid) = open_harness(&server).await?;
     let mut rx = eng.subscribe_events();
-    eng.send_and_stream_reply(tid.clone(), None, "run".to_owned())
+    eng.stream_reply(tid.clone(), None, "run".to_owned())
         .await?;
     let (t, r, c, prefix) = next_approval(&mut rx, &tid).await?.ok_or("prompt")?;
     assert_eq!(prefix.as_deref(), Some("cargo test"));
@@ -135,7 +135,7 @@ async fn deny_with_feedback_forwards_user_steering_to_model() -> TestResult {
 }
 
 #[tokio::test]
-async fn shell_prefix_allowlist_saves_auto_approves_resets_on_removal() -> TestResult {
+async fn shell_pfx_allow_saves_auto() -> TestResult {
     let server = MockServer::start(vec![
         shell_call("c1", "cargo test --help"),
         text_turn("t1"),
@@ -148,8 +148,7 @@ async fn shell_prefix_allowlist_saves_auto_approves_resets_on_removal() -> TestR
     let (_d, eng, tid) = open_harness(&server).await?;
     let mut rx = eng.subscribe_events();
 
-    eng.send_and_stream_reply(tid.clone(), None, "1".to_owned())
-        .await?;
+    eng.stream_reply(tid.clone(), None, "1".to_owned()).await?;
     let (t, r, c, p) = next_approval(&mut rx, &tid).await?.ok_or("prompt 1")?;
     assert_eq!(p.as_deref(), Some("cargo test"));
     assert!(
@@ -169,8 +168,7 @@ async fn shell_prefix_allowlist_saves_auto_approves_resets_on_removal() -> TestR
             .contains("cargo test")
     );
 
-    eng.send_and_stream_reply(tid.clone(), None, "2".to_owned())
-        .await?;
+    eng.stream_reply(tid.clone(), None, "2".to_owned()).await?;
     assert!(
         next_approval(&mut rx, &tid).await?.is_none(),
         "saved prefix must auto-approve"
@@ -178,8 +176,7 @@ async fn shell_prefix_allowlist_saves_auto_approves_resets_on_removal() -> TestR
 
     eng.set_kv_meta("agent.shell_prefix_allowlist".to_owned(), "{}".to_owned())
         .await?;
-    eng.send_and_stream_reply(tid.clone(), None, "3".to_owned())
-        .await?;
+    eng.stream_reply(tid.clone(), None, "3".to_owned()).await?;
     let (t, r, c, p) = next_approval(&mut rx, &tid).await?.ok_or("prompt 3")?;
     assert_eq!(p.as_deref(), Some("cargo test"));
     assert!(
@@ -197,7 +194,7 @@ async fn shell_prefix_allowlist_saves_auto_approves_resets_on_removal() -> TestR
 }
 
 #[tokio::test]
-async fn piped_shell_command_omits_allowlist_prefix_requires_approval() -> TestResult {
+async fn piped_shell_cmd_omits_allow_pfx() -> TestResult {
     let server = MockServer::start(vec![
         shell_call("cp", "echo hello | cat"),
         text_turn("done"),
@@ -205,7 +202,7 @@ async fn piped_shell_command_omits_allowlist_prefix_requires_approval() -> TestR
     .await?;
     let (_d, eng, tid) = open_harness(&server).await?;
     let mut rx = eng.subscribe_events();
-    eng.send_and_stream_reply(tid.clone(), None, "pipe".to_owned())
+    eng.stream_reply(tid.clone(), None, "pipe".to_owned())
         .await?;
     let (t, r, c, p) = next_approval(&mut rx, &tid).await?.ok_or("pipe prompt")?;
     assert_eq!(p, None);
@@ -229,7 +226,7 @@ async fn piped_shell_command_omits_allowlist_prefix_requires_approval() -> TestR
 }
 
 #[test]
-fn is_policy_meta_key_matches_known_keys_assistant_tool_prefixes() {
+fn is_policy_meta_key_mch_known() {
     for key in [
         "agent.workspace_root",
         "agent.workspace_folders",
@@ -282,7 +279,7 @@ fn scoped_shell_test_commands(out: &str) -> (Vec<String>, usize) {
 }
 
 #[tokio::test]
-async fn scoped_shell_grants_block_outside_paths_secret_files_end_to_end() -> TestResult {
+async fn scoped_shell_grants_block() -> TestResult {
     const OUT_VAL: &str = "OUTSIDE_SECRET_VAL_9a4e7b";
     const ENV_VAL: &str = "DOTENV_SECRET_VAL_8f31c2";
 
@@ -315,7 +312,7 @@ async fn scoped_shell_grants_block_outside_paths_secret_files_end_to_end() -> Te
     let mut rx = eng.subscribe_events();
     let mut escape_prompts = 0_usize;
     for idx in 0..cmds.len() {
-        eng.send_and_stream_reply(tid.clone(), None, format!("t{idx}"))
+        eng.stream_reply(tid.clone(), None, format!("t{idx}"))
             .await?;
         let dec = if idx < benign_count {
             ToolApprovalDecision::ApproveForThread

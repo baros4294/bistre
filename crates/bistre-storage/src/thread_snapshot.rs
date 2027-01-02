@@ -14,7 +14,7 @@ use bistre_protocol::{
 };
 
 use crate::StorageHandle;
-use crate::grounding_queries::load_grounding_candidates_from_hits_on;
+use crate::grounding_queries::load_grounding_candidates_hits;
 use crate::node_lookup::{
     SnapshotConn, align_turn_boundary_on, load_active_branch_folds_on, with_deferred_snapshot,
 };
@@ -152,7 +152,7 @@ pub(crate) fn load_thread_snapshot_on(
     let grounding_candidate_nodes = if raw.grounding_hits.is_empty() {
         Vec::new()
     } else {
-        load_grounding_candidates_from_hits_on(&conn, tid, &raw.grounding_hits)?
+        load_grounding_candidates_hits(&conn, tid, &raw.grounding_hits)?
     };
     let branch_head = raw
         .active_head_node_id

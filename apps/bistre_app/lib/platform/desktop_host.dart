@@ -253,9 +253,7 @@ class BistreDesktopHost {
 
   static bool _writeLinuxAutostartSync(String configDir, String? content) {
     final entry = File('$configDir/autostart/dev.bistre.bistre_app.desktop');
-    final legacy = File('$configDir/autostart/bistre.desktop');
     try {
-      if (legacy.existsSync()) legacy.deleteSync();
       if (content == null) {
         if (entry.existsSync()) entry.deleteSync();
       } else {

@@ -75,7 +75,7 @@ internal class AndroidHostChannelRouter(
                 "requestNotificationPermission" -> obtainPowerBridge().requestNotificationPermission(result)
                 "getMemoryInfo" -> result.success(obtainPowerBridge().memoryInfoMap())
                 "requestIgnoreBatteryOptimizations" ->
-                    result.success(obtainPowerBridge().requestIgnoreBatteryOptimizations())
+                    result.success(obtainPowerBridge().requestBatteryExemption())
                 "openAppSettings" -> result.success(obtainPowerBridge().openAppSettings())
                 else -> result.notImplemented()
             }

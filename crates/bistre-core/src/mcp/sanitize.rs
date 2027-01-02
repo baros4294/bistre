@@ -103,7 +103,7 @@ fn sanitize_object_node(
         return merged;
     }
     copy_scalar_keywords(node, &mut out);
-    sanitize_properties_and_required(node, depth, budget, &mut out);
+    sanitize_properties_required(node, depth, budget, &mut out);
     if let Some(Value::Object(items)) = node.get("items") {
         let clean_items = sanitize_object_node(items, depth + 1, budget);
         out.insert("items".to_owned(), Value::Object(clean_items));
@@ -138,7 +138,7 @@ fn copy_scalar_keywords(node: &Map<String, Value>, out: &mut Map<String, Value>)
     }
 }
 
-fn sanitize_properties_and_required(
+fn sanitize_properties_required(
     node: &Map<String, Value>,
     depth: usize,
     budget: &mut SchemaBudget,

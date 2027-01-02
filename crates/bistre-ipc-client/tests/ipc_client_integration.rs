@@ -14,7 +14,7 @@ use tokio::io::AsyncWriteExt as _;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[tokio::test]
-async fn inline_chunked_frames_roundtrip_persistent() -> TestResult {
+async fn inl_chunked_frames_roundtrip() -> TestResult {
     let small = DaemonRpcRequest {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: 1,
@@ -56,7 +56,7 @@ async fn inline_chunked_frames_roundtrip_persistent() -> TestResult {
 }
 
 #[tokio::test]
-async fn truncated_frame_timeout_fail_closed() -> TestResult {
+async fn trunc_frame_timeout_fail_closed() -> TestResult {
     let mut short_wire = Vec::new();
     short_wire.extend_from_slice(&16_u32.to_be_bytes());
     short_wire.extend_from_slice(&[0x01, 0x00, 0x00, 0x00, 0x03]);
@@ -81,7 +81,7 @@ async fn truncated_frame_timeout_fail_closed() -> TestResult {
 }
 
 #[tokio::test]
-async fn startup_writer_locks_exclusive_release_drop() -> TestResult {
+async fn boot_writer_locks_exclusive() -> TestResult {
     let dir = tempdir()?;
     let writer_a = WriterLock::try_acquire(dir.path())?
         .ok_or("initial WriterLock acquisition must succeed")?;

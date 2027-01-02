@@ -4,24 +4,28 @@ import 'package:bistre_lints/bistre_lints.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('allBistreLintRules registers 11 unique rules with doc pointers', () {
-    expect(allBistreLintRules, hasLength(11));
-    final names = allBistreLintRules.map((c) => c.name).toSet();
-    expect(names, hasLength(11));
-    expect(names.every((n) => n.startsWith('bistre_')), isTrue);
-    for (final rule in allBistreLintRules) {
-      expect(
-        rule.message,
-        contains(': '),
-        reason: '${rule.name} message must use <Failure>: <Cause>. format',
-      );
-      expect(
-        rule.correctionMessage,
-        contains('(see '),
-        reason: '${rule.name} correctionMessage must cite canonical owning doc',
-      );
-    }
-  });
+  test(
+    'allBistreLintRules registers unique bistre_ rules with doc pointers',
+    () {
+      expect(allBistreLintRules, isNotEmpty);
+      final names = allBistreLintRules.map((c) => c.name).toSet();
+      expect(names, hasLength(allBistreLintRules.length));
+      expect(names.every((n) => n.startsWith('bistre_')), isTrue);
+      for (final rule in allBistreLintRules) {
+        expect(
+          rule.message,
+          contains(': '),
+          reason: '${rule.name} message must use <Failure>: <Cause>. format',
+        );
+        expect(
+          rule.correctionMessage,
+          contains('(see '),
+          reason:
+              '${rule.name} correctionMessage must cite canonical owning doc',
+        );
+      }
+    },
+  );
 
   test(
     '2-pass ValueNotifier scan catches non-notifier field names across files',

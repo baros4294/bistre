@@ -164,7 +164,7 @@ class ComposerDraftController {
         _ses.setDiagnosticFor(
           active.id,
           'diag.context.mention_failed',
-          reason: formatFailedContextMentionsNotice(draft.failedMentions),
+          reason: formatFailedMentionsNotice(draft.failedMentions),
         );
       }
 
@@ -177,7 +177,7 @@ class ComposerDraftController {
           lane: lane,
         );
       }
-      return await _sendAndCommitPassage(
+      return await _commitSentPassage(
         active,
         generation,
         body,
@@ -220,7 +220,7 @@ class ComposerDraftController {
     return queued;
   }
 
-  Future<bool> _sendAndCommitPassage(
+  Future<bool> _commitSentPassage(
     EngineThread active,
     int generation,
     String body,
@@ -286,7 +286,7 @@ class ComposerDraftController {
     _PackagedDraft draft,
   ) {
     if (draft.resolvedContextItems.isNotEmpty) {
-      return _gw.sendAndStreamReplyWithContext(
+      return _gw.streamReplyWithContext(
         threadId: threadId,
         parentId: parentId,
         userContent: draft.fullPrompt,
@@ -295,14 +295,14 @@ class ComposerDraftController {
       );
     }
     if (draft.fileAttachments.isNotEmpty) {
-      return _gw.sendAndStreamReplyWithAttachments(
+      return _gw.streamReplyWithFiles(
         threadId: threadId,
         parentId: parentId,
         userContent: draft.fullPrompt,
         attachments: draft.fileAttachments,
       );
     }
-    return _gw.sendAndStreamReply(
+    return _gw.streamReply(
       threadId: threadId,
       parentId: parentId,
       userContent: draft.fullPrompt,

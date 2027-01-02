@@ -202,7 +202,7 @@ fn callgrind_fork_fts5() -> TestResult {
 /// Deterministic multi-hop/tool-turn replay asserting `>= 85%` aggregate prompt-cache prefix read
 /// hit rate across 24 consecutive turns under monotonic reversible tool masking.
 #[test]
-fn prompt_cache_prefix_hit_exceeds_85pct() {
+fn prm_cache_pfx_hit_exceeds_85pct() {
     let system_prompt = "You are a disciplined local engineering assistant.\n".repeat(40);
     let sys_tokens = bench_count_tokens(&system_prompt);
 

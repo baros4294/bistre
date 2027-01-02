@@ -155,7 +155,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     setState(() {});
   }
 
-  bool _validateAndFocusOverrides(BistreLocalizationController l10n) {
+  bool _validateOverrideFields(BistreLocalizationController l10n) {
     if (validateProviderHeadersJson(widget.headersCtrl.text, l10n) != null) {
       widget.headersFocus.requestFocus();
       setState(() {});
@@ -170,7 +170,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
   }
 
   Future<bool> _saveOverrides(BistreLocalizationController l10n) async {
-    if (!widget.configLoaded || !_validateAndFocusOverrides(l10n)) {
+    if (!widget.configLoaded || !_validateOverrideFields(l10n)) {
       return false;
     }
     final headers = widget.headersCtrl.text, body = widget.bodyCtrl.text;
@@ -191,7 +191,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
   void _handleBack(BistreLocalizationController l10n) {
     _commitEndpointOverride();
     if (widget.configLoaded && _isOverridesDirty) {
-      if (!_validateAndFocusOverrides(l10n)) return;
+      if (!_validateOverrideFields(l10n)) return;
       unawaited(_saveOverrides(l10n));
     }
     widget.onBack();

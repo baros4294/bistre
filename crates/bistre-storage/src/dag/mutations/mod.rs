@@ -12,5 +12,5 @@ mod temp_tables;
 mod verify;
 
 pub(crate) use delete::{clear_thread_messages_in_tx, delete_from_node_in_tx, delete_node_in_tx};
-pub(crate) use remap::{remap_fold_tail_side_tables_in_tx, verify_fold_remap_lineage_in_tx};
+pub(crate) use remap::{remap_fold_tail_side_tables_tx, verify_fold_remap_lineage_in_tx};
 pub(crate) use rewrite::toposort_subset;

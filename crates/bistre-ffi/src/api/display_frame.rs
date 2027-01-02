@@ -245,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn stream_projector_handle_lifecycle() -> Result<(), Box<dyn std::error::Error>> {
+    fn stream_projector_handle_life() -> Result<(), Box<dyn std::error::Error>> {
         let handle = stream_projector_create();
         assert!(handle > 0);
         let d1 = decode_display_frame_delta(&stream_projector_push_bin(handle, "Hello\n\n"))?;
@@ -264,8 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn stream_projector_releases_overflow_buffer_after_read_reset()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn strm_projector_free_ovf_buf_read() -> Result<(), Box<dyn std::error::Error>> {
         let handle = stream_projector_create();
         let burst = format!("# Burst\n\n{}\n\n", "word ".repeat(2000));
         let mut tiny = [0_u8; 8];

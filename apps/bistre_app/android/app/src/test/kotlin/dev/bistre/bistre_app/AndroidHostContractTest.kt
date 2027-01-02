@@ -59,7 +59,7 @@ class AndroidHostContractTest {
     }
 
     @Test
-    fun coldStartShareIntentIsBufferedUntilDartConsumesIt() {
+    fun coldStartShareIntentBuffered() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).get()
         activity.setHostChannelForTest(null)
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -74,7 +74,7 @@ class AndroidHostContractTest {
     }
 
     @Test
-    fun warmStartShareIntentInvokesOnSharedTextAndClearsPendingOnSuccess() {
+    fun warmStartShareIntentInvokes() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).get()
         val recorded = mutableListOf<RecordedCall>()
         activity.setHostChannelForTest(
@@ -96,7 +96,7 @@ class AndroidHostContractTest {
     }
 
     @Test
-    fun deliverPickerResultFallsBackToOnPendingPickerResultWithContractKeys() {
+    fun deliverPickerResFallsBackPend() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).get()
         val recorded = mutableListOf<RecordedCall>()
         activity.setHostChannelForTest(
@@ -119,7 +119,7 @@ class AndroidHostContractTest {
     }
 
     @Test
-    fun workspaceSyncReportMapKeysMatchContract() {
+    fun wsSyncReportMapKeysMatchContract() {
         val report = SafWorkspaceMirror.SyncReport(
             mirrorPath = "/tmp/mirror",
             createdCount = 1,
@@ -141,7 +141,7 @@ class AndroidHostContractTest {
     }
 
     @Test
-    fun contractConstantsMatchDartAndroidHostContract() {
+    fun contractConstantsMatchDartDroid() {
         val candidates = listOf(
             File("../lib/platform/android_host_contract.dart"),
             File("apps/bistre_app/lib/platform/android_host_contract.dart"),

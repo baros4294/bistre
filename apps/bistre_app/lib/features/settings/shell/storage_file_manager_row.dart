@@ -275,12 +275,12 @@ class StorageExportImportSection extends StatelessWidget {
               bistreWrap(chatMetrics, spacing: 10, runSpacing: 2),
           ],
           actions: [
-            SettingsQuietActionButton(
+            EngravedButton(
               key: const Key('data_ledger_export_chats'),
               label: tr(L10nKey.settingsStorageExportAll),
+              compact: true,
               icon: BistreUiIcon.download,
               iconColor: theme.accentBrass,
-              reduceMotionOverride: c.reduceMotionOverride,
               onPressed: () => _save(
                 l10n,
                 L10nKey.settingsStorageExportAll,
@@ -293,11 +293,11 @@ class StorageExportImportSection extends StatelessWidget {
                 ),
               ),
             ),
-            SettingsQuietActionButton(
+            EngravedButton(
               key: const Key('data_ledger_import_chats'),
               label: tr(L10nKey.settingsStorageImportChats),
+              compact: true,
               icon: BistreUiIcon.folder,
-              reduceMotionOverride: c.reduceMotionOverride,
               onPressed: () => _pick(
                 l10n,
                 L10nKey.settingsStorageImportChats,
@@ -322,12 +322,12 @@ class StorageExportImportSection extends StatelessWidget {
             ),
           ],
           actions: [
-            SettingsQuietActionButton(
+            EngravedButton(
               key: const Key('data_ledger_export_settings'),
               label: tr(L10nKey.settingsStorageExportSettings),
+              compact: true,
               icon: BistreUiIcon.download,
               iconColor: theme.accentBrass,
-              reduceMotionOverride: c.reduceMotionOverride,
               onPressed: () => _save(
                 l10n,
                 L10nKey.settingsStorageExportSettings,
@@ -340,11 +340,11 @@ class StorageExportImportSection extends StatelessWidget {
                 ),
               ),
             ),
-            SettingsQuietActionButton(
+            EngravedButton(
               key: const Key('data_ledger_import_settings'),
               label: tr(L10nKey.settingsStorageImportSettings),
+              compact: true,
               icon: BistreUiIcon.folder,
-              reduceMotionOverride: c.reduceMotionOverride,
               onPressed: () => _pick(
                 l10n,
                 L10nKey.settingsStorageImportSettings,

@@ -70,14 +70,14 @@ class _BistreAndroidBootGateState extends State<BistreAndroidBootGate>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _observingBinding = true;
-    _cancelSchedule = scheduleAndroidBootstrapAfterFirstFrame(
+    _cancelSchedule = scheduleAndroidPostFrameBoot(
       bootClock: widget.bootClock,
       ensureChannelHandler: widget.ensureChannelHandler,
       onBootstrap: _onFlutterUiDisplayed,
     );
   }
 
-  Future<void> _consumePendingHandoffsAfterReady(FolioController ctrl) async {
+  Future<void> _consumeHandoffsAfterReady(FolioController ctrl) async {
     final xs = await BistreHostBridge.consumePendingHandoffs();
     if (!mounted || xs.isEmpty) return;
     var hasFolder = false;
@@ -89,9 +89,7 @@ class _BistreAndroidBootGateState extends State<BistreAndroidBootGate>
       ctrl.hostHandoffController.enqueueHostHandoff(h);
     }
     if (hasFolder && !ctrl.session.workspaceConfigHydrated) {
-      unawaited(
-        ctrl.lifecycleController.ensureSecondaryPostBootMetadataLoaded(),
-      );
+      unawaited(ctrl.lifecycleController.loadSecondaryBootMetadata());
     }
   }
 
@@ -123,9 +121,7 @@ class _BistreAndroidBootGateState extends State<BistreAndroidBootGate>
           prewarmedAndroidDir: prewarm?.dataDir,
           onAfterBootstrap: () {
             if (!mounted) return;
-            unawaited(
-              _consumePendingHandoffsAfterReady(handles.folioController),
-            );
+            unawaited(_consumeHandoffsAfterReady(handles.folioController));
           },
         ),
       );
@@ -169,7 +165,7 @@ class _BistreAndroidBootGateState extends State<BistreAndroidBootGate>
 
 /// Waits for `MainActivity.onFlutterUiDisplayed` before kicking off Android FFI
 /// bootstrap so Frame 1 presents cleanly on the merged Platform/UI thread.
-VoidCallback scheduleAndroidBootstrapAfterFirstFrame({
+VoidCallback scheduleAndroidPostFrameBoot({
   required VoidCallback onBootstrap,
   Stopwatch? bootClock,
   VoidCallback? ensureChannelHandler,

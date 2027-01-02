@@ -260,7 +260,7 @@ mod tests {
     use super::{ProviderDialect, is_loopback_url, is_openrouter_base, resolve_endpoint};
 
     #[test]
-    fn only_https_on_the_openrouter_host_or_a_subdomain_is_openrouter() {
+    fn only_https_openrouter_host_or() {
         for yes in [
             "https://openrouter.ai/api/v1",
             "https://OpenRouter.ai/api/v1/",
@@ -289,7 +289,7 @@ mod tests {
     }
 
     #[test]
-    fn loopback_host_parser_matches_strict_rfc_hosts() {
+    fn loopback_host_parse_mch_strict() {
         for ok in [
             "http://localhost:11434/v1",
             "http://LOCALHOST",

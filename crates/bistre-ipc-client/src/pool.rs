@@ -208,7 +208,7 @@ impl IpcMuxPool {
                     match self.enqueue_frame(&conn, encoded, deadline).await {
                         EnqueueOutcome::Sent(written_rx) => {
                             return self
-                                .await_written_and_reply(
+                                .await_written_reply(
                                     conn, request_id, written_rx, resp_rx, guard, deadline,
                                 )
                                 .await;
@@ -262,7 +262,7 @@ impl IpcMuxPool {
         }
     }
 
-    async fn await_written_and_reply(
+    async fn await_written_reply(
         &self,
         conn: Arc<MuxConnection>,
         request_id: u64,

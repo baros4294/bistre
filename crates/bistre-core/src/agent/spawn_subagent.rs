@@ -68,16 +68,24 @@ enum StepControl {
     Done,
 }
 
-fn settle_subagent_spend(
+async fn settle_subagent_spend(
     reservation: Option<SpendReservation>,
     services: &StreamServices,
     helper: &HelperContext<'_, '_>,
     prov_adv: &ProviderAdvancedPrefs,
-    usage: &bistre_protocol::UsageMetrics,
+    est_input_tokens: u64,
+    outcome: &StreamOutcome,
 ) -> MoneyMicros {
     let Some(reservation) = reservation else {
         return MoneyMicros::ZERO;
     };
+    let counted_out = [outcome.full_text.as_str(), outcome.thinking_text.as_str()]
+        .into_iter()
+        .chain(outcome.tool_calls.iter().map(|c| c.arguments_json.as_str()))
+        .map(|t| crate::compaction::estimate_tokens_for_model(t, Some(helper.model)))
+        .fold(0_u64, u64::saturating_add);
+    let (billable, _) =
+        crate::wallet::billable_usage(&outcome.usage, est_input_tokens, counted_out);
     let rates = prov_adv.resolve_rates(
         helper.model,
         services.pricing.snapshot().lookup(
@@ -85,14 +93,20 @@ fn settle_subagent_spend(
             helper.model,
         ),
     );
-    let cost = crate::providers::estimate_cost_micros(helper.provider, rates, usage)
+    let cost = crate::providers::estimate_cost_micros(helper.provider, rates, &billable)
         .unwrap_or(MoneyMicros::ZERO);
-    if let Err(err) = reservation.settle(
-        cost,
-        usage.input_tokens,
-        usage.output_tokens,
-        bistre_protocol::WalletLedgerStatus::Settled,
-    ) {
+    let in_toks = billable.input_tokens;
+    let out_toks = billable.output_tokens;
+    let settle_res = crate::off_worker::blocking(move || {
+        reservation.settle(
+            cost,
+            in_toks,
+            out_toks,
+            bistre_protocol::WalletLedgerStatus::Settled,
+        )
+    })
+    .await;
+    if let Err(err) = settle_res {
         tracing::warn!(
             key = err.key.as_key(),
             "subagent wallet spend settle failed"
@@ -106,9 +120,16 @@ async fn reserve_subagent_step_spend(
     step_cap: &VerifiedCapability<'_>,
     history: &[NodeRecord],
     cumulative_spent: MoneyMicros,
-) -> BistreResult<Option<SpendReservation>> {
+) -> BistreResult<(Option<SpendReservation>, u64)> {
+    let schema_tokens = env.sub_catalog.schema_tokens(Some(env.sub_helper.model));
+    let branch_tokens = crate::compaction::estimate_branch_tokens_for_model(
+        env.system_prompt,
+        history,
+        Some(env.sub_helper.model),
+    )
+    .saturating_add(schema_tokens);
     if env.is_local {
-        return Ok(None);
+        return Ok((None, branch_tokens));
     }
     if step_cap
         .claims()
@@ -123,14 +144,14 @@ async fn reserve_subagent_step_spend(
     step_cap
         .check_spend_budget(cumulative_spent)
         .map_err(BistreError::from)?;
-    let (res, _) = reserve_paid_request(
+    let (res, est_input_tokens) = reserve_paid_request(
         env.storage,
         env.services,
         env.thread_id,
         env.sub_helper.provider,
         env.prov_adv,
         env.sub_helper.model,
-        PromptBudget::Prompt(env.system_prompt),
+        PromptBudget::Tokens(branch_tokens),
         history,
         SpendPurpose::Helper,
     )
@@ -143,7 +164,7 @@ async fn reserve_subagent_step_spend(
     step_cap
         .check_spend_budget(projected)
         .map_err(BistreError::from)?;
-    Ok(Some(res))
+    Ok((Some(res), est_input_tokens))
 }
 
 fn build_subagent_stored_calls(
@@ -231,7 +252,7 @@ async fn run_subagent_step(
         .verify(step_token, env.services.now_unix_ms())
         .map_err(BistreError::from)?;
     state.history = normalize_sendable_history(std::mem::take(&mut state.history), false);
-    let reservation =
+    let (reservation, est_input_tokens) =
         reserve_subagent_step_spend(env, &step_cap, &state.history, state.cumulative_spent).await?;
     let outcome = stream_subagent_turn(env, &state.history).await?;
     let step_cost = settle_subagent_spend(
@@ -239,8 +260,10 @@ async fn run_subagent_step(
         env.services,
         env.sub_helper,
         env.prov_adv,
-        &outcome.usage,
-    );
+        est_input_tokens,
+        &outcome,
+    )
+    .await;
     state.cumulative_spent = MoneyMicros::from_micros(
         state
             .cumulative_spent
@@ -333,7 +356,7 @@ pub(crate) async fn dispatch_spawn_subagent(
     run_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    dispatch_spawn_subagent_with_timeout(
+    dispatch_spawn_subagent_timeout(
         storage,
         services,
         parent_catalog,
@@ -347,7 +370,7 @@ pub(crate) async fn dispatch_spawn_subagent(
     .await
 }
 
-pub(crate) async fn dispatch_spawn_subagent_with_timeout(
+pub(crate) async fn dispatch_spawn_subagent_timeout(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     parent_catalog: &ActiveToolCatalog,

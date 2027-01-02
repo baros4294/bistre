@@ -11,7 +11,7 @@ void registerAndroidVaultKeyHooks() {
   VaultKeyHooks.register(
     takePrewarmed: takePrewarmedAndroidVaultKey,
     obtainKey: obtainAndroidVaultKey,
-    ensureTlsVerifier: ensureAndroidTlsVerifierInitialized,
+    ensureTlsVerifier: ensureAndroidTlsInitialized,
   );
 }
 
@@ -80,7 +80,7 @@ Future<void>? _androidTlsVerifierInFlight;
 
 /// Android only: lazily initializes the native HTTP/TLS JNI bridge before the first
 /// HTTPS request and fails closed if initialization returns false or throws.
-Future<void> ensureAndroidTlsVerifierInitialized({
+Future<void> ensureAndroidTlsInitialized({
   @visibleForTesting bool? isAndroidOverride,
   @visibleForTesting MethodChannel? channelOverride,
 }) {

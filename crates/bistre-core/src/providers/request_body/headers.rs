@@ -72,7 +72,7 @@ pub(crate) fn resolved_gemini_api_revision() -> Option<&'static str> {
 
 /// Validates any `anthropic-version` or `Api-Revision` headers on an outbound request, rejecting
 /// malformed or unverified future dates cleanly.
-pub(crate) fn validate_protocol_version_headers(headers: &HeaderMap) -> BistreResult<()> {
+pub(crate) fn validate_protocol_ver_headers(headers: &HeaderMap) -> BistreResult<()> {
     for name in ["anthropic-version", "api-revision"] {
         if let Some(val) = headers.get(name) {
             let text = val

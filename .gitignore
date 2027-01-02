@@ -51,6 +51,10 @@ desktop.ini
 # Local verification ledger, run lock, and logs
 .bistre-local/
 
+# Python bytecode
+__pycache__/
+*.pyc
+
 # Local AI tool scratchpads
 .claude/
 

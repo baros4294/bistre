@@ -6,7 +6,7 @@ use bistre_protocol::{
 };
 
 #[test]
-fn scheduler_clamps_cron_poll_bounds() {
+fn scheduler_clamps_cron_poll() {
     let t0 = tokio::time::Instant::now();
     let mut scheduler = HousekeepingScheduler::new(t0);
     assert_eq!(scheduler.next_deadline(), t0);
@@ -35,7 +35,7 @@ fn scheduler_clamps_cron_poll_bounds() {
 }
 
 #[test]
-fn scheduler_reclaim_settles_without_zero_second_reclaim() {
+fn scheduler_reclaim_settles_zero() {
     let t0 = tokio::time::Instant::now();
     let mut scheduler = HousekeepingScheduler::new(t0);
     scheduler.record_cron_poll(t0, 1_000, None);
@@ -71,7 +71,7 @@ fn scheduler_reclaim_settles_without_zero_second_reclaim() {
 }
 
 #[test]
-fn scheduler_preserves_idle_grace_across_reclaim_and_cancels_on_reconnect() {
+fn scheduler_keeps_idle_grace() {
     let t0 = tokio::time::Instant::now();
     let mut scheduler = HousekeepingScheduler::new(t0);
     scheduler.record_cron_poll(t0, 1_000, None);
@@ -117,7 +117,7 @@ fn scheduler_preserves_idle_grace_across_reclaim_and_cancels_on_reconnect() {
 }
 
 #[test]
-fn scheduler_dispatches_due_cron_before_idle_shutdown() {
+fn scheduler_routes_due_cron_idle() {
     let t0 = tokio::time::Instant::now();
     let mut scheduler = HousekeepingScheduler::new(t0);
     // Schedule next cron job 4s from t0 (inside the 10s idle grace window).
@@ -195,7 +195,7 @@ fn keep_alive_off_ends_work_closed() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn only_run_state_events_wake_housekeeping() {
+fn only_run_st_evs_wake() {
     assert!(!wakes_housekeeping(&EngineEvent::DeltaBatch {
         thread_id: "t".to_owned(),
         chunks: Vec::new(),
@@ -225,7 +225,7 @@ fn only_run_state_events_wake_housekeeping() {
 }
 
 #[tokio::test]
-async fn power_reconcile_avoids_coordinator_loop() -> Result<(), Box<dyn std::error::Error>> {
+async fn power_sync_avoids_coord_loop() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
     let mut rx = engine.power_coordinator().subscribe();
@@ -297,7 +297,7 @@ fn seed_due_job_excess_worktrees(
 }
 
 #[tokio::test]
-async fn lifecycle_wakes_skip_cron_worktree_prune() -> Result<(), Box<dyn std::error::Error>> {
+async fn life_wakes_skip_cron_worktree() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
     let apps = Arc::new(AttachedApps::default());
@@ -378,7 +378,7 @@ async fn lifecycle_wakes_skip_cron_worktree_prune() -> Result<(), Box<dyn std::e
 }
 
 #[tokio::test]
-async fn tray_active_change_wakes_housekeeping() -> Result<(), Box<dyn std::error::Error>> {
+async fn tray_act_change_wakes() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
     let (shutdown_tx, _shutdown_rx) = watch::channel(false);
@@ -429,7 +429,7 @@ fn env_from<'a>(
 }
 
 #[test]
-fn resolve_default_data_dir_platform_paths() -> Result<(), Box<dyn std::error::Error>> {
+fn res_default_data_dir_plat_paths() -> Result<(), Box<dyn std::error::Error>> {
     let win_override = resolve_default_data_dir_with(
         true,
         env_from(&[
@@ -489,7 +489,7 @@ fn resolve_default_data_dir_platform_paths() -> Result<(), Box<dyn std::error::E
 }
 
 #[test]
-fn default_data_dir_blank_fallback_error() -> Result<(), Box<dyn std::error::Error>> {
+fn default_data_dir_blank_fb_error() -> Result<(), Box<dyn std::error::Error>> {
     let win_fallback = resolve_default_data_dir_with(
         true,
         env_from(&[
@@ -543,8 +543,7 @@ fn default_data_dir_blank_fallback_error() -> Result<(), Box<dyn std::error::Err
 }
 
 #[tokio::test]
-async fn active_daemon_stays_alive_for_bg_task_exits_after_finish()
--> Result<(), Box<dyn std::error::Error>> {
+async fn act_daemon_stays_alive_bg_task() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
     let thread = engine
@@ -652,8 +651,7 @@ async fn configure_held_loopback_provider(
 }
 
 #[tokio::test]
-async fn active_daemon_stays_alive_across_suspend_resume_exits_completion()
--> Result<(), Box<dyn std::error::Error>> {
+async fn act_daemon_stays_alive_suspend() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
     let (release_tx, server) = configure_held_loopback_provider(&engine).await?;
@@ -740,8 +738,7 @@ async fn active_daemon_stays_alive_across_suspend_resume_exits_completion()
 }
 
 #[tokio::test]
-async fn lifecycle_wake_reclaims_idle_memory_without_app_activity()
--> Result<(), Box<dyn std::error::Error>> {
+async fn life_wake_reclaims_idle_mem_app() -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let dir = tempfile::tempdir()?;
@@ -813,8 +810,7 @@ async fn lifecycle_wake_reclaims_idle_memory_without_app_activity()
 }
 
 #[tokio::test]
-async fn attached_app_post_run_activity_reclaims_after_settle_delay()
--> Result<(), Box<dyn std::error::Error>> {
+async fn attached_app_post_run_activity() -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let dir = tempfile::tempdir()?;
@@ -885,8 +881,7 @@ async fn attached_app_post_run_activity_reclaims_after_settle_delay()
 }
 
 #[tokio::test]
-async fn idle_daemon_reclaims_without_premature_exit_and_respects_grace()
--> Result<(), Box<dyn std::error::Error>> {
+async fn idle_daemon_reclaims_premature() -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let dir = tempfile::tempdir()?;

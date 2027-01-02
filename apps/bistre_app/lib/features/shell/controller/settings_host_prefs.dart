@@ -23,7 +23,7 @@ mixin SettingsHostPrefsMixin on SettingsControllerBase {
       ..systemFonts = await BistreFontManager.discoverSystemFonts()
       ..systemFontsLoaded = true
       ..loadingSystemFonts = false;
-    if (!session.disposed) folio.notify(StoreMask.panel);
+    if (!session.disposed) folio.notify(StoreMask.settingsPanel);
   }
 
   Future<void> _commitFont(

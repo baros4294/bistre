@@ -26,7 +26,7 @@ use bistre_protocol::BistreResult;
 /// without blanking content, while post-restart SQLite fallback omits stripped rows and signals
 /// `events_resync_required` instead of emitting empty payloads.
 #[tokio::test]
-async fn event_replay_preserves_full_content_ram_never_replays() -> TestResult {
+async fn ev_replay_keeps_full_content_ram() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let engine = test_engine(dir.path())?;
@@ -99,7 +99,7 @@ async fn event_replay_preserves_full_content_ram_never_replays() -> TestResult {
 
 // + lazy checkpoints + batched unread-done via `InProcessEngine`.
 #[tokio::test]
-async fn engine_lightweight_queries_lazy_checkpoints() -> TestResult {
+async fn engine_lightweight_queries_lazy() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = test_engine(dir.path())?;
     let thread = engine
@@ -196,7 +196,7 @@ async fn engine_lightweight_queries_lazy_checkpoints() -> TestResult {
 /// bounded streaming reads, snapshot paginated GC (preserving SQL
 /// and steering attachments past 512 orphans), and rejecting unsupported archive versions.
 #[test]
-fn bounded_reads_paginated_gc_archive_version_rejection() -> TestResult {
+fn bnd_reads_paginated_gc_arc_ver() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let thread = storage.create_thread(None, "GC", ThreadMode::Act, None, None)?;
@@ -268,7 +268,7 @@ fn bounded_reads_paginated_gc_archive_version_rejection() -> TestResult {
 }
 
 #[tokio::test]
-async fn targeted_node_lookups_reject_missing_wrong_thread_wrong_role() -> TestResult {
+async fn targeted_node_lookups_reject() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
     engine
@@ -316,7 +316,7 @@ async fn targeted_node_lookups_reject_missing_wrong_thread_wrong_role() -> TestR
     );
 
     let edit_err = engine
-        .edit_user_node_and_stream(t1.id.clone(), u2.id, "edited".to_owned())
+        .stream_edited_user_node(t1.id.clone(), u2.id, "edited".to_owned())
         .await
         .err()
         .ok_or("expected wrong-thread edit error")?;
@@ -328,7 +328,7 @@ async fn targeted_node_lookups_reject_missing_wrong_thread_wrong_role() -> TestR
 }
 
 #[test]
-fn forensic_thread_delete_preserves_shared_attachments_purges() -> TestResult {
+fn forensic_th_del_keeps_shared() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("forensic.sqlite"))?;
     let t1 = storage.create_thread(None, "Delete Me", ThreadMode::Act, None, None)?;
@@ -398,7 +398,7 @@ fn forensic_thread_delete_preserves_shared_attachments_purges() -> TestResult {
 }
 
 #[test]
-fn mask_deduplicates_ids_rejects_wrong_thread_nodes() -> TestResult {
+fn mask_deduplicates_ids_rej_wrong() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("mask_dedup.sqlite"))?;
     let t1 = storage.create_thread(None, "Main", ThreadMode::Act, None, None)?;
@@ -460,7 +460,7 @@ fn run_stream_frames(dialect: ProviderDialect, frames: &[&str]) -> (StreamState,
 
 /// Typed SSE fast path matches full structured accumulation across all 4 dialects.
 #[test]
-fn typed_sse_fast_path_accumulates_text_thinking_across_dialects() {
+fn typed_sse_fast_path_accumulates() {
     let (oai, out, think) = run_stream_frames(
         ProviderDialect::OpenAi,
         &[
@@ -498,13 +498,12 @@ fn typed_sse_fast_path_accumulates_text_thinking_across_dialects() {
 }
 
 #[test]
-fn import_v2_ignores_unknown_top_level_fields_while_guarding()
--> Result<(), Box<dyn std::error::Error>> {
+fn imp_v2_ign_unknown_top_level() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let expected = bistre_protocol::AppSettings::default();
     let raw = serde_json::json!({
-        "version": 2,
+        "version": 1,
         "settings": &expected,
         "future_optional_section": { "enabled": true }
     })
@@ -533,7 +532,7 @@ fn import_v2_ignores_unknown_top_level_fields_while_guarding()
 /// Req #5 & `D3-05`: Out-of-root imported `attachments` paths are rejected fail-closed and roll
 /// back the entire atomic archive import.
 #[test]
-fn out_of_root_imported_attachments_paths_are_rejected_atomically() -> TestResult {
+fn out_root_imp_files_paths_rej() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let initial_threads = storage.list_threads(None)?.len();
@@ -545,7 +544,7 @@ fn out_of_root_imported_attachments_paths_are_rejected_atomically() -> TestResul
         r"\\server\share\leak.png",
     ] {
         let archive = serde_json::json!({
-            "format_version": 2,
+            "format_version": 1,
             "exported_at_ms": 1,
             "threads": [
                 {

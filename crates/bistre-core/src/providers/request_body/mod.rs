@@ -20,7 +20,7 @@ use bistre_platform::http_types::Method;
 pub(crate) use anthropic::anthropic_messages_body;
 pub(crate) use gemini::{gemini_generate_content_body, gemini_interactions_body};
 pub(crate) use headers::{
-    resolved_anthropic_api_version, stream_headers, validate_protocol_version_headers,
+    resolved_anthropic_api_version, stream_headers, validate_protocol_ver_headers,
 };
 pub(crate) use openai::{OpenRouterProviderPref, openai_compat_chat_body, openai_responses_body};
 
@@ -234,7 +234,7 @@ pub(crate) fn build_stream_request_full<S: std::hash::BuildHasher>(
 
 /// Lazily constructs the legacy downgrade [`WireRequest`] for a failed primary request, returning
 /// `None` when no fallback applies for `(dialect, base, options)`.
-pub(crate) fn build_stream_fallback_request_full<S: std::hash::BuildHasher>(
+pub(crate) fn build_stream_fb_request_full<S: std::hash::BuildHasher>(
     input: &StreamFallbackInput<'_, '_, S>,
 ) -> Option<WireRequest> {
     if !has_legacy_fallback(input.dialect, input.base, input.options) {
@@ -329,7 +329,7 @@ pub(crate) fn build_stream_fallback_request(
         ..StreamRequestOptions::default()
     };
     let empty = HashMap::new();
-    build_stream_fallback_request_full(&StreamFallbackInput {
+    build_stream_fb_request_full(&StreamFallbackInput {
         dialect,
         base,
         model,

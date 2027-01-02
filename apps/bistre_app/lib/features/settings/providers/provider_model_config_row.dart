@@ -220,8 +220,14 @@ class _ProviderModelsListState extends State<ProviderModelsList> {
     final safeIdx = widget.models.isEmpty
         ? 0
         : _highlightedIndex.clamp(0, widget.models.length - 1);
-    final rowH = 44.0 * textScaleOf(context);
-    final listH = math.min(240.0, math.max(rowH, widget.models.length * rowH));
+    final scale = textScaleOf(context);
+    final rowH = 68.0 * scale;
+    final dividerH = math.max(0, widget.models.length - 1).toDouble();
+    final maxH = 340.0 * scale.clamp(1.0, 1.5);
+    final listH = math.min(
+      maxH,
+      math.max(rowH + 4.0, widget.models.length * rowH + dividerH + 4.0),
+    );
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,

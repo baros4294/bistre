@@ -58,7 +58,7 @@ impl SpendReservation {
         chat_cap: Option<MoneyMicros>,
         purpose: SpendPurpose,
     ) -> BistreResult<Self> {
-        let id = storage.reserve_wallet_spend_with_chat_cap(
+        let id = storage.reserve_wallet_spend_chat_cap(
             thread_id,
             provider_id,
             model_id,
@@ -160,7 +160,7 @@ impl SpendReservation {
         let Some(id) = self.id.take() else {
             return Ok(());
         };
-        self.storage.settle_wallet_reservation_for_request(
+        self.storage.settle_wallet_reservation_req(
             id,
             request_id,
             cost,
@@ -176,7 +176,7 @@ impl Drop for SpendReservation {
         let Some(id) = self.id.take() else {
             return;
         };
-        match self.storage.release_wallet_reservation_queued(id.clone()) {
+        match self.storage.release_wallet_reservation_q(id.clone()) {
             Ok(true) => {}
             Ok(false) => {
                 let storage = Arc::clone(&self.storage);
@@ -283,8 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_reservations_cannot_overshoot_the_ceiling()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn parallel_reservations_cannot() -> Result<(), Box<dyn std::error::Error>> {
         let (_dir, storage) = open()?;
         let cap = Some(MoneyMicros::from_micros(1_000));
         // The first run reserves an estimate that reaches the cap; a second concurrent run is
@@ -336,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn startup_sweep_releases_orphaned_reservations() -> Result<(), Box<dyn std::error::Error>> {
+    fn boot_sweep_free_orph() -> Result<(), Box<dyn std::error::Error>> {
         let (_dir, storage) = open()?;
         let orphan = SpendReservation::reserve(
             &storage,
@@ -359,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_request_id_settles_spend_once() -> Result<(), Box<dyn std::error::Error>> {
+    fn dup_req_id_settles_spend_once() -> Result<(), Box<dyn std::error::Error>> {
         let (_dir, storage) = open()?;
         let first = SpendReservation::reserve(
             &storage,
@@ -402,7 +401,7 @@ mod tests {
 
     /// A stream stopped before its usage frame is billed as sent, not at $0.
     #[test]
-    fn a_request_without_reported_usage_is_billed_from_the_estimate() {
+    fn a_req_reported_usage_billed() {
         let (usage, estimated) = billable_usage(&UsageMetrics::default(), 1_200, 340);
         assert!(estimated);
         assert_eq!((usage.input_tokens, usage.output_tokens), (1_200, 340));

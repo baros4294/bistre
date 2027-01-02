@@ -338,15 +338,13 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
           widget.folioController.attachmentController.attachLocalFile,
         ),
       ),
-      BistreHostBridge.attachMediaPlaybackProgressListener(
+      BistreHostBridge.onMediaPlaybackProgress(
         transfer.onMediaPlaybackProgress,
       ),
-      BistreHostBridge.attachMediaPlaybackCompletedListener(
+      BistreHostBridge.onMediaPlaybackCompleted(
         transfer.onMediaPlaybackCompleted,
       ),
-      BistreHostBridge.attachMediaPlaybackFailedListener(
-        transfer.onMediaPlaybackFailed,
-      ),
+      BistreHostBridge.onMediaPlaybackFailed(transfer.onMediaPlaybackFailed),
       ?widget.onAttachPlatformListeners?.call(widget.folioController),
     ]);
   }
@@ -446,8 +444,15 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final resumed = state == AppLifecycleState.resumed;
-    if (_appResumed != resumed && mounted)
-      setState(() => _appResumed = resumed);
+    // Keep tickers running while visible-but-unfocused (`inactive`) on desktop;
+    // only disable tickers when hidden, paused, or detached.
+    final tickersActive =
+        state != AppLifecycleState.paused &&
+        state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.detached;
+    if (_appResumed != tickersActive && mounted) {
+      setState(() => _appResumed = tickersActive);
+    }
     if (!resumed) {
       unawaited(
         widget.folioController.settingsController.persistCurrentWindowBounds(),

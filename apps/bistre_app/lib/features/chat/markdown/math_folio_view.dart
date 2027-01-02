@@ -160,22 +160,7 @@ class _MathDisplayPlateState extends State<_MathDisplayPlate> {
           color: theme.reducedEffects ? widget.plateBg : null,
           gradient: theme.reducedEffects
               ? null
-              : LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: theme.isDark
-                      ? const <Color>[
-                          Color(0xFF332920),
-                          Color(0xFF251E18),
-                          Color(0xFF1D1712),
-                        ]
-                      : const <Color>[
-                          Color(0xFFFFFCF5),
-                          Color(0xFFF7EFE0),
-                          Color(0xFFEDE0C9),
-                        ],
-                  stops: const <double>[0.0, 0.45, 1.0],
-                ),
+              : folioCardSurfaceGradient(theme, base: widget.plateBg),
           borderRadius: BistreRadius.card,
           border: Border.all(color: hairline),
           boxShadow: folioCardShadows(theme),
@@ -204,7 +189,7 @@ class _MathDisplayPlateState extends State<_MathDisplayPlate> {
                               ? null
                               : satinBronzeGradient(theme),
                         ),
-                        child: const SizedBox(width: 3.5),
+                        child: const SizedBox(width: 2.5),
                       ),
                     ),
                   ),

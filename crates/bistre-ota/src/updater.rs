@@ -14,8 +14,8 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, UpdateCheckResul
 use bistre_runtime::errors::err_ota_check;
 
 pub use super::ota_stage::{
-    StagedUpdateReceipt, UpdateProgress, stage_update_artifact, stage_update_artifact_with_mode,
-    stage_update_artifact_with_progress,
+    StagedUpdateReceipt, UpdateProgress, stage_update_artifact, stage_update_artifact_progress,
+    stage_update_artifact_with_mode,
 };
 pub use super::semver_util::{
     is_same_semver, is_semver_newer, is_update_available_for_channel, minisig_url_for,

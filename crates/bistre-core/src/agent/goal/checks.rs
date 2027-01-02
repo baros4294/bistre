@@ -165,7 +165,7 @@ pub(crate) struct GoalCheckPolicy {
     pub(crate) persistent_mode: bool,
 }
 
-fn count_checks_since_last_human_turn(branch: &[NodeRecord]) -> usize {
+fn count_chk_since_last_human_turn(branch: &[NodeRecord]) -> usize {
     let mut checks = 0_usize;
     for node in branch.iter().rev() {
         if node.role != NodeRole::User {
@@ -205,7 +205,7 @@ pub(crate) fn check_due_with_persistence(
     }
     if let Some(goal) = open_goal(storage, thread_id, mode) {
         let branch = storage.list_branch(thread_id, leaf_id)?;
-        let checks = count_checks_since_last_human_turn(&branch);
+        let checks = count_chk_since_last_human_turn(&branch);
         let max_checks = usize::try_from(goal.max_checks.clamp(1, MAX_CONFIGURABLE_GOAL_CHECKS))
             .unwrap_or(MAX_GOAL_CHECKS);
         return if checks < max_checks {
@@ -274,7 +274,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn goal_flag_predicates_handle_escaped_nested_malformed_json() {
+    fn goal_flag_predicates_handle() {
         let node = |meta: Option<&str>| NodeRecord {
             id: "n".to_owned(),
             thread_id: "t".to_owned(),

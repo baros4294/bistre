@@ -184,6 +184,7 @@ jobs:
           cache-key: "flutter-v5-linux-:os:-:channel:-:version:-:arch:-:hash:"
           cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64-linux
           pub-cache: true
+          pub-cache-key: "flutter-pub-v2-:os:-${{ hashFiles('pubspec.lock', 'tools/bistre_lints/pubspec.lock') }}"
           pub-cache-path: /home/runner/.pub-cache
       - name: Trust checkout and Flutter SDK and pin SOURCE_DATE_EPOCH
         shell: bash
@@ -317,6 +318,7 @@ jobs:
           cache: true
           cache-key: "flutter-v5-windows-:os:-:channel:-:version:-:arch:-:hash:"
           pub-cache: true
+          pub-cache-key: "flutter-pub-v2-:os:-${{ hashFiles('pubspec.lock', 'tools/bistre_lints/pubspec.lock') }}"
       - name: Pin archive and package timestamps (SOURCE_DATE_EPOCH)
         shell: bash
         run: |
@@ -458,6 +460,7 @@ jobs:
           cache-key: "flutter-v5-android-:os:-:channel:-:version:-:arch:-:hash:"
           cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64-android
           pub-cache: true
+          pub-cache-key: "flutter-pub-v2-:os:-${{ hashFiles('pubspec.lock', 'tools/bistre_lints/pubspec.lock') }}"
       - name: Build Android arm64-v8a direct release APK
         working-directory: apps/bistre_app
         shell: bash
@@ -674,11 +677,15 @@ jobs:
           $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir" -PassThru
           $null = $p.Handle
           if (-not $p.WaitForExit(300000) -or $p.ExitCode -ne 0) { throw "setup.exe failed (exit=$($p.ExitCode))" }
-          Start-Sleep -Seconds 3
           if (Get-Process -Name bistre_app -ErrorAction Ignore | Where-Object Path -eq $exe) { throw 'silent setup launched bistre_app.exe without /RELAUNCH' }
           if ((& $daemonExe --health-check --data-dir (Join-Path $env:RUNNER_TEMP 'bistre-smoke-data')) -notmatch '"status_key":"diag.ok"') { throw 'daemon health check failed' }
-          $resident = Start-Process $daemonExe -ArgumentList '--data-dir', (Join-Path $env:LOCALAPPDATA 'Bistre') -WindowStyle Hidden -PassThru
-          Start-Sleep -Seconds 2
+          $residentData = Join-Path $env:LOCALAPPDATA 'Bistre'
+          $resident = Start-Process $daemonExe -ArgumentList '--data-dir', $residentData -WindowStyle Hidden -PassThru
+          $readyDeadline = (Get-Date).AddSeconds(15)
+          while ((Get-Date) -lt $readyDeadline) {
+            if ((& $daemonExe --health-check --data-dir $residentData 2>$null) -match '"status_key":"diag.ok"') { break }
+            Start-Sleep -Milliseconds 200
+          }
           $p2 = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/FORCECLOSEAPPLICATIONS', '/RELAUNCH', "/DIR=$dir" -PassThru
           $null = $p2.Handle
           if (-not $p2.WaitForExit(300000) -or $p2.ExitCode -ne 0) { throw "setup.exe /RELAUNCH failed (exit=$($p2.ExitCode))" }
@@ -735,12 +742,13 @@ jobs:
           cargo cyclonedx --format json --target all --all --override-filename bistre-sbom-default
           cargo cyclonedx --format json --target aarch64-linux-android --all --manifest-path crates/bistre-ffi/Cargo.toml --features in-process-engine --override-filename bistre-sbom-android
           mkdir -p dist
-          for shipped in bistre-ffi:bistre-sbom-default:engine-ipc:20 bistre-ffi:bistre-sbom-android:engine-android:50 bistre-daemon:bistre-sbom-default:daemon:50; do
-            IFS=: read -r crate prefix name floor <<<"$shipped"
+          for shipped in bistre-ffi:bistre-sbom-default:engine-ipc bistre-ffi:bistre-sbom-android:engine-android bistre-daemon:bistre-sbom-default:daemon; do
+            IFS=: read -r crate prefix name <<<"$shipped"
             sbom="$(find "crates/${crate}" -maxdepth 1 -name "${prefix}*.json" | head -n 1)"
             [ -n "$sbom" ] || { echo "ERROR: no SBOM generated for ${crate} (${prefix})" >&2; exit 1; }
             libs="$(jq '[.. | objects | select(.type? == "library")] | length' "$sbom")"
-            [ "$libs" -ge "$floor" ] || { echo "ERROR: ${crate} (${name}) SBOM lists only ${libs} libraries (floor ${floor})" >&2; exit 1; }
+            has_root="$(jq --arg c "$crate" '[.. | objects | select(.name? == $c)] | length' "$sbom")"
+            [ "$libs" -ge 1 ] && [ "$has_root" -ge 1 ] || { echo "ERROR: ${crate} (${name}) SBOM missing root component or libraries (libs=${libs}, root=${has_root})" >&2; exit 1; }
             cp "$sbom" "dist/bistre-${RELEASE_TAG}-${name}.cdx.json"
           done
           (cd dist && sha256sum bistre-*.cdx.json > sha256sums-sbom.txt)

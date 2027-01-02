@@ -137,48 +137,24 @@ class BistreIcon extends StatelessWidget {
   }
 }
 
-/// High-detail pure-vector sculpted Bistre brand icon rendered directly from
+/// High-detail plate-less sculpted Bistre brand icon rendered directly from
 /// `assets/icons/bistre_icon.vec` via [EngravedIcon] with zero raster PNG fallback.
 class BistreBrandMark extends StatelessWidget {
   const BistreBrandMark({
     super.key,
     required this.size,
     this.semanticsLabel = '',
-    this.framed = true,
   });
 
   final double size;
   final String semanticsLabel;
-  final bool framed;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final radius = BorderRadius.circular(size * 0.22);
-    Widget mark = EngravedIcon(
-      assetPath: 'assets/icons/bistre_icon.vec',
-      semanticsLabel: semanticsLabel,
-      size: size,
-    );
-    if (framed && !theme.reducedEffects) {
-      mark = DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: <BoxShadow>[
-            BoxShadow(
-              color: (theme.isDark ? theme.scrim : theme.inkPrimary).withValues(
-                alpha: theme.isDark ? 0.44 : 0.14,
-              ),
-              blurRadius: size >= 44 ? 10 : 4,
-              offset: Offset(0, size >= 44 ? 3.5 : 1.5),
-            ),
-          ],
-        ),
-        child: mark,
-      );
-    }
-    return mark;
-  }
+  Widget build(BuildContext context) => EngravedIcon(
+    assetPath: 'assets/icons/bistre_icon.vec',
+    semanticsLabel: semanticsLabel,
+    size: size,
+  );
 }
 
 /// Entry describing one offline-compiled AI lab/provider `.vec` mark.

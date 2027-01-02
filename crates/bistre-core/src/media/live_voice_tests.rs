@@ -233,7 +233,7 @@ async fn assert_reader_cancelled(log: &Arc<Mutex<MockTransportLog>>) -> TestResu
 /// Stopping a session with a full mic PCM queue delivers RFC 6455 Close (`0x8`), closes the TCP
 /// socket immediately (peer observes EOF), aborts the reader, and emits `"closed"`.
 #[tokio::test]
-async fn stop_session_sends_close_frame_closes_socket_emits_closed() -> TestResult {
+async fn stop_sess_sends_close_frame() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let server = crate::task_spawn::spawn_erased_value(async move {
@@ -281,7 +281,7 @@ async fn stop_session_sends_close_frame_closes_socket_emits_closed() -> TestResu
 /// Loopback `OpenAI` Realtime barge-in (`input_audio_buffer.speech_started`) transmits
 /// `{"type":"response.cancel"}` and `stop_all` delivers Close + EOF + `"closed"`.
 #[tokio::test]
-async fn loopback_openai_barge_sends_response_cancel_stop_all_closes() -> TestResult {
+async fn loopback_openai_barge_sends_resp() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let server = crate::task_spawn::spawn_erased_value(async move {
@@ -333,7 +333,7 @@ async fn loopback_openai_barge_sends_response_cancel_stop_all_closes() -> TestRe
 /// Unified `drive_live_protocol` dispatches `response.cancel`, Pong, and graceful Close through
 /// `LiveFrameTransport` (exercising the same path used by Windows `WinHttpWsSession`).
 #[tokio::test]
-async fn unified_driver_dispatches_barge_cancel_pong_close_mock_transport() -> TestResult {
+async fn unified_driver_routes_barge() -> TestResult {
     let (transport, log, inbound_slot) = MockFrameTransport::new();
     let (tx, mut rx) = mpsc::channel(LIVE_VOICE_CHANNEL_CAP);
     let (close_tx, mut close_rx) = watch::channel(false);
@@ -398,7 +398,7 @@ async fn unified_driver_dispatches_barge_cancel_pong_close_mock_transport() -> T
 
 /// Odd-byte PCM input returns `live_pcm_invalid` and aborts the reader task via `AbortOnDrop`.
 #[tokio::test]
-async fn invalid_odd_pcm_aborts_reader_via_raii_guard() -> TestResult {
+async fn bad_odd_pcm_aborts_reader_via() -> TestResult {
     let (transport, log, _inbound_slot) = MockFrameTransport::new();
     let (tx, mut rx) = mpsc::channel(4);
     let (_close_tx, mut close_rx) = watch::channel(false);
@@ -436,7 +436,7 @@ async fn invalid_odd_pcm_aborts_reader_via_raii_guard() -> TestResult {
 
 /// Forced outer task cancellation aborts the spawned reader task via `AbortOnDrop`.
 #[tokio::test]
-async fn forced_driver_abort_aborts_reader_via_raii_guard() -> TestResult {
+async fn forced_driver_abort_aborts() -> TestResult {
     let (transport, log, _inbound_slot) = MockFrameTransport::new();
     let (_tx, mut rx) = mpsc::channel(4);
     let (_close_tx, mut close_rx) = watch::channel(false);
@@ -475,7 +475,7 @@ async fn forced_driver_abort_aborts_reader_via_raii_guard() -> TestResult {
 /// Loopback TCP server sends an abnormal Close frame (1008 Policy Violation); the manager must
 /// propagate a structured `<Failure>: <Cause>. <Fix>` error detail instead of reporting `closed`.
 #[tokio::test]
-async fn loopback_abnormal_close_frame_emits_structured_error_state() -> TestResult {
+async fn loopback_abnormal_close_frame() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let server_task = crate::task_spawn::spawn_erased_value(async move {
@@ -521,7 +521,7 @@ async fn loopback_abnormal_close_frame_emits_structured_error_state() -> TestRes
 /// Loopback TCP server sends an RFC 6455 violating frame (non-zero RSV1 bit); the decoder must
 /// fail closed and surface a structured `<Failure>: <Cause>. <Fix>` error.
 #[tokio::test]
-async fn loopback_malformed_rsv_frame_fails_closed_with_structured_error() -> TestResult {
+async fn loopback_bad_rsv_frame_fails() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let server_task = crate::task_spawn::spawn_erased_value(async move {
@@ -562,7 +562,7 @@ async fn loopback_malformed_rsv_frame_fails_closed_with_structured_error() -> Te
 /// Mid-utterance `stop_session` while model audio is streaming emits `interrupted` + `closed`
 /// and sends a valid RFC 6455 normal Close frame (`1000`).
 #[tokio::test]
-async fn loopback_mid_utterance_cancel_sends_normal_close_1000() -> TestResult {
+async fn loopback_mid_utterance_cancel() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let server_task = crate::task_spawn::spawn_erased_value(async move {
@@ -622,7 +622,7 @@ impl LiveFrameTransport for HangingCloseTransport {
 /// A stalled `send_close` on local close must time out within `LIVE_CLOSE_FRAME_TIMEOUT` so
 /// `drive_live_protocol` returns cleanly and aborts the reader via RAII.
 #[tokio::test]
-async fn drive_live_protocol_bounds_stalled_close_frame_aborts_reader() -> TestResult {
+async fn drive_live_protocol_bounds() -> TestResult {
     let log = Arc::new(Mutex::new(MockTransportLog::default()));
     let transport = HangingCloseTransport {
         log: Arc::clone(&log),

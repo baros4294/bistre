@@ -10,6 +10,7 @@
 //! - `bistre-tool release-prepare [--dry-run] [--json] [--to <rev>] [--bump <major|minor|patch>] [--version <X.Y.Z[-pre]>]`
 //! - `bistre-tool ffi-isolation`
 //! - `bistre-tool perf [--mode all|release|profile|interactive|smoke] [--runs N] [--settle-secs N] [--json]`
+//! - `bistre-tool prune [--dry-run] [--no-temp] [--json]`
 //! - `bistre-tool size-check [--platform linux|windows] [--bundle-dir <path>] [--json]`
 
 mod cli_handlers;
@@ -113,6 +114,10 @@ fn dispatch() -> Result<usize, String> {
             let root = bistre_tool::io_util::find_repo_root()?;
             cli_handlers::handle_perf(&root, rest)
         }
+        "prune" => {
+            let root = bistre_tool::io_util::find_repo_root()?;
+            cli_handlers::handle_prune(&root, rest)
+        }
         "size-check" => cli_handlers::handle_size_check(rest),
         other => Err(format!(
             "unknown subcommand `{other}` (run `bistre-tool --help`)"
@@ -159,6 +164,7 @@ fn print_usage() -> Result<(), String> {
            release-prepare [--dry-run] [--json] [--bump <part> | --version <ver>]  Infer or override next SemVer bump and update CHANGELOG.md\n\
            ffi-isolation                            Verify bistre-ffi does not pull heavy crates\n\
            perf [--mode all|release|profile|interactive|smoke] [...]  Measure desktop cold-start, steady RSS, Dart heap, or 1-pass UI boot smoke\n\
+           prune [--dry-run] [--no-temp] [--json]   Generationally prune stale Cargo/Flutter/temp artifacts while keeping warm build caches\n\
            size-check [--platform linux|windows] [--bundle-dir <path>]  Verify desktop binary and release bundle sizes"
     )
     .map_err(|e| format!("stdout write failed: {e}"))

@@ -35,7 +35,7 @@ fn collect_walk(search_root: &Path, canon_root: &Path, limits: WalkLimits) -> (V
 }
 
 #[test]
-fn glob_supports_double_star_character_classes_braces() -> TestResult {
+fn glob_has_double_star_char() -> TestResult {
     let api_glob = GlobMatcher::new("crates/api/**/*.rs", false)?;
     assert!(api_glob.is_match("crates/api/lib.rs"));
     assert!(api_glob.is_match("crates/api/src/routes/mod.rs"));
@@ -64,7 +64,7 @@ fn glob_supports_double_star_character_classes_braces() -> TestResult {
 }
 
 #[test]
-fn glob_rejects_invalid_patterns_avoids_backtracking_blowup() -> TestResult {
+fn glob_rej_bad_patterns_avoids() -> TestResult {
     assert!(GlobMatcher::new("[unclosed", false).is_err());
     assert!(GlobMatcher::new("{unclosed,a", false).is_err());
     assert!(GlobMatcher::new("unmatched}", false).is_err());
@@ -86,7 +86,7 @@ fn glob_rejects_invalid_patterns_avoids_backtracking_blowup() -> TestResult {
 }
 
 #[test]
-fn walker_honors_gitignore_comments_negation_dir_only_rooted() -> TestResult {
+fn walker_honors_gitignore_comments() -> TestResult {
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");
     write_file(
@@ -120,7 +120,7 @@ fn walker_honors_gitignore_comments_negation_dir_only_rooted() -> TestResult {
 }
 
 #[test]
-fn walker_honors_nested_gitignore_precedence_subpath_ancestors() -> TestResult {
+fn walker_honors_nest_gitignore() -> TestResult {
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");
     write_file(&ws.join(".gitignore"), "*.txt\n*.tmp\n")?;
@@ -152,7 +152,7 @@ fn walker_honors_nested_gitignore_precedence_subpath_ancestors() -> TestResult {
 }
 
 #[test]
-fn walker_skips_hidden_entries_secret_paths_symlinks() -> TestResult {
+fn walker_skip_hidden_ents_secret() -> TestResult {
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");
     let outside = tmp.path().join("outside");
@@ -184,7 +184,7 @@ fn walker_skips_hidden_entries_secret_paths_symlinks() -> TestResult {
 }
 
 #[test]
-fn walker_enforces_entry_duration_caps() -> TestResult {
+fn walker_keeps_entry_duration_caps() -> TestResult {
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");
     for i in 0..10_u8 {

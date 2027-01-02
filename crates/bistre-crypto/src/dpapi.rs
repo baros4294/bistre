@@ -190,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn dpapi_validates_d1_binds_entry_entropy() -> Result<(), Box<dyn std::error::Error>> {
+    fn dpapi_validates_d1_binds_ent() -> Result<(), Box<dyn std::error::Error>> {
         let protected = protect_entry_with("provider:openai", b"sk-win-v2", &|p, e| {
             mock_protect(1, p, e)
         })?;
@@ -270,7 +270,7 @@ mod tests {
     }
 
     #[test]
-    fn dpapi_detects_unknown_future_version_prefix() -> Result<(), Box<dyn std::error::Error>> {
+    fn dpapi_find_unknown_future_ver() -> Result<(), Box<dyn std::error::Error>> {
         assert!(has_versioned_dpapi_prefix("d1:aabb"));
         assert!(has_versioned_dpapi_prefix("d2:aabb"));
         assert!(!has_versioned_dpapi_prefix("d:aabb"));

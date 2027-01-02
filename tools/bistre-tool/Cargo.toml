@@ -8,11 +8,13 @@ publish = false
 
 [dependencies]
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+hex = { workspace = true }
 proc-macro2 = { version = "1.0", features = ["span-locations"] }
 quote = "1.0"
 regex-lite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 syn = { version = "3.0", features = ["full", "visit", "extra-traits"] }
 
 [lints]

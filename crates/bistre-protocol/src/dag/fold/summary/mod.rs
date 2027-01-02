@@ -173,7 +173,7 @@ fn write_node_summary(w: &mut BoundedSummaryWriter<'_>, node: &DagNode, per_item
 /// Generates the deterministic bounded fold summary from `slots` while simultaneously streaming
 /// the canonical `NodePayload::BranchFold` JSON bytes into `json_buf`, eliminating a second scan
 /// and escaping pass over the summary text.
-pub(in super::super) fn deterministic_fold_summary_from_slots_with_json(
+pub(in super::super) fn det_fold_summary_slots_json(
     dag: &InMemoryDag,
     slots: &[u32],
     folded_branch_head: NodeId,

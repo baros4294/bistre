@@ -66,7 +66,7 @@ fn seed_isolated_fixture(
 }
 
 #[test]
-fn agent_memory_list_search_isolate_threads() -> TestResult {
+fn agent_mem_list_srch_isolate_ths() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_read.sqlite"))?;
     let (_thread_a, thread_b, thread_c, _mem_ta_id) = seed_isolated_fixture(&storage)?;
@@ -92,7 +92,7 @@ fn agent_memory_list_search_isolate_threads() -> TestResult {
 }
 
 #[test]
-fn agent_memory_save_delete_block_cross_scope_mutation() -> TestResult {
+fn agent_mem_save_del_block_cross() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_write.sqlite"))?;
     let (_thread_a, thread_b, thread_c, mem_ta_id) = seed_isolated_fixture(&storage)?;
@@ -155,7 +155,7 @@ fn agent_memory_save_delete_block_cross_scope_mutation() -> TestResult {
 }
 
 #[test]
-fn agent_memory_workspace_scope_roundtrip_isolation() -> TestResult {
+fn agent_mem_ws_scope_roundtrip_iso() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_ws.sqlite"))?;
     let a1 = storage.create_thread(Some("ws-alpha".into()), "A1", ThreadMode::Act, None, None)?;
@@ -256,7 +256,7 @@ fn agent_memory_workspace_scope_roundtrip_isolation() -> TestResult {
 }
 
 #[test]
-fn prompt_context_prefix_delta_isolate_thread_memories() -> TestResult {
+fn prm_ctx_pfx_delta_isolate_th() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_prompt.sqlite"))?;
     let thread_a = storage.create_thread(None, "A", ThreadMode::Act, Some("private"), None)?;

@@ -34,7 +34,7 @@
   <a href="#showcase">Showcase</a> ·
   <a href="#capabilities">Capabilities</a> ·
   <a href="#architecture">Architecture</a> ·
-  <a href="CHANGELOG.md">v3.3.0 Changelog</a> ·
+  <a href="CHANGELOG.md">v3.4.0 Changelog</a> ·
   <a href="docs/ARCHITECTURE.md">Docs</a>
 </p>
 
@@ -97,14 +97,14 @@
 
 | Platform | Packages | Checksums &amp; Runtime Notes |
 |---|---|---|
-| **Windows (`x64`)** | [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v3.3.0/bistre-v3.3.0-windows-x64-setup.exe) · [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v3.3.0/bistre-v3.3.0-windows-x64.zip) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.3.0/sha256sums-windows-x64.txt) · Per-user install with native Win11 DWM frame (unsigned; SmartScreen may prompt) and active-scoped daemon. |
-| **Linux (`x64`)** | [AppImage](https://github.com/baros4294/bistre/releases/download/v3.3.0/bistre-v3.3.0-linux-x64.AppImage) · [`.deb`](https://github.com/baros4294/bistre/releases/download/v3.3.0/bistre-v3.3.0-linux-x64.deb) · [`.rpm`](https://github.com/baros4294/bistre/releases/download/v3.3.0/bistre-v3.3.0-linux-x64.rpm) · [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v3.3.0/bistre-v3.3.0-linux-x64.tar.gz) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.3.0/sha256sums-linux-x64.txt) · Native Wayland/X11 bundle built against glibc 2.31+ with active-scoped daemon. |
-| **Android (`arm64-v8a`)** | [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v3.3.0/bistre-v3.3.0-android-arm64.apk) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.3.0/sha256sums-android-arm64.txt) · 16 KB ELF alignment, Android Keystore vault, signed offline OTA verification, native notification audio, and foreground service. |
+| **Windows (`x64`)** | [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v3.4.0/bistre-v3.4.0-windows-x64-setup.exe) · [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v3.4.0/bistre-v3.4.0-windows-x64.zip) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.4.0/sha256sums-windows-x64.txt) · Per-user install with native Win11 DWM frame (unsigned; SmartScreen may prompt) and active-scoped daemon. |
+| **Linux (`x64`)** | [AppImage](https://github.com/baros4294/bistre/releases/download/v3.4.0/bistre-v3.4.0-linux-x64.AppImage) · [`.deb`](https://github.com/baros4294/bistre/releases/download/v3.4.0/bistre-v3.4.0-linux-x64.deb) · [`.rpm`](https://github.com/baros4294/bistre/releases/download/v3.4.0/bistre-v3.4.0-linux-x64.rpm) · [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v3.4.0/bistre-v3.4.0-linux-x64.tar.gz) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.4.0/sha256sums-linux-x64.txt) · Native Wayland/X11 bundle built against glibc 2.31+ with active-scoped daemon. |
+| **Android (`arm64-v8a`)** | [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v3.4.0/bistre-v3.4.0-android-arm64.apk) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.4.0/sha256sums-android-arm64.txt) · 16 KB ELF alignment, Android Keystore vault, signed offline OTA verification, native notification audio, and foreground service. |
 
 > [!NOTE]
 > Verify signed desktop and Android direct updates offline with `minisign` in **Settings > Data** (Android direct APKs also verify against the pinned release signing certificate via the OS installer).
 >
-> **Platform ABI policy (v3.3.0):** Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only, preserving 16 KB page alignment and APK size budgets). **macOS and iOS are unsupported in v3.3.0.**
+> **Platform ABI policy (v3.4.0):** Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only, preserving 16 KB page alignment and APK size budgets). **macOS and iOS are unsupported in v3.4.0.**
 
 ---
 
@@ -114,7 +114,7 @@
 
 | | |
 |---|---|
-| **Bistre Atelier Tactile UI**<br />Built directly on `package:flutter/widgets.dart` with zero Material, Cupertino, or webview layers. Features 3-plane tactile materiality (`ClipRSuperellipse` bookplates, carved instrument wells, milled brass switches, crimson-wax Stop and bronze Send orbs), critically damped zero-bounce motion, streamlined `System`, `Light`, and `Dark` themes, and a 100% pure-vector icon system. | **Local-First Privacy &amp; Wallet Shield**<br />All threads, DAG branches, and FTS5 indexes stay in a local single-writer SQLite WAL database. Requests default to stateless mode (`store: false`), API keys stay encrypted in OS keystores, and integer `MoneyMicros` caps halt runs before daily or per-chat budgets can be exceeded. |
+| **Bistre Atelier Tactile UI**<br />Built directly on `package:flutter/widgets.dart` with zero Material, Cupertino, or webview layers. Features 3-plane tactile materiality (analytic rounded-rectangle bookplates, SDF carved instrument wells, carved-at-rest drafting deck that lifts on hover and focus, milled brass switches, crimson-wax Stop and bronze Send orbs), critically damped zero-bounce motion, streamlined `System`, `Light`, and `Dark` themes, and a 100% pure-vector icon system. | **Local-First Privacy &amp; Wallet Shield**<br />All threads, DAG branches, and FTS5 indexes stay in a local single-writer SQLite WAL database. Requests default to stateless mode (`store: false`), API keys stay encrypted in OS keystores, and integer `MoneyMicros` caps halt runs before daily or per-chat budgets can be exceeded. |
 | **Native Multi-Provider Rust Engine**<br />Connect OpenRouter, OpenAI, Anthropic, Google Gemini, local servers, or custom OpenAI-compatible endpoints over native OS HTTP/2 (`WinHTTP` and `libcurl`), speculative mid-stream and subagent parallel read-only tool prefetch, 100% binary DTO IPC, multi-key rotation, and bounded retries. | **Studio Workbench, Diffs &amp; MCP**<br />Track live agent runs, background tasks, and workspace files in Studio. Inspect compact line-numbered split diffs and approve tool calls inline, compare sibling branches side by side, rewind turns in one tap, attach `@` context mentions, run `/` commands, and gate MCP tools (`Ask`, `Allow`, `Off`). |
 | **Voice, Offline STT &amp; Rich Rendering**<br />Talk hands-free with raw zero-base64 PCM16 live voice capture, dictate privately via built-in offline desktop speech-to-text, play shared native audio sessions, and read offline LaTeX math plaques, GFM tables, and interactive Mermaid diagrams inline. | **WCAG 2.2 AA Accessibility &amp; i18n**<br />Verified across 200% text scaling, high-contrast mode, keyboard-only focus rings, modal focus traps, and full directional RTL layout across English (`en`), Vietnamese (`vi`), and Arabic (`ar`) hot-loadable ICU catalogs. |
 
@@ -157,8 +157,8 @@ flowchart LR
 | `crates/bistre-core` | Agent loop, speculative read-only tool prefetch, providers, SSE, MCP, live voice, Wallet Shield |
 | `crates/bistre-platform` | OS-native HTTP/2 transport (`WinHTTP`, `libcurl`, Android JNI), desktop audio, local offline STT |
 | `crates/bistre-catalog` | Provider model discovery, pricing hydration, and capability metadata |
-| `crates/bistre-storage` | Single-writer SQLite WAL actor, covering `dag_edges` indexes, canonical Schema v1, FTS5 search |
-| `crates/bistre-ota` | Offline `minisign-verify` format-2 signed OTA manifest verification and release CLI |
+| `crates/bistre-storage` | Single-writer SQLite WAL actor, `WITHOUT ROWID` `dag_edges`, canonical Schema v1, FTS5 search |
+| `crates/bistre-ota` | Offline `minisign-verify` format-1 signed OTA manifest verification and release CLI |
 | `crates/bistre-crypto` | Offline Ed25519 signature verification and OS secret vault traits |
 | `crates/bistre-runtime` | Shared Tokio task spawning, bounded concurrency, and lifecycle helpers |
 | `crates/bistre-protocol` | Shared domain types, binary IPC codecs, `MoneyMicros`, and typed `DiagnosticKey` codes |

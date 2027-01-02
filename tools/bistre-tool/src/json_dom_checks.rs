@@ -112,7 +112,7 @@ pub(crate) fn check_hot_path_json_dom_local(
     let Some(init) = &local.init else {
         return;
     };
-    if let Some(callee) = find_unannotated_serde_json_parse(&init.expr)
+    if let Some(callee) = find_unannotated_serde_json(&init.expr)
         && !ALLOWED_JSON_DOM_FILES.contains(&rel)
     {
         findings.push(Finding::error(
@@ -127,7 +127,7 @@ pub(crate) fn check_hot_path_json_dom_local(
     }
 }
 
-fn find_unannotated_serde_json_parse(expr: &syn::Expr) -> Option<String> {
+fn find_unannotated_serde_json(expr: &syn::Expr) -> Option<String> {
     match expr {
         syn::Expr::Call(call) => {
             if let syn::Expr::Path(ep) = &*call.func {
@@ -138,9 +138,9 @@ fn find_unannotated_serde_json_parse(expr: &syn::Expr) -> Option<String> {
             }
             None
         }
-        syn::Expr::Try(t) => find_unannotated_serde_json_parse(&t.expr),
-        syn::Expr::Paren(p) => find_unannotated_serde_json_parse(&p.expr),
-        syn::Expr::MethodCall(mc) => find_unannotated_serde_json_parse(&mc.receiver),
+        syn::Expr::Try(t) => find_unannotated_serde_json(&t.expr),
+        syn::Expr::Paren(p) => find_unannotated_serde_json(&p.expr),
+        syn::Expr::MethodCall(mc) => find_unannotated_serde_json(&mc.receiver),
         _ => None,
     }
 }
@@ -280,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_prod_serde_json_to_value_from_value_calls_paths() {
+    fn rej_prod_serde_json_val_val() {
         let src = r"
 pub fn f(v: serde_json::Value, items: Vec<u32>) -> Result<(), serde_json::Error> {
     let a = serde_json::to_value(&items)?;
@@ -303,7 +303,7 @@ pub fn f(v: serde_json::Value, items: Vec<u32>) -> Result<(), serde_json::Error>
     }
 
     #[test]
-    fn rejects_prod_serde_json_value_imports_including_aliases() {
+    fn rej_prod_serde_json_val_imports() {
         let src = r"
 use serde_json::{Value, from_value, json, to_value as to_val};
 use serde_json::value::from_value as from_val;
@@ -318,7 +318,7 @@ pub fn keep(_v: Value) {}
     }
 
     #[test]
-    fn rejects_prod_json_macros_in_expressions_statements() {
+    fn rej_prod_json_macros_expressions() {
         let src = r#"
 pub fn build() -> serde_json::Value {
     serde_json::json!({ "side": "stmt" });
@@ -339,7 +339,7 @@ pub fn build() -> serde_json::Value {
     }
 
     #[test]
-    fn allows_test_modules_protocol_helpers_associated_value_methods() {
+    fn alw_test_modules_protocol() {
         let src = r#"
 #[cfg(test)]
 use serde_json::{from_value, json, to_value};
@@ -377,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn skips_transitive_cfg_test_external_child_modules() {
+    fn skip_transitive_cfg_test_ext_chd() {
         let mut map = BTreeMap::new();
         map.insert(
             "crates/bistre-core/src/lib.rs".to_owned(),

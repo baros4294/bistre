@@ -31,7 +31,7 @@ Future<_FrameStats> _sampleBoundary(WidgetTester tester, GlobalKey key) async =>
     (await tester.runAsync(() async {
       final ro =
           key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      final img = await ro.toImage();
+      final img = await ro.toImage(pixelRatio: 0.25);
       try {
         final data = (await img.toByteData())!;
         final bytes = data.buffer.asUint8List(

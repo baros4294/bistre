@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 #[test]
-fn i18n_helpers_parse_placeholders_dart_idents() {
+fn i18n_helpers_parse_phs_dart() {
     assert_eq!(
         crate::i18n::key_to_dart_ident("app.size.bytes"),
         "appSizeBytes"
@@ -19,7 +19,7 @@ fn i18n_helpers_parse_placeholders_dart_idents() {
 }
 
 #[test]
-fn i18n_unused_key_checks_direct_dynamic_dead_keys() -> Result<(), String> {
+fn i18n_unused_key_chk_direct() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_i18n_unused_test")?;
     crate::io_util::write_string(
         &root.join("apps/bistre_app/lib/demo.dart"),
@@ -98,7 +98,7 @@ fn i18n_unused_key_checks_direct_dynamic_dead_keys() -> Result<(), String> {
 }
 
 #[test]
-fn i18n_callsite_placeholders_catches_mismatches_allows_valid_calls() -> Result<(), String> {
+fn i18n_callsite_phs_hit_mismatches() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_i18n_callsite_test")?;
     crate::io_util::write_string(
         &root.join("apps/bistre_app/lib/sample.dart"),
@@ -184,7 +184,7 @@ fn sample_callsite_placeholders() -> BTreeMap<&'static str, std::collections::BT
 }
 
 #[test]
-fn i18n_codegen_emits_sparse_dynamic_keys_forbids_enum_name() -> Result<(), String> {
+fn i18n_codegen_emit_sparse_dynamic() -> Result<(), String> {
     use crate::i18n::catalog::{CatalogEntry, CatalogFile};
     use crate::i18n::codegen::{
         LOCALE_BIN_FLAG_RTL, LOCALE_BIN_MAGIC, LOCALE_BIN_VERSION, encode_locale_bin_gz,
@@ -257,7 +257,7 @@ fn i18n_codegen_emits_sparse_dynamic_keys_forbids_enum_name() -> Result<(), Stri
 }
 
 #[test]
-fn flutter_assets_guard_accepts_clean_layout_rejects_orphans() -> Result<(), String> {
+fn flutter_assets_guard_ok_ok() -> Result<(), String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
         "../../target/bistre-flutter-assets-test-{}-{}",
         std::process::id(),
@@ -341,7 +341,6 @@ fn flutter_assets_guard_accepts_clean_layout_rejects_orphans() -> Result<(), Str
         &mut dirty_findings,
     );
     let _cleanup = std::fs::remove_dir_all(&root);
-
     assert_eq!(
         dirty_findings.len(),
         6,
@@ -366,7 +365,7 @@ fn flutter_assets_guard_accepts_clean_layout_rejects_orphans() -> Result<(), Str
 }
 
 #[test]
-fn flutter_icon_unused_guard_checks_prod_dart_rust_settings_ui() -> Result<(), String> {
+fn flutter_icon_unused_guard_chk() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_unused_icon_test")?;
     let app = root.join("apps/bistre_app");
     let rust_ui = root.join("crates/bistre-protocol/src/settings_ui");
@@ -454,7 +453,7 @@ fn flutter_icon_unused_guard_checks_prod_dart_rust_settings_ui() -> Result<(), S
 }
 
 #[test]
-fn dead_settings_field_guard_flags_unused_allows_prod_rust_or() -> Result<(), String> {
+fn dead_cfg_field_guard_flags() -> Result<(), String> {
     assert_eq!(crate::settings_checks::snake_to_camel("theme"), "theme");
     assert_eq!(
         crate::settings_checks::snake_to_camel("wallet_daily_ceiling_micros"),
@@ -522,7 +521,7 @@ fn dead_settings_field_guard_flags_unused_allows_prod_rust_or() -> Result<(), St
 }
 
 #[test]
-fn dead_settings_field_guard_ignores_settings_submodule_defaults() -> Result<(), String> {
+fn dead_cfg_field_guard_ign_cfg() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_dead_settings_defaults_test")?;
     crate::io_util::write_string(
         &root.join("crates/bistre-protocol/src/settings.rs"),
@@ -573,7 +572,7 @@ fn dead_settings_field_guard_ignores_settings_submodule_defaults() -> Result<(),
 }
 
 #[test]
-fn settings_ui_parity_resolves_live_anchors_and_rejects_bogus_ui_key() -> Result<(), String> {
+fn cfg_ui_parity_res_live_anchors() -> Result<(), String> {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let repo_idx = crate::WorkspaceIndex::load_or_walk(&repo_root)?;
     let mut repo_findings = Vec::new();
@@ -657,7 +656,7 @@ fn settings_ui_parity_resolves_live_anchors_and_rejects_bogus_ui_key() -> Result
 }
 
 #[test]
-fn icon_refs_scans_after_early_cfg_test_skips_inline_test_mod() -> Result<(), String> {
+fn icon_refs_scans_early_cfg_test() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_icon_refs_cfg_test")?;
     let app = root.join("apps/bistre_app");
     let rust_ui = root.join("crates/bistre-protocol/src/settings_ui");
@@ -707,16 +706,60 @@ fn icon_refs_scans_after_early_cfg_test_skips_inline_test_mod() -> Result<(), St
         .collect();
     assert_eq!(unused.len(), 1, "expected 1 unused icon, got: {findings:?}");
     assert!(
-        unused
-            .first()
-            .is_some_and(|m| m.contains("BistreUiIcon.testOnly")),
-        "expected only testOnly to be unused, got: {unused:?}"
+        findings
+            .iter()
+            .any(|f| f.rule == "flutter-icon-unused" && f.message.contains("BistreUiIcon.testOnly")),
+        "expected unused testOnly finding: {findings:?}"
     );
     Ok(())
 }
 
 #[test]
-fn working_set_purge_guard_flags_prod_rust_desktop_runners() {
+fn brand_icon_sync_guard_ok() -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+
+    let root = crate::io_util::create_scratch_dir("bistre_brand_icon_sync_test")?;
+    let tracked = [
+        "apps/bistre_app/assets/icons/bistre-icon.svg",
+        "apps/bistre_app/assets/icons/bistre_icon.vec",
+        "apps/bistre_app/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_foreground.xml",
+        "apps/bistre_app/linux/assets/bistre.png",
+        "apps/bistre_app/windows/runner/resources/app_icon.ico",
+    ];
+    let mut files_map = BTreeMap::new();
+    for rel in tracked {
+        crate::io_util::write_string(&root.join(rel), rel)?;
+        files_map.insert(rel.to_owned(), hex::encode(Sha256::digest(rel.as_bytes())));
+    }
+    let manifest = serde_json::json!({ "format": 1, "files": files_map });
+    crate::io_util::write_string(
+        &root.join(".guard/brand_icon_hashes.json"),
+        &serde_json::to_string(&manifest).map_err(|e| e.to_string())?,
+    )?;
+
+    let mut clean = Vec::new();
+    crate::asset_checks::check_brand_icon_sync(&root, &mut clean);
+    assert!(clean.is_empty(), "expected zero drift findings: {clean:?}");
+
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/assets/icons/bistre-icon.svg"),
+        "<svg>mutated</svg>",
+    )?;
+    let mut drifted = Vec::new();
+    crate::asset_checks::check_brand_icon_sync(&root, &mut drifted);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(drifted.len(), 1, "expected 1 drift finding: {drifted:?}");
+    let hit = drifted
+        .first()
+        .ok_or_else(|| "missing expected drift finding".to_owned())?;
+    assert_eq!(hit.rule, "brand-icon-sync");
+    assert_eq!(hit.file, "apps/bistre_app/assets/icons/bistre-icon.svg");
+    Ok(())
+}
+
+#[test]
+fn working_set_purge_guard_flags() {
     let bad_rust = concat!(
         "fn trim() { unsafe { SetProcessWorkingSetSize(h, usize::MAX, usize::MAX); } }\n",
         "fn trim_ex() { unsafe { SetProcessWorkingSetSizeEx(h, 0, 0, 0); } }\n",
@@ -766,10 +809,16 @@ fn working_set_purge_guard_flags_prod_rust_desktop_runners() {
         "EmptyWorkingSet(GetCurrentProcess());\n",
         &mut clean_findings,
     );
+    let mut dispatch_findings = Vec::new();
     crate::host_guards::scan_working_set_purge(
         "apps/bistre_app/windows/runner/host_dispatch.cpp",
         "SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));\n",
-        &mut clean_findings,
+        &mut dispatch_findings,
+    );
+    assert_eq!(
+        dispatch_findings.len(),
+        1,
+        "unexpected: {dispatch_findings:?}"
     );
     crate::host_guards::scan_working_set_purge(
         "apps/bistre_app/linux/runner/my_application.cc",
@@ -782,7 +831,36 @@ fn working_set_purge_guard_flags_prod_rust_desktop_runners() {
     );
 }
 
-fn setup_host_channel_parity_fixture(dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+#[test]
+fn win_comctl_ordinal_guard_works() {
+    let mut bad = Vec::new();
+    crate::host_guards::scan_win_comctl_ordinals(
+        "apps/bistre_app/windows/runner/win32_window.cpp",
+        "// LoadIconMetric in comment is ignored\nLoadIconMetric(inst, id, LIM_LARGE, &icon);\n",
+        &mut bad,
+    );
+    assert_eq!(bad.len(), 1, "unexpected: {bad:?}");
+    assert_eq!(
+        bad.first().map(|f| f.rule.as_str()),
+        Some("win-no-comctl-v6-ordinals")
+    );
+    assert_eq!(bad.first().map(|f| f.line), Some(2));
+
+    let mut clean = Vec::new();
+    crate::host_guards::scan_win_comctl_ordinals(
+        "apps/bistre_app/windows/runner/win32_window.cpp",
+        "LoadImageW(inst, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR);\n",
+        &mut clean,
+    );
+    crate::host_guards::scan_win_comctl_ordinals(
+        "apps/bistre_app/windows/runner/host_tray_test.cpp",
+        "LoadIconMetric(inst, id, LIM_SMALL, &icon);\n",
+        &mut clean,
+    );
+    assert!(clean.is_empty(), "expected clean pass: {clean:?}");
+}
+
+fn setup_host_chan_parity_fixture(dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
     let dart_dir = dir.join("apps/bistre_app/lib/platform");
     let win_dir = dir.join("apps/bistre_app/windows/runner");
     let linux_dir = dir.join("apps/bistre_app/linux/runner");
@@ -846,22 +924,22 @@ fn setup_host_channel_parity_fixture(dir: &std::path::Path) -> Result<std::path:
 }
 
 #[test]
-fn host_channel_method_parity_detects_missing_handlers_accepts() -> Result<(), String> {
-    use crate::host_guards::{HostPlatform, check_host_channel_method_parity_with_allowlist};
+fn host_chan_method_parity_find() -> Result<(), String> {
+    use crate::host_guards::{HostPlatform, check_host_chan_method_parity};
 
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
         "../../target/bistre-channel-parity-test-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
-    let dart_dir = setup_host_channel_parity_fixture(&dir)?;
+    let dart_dir = setup_host_chan_parity_fixture(&dir)?;
     let allowlist: &[(&str, &[HostPlatform])] = &[
         ("setTrayEnabled", &[HostPlatform::Windows]),
         ("installUpdate", &[HostPlatform::Android]),
     ];
 
     let mut findings = Vec::new();
-    check_host_channel_method_parity_with_allowlist(
+    check_host_chan_method_parity(
         &crate::WorkspaceIndex::from_dir(&dir),
         allowlist,
         &mut findings,
@@ -894,7 +972,7 @@ fn host_channel_method_parity_detects_missing_handlers_accepts() -> Result<(), S
         "Future<void> v() async { const c = MethodChannel('dev.bistre.app/vault_key'); await c.invokeMethod<bool>('obtainDataKey'); }\n",
     )?;
     let mut clean = Vec::new();
-    check_host_channel_method_parity_with_allowlist(
+    check_host_chan_method_parity(
         &crate::WorkspaceIndex::from_dir(&dir),
         allowlist,
         &mut clean,
@@ -906,15 +984,15 @@ fn host_channel_method_parity_detects_missing_handlers_accepts() -> Result<(), S
 }
 
 #[test]
-fn host_channel_method_parity_detects_unused_and_stale_allowlist_entries() -> Result<(), String> {
-    use crate::host_guards::{HostPlatform, check_host_channel_method_parity_with_allowlist};
+fn host_chan_method_parity_find_2() -> Result<(), String> {
+    use crate::host_guards::{HostPlatform, check_host_chan_method_parity};
 
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
         "../../target/bistre-channel-parity-reverse-test-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
-    let dart_dir = setup_host_channel_parity_fixture(&dir)?;
+    let dart_dir = setup_host_chan_parity_fixture(&dir)?;
     crate::io_util::write_string(
         &dart_dir.join("host_bridge.dart"),
         "Future<void> f() async { await invokeBool('trimHostMemory'); await invokeBool('setTrayEnabled'); await invokeBool('installUpdate'); }\n",
@@ -936,7 +1014,7 @@ fn host_channel_method_parity_detects_unused_and_stale_allowlist_entries() -> Re
     ];
 
     let mut findings = Vec::new();
-    check_host_channel_method_parity_with_allowlist(
+    check_host_chan_method_parity(
         &crate::WorkspaceIndex::from_dir(&dir),
         allowlist,
         &mut findings,
@@ -969,12 +1047,11 @@ fn host_channel_method_parity_detects_unused_and_stale_allowlist_entries() -> Re
 }
 
 #[test]
-fn host_channel_method_parity_scans_all_lib_dart_and_flags_dead_native_handlers()
--> Result<(), String> {
-    use crate::host_guards::{HostPlatform, check_host_channel_method_parity_with_allowlist};
+fn host_chan_method_parity_scans() -> Result<(), String> {
+    use crate::host_guards::{HostPlatform, check_host_chan_method_parity};
 
     let dir = crate::io_util::create_scratch_dir("bistre_channel_parity_full_lib_test")?;
-    let dart_dir = setup_host_channel_parity_fixture(&dir)?;
+    let dart_dir = setup_host_chan_parity_fixture(&dir)?;
     crate::io_util::write_string(
         &dart_dir.join("host_bridge.dart"),
         "Future<void> f() async { await invokeBool('trimHostMemory'); await invokeBool('setTrayEnabled'); await invokeBool('installUpdate'); }\n",
@@ -1031,7 +1108,7 @@ fn host_channel_method_parity_scans_all_lib_dart_and_flags_dead_native_handlers(
     ];
 
     let mut findings = Vec::new();
-    check_host_channel_method_parity_with_allowlist(
+    check_host_chan_method_parity(
         &crate::WorkspaceIndex::from_dir(&dir),
         allowlist,
         &mut findings,
@@ -1070,7 +1147,7 @@ fn host_channel_method_parity_scans_all_lib_dart_and_flags_dead_native_handlers(
 }
 
 #[test]
-fn settings_ui_parity_flags_orphaned_anchors_and_accepts_allowlisted_ones() -> Result<(), String> {
+fn cfg_ui_parity_flags_orph_anchors() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_settings_ui_orphan_test")?;
     crate::io_util::write_string(
         &root.join("crates/bistre-protocol/src/settings.rs"),
@@ -1104,7 +1181,7 @@ fn settings_ui_parity_flags_orphaned_anchors_and_accepts_allowlisted_ones() -> R
 
     let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut findings = Vec::new();
-    crate::settings_checks::check_settings_ui_parity_with_allowlist(
+    crate::settings_checks::check_settings_ui_parity_allow(
         &idx,
         &["appearance.allowlisted_action"],
         &mut findings,
@@ -1137,7 +1214,7 @@ fn settings_ui_parity_flags_orphaned_anchors_and_accepts_allowlisted_ones() -> R
 }
 
 #[test]
-fn strip_slash_line_comments_preserves_urls_and_strings() {
+fn strip_slash_line_comments_keeps() {
     let src = concat!(
         "const a = 'https://example.com/a'; // trailing comment\n",
         "const b = \"https://example.com/b\"; // another\n",
@@ -1158,7 +1235,7 @@ fn strip_slash_line_comments_preserves_urls_and_strings() {
 }
 
 #[test]
-fn dart_index_extracts_facts_including_interpolations() {
+fn dart_idx_get_facts_including() {
     let src = concat!(
         "// BistreUiIcon.commentedOut L10nKey.commentedKey\n",
         "const ch = MethodChannel('bistre/desktop_host');\n",
@@ -1180,7 +1257,7 @@ fn dart_index_extracts_facts_including_interpolations() {
 }
 
 #[test]
-fn settings_checks_visit_collector_skips_cfg_test_and_captures_macros() -> Result<(), String> {
+fn cfg_chk_visit_collector_skip_cfg() -> Result<(), String> {
     let src = concat!(
         "fn prod_fn(s: &AppSettings) {\n",
         "    let _ = s.live_field;\n",
@@ -1201,7 +1278,7 @@ fn settings_checks_visit_collector_skips_cfg_test_and_captures_macros() -> Resul
 }
 
 #[test]
-fn unified_mod_resolution_handles_inline_mod_and_cfg_test_propagation() -> Result<(), String> {
+fn unified_mod_resolution_runs_inl() -> Result<(), String> {
     let lib_src = concat!(
         "mod outer {\n",
         "    pub mod inner;\n",

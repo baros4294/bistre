@@ -63,7 +63,7 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
   );
   await g.shoot(
     'settings-agent',
-    fixtures: seedContextAndSkills,
+    fixtures: seedContextSkills,
     prepare: (s) async {
       await (
         s.ctrl.threadWorkspaceController.setWorkspaceRootPath(
@@ -71,7 +71,7 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
         ),
         s.ctrl.libraryController.ensureLibraryLoaded(),
       ).wait;
-      await s.ctrl.memoryCronController.refreshMemorySkillsAndCron();
+      await s.ctrl.memoryCronController.refreshWorkspaceCaches();
       await _openTab(s, SettingsTab.agent);
     },
   );
@@ -89,19 +89,19 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
   );
   await g.shoot(
     'settings-agent-memory',
-    fixtures: seedContextAndSkills,
+    fixtures: seedContextSkills,
     prepare: (s) async {
       await s.ctrl.libraryController.ensureLibraryLoaded();
-      await s.ctrl.memoryCronController.refreshMemorySkillsAndCron();
+      await s.ctrl.memoryCronController.refreshWorkspaceCaches();
       await _openSubTab(s, SettingsTab.agent, 'memory');
     },
   );
   await g.shoot(
     'settings-agent-schedules',
-    fixtures: seedContextAndSkills,
+    fixtures: seedContextSkills,
     prepare: (s) async {
       await s.ctrl.libraryController.ensureLibraryLoaded();
-      await s.ctrl.memoryCronController.refreshMemorySkillsAndCron();
+      await s.ctrl.memoryCronController.refreshWorkspaceCaches();
       await _openSubTab(s, SettingsTab.agent, 'schedules');
     },
   );

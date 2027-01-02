@@ -24,30 +24,30 @@ use crate::attachments::read_attachment_as_text_block;
 use crate::replay_policy::{ParsedTurnWireMeta, StoredToolCall};
 
 pub(crate) use anthropic::{
-    AnthropicCacheControl, AnthropicContent, AnthropicMessage, append_anthropic_transient_images,
+    AnthropicCacheControl, AnthropicContent, AnthropicMessage, append_anthropic_transient,
     build_anthropic_messages,
 };
 pub(crate) use openai::{
-    OpenAiResponsesContent, OpenAiResponsesItem, append_openai_responses_transient_images,
+    OpenAiResponsesContent, OpenAiResponsesItem, append_openai_resps_transient,
     build_openai_responses_input,
 };
 pub(crate) use openai_compat::{
-    OpenAiCompatContent, OpenAiCompatMessage, append_openai_compat_transient_images,
+    OpenAiCompatContent, OpenAiCompatMessage, append_openai_compat_transient,
     build_openai_compat_messages,
 };
 
 #[cfg(test)]
-pub(crate) use crate::computer_use::{append_transient_images, append_transient_images_gemini_gc};
+pub(crate) use crate::computer_use::{append_transient_images, append_transient_images_gemini};
 #[cfg(test)]
-pub(crate) use anthropic::build_anthropic_messages_with_opts;
+pub(crate) use anthropic::build_anthropic_messages_opts;
 #[cfg(test)]
-pub(crate) use openai::build_openai_responses_input_with_opts;
+pub(crate) use openai::build_openai_resps_input_opts;
 #[cfg(test)]
-pub(crate) use openai_compat::build_openai_compat_messages_with_opts;
+pub(crate) use openai_compat::build_openai_compat_msgs_opts;
 #[cfg(test)]
 pub(crate) use wire_history_tests::{
-    build_anthropic_messages_with_ctx, build_gemini_generate_contents_with_ctx,
-    build_gemini_interactions_input_with_ctx, build_openai_responses_input_with_ctx,
+    bld_gemini_generate_contents_ctx, bld_gemini_interactions_inp_ctx,
+    build_anthropic_messages_ctx, build_openai_responses_input_ctx,
 };
 
 /// A stored call's arguments as the JSON object Anthropic `input` and Gemini `args` require.

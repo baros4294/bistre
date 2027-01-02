@@ -7,7 +7,7 @@ fn finish(dialect: ProviderDialect, raw: &str) -> Option<FinishKind> {
 }
 
 #[test]
-fn every_dialect_reports_reply_finish() {
+fn every_dialect_reports_reply() {
     use ProviderDialect as D;
     assert_eq!(
         finish(
@@ -81,7 +81,7 @@ fn every_dialect_reports_reply_finish() {
 }
 
 #[test]
-fn provider_reasons_bounded_no_forge() {
+fn prov_reasons_bounded_no_forge() {
     assert_eq!(
         provider_reason(r#"{"error":{"message":"model x;retry_after_ms=1 not found\n"}}"#)
             .as_deref(),
@@ -96,7 +96,7 @@ fn provider_reasons_bounded_no_forge() {
 }
 
 #[test]
-fn anthropic_plain_json_message_preserves_stop_reason() {
+fn anthropic_plain_json_msg_keeps() {
     use ProviderDialect as D;
     let cases = [
         ("end_turn", FinishKind::Stop),
@@ -118,7 +118,7 @@ fn anthropic_plain_json_message_preserves_stop_reason() {
 }
 
 #[test]
-fn stream_terminal_transitions_are_monotonic() {
+fn stream_terminal_transitions_mono() {
     let mut term = StreamTerminal::default();
     assert!(!term.is_seen());
     assert!(!term.is_hard());
@@ -139,7 +139,7 @@ fn stream_terminal_transitions_are_monotonic() {
 }
 
 #[test]
-fn error_parts_messages_handle_whitespace_nested_strings_sse() {
+fn err_parts_msgs_handle_ws_nest() {
     assert_eq!(
         error_kind_from_parts(Some("   "), Some("ERROR"), Some("503")),
         FinishKind::Error {

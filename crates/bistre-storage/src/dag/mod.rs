@@ -36,7 +36,7 @@ pub(crate) use read::{
 };
 use write::build_multi_values_sql;
 pub(crate) use write::{
-    insert_dag_node_in_tx, insert_verified_dag_nodes_batch_in_tx, upsert_dag_ref_in_tx,
+    insert_dag_node_in_tx, insert_verified_dag_nodes_batch, upsert_dag_ref_in_tx,
 };
 
 /// Typed `BistreError::detail_code` returned when `persist_branch_fold` observes that
@@ -263,7 +263,7 @@ impl StorageHandle {
             }
             let head_id = tail.last().unwrap_or(&fold).id;
             let head_hex = head_id.to_hex();
-            mutations::remap_fold_tail_side_tables_in_tx(
+            mutations::remap_fold_tail_side_tables_tx(
                 tx,
                 &fold.thread_id,
                 fold.id,

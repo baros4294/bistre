@@ -14,7 +14,7 @@ use super::{
 use crate::providers::AtomicStopSignal;
 
 #[test]
-fn html_markdown_strips_chrome_preserves_structure_resolves_links() {
+fn html_md_strips_chrome_keeps() {
     let html = r#"
         <html><head><title>Doc</title></head><body>
         <nav>Home | Pricing | Login</nav>
@@ -40,7 +40,7 @@ fn html_markdown_strips_chrome_preserves_structure_resolves_links() {
 }
 
 #[test]
-fn format_fetched_body_passes_markdown_rejects_binary_pdf() {
+fn fmt_fetched_body_passes_md_rej() {
     let md = format_fetched_body("text/markdown", "https://ex.com", b"# Hi\n\nBody", false);
     assert_eq!(md, "# Hi\n\nBody");
     let img = format_fetched_body("image/png", "https://ex.com/a.png", b"\x89PNG", false);
@@ -55,7 +55,7 @@ fn format_fetched_body_passes_markdown_rejects_binary_pdf() {
 }
 
 #[test]
-fn response_media_class_sniffs_mislabeled_binary_payloads_fail() {
+fn resp_media_class_sniffs() {
     assert!(matches!(
         ResponseMediaClass::classify("text/plain", b"\x89PNG\r\n\x1a\nrest"),
         ResponseMediaClass::Binary { .. }
@@ -93,7 +93,7 @@ fn response_media_class_sniffs_mislabeled_binary_payloads_fail() {
 }
 
 #[test]
-fn truncate_head_tail_preserves_both_ends_network_cap_notice() {
+fn truncate_head_tail_keeps_ends() {
     let text = format!("START_{}_END", "x".repeat(40_000));
     let clipped = truncate_head_tail(text, 2_000, false);
     assert!(clipped.starts_with("START_"), "{clipped}");
@@ -114,7 +114,7 @@ fn truncate_head_tail_preserves_both_ends_network_cap_notice() {
 }
 
 #[test]
-fn validated_fetch_url_rejects_malformed_ssrf_out_of_scope_hosts() {
+fn validated_fetch_url_rej_bad_ssrf() {
     let any = NetworkHostScope::AnyPublic;
     assert_eq!(
         ValidatedFetchUrl::parse("   ", &any).err().map(|e| e.key),
@@ -169,7 +169,7 @@ fn validated_fetch_url_rejects_malformed_ssrf_out_of_scope_hosts() {
 }
 
 #[test]
-fn fetch_limits_enforce_strict_bounds() {
+fn fetch_limits_enforce_strict() {
     assert!(FetchLimits::default().validate().is_ok());
     let zero_net = FetchLimits {
         max_network_bytes: 0,
@@ -206,7 +206,7 @@ fn fetch_limits_enforce_strict_bounds() {
 }
 
 #[tokio::test]
-async fn tool_web_fetch_cancellable_stops_immediately_when_cancelled() {
+async fn tool_web_fetch_cancellable_stops() {
     let web = bistre_platform::ssrf::PublicWebTransport::new();
     let cancel = Arc::new(AtomicStopSignal::new());
     cancel.request_user_cancel();
@@ -228,7 +228,7 @@ async fn tool_web_fetch_cancellable_stops_immediately_when_cancelled() {
 }
 
 #[test]
-fn strip_html_handles_unclosed_scripts_quoted_gt_comments_entities() {
+fn strip_html_runs_unclosed_scripts() {
     let messy = concat!(
         r#"<p title="a > b">Hello<!-- x -> y --> 1 < 2 &rsquo;ok&rsquo;</p>"#,
         r#"<script>steal();<div class="cut"#
@@ -242,7 +242,7 @@ fn strip_html_handles_unclosed_scripts_quoted_gt_comments_entities() {
 }
 
 #[test]
-fn nested_article_nested_boilerplate_preserve_outer_content() {
+fn nest_article_nest_boilerplate() {
     let filler = "Primary article body text. ".repeat(10);
     let html = format!(
         concat!(
@@ -270,7 +270,7 @@ fn nested_article_nested_boilerplate_preserve_outer_content() {
 }
 
 #[test]
-fn pre_code_preserves_html_markup_verbatim_without_transforms() {
+fn pre_code_keeps_html_markup() {
     let html = concat!(
         "<main>",
         "<pre><code>",
@@ -292,7 +292,7 @@ fn pre_code_preserves_html_markup_verbatim_without_transforms() {
 }
 
 #[test]
-fn quoted_gt_diverse_href_forms_malformed_tags_handled_safely() {
+fn quoted_gt_diverse_href_forms_bad() {
     let html = concat!(
         r#"<p title="a > b" data-x='1 > 0'>Intro</p>"#,
         r#"<p><a data-href="/wrong" href='/single?a=1&amp;b=2'>Single</a></p>"#,
@@ -320,7 +320,7 @@ fn quoted_gt_diverse_href_forms_malformed_tags_handled_safely() {
 }
 
 #[test]
-fn large_512kib_html_processes_in_linear_time() {
+fn large_512kib_html_processes() {
     let chunk =
         r#"<div title="x > y"><p>Item <a href="/p">link</a> &amp; <code>v</code></p></div>"#;
     let repeats = (512 * 1024) / chunk.len() + 10;

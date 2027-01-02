@@ -63,7 +63,7 @@ fn terminal_events_per_dialect() {
 }
 
 #[test]
-fn extracts_sse_deltas_for_all_big_three_custom_dialects() {
+fn get_sse_deltas_big_three_custom() {
     assert_eq!(
         extract_sse_delta(
             ProviderDialect::OpenAi,
@@ -99,7 +99,7 @@ fn extracts_sse_deltas_for_all_big_three_custom_dialects() {
 }
 
 #[test]
-fn merges_sse_usage_tokens_across_all_dialects() {
+fn merges_sse_usage_tokens_dialects() {
     let mut oa = UsageMetrics::default();
     merge_sse_usage(
         ProviderDialect::OpenAi,
@@ -131,7 +131,7 @@ fn merges_sse_usage_tokens_across_all_dialects() {
 }
 
 #[test]
-fn extracts_thinking_deltas_across_all_dialects() {
+fn get_thinking_deltas_dialects() {
     assert_eq!(
         extract_sse_thinking_delta(
             ProviderDialect::OpenAi,
@@ -167,7 +167,7 @@ fn extracts_thinking_deltas_across_all_dialects() {
 }
 
 #[tokio::test]
-async fn dispatch_fails_over_keys_then_heals_http_400_once_per_step() -> TestResult {
+async fn dispatch_fails_keys_heals_http() -> TestResult {
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
     let server = MockServer::start(vec![
         Scripted::json(401, &json!({ "error": "bad key" })),
@@ -238,7 +238,7 @@ async fn dispatch_fails_over_keys_then_heals_http_400_once_per_step() -> TestRes
 }
 
 #[tokio::test]
-async fn a_stream_that_breaks_after_output_is_kept_not_retried() -> TestResult {
+async fn a_strm_breaks_out_kept_not() -> TestResult {
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
     // Promise far more bytes than are sent, then drop: the body read fails mid-stream.
     let server = MockServer::start(vec![
@@ -283,7 +283,7 @@ async fn a_stream_that_breaks_after_output_is_kept_not_retried() -> TestResult {
 }
 
 #[tokio::test(start_paused = true)]
-async fn stop_interrupts_a_request_waiting_for_its_first_token() -> TestResult {
+async fn stop_interrupts_req_waiting() -> TestResult {
     use std::sync::Arc;
 
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
@@ -334,7 +334,7 @@ async fn stop_interrupts_a_request_waiting_for_its_first_token() -> TestResult {
 /// provider or step caused HTTP 400s. Bistre replays text only; this pins that down for every
 /// dialect, including a reply produced by a different provider.
 #[test]
-fn replay_never_carries_reasoning_signatures_or_provider_metadata() {
+fn replay_never_carries_think_sigs() {
     let secret_meta = serde_json::json!({
         "thinking_signature": "SIG-OPAQUE-123",
         "thought_signature": "SIG-OPAQUE-123",
@@ -413,7 +413,7 @@ fn replay_never_carries_reasoning_signatures_or_provider_metadata() {
 }
 
 #[test]
-fn gemini_generate_content_thoughts_never_leak_full_text_plain() {
+fn gemini_generate_content_thoughts() {
     let thought_chunk = r#"{"candidates":[{"content":{"parts":[{"thought":true,"text":"secret chain"},{"text":"visible answer"}]}}]}"#;
     assert_eq!(
         extract_sse_thinking_delta(ProviderDialect::GoogleGemini, thought_chunk).as_deref(),
@@ -446,7 +446,7 @@ fn gemini_generate_content_thoughts_never_leak_full_text_plain() {
 /// there. reqwest strips `Authorization` across hosts but not `x-api-key` / `x-goog-api-key`,
 /// and a 307 re-sends the body, so the provider client follows no redirects at all.
 #[tokio::test]
-async fn a_cross_host_redirect_never_forwards_the_key_or_the_body() -> TestResult {
+async fn a_cross_host_redir_never_fwd_key() -> TestResult {
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
     let elsewhere = MockServer::start(vec![Scripted::sse(
         "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
@@ -502,7 +502,7 @@ async fn a_cross_host_redirect_never_forwards_the_key_or_the_body() -> TestResul
 /// When the stream buffer cap trips after text was already shown, the reply keeps that
 /// text and is marked interrupted. It is never retried (that would show and bill it twice).
 #[tokio::test]
-async fn buffer_cap_after_output_marks_reply_interrupted_instead_retrying() -> TestResult {
+async fn buf_cap_out_marks_reply_cut() -> TestResult {
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
     let mut body = String::from("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: ");
     body.push_str(&"a".repeat(crate::sse::MAX_SSE_BUFFER_BYTES + 1024));
@@ -544,7 +544,7 @@ async fn buffer_cap_after_output_marks_reply_interrupted_instead_retrying() -> T
 /// A provider file uploaded for one request under `store: false` is deleted even when
 /// the stream then fails, not only on success.
 #[tokio::test]
-async fn an_ephemeral_upload_is_deleted_when_the_stream_fails() -> TestResult {
+async fn an_temp_upload_del_stream_fails() -> TestResult {
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
     let dir = tempfile::tempdir()?;
     let bytes = vec![7_u8; crate::attachments::MAX_INLINE_BYTES + 1];
@@ -614,7 +614,7 @@ async fn an_ephemeral_upload_is_deleted_when_the_stream_fails() -> TestResult {
 /// A Gemini base URL that already ends in `/v1beta` (the old preset) never produces
 /// `/v1beta/v1beta/...`; every dialect's endpoint comes from one descriptor.
 #[test]
-fn gemini_base_with_version_never_doubles_the_path() {
+fn gemini_base_ver_never_doubles() {
     use std::collections::HashMap;
     let history = crate::test_support::user_turn("hi");
     let opts = StreamRequestOptions::default();
@@ -642,7 +642,7 @@ fn gemini_base_with_version_never_doubles_the_path() {
             wire.url, "https://generativelanguage.googleapis.com/v1beta/interactions",
             "{base}"
         );
-        let fallback = build_stream_fallback_request_full(&StreamFallbackInput {
+        let fallback = build_stream_fb_request_full(&StreamFallbackInput {
             dialect: ProviderDialect::GoogleGemini,
             base,
             model: "gemini-x",
@@ -676,7 +676,7 @@ fn gemini_base_with_version_never_doubles_the_path() {
 
 /// The URLs shown for a provider are the ones it is called at.
 #[test]
-fn resolved_endpoints_match_the_urls_that_are_called() {
+fn resolved_eps_match_urls_called() {
     use crate::credentials::resolve_endpoint;
     let gemini = resolve_endpoint(
         ProviderDialect::GoogleGemini,
@@ -707,7 +707,7 @@ async fn stream_once(
 /// An HTTP 200 whose body is a plain JSON error fails at once with the provider's
 /// reason; it is never classified as a dropped stream and retried for minutes.
 #[tokio::test]
-async fn a_plain_json_error_body_fails_with_the_providers_reason() -> TestResult {
+async fn a_plain_json_err_body_fails() -> TestResult {
     use crate::test_support::Scripted;
     let (res, requests) = stream_once(vec![Scripted::json(
         200,
@@ -728,7 +728,7 @@ async fn a_plain_json_error_body_fails_with_the_providers_reason() -> TestResult
 
 /// A reply cut by the output limit says so (it is not a silent "complete").
 #[tokio::test]
-async fn a_reply_cut_by_the_output_limit_reports_length() -> TestResult {
+async fn a_reply_cut_out_limit_reports() -> TestResult {
     use crate::test_support::Scripted;
     let (res, _) = stream_once(vec![Scripted::sse(
         "data: {\"choices\":[{\"delta\":{\"content\":\"half\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n",
@@ -742,7 +742,7 @@ async fn a_reply_cut_by_the_output_limit_reports_length() -> TestResult {
 
 /// An HTTP error keeps the provider's own reason in the diagnostic detail.
 #[tokio::test]
-async fn an_http_error_keeps_the_providers_reason() -> TestResult {
+async fn an_http_error_keeps_provs_reason() -> TestResult {
     use crate::test_support::Scripted;
     let (res, _) = stream_once(vec![Scripted::json(
         404,
@@ -778,7 +778,7 @@ fn test_node(id: &str, role: NodeRole, content: &str, meta: Option<String>) -> N
 /// message, keeping the cached prefix stable. Replayed `function_call` items carry the
 /// documented `status: "completed"` they had when the API returned them.
 #[test]
-fn openai_responses_put_the_system_prompt_first_replay_call_status() {
+fn openai_resps_put_sys_prm_first() {
     let call_meta = json!({ "tool_calls": [
         { "call_id": "c1", "name": "read", "arguments_json": "{}" }
     ]})
@@ -835,7 +835,7 @@ fn chained_openai_wire(system_prompt: &str, history: &[NodeRecord], first_new: u
 /// A chained `OpenAI` request does not resend the system prompt (it stays in the stored
 /// conversation, per the prompt-caching guide) and carries `previous_response_id`.
 #[test]
-fn a_chained_openai_request_does_not_resend_the_system_prompt() {
+fn a_chained_openai_req_not_resend() {
     let history = vec![test_node("u", NodeRole::User, "two", None)];
     let body = chained_openai_wire("Be brief.", &history, 0);
     assert_eq!(at(&body, "/previous_response_id"), "resp_1");
@@ -846,7 +846,7 @@ fn a_chained_openai_request_does_not_resend_the_system_prompt() {
 /// Chaining right after a tool call still sends the tool's result (its call is in the
 /// stored reply, before the chain point).
 #[test]
-fn a_chained_request_after_a_tool_call_sends_the_result() {
+fn a_chained_req_tool_call_sends() {
     let call_meta = json!({ "tool_calls": [
         { "call_id": "c1", "name": "read", "arguments_json": "{}" }
     ]})
@@ -865,7 +865,7 @@ fn a_chained_request_after_a_tool_call_sends_the_result() {
 
 /// A wrong URL (404) is never retried: it fails at once.
 #[tokio::test]
-async fn a_not_found_endpoint_is_never_retried() -> TestResult {
+async fn a_not_found_ep_never_retried() -> TestResult {
     use crate::test_support::Scripted;
     let (res, requests) = stream_once(vec![Scripted::json(404, &json!({}))]).await?;
     let err = res.err().ok_or("must fail")?;
@@ -877,7 +877,7 @@ async fn a_not_found_endpoint_is_never_retried() -> TestResult {
 /// A stream that went silent while the app was in the background ends when the app comes
 /// back (kept as an interrupted reply), instead of waiting out the 90 s idle timeout.
 #[tokio::test]
-async fn a_stream_stalled_across_a_resume_ends_when_the_app_comes_back() -> TestResult {
+async fn a_strm_stalled_resume_ends_app() -> TestResult {
     use crate::test_support::Scripted;
     let script = vec![
         Scripted::sse("data: {\"choices\":[{\"delta\":{\"content\":\"half\"}}]}\n\n").then_hang(),
@@ -903,7 +903,7 @@ async fn a_stream_stalled_across_a_resume_ends_when_the_app_comes_back() -> Test
 /// how the key travels: a Bearer header for any dialect, or a `key` query parameter added
 /// to the sent URL only.
 #[tokio::test]
-async fn the_advanced_endpoint_path_authentication_are_used() -> TestResult {
+async fn the_advanced_ep_path_auth_used() -> TestResult {
     use crate::test_support::{MockServer, Scripted, keys};
     let reply = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
     let server = MockServer::start(vec![Scripted::sse(reply), Scripted::sse(reply)]).await?;
@@ -982,7 +982,7 @@ async fn stream_dialect_bg(
 }
 
 #[tokio::test]
-async fn openai_in_progress_early_eof_returns_retryable_eof_before_output() -> TestResult {
+async fn openai_progress_early_eof_ret() -> TestResult {
     use crate::test_support::Scripted;
     let frame = "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_early_eof\",\"status\":\"in_progress\"}}\n\n";
     let (res, requests) =
@@ -996,7 +996,7 @@ async fn openai_in_progress_early_eof_returns_retryable_eof_before_output() -> T
 }
 
 #[tokio::test]
-async fn gemini_in_progress_eof_stream_io_return_retryable_errors() -> TestResult {
+async fn gemini_progress_eof_strm_io() -> TestResult {
     use crate::test_support::Scripted;
     let eof_frame = "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int_early_eof\",\"status\":\"in_progress\"}}\n\n";
     let (eof_res, eof_count) = stream_dialect_bg(
@@ -1027,7 +1027,7 @@ async fn gemini_in_progress_eof_stream_io_return_retryable_errors() -> TestResul
 }
 
 #[tokio::test]
-async fn partial_output_before_disconnect_marks_interrupted_instead() -> TestResult {
+async fn partial_out_disconnect_marks_cut() -> TestResult {
     use crate::test_support::Scripted;
     let text_body = concat!(
         "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_text\",\"status\":\"in_progress\"}}\n\n",
@@ -1080,6 +1080,17 @@ async fn partial_output_before_disconnect_marks_interrupted_instead() -> TestRes
 async fn spawn_delayed_http_server(
     header_delay: Duration,
     first_chunk: &'static str,
+    chunk_delay: Duration,
+    second_chunk: &'static str,
+) -> Result<(String, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
+    spawn_delayed_http_server_gated(header_delay, first_chunk, None, chunk_delay, second_chunk)
+        .await
+}
+
+async fn spawn_delayed_http_server_gated(
+    header_delay: Duration,
+    first_chunk: &'static str,
+    before_chunk_delay: Option<tokio::sync::oneshot::Receiver<()>>,
     chunk_delay: Duration,
     second_chunk: &'static str,
 ) -> Result<(String, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
@@ -1145,8 +1156,18 @@ async fn spawn_delayed_http_server(
             }
             let _flush = sock.flush().await;
         }
+        let mut paused_here = false;
+        if let Some(gate) = before_chunk_delay {
+            let _received = gate.await;
+            tokio::task::yield_now().await;
+            tokio::time::pause();
+            paused_here = true;
+        }
         if !chunk_delay.is_zero() {
             tokio::time::sleep(chunk_delay).await;
+        }
+        if paused_here {
+            tokio::time::resume();
         }
         if !second_chunk.is_empty() {
             let chunk = format!("{:x}\r\n{second_chunk}\r\n", second_chunk.len());
@@ -1274,19 +1295,19 @@ async fn assert_server_tool_stall_timeout(
 }
 
 #[tokio::test(start_paused = true)]
-async fn openai_server_tool_stall_times_out() -> TestResult {
+async fn openai_srv_tool_stall_times_out() -> TestResult {
     let first = "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_1\",\"status\":\"in_progress\"}}\n\n";
     assert_server_tool_stall_timeout(ProviderDialect::OpenAi, "/v1", first).await
 }
 
 #[tokio::test(start_paused = true)]
-async fn gemini_server_tool_stall_times_out() -> TestResult {
+async fn gemini_srv_tool_stall_times_out() -> TestResult {
     let first = "data: {\"event_type\":\"step.start\",\"step\":{\"type\":\"google_search_call\",\"id\":\"gs_1\"}}\n\n";
     assert_server_tool_stall_timeout(ProviderDialect::GoogleGemini, "", first).await
 }
 
-#[tokio::test(start_paused = true)]
-async fn anthropic_server_tool_survives_post_stop() -> TestResult {
+#[tokio::test]
+async fn anthropic_srv_tool_live_post() -> TestResult {
     use crate::test_support::{keys, provider, user_turn};
     let first = concat!(
         "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
@@ -1305,8 +1326,16 @@ async fn anthropic_server_tool_survives_post_stop() -> TestResult {
         "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n",
         "data: {\"type\":\"message_stop\"}\n\n",
     );
-    let (base, srv) =
-        spawn_delayed_http_server(Duration::ZERO, first, Duration::from_secs(200), second).await?;
+    let (first_tx, first_rx) = tokio::sync::oneshot::channel();
+    let mut first_tx = Some(first_tx);
+    let (base, srv) = spawn_delayed_http_server_gated(
+        Duration::ZERO,
+        first,
+        Some(first_rx),
+        Duration::from_secs(200),
+        second,
+    )
+    .await?;
     let profile = provider(ProviderDialect::Anthropic, &format!("{base}/v1"));
     let http = bistre_platform::http_clients::provider_client()?;
     let history = user_turn("search");
@@ -1328,7 +1357,13 @@ async fn anthropic_server_tool_survives_post_stop() -> TestResult {
             options: &opts,
             cancel_flag: &cancel,
         },
-        |_| {},
+        |delta| {
+            if !delta.is_empty()
+                && let Some(tx) = first_tx.take()
+            {
+                let _sent = tx.send(());
+            }
+        },
         |_| {},
     )
     .await?;
@@ -1339,7 +1374,7 @@ async fn anthropic_server_tool_survives_post_stop() -> TestResult {
 }
 
 #[tokio::test(start_paused = true)]
-async fn anthropic_server_tool_stall_times_out() -> TestResult {
+async fn anthropic_srv_tool_stall_times() -> TestResult {
     let first = concat!(
         "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"server_tool_use\",\"id\":\"srv_1\",\"name\":\"web_search\"}}\n\n",
         "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"query\\\":\\\"rust\\\"}\"}}\n\n",
@@ -1349,7 +1384,7 @@ async fn anthropic_server_tool_stall_times_out() -> TestResult {
 }
 
 #[tokio::test(start_paused = true)]
-async fn fetch_models_bounds_stalled_control_plane() -> TestResult {
+async fn fetch_mdls_bounds_stalled() -> TestResult {
     use crate::test_support::{keys, provider};
     let (base, srv) =
         spawn_delayed_http_server(Duration::from_secs(120), "", Duration::ZERO, "").await?;
@@ -1367,7 +1402,7 @@ async fn fetch_models_bounds_stalled_control_plane() -> TestResult {
 }
 
 #[tokio::test]
-async fn openai_hosted_tools_drop_marks_interrupted_instead_of_retrying() -> TestResult {
+async fn openai_hosted_tools_drop_marks() -> TestResult {
     use crate::test_support::Scripted;
     let search_eof = concat!(
         "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_ws\",\"status\":\"in_progress\"}}\n\n",
@@ -1411,7 +1446,7 @@ async fn openai_hosted_tools_drop_marks_interrupted_instead_of_retrying() -> Tes
 }
 
 #[tokio::test]
-async fn anthropic_gemini_hosted_tools_drop_mark_interrupted_instead() -> TestResult {
+async fn anthropic_gemini_hosted_tools() -> TestResult {
     use crate::test_support::Scripted;
     let anth_eof = concat!(
         "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_ws\",\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n",

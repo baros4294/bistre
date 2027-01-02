@@ -16,6 +16,8 @@ use crate::json_dom_checks::{check_prod_serde_json_json_macro, check_prod_serde_
 use crate::rust_boundary_checks::{
     check_debug_assert_ffi, check_ffi_catch_unwind, check_protocol_silent_parse,
 };
+use crate::test_signal_checks::{check_rust_test_fn, check_rust_test_impl};
+use crate::text_checks::fn_name_checks::{check_fn_ident, check_macro_fn_names};
 
 const HINT_STORE: u8 = 1 << 0;
 
@@ -53,6 +55,52 @@ pub(crate) fn lint_file_split(rel: &str, src: &str, ast: &syn::File) -> SplitFin
         &mut split.prod_only,
     );
     split
+}
+
+/// Checks function/method identifier length across Rust files outside `crates/` (such as `tools/`).
+pub(crate) fn lint_fn_names(rel: &str, ast: &syn::File, findings: &mut Vec<Finding>) {
+    struct FnNameVisitor<'a> {
+        rel: &'a str,
+        findings: &'a mut Vec<Finding>,
+    }
+    impl<'ast> Visit<'ast> for FnNameVisitor<'_> {
+        fn visit_item_fn(&mut self, node: &'ast ItemFn) {
+            let ident = &node.sig.ident;
+            check_fn_ident(
+                self.rel,
+                ident.span().start().line,
+                &ident.to_string(),
+                self.findings,
+            );
+            visit::visit_item_fn(self, node);
+        }
+        fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
+            let ident = &node.sig.ident;
+            check_fn_ident(
+                self.rel,
+                ident.span().start().line,
+                &ident.to_string(),
+                self.findings,
+            );
+            visit::visit_impl_item_fn(self, node);
+        }
+        fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
+            let ident = &node.sig.ident;
+            check_fn_ident(
+                self.rel,
+                ident.span().start().line,
+                &ident.to_string(),
+                self.findings,
+            );
+            visit::visit_trait_item_fn(self, node);
+        }
+        fn visit_item_macro(&mut self, node: &'ast syn::ItemMacro) {
+            check_macro_fn_names(self.rel, node, self.findings);
+            visit::visit_item_macro(self, node);
+        }
+    }
+    let mut v = FnNameVisitor { rel, findings };
+    v.visit_file(ast);
 }
 
 fn run_visitor(
@@ -230,12 +278,36 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         if has_cfg_test(&node.attrs) {
             self.scope = ScopeKind::Test;
         }
+        let ident = &node.sig.ident;
+        check_fn_ident(
+            self.rel,
+            ident.span().start().line,
+            &ident.to_string(),
+            self.always_findings,
+        );
+        check_rust_test_fn(self.rel, node, self.always_findings);
         if self.is_prod() {
             check_protocol_silent_parse(self.rel, None, &node.sig, self.prod_only_findings);
             check_ffi_catch_unwind(self.rel, node, self.prod_only_findings);
         }
         visit::visit_item_fn(self, node);
         self.scope = prev_scope;
+    }
+
+    fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
+        let ident = &node.sig.ident;
+        check_fn_ident(
+            self.rel,
+            ident.span().start().line,
+            &ident.to_string(),
+            self.always_findings,
+        );
+        visit::visit_trait_item_fn(self, node);
+    }
+
+    fn visit_item_macro(&mut self, node: &'ast syn::ItemMacro) {
+        check_macro_fn_names(self.rel, node, self.always_findings);
+        visit::visit_item_macro(self, node);
     }
 
     fn visit_stmt(&mut self, node: &'ast Stmt) {
@@ -281,6 +353,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         if has_cfg_test(&node.attrs) {
             self.scope = ScopeKind::Test;
         }
+        check_rust_test_impl(self.rel, node, self.always_findings);
         let prev = self.current_impl_ty.take();
         if let syn::Type::Path(tp) = &*node.self_ty
             && let Some(seg) = tp.path.segments.last()
@@ -297,6 +370,13 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         if has_cfg_test(&node.attrs) {
             self.scope = ScopeKind::Test;
         }
+        let ident = &node.sig.ident;
+        check_fn_ident(
+            self.rel,
+            ident.span().start().line,
+            &ident.to_string(),
+            self.always_findings,
+        );
         if self.is_prod() {
             check_protocol_silent_parse(
                 self.rel,

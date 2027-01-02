@@ -15,6 +15,8 @@ use crate::{
 pub const MAX_INLINE_STEP_OUTPUT_BYTES: usize = 64 * 1024;
 const STEP_OUTPUT_PREVIEW_CHARS: usize = 4 * 1024;
 const LIVE_EVENT_RING_CAP: usize = 2_048;
+const LIVE_EVENT_RING_MAX_BYTES: usize = 2 * 1024 * 1024;
+const LIVE_EVENT_RING_IDLE_TAIL: usize = 64;
 
 #[derive(serde::Serialize)]
 struct SpilledStepPreview<'a> {
@@ -113,38 +115,74 @@ pub fn apply_agent_run_patch(
     }
 }
 
+#[derive(Debug, Default)]
+struct ReplayRingState {
+    entries: VecDeque<CursorEventRecord>,
+    total_bytes: usize,
+}
+
+fn record_ring_bytes(rec: &CursorEventRecord) -> usize {
+    rec.event
+        .get()
+        .len()
+        .saturating_add(rec.thread_id.as_ref().map_or(0, String::len))
+        .saturating_add(64)
+}
+
 /// Bounded in-memory ring buffer of full (unstripped) events paired with exact SQLite cursors.
 #[derive(Debug, Default)]
 pub struct EventReplayRing {
-    entries: Mutex<VecDeque<CursorEventRecord>>,
+    state: Mutex<ReplayRingState>,
 }
 
 impl EventReplayRing {
     pub fn push(&self, record: CursorEventRecord) {
-        let mut ring = lock_or_recover(&self.entries, "event_replay_ring");
-        ring.push_back(record);
-        while ring.len() > LIVE_EVENT_RING_CAP {
-            ring.pop_front();
+        let mut st = lock_or_recover(&self.state, "event_replay_ring");
+        st.total_bytes = st.total_bytes.saturating_add(record_ring_bytes(&record));
+        st.entries.push_back(record);
+        while st.entries.len() > LIVE_EVENT_RING_CAP
+            || (st.entries.len() > 1 && st.total_bytes > LIVE_EVENT_RING_MAX_BYTES)
+        {
+            if let Some(evicted) = st.entries.pop_front() {
+                st.total_bytes = st.total_bytes.saturating_sub(record_ring_bytes(&evicted));
+            }
         }
     }
 
     pub fn purge_thread(&self, thread_id: &str) {
-        lock_or_recover(&self.entries, "event_replay_ring")
+        let mut st = lock_or_recover(&self.state, "event_replay_ring");
+        st.entries
             .retain(|rec| rec.thread_id.as_deref() != Some(thread_id));
+        st.total_bytes = st.entries.iter().map(record_ring_bytes).sum();
     }
 
     pub fn clear(&self) {
-        lock_or_recover(&self.entries, "event_replay_ring").clear();
+        let mut st = lock_or_recover(&self.state, "event_replay_ring");
+        st.entries.clear();
+        st.entries.shrink_to_fit();
+        st.total_bytes = 0;
+    }
+
+    /// Trims older entries on idle while keeping a small tail for brief IPC reconnects.
+    pub fn trim_for_idle(&self) {
+        let mut st = lock_or_recover(&self.state, "event_replay_ring");
+        while st.entries.len() > LIVE_EVENT_RING_IDLE_TAIL {
+            if let Some(evicted) = st.entries.pop_front() {
+                st.total_bytes = st.total_bytes.saturating_sub(record_ring_bytes(&evicted));
+            }
+        }
+        st.entries.shrink_to_fit();
     }
 
     #[must_use]
     pub fn read_after(&self, after_cursor: u64, limit: usize) -> Option<Vec<CursorEventRecord>> {
-        let ring = lock_or_recover(&self.entries, "event_replay_ring");
-        if after_cursor.saturating_add(1) < ring.front()?.cursor {
+        let st = lock_or_recover(&self.state, "event_replay_ring");
+        if after_cursor.saturating_add(1) < st.entries.front()?.cursor {
             return None;
         }
         Some(
-            ring.iter()
+            st.entries
+                .iter()
                 .filter(|rec| rec.cursor > after_cursor)
                 .take(limit)
                 .cloned()

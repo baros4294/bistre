@@ -20,11 +20,13 @@ pub mod io_util;
 mod json_dom_checks;
 pub mod orphan_checks;
 pub mod perf;
+pub mod prune;
 pub mod release_prepare;
 pub(crate) mod rust_boundary_checks;
 mod scan_util;
 pub mod settings_checks;
 pub mod size_check;
+pub(crate) mod test_signal_checks;
 pub mod text_checks;
 pub mod verify_apk;
 pub mod version;
@@ -87,6 +89,7 @@ pub const CLI_SUBCOMMANDS: &[&str] = &[
     "release-prepare",
     "ffi-isolation",
     "perf",
+    "prune",
     "size-check",
     "help",
 ];
@@ -147,6 +150,10 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
             orphan_checks::check_dead_c_abi_exports(&idx, &mut findings);
             settings_checks::check_dead_app_settings_fields(&idx, &mut findings);
             settings_checks::check_settings_ui_parity(&idx, &mut findings);
+            test_signal_checks::check_dart_stub_sloc_ratchet(&idx, &mut findings);
+        }
+        for rel in &idx.tracked_paths {
+            text_checks::check_filename(rel, &mut findings);
         }
         findings.extend(stage.repo_findings);
         findings.extend(stage.i18n_findings);
@@ -248,7 +255,7 @@ fn scan_chunk_entry(rel: &str, text: &str, out: &mut ChunkScanResult) {
                 .is_some_and(|s| orphan_checks::is_crate_root(s, rel));
             let decls = workspace::extract_external_mod_decls(rel, is_root, &ast);
             if src_rel.is_some() {
-                let refs = orphan_checks::collect_referenced_files_with_mods(rel, &decls, &ast);
+                let refs = orphan_checks::collect_referenced_files_mods(rel, &decls, &ast);
                 out.orphan_refs.push((rel.to_owned(), refs));
             }
             if rel.starts_with("crates/") {
@@ -274,6 +281,8 @@ fn scan_chunk_entry(rel: &str, text: &str, out: &mut ChunkScanResult) {
                         out.optimistic_prod.push((rel.to_owned(), split.prod_only));
                     }
                 }
+            } else {
+                visitor::lint_fn_names(rel, &ast, &mut out.findings);
             }
         }
         Err(err) => {

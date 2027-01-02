@@ -89,40 +89,36 @@ class MermaidDiagramPainter extends CustomPainter {
 
   void _drawNodeCard(Canvas canvas, RRect rect, Paint fill, Paint stroke) {
     final bounds = rect.outerRect;
-    final rse = RSuperellipse.fromRectAndRadius(bounds, rect.tlRadius);
     if (!theme.reducedEffects) {
       final shadowTint = theme.isDark
-          ? const Color(0xFF14100C)
-          : const Color(0xFF3A2512);
-      final contact = Paint()
-        ..color = shadowTint.withValues(alpha: theme.isDark ? 0.54 : 0.13)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.8);
-      final ambient = Paint()
-        ..color = shadowTint.withValues(alpha: theme.isDark ? 0.50 : 0.11)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7.5);
+          ? theme.scrim
+          : BistreHsv.shiftOklchLightness(theme.inkPrimary, 0.06);
       canvas
-        ..drawRSuperellipse(rse.shift(const Offset(0, 1.2)), contact)
-        ..drawRSuperellipse(rse.shift(const Offset(0, 4.2)), ambient);
+        ..drawRRect(
+          rect.shift(const Offset(0, 3.0)).inflate(1.2),
+          Paint()
+            ..color = shadowTint.withValues(alpha: theme.isDark ? 0.34 : 0.08),
+        )
+        ..drawRRect(
+          rect.shift(const Offset(0, 1.4)),
+          Paint()
+            ..color = shadowTint.withValues(alpha: theme.isDark ? 0.48 : 0.13),
+        );
+      final base = theme.bgElevated;
       final domeFill = Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: theme.isDark
-              ? const <Color>[
-                  Color(0xFF362C23),
-                  Color(0xFF2A231C),
-                  Color(0xFF1E1813),
-                ]
-              : const <Color>[
-                  Color(0xFFFFFFFF),
-                  Color(0xFFFAF6EE),
-                  Color(0xFFECE2D0),
-                ],
+          colors: <Color>[
+            BistreHsv.shiftOklchLightness(base, theme.isDark ? 0.036 : 0.018),
+            base,
+            BistreHsv.shiftOklchLightness(base, theme.isDark ? -0.028 : -0.035),
+          ],
           stops: const <double>[0.0, 0.45, 1.0],
         ).createShader(bounds);
       canvas
-        ..drawRSuperellipse(rse, domeFill)
-        ..drawRSuperellipse(rse, stroke);
+        ..drawRRect(rect, domeFill)
+        ..drawRRect(rect, stroke);
       final rim = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0
@@ -130,13 +126,19 @@ class MermaidDiagramPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: <Color>[
-            (theme.isDark ? const Color(0xFFF6DAA8) : const Color(0xFFFFFFFF))
-                .withValues(alpha: theme.isDark ? 0.42 : 0.90),
+            (theme.isDark
+                    ? Color.lerp(
+                        theme.accentBrass,
+                        const Color(0xFFFFF4E0),
+                        0.50,
+                      )!
+                    : const Color(0xFFFFFFFF))
+                .withValues(alpha: theme.isDark ? 0.28 : 0.88),
             const Color(0x00FFFFFF),
           ],
           stops: const <double>[0.0, 0.42],
         ).createShader(bounds);
-      canvas.drawRSuperellipse(rse.deflate(1.0), rim);
+      canvas.drawRRect(rect.deflate(1.0), rim);
       return;
     }
     canvas

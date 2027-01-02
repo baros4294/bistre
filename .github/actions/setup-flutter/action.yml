@@ -32,7 +32,7 @@ runs:
     - name: Setup Flutter SDK (Linux)
       id: flutter-linux
       if: runner.os == 'Linux'
-      uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
       with:
         flutter-version: ${{ inputs.flutter-version }}
         channel: stable
@@ -40,16 +40,18 @@ runs:
         cache-key: "flutter-v5-${{ inputs.target }}-:os:-:channel:-:version:-:arch:-:hash:"
         cache-path: /home/runner/.flutter/stable-${{ inputs.flutter-version }}-x64-${{ inputs.target }}
         pub-cache: ${{ inputs.pub-cache == 'true' }}
+        pub-cache-key: "flutter-pub-v2-:os:-${{ hashFiles('pubspec.lock', 'tools/bistre_lints/pubspec.lock') }}"
     - name: Setup Flutter SDK (non-Linux)
       id: flutter-other
       if: runner.os != 'Linux'
-      uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
       with:
         flutter-version: ${{ inputs.flutter-version }}
         channel: stable
         cache: true
         cache-key: "flutter-v5-${{ inputs.target }}-:os:-:channel:-:version:-:arch:-:hash:"
         pub-cache: ${{ inputs.pub-cache == 'true' }}
+        pub-cache-key: "flutter-pub-v2-:os:-${{ hashFiles('pubspec.lock', 'tools/bistre_lints/pubspec.lock') }}"
     - name: Prune unused Flutter SDK engines before cache save
       shell: bash
       env:

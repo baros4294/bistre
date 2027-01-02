@@ -18,7 +18,7 @@ import ci_planner  # noqa: E402
 
 
 class CiPlannerTests(unittest.TestCase):
-    def test_pr_routing_keeps_windows_off_prs(self) -> None:
+    def test_pr_route_keeps_win_off_prs(self) -> None:
         core = ci_planner.plan_changes(["crates/bistre-core/src/lib.rs"], is_main=False)
         self.assertTrue(core["rust"])
         self.assertFalse(core["windows_clippy"])
@@ -64,7 +64,7 @@ class CiPlannerTests(unittest.TestCase):
             routed = ci_planner.plan_changes([path], is_main=False)
             self.assertTrue(routed["windows_clippy"], f"expected windows_clippy=True for {path}")
 
-    def test_crate_classification_covers_workspace_and_is_disjoint(self) -> None:
+    def test_crate_classification_covers(self) -> None:
         android = set(ci_planner.ANDROID_RUST_PREFIXES)
         desktop_only = set(ci_planner.DESKTOP_ONLY_RUST_PREFIXES)
         self.assertEqual(android & desktop_only, set())
@@ -77,7 +77,7 @@ class CiPlannerTests(unittest.TestCase):
         }
         self.assertEqual(discovered, android | desktop_only)
 
-    def test_pr_desktop_only_crates_skip_android_and_callgrind(self) -> None:
+    def test_pr_desk_crates_skip_droid(self) -> None:
         for path in (
             "crates/bistre-daemon/src/daemon_serve.rs",
             "crates/bistre-ipc-client/src/client.rs",
@@ -100,7 +100,7 @@ class CiPlannerTests(unittest.TestCase):
         self.assertFalse(ota["android_apk"])
         self.assertFalse(ota["callgrind"])
 
-    def test_pr_android_graph_leaf_crates_run_android_clippy(self) -> None:
+    def test_pr_droid_graph_leaf_crates(self) -> None:
         for path in (
             "crates/bistre-runtime/src/task_spawn.rs",
             "crates/bistre-catalog/src/effort_levels.rs",
@@ -159,7 +159,7 @@ class CiPlannerTests(unittest.TestCase):
         self.assertFalse(pkg_pr["windows_rust"])
         self.assertFalse(pkg_pr["windows_desktop"])
 
-    def test_pr_ci_infra_runs_windows_desktop(self) -> None:
+    def test_pr_ci_infra_runs_win_desk(self) -> None:
         for path in (
             ".github/workflows/ci.yml",
             ".github/actions/setup-flutter/action.yml",
@@ -219,7 +219,7 @@ class CiPlannerTests(unittest.TestCase):
         self.assertTrue(main_cargo_toml["windows_rust"])
         self.assertTrue(main_cargo_toml["windows_desktop"])
 
-    def test_pr_cargo_toml_narrows_android_apk_trigger(self) -> None:
+    def test_pr_cargo_toml_narrows_droid(self) -> None:
         cargo_only = ci_planner.plan_changes(["Cargo.toml"], is_main=False)
         self.assertTrue(cargo_only["rust"])
         self.assertTrue(cargo_only["workflow_checks"])
@@ -275,6 +275,36 @@ class CiPlannerTests(unittest.TestCase):
             self.assertEqual(sched_written["windows_rust"], "true")
             self.assertEqual(sched_written["windows_desktop"], "true")
             self.assertEqual(sched_written["nightly_audit"], "true")
+
+            out_rel = pathlib.Path(td) / "release_pending.txt"
+            changed_doc = pathlib.Path(td) / "changed.txt"
+            changed_doc.write_text("THIRD_PARTY_NOTICES.md\n", encoding="utf-8")
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPTS_DIR / "ci_planner.py"),
+                    "--event",
+                    "push",
+                    "--ref",
+                    "refs/heads/main",
+                    "--changed-file",
+                    str(changed_doc),
+                    "--release-pending",
+                    "--github-output",
+                    str(out_rel),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            rel_written = dict(ln.split("=", 1) for ln in out_rel.read_text(encoding="utf-8").splitlines() if "=" in ln)
+            self.assertEqual(rel_written["rust"], "true")
+            self.assertEqual(rel_written["flutter"], "true")
+            self.assertEqual(rel_written["android_apk"], "true")
+            self.assertEqual(rel_written["windows_rust"], "true")
+            self.assertEqual(rel_written["windows_desktop"], "true")
+            self.assertEqual(rel_written["nightly_audit"], "false")
 
 
 if __name__ == "__main__":

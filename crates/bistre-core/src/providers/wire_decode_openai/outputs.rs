@@ -85,7 +85,7 @@ impl StreamState {
         }
     }
 
-    pub(super) fn finalize_completed_openai_tool_call(
+    pub(super) fn finalize_done_openai_tool_call(
         &mut self,
         call_id: &str,
         name: String,
@@ -195,12 +195,7 @@ impl StreamState {
                         .calls_by_slot
                         .retain(|_, acc| acc.call_id != call_id);
                 }
-                self.finalize_completed_openai_tool_call(
-                    &call_id,
-                    name,
-                    raw_arguments,
-                    from_completed,
-                );
+                self.finalize_done_openai_tool_call(&call_id, name, raw_arguments, from_completed);
             }
             _ => {}
         }

@@ -32,7 +32,7 @@ pub(crate) use crate::privacy_policy::{AuthMode, StreamRequestOptions, WireReque
 pub(crate) use crate::request_body::build_stream_request_full;
 #[cfg(test)]
 pub(crate) use crate::request_body::{
-    StreamFallbackInput, build_stream_fallback_request, build_stream_fallback_request_full,
+    StreamFallbackInput, build_stream_fallback_request, build_stream_fb_request_full,
     build_stream_request,
 };
 #[cfg(test)]

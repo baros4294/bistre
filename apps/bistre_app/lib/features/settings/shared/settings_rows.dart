@@ -122,10 +122,6 @@ double settingsClampedTrailingWidth(BuildContext context, {double? target}) {
   return (MediaQuery.sizeOf(context).width - 48.0).clamp(minW, maxW);
 }
 
-/// Uniform trailing column width for stacked Settings action buttons.
-double settingsTrailingActionWidth(BuildContext context) =>
-    settingsClampedTrailingWidth(context);
-
 /// Shared bordered, searchable [BistreDropdown] filter trigger for Settings ledgers
 /// (Shortcuts, Memory, Schedules) at one uniform text-scaled width.
 Widget buildSettingsLedgerFilter<T>({
@@ -185,29 +181,34 @@ Widget settingsDropdownRow<T>({
   bool reduceMotionOverride = false,
   double? controlWidth,
   double? minMenuWidth,
-}) => BistreSettingRow(
-  key: key,
-  label: label,
-  description: description,
-  bottom: bottom,
-  anchorKey: anchorKey,
-  clampedTrailing: true,
-  maxTrailingWidth: controlWidth,
-  trailing: BistreDropdown<T>(
-    key: dropdownKey,
-    semanticsLabel: label,
-    minTriggerWidth: kSettingsTrailingDropdownWidth,
-    minMenuWidth: minMenuWidth ?? 136,
-    selected: selected,
-    onSelected: onSelected,
-    options: options,
-    expand: true,
-    formField: formField,
-    searchable: searchable,
-    searchPlaceholder: searchPlaceholder,
-    searchFieldKey: searchFieldKey,
-    reduceMotionOverride: reduceMotionOverride,
-  ),
+}) => Builder(
+  builder: (context) {
+    final targetW = controlWidth ?? settingsTrailingDropdownWidth(context);
+    return BistreSettingRow(
+      key: key,
+      label: label,
+      description: description,
+      bottom: bottom,
+      anchorKey: anchorKey,
+      clampedTrailing: true,
+      maxTrailingWidth: targetW,
+      trailing: BistreDropdown<T>(
+        key: dropdownKey,
+        semanticsLabel: label,
+        minTriggerWidth: math.min(targetW, kSettingsTrailingDropdownWidth),
+        minMenuWidth: minMenuWidth ?? 136,
+        selected: selected,
+        onSelected: onSelected,
+        options: options,
+        expand: true,
+        formField: formField,
+        searchable: searchable,
+        searchPlaceholder: searchPlaceholder,
+        searchFieldKey: searchFieldKey,
+        reduceMotionOverride: reduceMotionOverride,
+      ),
+    );
+  },
 );
 
 /// Caption-labeled [QuillInput] column shared by multi-field Settings forms.

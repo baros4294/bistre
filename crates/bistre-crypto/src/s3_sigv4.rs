@@ -6,6 +6,7 @@
 use core::fmt;
 
 use bistre_protocol::civil_date::civil_from_days;
+use zeroize::Zeroizing;
 
 use crate::sha256_hex;
 use crate::snapshot_cipher::{hmac_sha256, hmac_sha256_hex};
@@ -87,14 +88,15 @@ pub fn sign_s3_request_at(input: &S3SigV4Input<'_>) -> SignedS3Headers {
         sha256_hex(canonical_request.as_bytes())
     );
 
-    let k_date = hmac_sha256(
-        format!("AWS4{}", input.secret_key).as_bytes(),
+    let aws4_secret = Zeroizing::new(format!("AWS4{}", input.secret_key));
+    let k_date = Zeroizing::new(hmac_sha256(
+        aws4_secret.as_bytes(),
         input.date_stamp.as_bytes(),
-    );
-    let k_region = hmac_sha256(&k_date, input.region.as_bytes());
-    let k_service = hmac_sha256(&k_region, b"s3");
-    let k_signing = hmac_sha256(&k_service, b"aws4_request");
-    let signature = hmac_sha256_hex(&k_signing, string_to_sign.as_bytes());
+    ));
+    let k_region = Zeroizing::new(hmac_sha256(k_date.as_slice(), input.region.as_bytes()));
+    let k_service = Zeroizing::new(hmac_sha256(k_region.as_slice(), b"s3"));
+    let k_signing = Zeroizing::new(hmac_sha256(k_service.as_slice(), b"aws4_request"));
+    let signature = hmac_sha256_hex(k_signing.as_slice(), string_to_sign.as_bytes());
 
     let authorization = format!(
         "AWS4-HMAC-SHA256 Credential={}/{credential_scope}, SignedHeaders={signed_headers}, Signature={signature}",

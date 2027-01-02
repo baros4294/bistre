@@ -73,7 +73,10 @@ impl AstLinter<'_> {
         }
 
         if self.is_prod()
-            && matches!(method.as_str(), "unwrap_or" | "unwrap_or_else")
+            && matches!(
+                method.as_str(),
+                "unwrap_or" | "unwrap_or_else" | "unwrap_or_default" | "ok"
+            )
             && is_direct_critical_call(&node.receiver)
         {
             self.push_prod(

@@ -96,7 +96,7 @@ pub(super) fn get_default_or_first_device(
     Ok(ComPtr(dev))
 }
 
-pub(super) fn activate_and_init_client(
+pub(super) fn activate_init_client(
     device: &ComPtr,
     is_capture: bool,
 ) -> Result<(ComPtr, PcmFormat, OwnedHandle, u32), AudioError> {

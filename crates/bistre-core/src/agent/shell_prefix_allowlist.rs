@@ -15,7 +15,7 @@ use bistre_storage::StorageHandle;
 pub(crate) use approval_gate::resolve_shell_approval_context;
 pub(crate) use approval_gate::{
     ShellApprovalContext, append_approval_feedback, format_rejection_with_feedback,
-    register_pending_approval, resolve_shell_approval_context_off_worker,
+    register_pending_approval, res_shell_approval_ctx_off_wrk,
 };
 
 #[cfg(feature = "desktop-host")]
@@ -115,7 +115,7 @@ pub(crate) fn is_shell_prefix_allowlisted(
 
 /// Persists `scope_key` under `workspace_root` in `kv_meta["agent.shell_prefix_allowlist"]`.
 #[cfg(feature = "desktop-host")]
-pub(crate) fn save_shell_prefix_allowlist_entry(
+pub(crate) fn save_shell_prefix_allow_entry(
     storage: &StorageHandle,
     workspace_root: &Path,
     scope_key: &str,
@@ -155,7 +155,7 @@ pub(crate) fn save_shell_prefix_allowlist_entry(
 }
 
 /// Persists a saved shell prefix allowlist entry off the Tokio worker via `task_spawn`.
-pub(crate) async fn save_shell_prefix_allowlist_off_worker(
+pub(crate) async fn save_shell_pfx_allow_off_worker(
     #[cfg(feature = "desktop-host")] storage: &Arc<StorageHandle>,
     #[cfg(not(feature = "desktop-host"))] _storage: &Arc<StorageHandle>,
     #[cfg(feature = "desktop-host")] primary_ws: Option<&Path>,
@@ -169,7 +169,7 @@ pub(crate) async fn save_shell_prefix_allowlist_off_worker(
         let ws = ws.to_path_buf();
         let prefix = prefix.to_owned();
         match crate::task_spawn::spawn_blocking_erased(move || {
-            save_shell_prefix_allowlist_entry(&storage, &ws, &prefix)
+            save_shell_prefix_allow_entry(&storage, &ws, &prefix)
         })
         .await
         {

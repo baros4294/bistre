@@ -5,14 +5,11 @@ mod interactions;
 mod items;
 mod partial_args;
 
-#[cfg(test)]
-mod tests;
-
 use std::borrow::Cow;
 
 use bistre_protocol::finish::{
     OptCode, OptStr, OptU64, WireError, error_kind_from_parts, extract_error_message,
-    finish_from_gemini_interaction_status, finish_from_gemini_reason,
+    finish_from_gemini_reason, finish_gemini_interaction_status,
 };
 use serde::Deserialize;
 
@@ -186,7 +183,7 @@ impl StreamState {
             _ => {}
         }
         let event_type = frame.event_type.as_deref().unwrap_or("");
-        self.decode_gemini_summary_and_classic(&frame, event_type, &mut out);
+        self.decode_gemini_summary_classic(&frame, event_type, &mut out);
         if drain_pending_calls {
             let pending = core::mem::take(&mut self.dialect.gemini_mut().calls_by_slot);
             for (_, acc) in pending {
@@ -205,7 +202,7 @@ impl StreamState {
         Ok(out)
     }
 
-    fn decode_gemini_summary_and_classic<'a>(
+    fn decode_gemini_summary_classic<'a>(
         &mut self,
         frame: &GeminiFrame<'a>,
         event_type: &str,
@@ -349,11 +346,9 @@ fn classify_gemini_finish(frame: &GeminiFrame<'_>, is_sse_error: bool) -> Option
             }
             Some("interaction.requires_action") => Some(FinishKind::ToolUse),
             Some("interaction.incomplete") => Some(FinishKind::Length),
-            Some("interaction.failed") => {
-                finish_from_gemini_interaction_status(Some("failed"), err)
-            }
+            Some("interaction.failed") => finish_gemini_interaction_status(Some("failed"), err),
             None if frame.outputs.is_some() || frame.status.as_deref().is_some() => {
-                finish_from_gemini_interaction_status(frame.status.as_deref(), err)
+                finish_gemini_interaction_status(frame.status.as_deref(), err)
             }
             _ => None,
         }

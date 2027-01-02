@@ -217,7 +217,7 @@ class _AgentWorkspaceFoldersSectionState
                     );
                     if (picked != null && picked.isNotEmpty) {
                       await ctrl.threadWorkspaceController
-                          .addAndActivateWorkspaceFolder(picked);
+                          .activateNewWorkspaceFolder(picked);
                     }
                   },
                 ),

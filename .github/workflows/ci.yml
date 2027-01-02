@@ -163,6 +163,12 @@ jobs:
           valid_sha='^[0-9a-f]{40}$'
           zero_sha='0000000000000000000000000000000000000000'
           if [ "$is_main_push" = "true" ]; then
+            ver="$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?)"$/\1/p' Cargo.toml | head -n 1)"
+            if [[ "${ver:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]] && ! gh api "repos/${REPO}/git/ref/tags/v${ver}" --silent 2>/dev/null; then
+              echo "Version v${ver} is not tagged yet; escalating push CI to full release-ready matrix."
+              python3 .github/scripts/ci_planner.py "${base_args[@]}" --release-pending
+              exit 0
+            fi
             if ! [[ "${BEFORE_SHA:-}" =~ $valid_sha ]] || [ "$BEFORE_SHA" = "$zero_sha" ] || ! [[ "$HEAD_SHA" =~ $valid_sha ]]; then
               fallback
             fi
@@ -332,12 +338,12 @@ jobs:
 
           echo "::group::Clippy Linux"
           cargo clippy --locked --workspace --features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests" --all-targets -- -D warnings
-          cargo clippy --locked --workspace --features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests,bistre-ffi/in-process-engine" --all-targets -- -D warnings
+          cargo clippy --locked -p bistre-ffi --features "in-process-engine" --all-targets -- -D warnings
           echo "::endgroup::"
           if [ "${RUN_WINDOWS_CLIPPY:-false}" = "true" ]; then
             echo "::group::Clippy Windows cross-check"
             cargo clippy --locked --target x86_64-pc-windows-gnu --workspace --all-targets -- -D warnings
-            cargo clippy --locked --target x86_64-pc-windows-gnu --workspace --features bistre-ffi/in-process-engine --all-targets -- -D warnings
+            cargo clippy --locked --target x86_64-pc-windows-gnu -p bistre-ffi --features in-process-engine --all-targets -- -D warnings
             echo "::endgroup::"
           fi
       - name: Save cached bistre-tool binary on main
@@ -439,13 +445,13 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tools/bistre_lints/.dart_tool/bistre_lints
-          key: bistre-lints-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_lints/bin/**', 'tools/bistre_lints/lib/**', 'tools/bistre_lints/pubspec.yaml', 'pubspec.lock') }}
+          key: bistre-lints-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_lints/bin/**', 'tools/bistre_lints/lib/**', 'tools/bistre_lints/pubspec.yaml', 'tools/bistre_lints/pubspec.lock') }}
       - name: Restore cached Dart analyzer driver
         id: dart-analyzer-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.dartServer/.analysis-driver
-          key: dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml') }}
+          key: dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'tools/bistre_lints/pubspec.lock', 'analysis_options.yaml') }}
           restore-keys: |
             dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
       - name: Restore cached Linux CI desktop Rust binaries (read-only)
@@ -465,6 +471,10 @@ jobs:
           par_dir="${RUNNER_TEMP}/flutter-par"
           rm -rf "$par_dir"; mkdir -p "$par_dir"
 
+          (
+            cd tools/bistre_lints
+            dart pub get --enforce-lockfile --offline || bash ../../.github/scripts/with-download-retry.sh dart pub get --enforce-lockfile
+          )
           lints_bin="tools/bistre_lints/.dart_tool/bistre_lints"
           if [ "${LINTS_BIN_CACHE_HIT:-}" != "true" ] || [ ! -f "$lints_bin" ]; then
             mkdir -p tools/bistre_lints/.dart_tool
@@ -476,7 +486,7 @@ jobs:
           dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints >"${par_dir}/fmt.log" 2>&1 & pids+=($!)
           "./${lints_bin}" apps/bistre_app tools/bistre_lints >"${par_dir}/lints.log" 2>&1 & pids+=($!)
           dart analyze --fatal-infos --fatal-warnings analysis_options.yaml apps/bistre_app tools/bistre_lints >"${par_dir}/analyze.log" 2>&1 & pids+=($!)
-          dart test tools/bistre_lints >"${par_dir}/ltest.log" 2>&1 & pids+=($!)
+          (cd tools/bistre_lints && dart test) >"${par_dir}/ltest.log" 2>&1 & pids+=($!)
           if [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" != "true" ] || [ ! -f target/release/libbistre_ffi.so ]; then
             (
               set -euo pipefail
@@ -508,13 +518,13 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tools/bistre_lints/.dart_tool/bistre_lints
-          key: bistre-lints-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_lints/bin/**', 'tools/bistre_lints/lib/**', 'tools/bistre_lints/pubspec.yaml', 'pubspec.lock') }}
+          key: bistre-lints-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_lints/bin/**', 'tools/bistre_lints/lib/**', 'tools/bistre_lints/pubspec.yaml', 'tools/bistre_lints/pubspec.lock') }}
       - name: Save cached Dart analyzer driver on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.dart-analyzer-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.dartServer/.analysis-driver
-          key: dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml') }}
+          key: dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'tools/bistre_lints/pubspec.lock', 'analysis_options.yaml') }}
       - name: Upload Linux gallery captures on failure or manual dispatch
         if: failure() || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -964,12 +974,14 @@ jobs:
               raise SystemExit("ERROR: failed to parse Ir summary from callgrind output")
           ir = int(m.group(1))
           base_path = pathlib.Path(".guard/callgrind_baseline.json")
-          base = json.loads(base_path.read_text(encoding="utf-8")).get("ir") if base_path.is_file() else None
+          cfg = json.loads(base_path.read_text(encoding="utf-8")) if base_path.is_file() else {}
+          base = cfg.get("ir")
+          cap_pct = float(cfg.get("cap_pct", 3.0))
           if not isinstance(base, int) or base <= 0:
               raise SystemExit(f"ERROR: invalid or missing Callgrind baseline `{base_path}` (measured Ir: {ir:,})")
           delta = ((ir - base) * 100.0) / base
-          print(f"Callgrind Ir: {ir:,} (delta {delta:+.2f}% vs baseline {base:,}, cap +3.0%)")
-          if delta > 3.0:
+          print(f"Callgrind Ir: {ir:,} (delta {delta:+.2f}% vs baseline {base:,}, cap +{cap_pct:.1f}%)")
+          if delta > cap_pct:
               raise SystemExit(1)
           PY
 
@@ -1038,7 +1050,7 @@ jobs:
           if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
             echo "::group::Native Windows Clippy (nightly)"
             cargo clippy --locked --workspace --all-targets -- -D warnings
-            cargo clippy --locked --workspace --features bistre-ffi/in-process-engine --all-targets -- -D warnings
+            cargo clippy --locked -p bistre-ffi --features in-process-engine --all-targets -- -D warnings
             echo "::endgroup::"
           fi
 
@@ -1119,9 +1131,12 @@ jobs:
           if [ "${NEED_BISTRE_TOOL:-false}" = "true" ] && [ ! -f target/release/bistre-tool.exe ]; then
             tool_args=(--with-tool)
           fi
-          flutter_cmake_jobs=4
+          total_cpus="${NUMBER_OF_PROCESSORS:-4}"
+          flutter_cmake_jobs="$total_cpus"
+          rust_build_jobs=$(( total_cpus > 1 ? total_cpus - 1 : 1 ))
           if [ "${NIGHTLY_AUDIT:-false}" = "true" ] || [ "${FFI_BIN_CACHE_HIT:-}" != "true" ] || [ "${DAEMON_BIN_CACHE_HIT:-}" != "true" ] || [ "${#tool_args[@]}" -gt 0 ] || [ ! -f target/release/bistre-daemon.exe ] || [ ! -f target/release/bistre_ffi.dll ]; then
-            flutter_cmake_jobs=2
+            flutter_cmake_jobs=$(( total_cpus / 2 ))
+            [ "$flutter_cmake_jobs" -ge 1 ] || flutter_cmake_jobs=1
           fi
 
           (
@@ -1133,9 +1148,9 @@ jobs:
               echo "Using cached CI Windows daemon and FFI binaries."
               [ "${#tool_args[@]}" -eq 0 ] || env -u RUSTFLAGS bash .github/scripts/build-desktop-release.sh rust --platform windows --ci-fast --only-tool
             elif [ "${FFI_BIN_CACHE_HIT:-}" = "true" ] && [ -f target/release/bistre_ffi.dll ]; then
-              CARGO_BUILD_JOBS=3 env -u RUSTFLAGS bash .github/scripts/build-desktop-release.sh rust --platform windows --ci-fast --daemon-only "${tool_args[@]}"
+              CARGO_BUILD_JOBS="$rust_build_jobs" env -u RUSTFLAGS bash .github/scripts/build-desktop-release.sh rust --platform windows --ci-fast --daemon-only "${tool_args[@]}"
             else
-              CARGO_BUILD_JOBS=3 env -u RUSTFLAGS bash .github/scripts/build-desktop-release.sh rust --platform windows --ci-fast "${tool_args[@]}"
+              CARGO_BUILD_JOBS="$rust_build_jobs" env -u RUSTFLAGS bash .github/scripts/build-desktop-release.sh rust --platform windows --ci-fast "${tool_args[@]}"
             fi
           ) >"${par_dir}/rust.log" 2>&1 & pid_rust=$!
 

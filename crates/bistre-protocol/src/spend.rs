@@ -104,7 +104,7 @@ mod tests {
     use super::SpendPurpose;
 
     #[test]
-    fn every_purpose_round_trips_its_stored_name() {
+    fn every_purpose_round_trips_stored() {
         for purpose in SpendPurpose::ALL {
             assert_eq!(SpendPurpose::parse(purpose.as_str()), Some(purpose));
         }

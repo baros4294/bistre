@@ -69,7 +69,7 @@ pub(crate) fn collect_thread_artifacts(
         }
         Err(err) => warn_err(&err, thread_id, "list thread attachments failed"),
     }
-    match storage.list_thread_attachment_meta_jsons(thread_id) {
+    match storage.list_thread_file_meta_jsons(thread_id) {
         Ok(meta_jsons) => {
             for meta in meta_jsons {
                 for att in crate::attachments::parse_node_attachments(Some(meta.as_str())) {
@@ -214,7 +214,7 @@ pub(crate) fn purge_provider_artifacts(
     } else {
         crate::attachments::clear_remote_file_cache(data_dir);
     }
-    if let Err(err) = storage.clear_pending_remote_deletions_for_provider(provider_id.to_owned()) {
+    if let Err(err) = storage.clear_pending_remote_dels_prov(provider_id.to_owned()) {
         warn_err(&err, provider_id, "clear pending remote deletions failed");
     }
     for key in [

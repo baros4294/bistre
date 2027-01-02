@@ -47,7 +47,7 @@ fn count_headers(dialect: ProviderDialect, options: &StreamRequestOptions<'_>) -
     headers
 }
 
-fn build_count_payload_and_key(
+fn build_count_payload_key(
     provider: &ProviderProfile,
     model: &str,
     system_prompt: &str,
@@ -183,7 +183,7 @@ pub(crate) fn lookup_cached_input_tokens(
         model,
         options.endpoint_path,
     )?;
-    let (_, key) = build_count_payload_and_key(
+    let (_, key) = build_count_payload_key(
         provider,
         model,
         system_prompt,
@@ -209,7 +209,7 @@ pub(crate) async fn count_exact_input_tokens(
     data_dir: Option<&Path>,
     options: &StreamRequestOptions<'_>,
 ) -> Option<u64> {
-    count_exact_input_tokens_with_timeout(
+    count_exact_input_tokens_timeout(
         client,
         cache,
         provider,
@@ -225,7 +225,7 @@ pub(crate) async fn count_exact_input_tokens(
     .await
 }
 
-pub(crate) async fn count_exact_input_tokens_with_timeout(
+pub(crate) async fn count_exact_input_tokens_timeout(
     client: &HttpClient,
     cache: &ExactTokenCountCache,
     provider: &ProviderProfile,
@@ -247,7 +247,7 @@ pub(crate) async fn count_exact_input_tokens_with_timeout(
         model,
         options.endpoint_path,
     )?;
-    let (count_bytes, cache_key) = build_count_payload_and_key(
+    let (count_bytes, cache_key) = build_count_payload_key(
         provider,
         model,
         system_prompt,

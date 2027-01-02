@@ -9,7 +9,7 @@ from subset_fonts import FONTS_DIR, sha256_file
 
 
 class SubsetFontsTest(unittest.TestCase):
-    def test_sha256sums_match_bundled_fonts(self) -> None:
+    def test_sha256sums_match_bundled(self) -> None:
         sums_path = FONTS_DIR / "sha256sums.txt"
         self.assertTrue(sums_path.is_file(), "sha256sums.txt must exist")
         entries = [

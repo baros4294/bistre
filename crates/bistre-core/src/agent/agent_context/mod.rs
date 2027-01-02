@@ -17,7 +17,7 @@ use crate::skills;
 
 pub(crate) use crate::agent::prefix::{saved_memory_delta_section, snapshot_saved_memory_entries};
 #[cfg(not(feature = "desktop-host"))]
-pub(crate) use tools::run_workspace_file_tool_unsupported;
+pub(crate) use tools::run_ws_file_tool_unsupported;
 #[cfg(feature = "desktop-host")]
 pub(crate) use tools::{WorkspaceToolRun, run_workspace_file_tool, skill_load_schema};
 pub(crate) use tools::{
@@ -182,7 +182,7 @@ fn truncate_utf8(mut text: String, max_bytes: usize) -> String {
     text
 }
 
-fn effective_trust_preset_for_thread(storage: &StorageHandle, thread_id: &str) -> TrustPreset {
+fn effective_trust_preset_thread(storage: &StorageHandle, thread_id: &str) -> TrustPreset {
     let assistant_overrides =
         match crate::assistant_tools::load_thread_assistant_overrides(storage, Some(thread_id)) {
             Ok(ov) => ov,
@@ -249,12 +249,12 @@ pub(crate) fn append_agent_prompt_context(
     let home = crate::rules::resolve_user_home_dir();
     #[cfg(not(feature = "desktop-host"))]
     let home: Option<PathBuf> = None;
-    append_agent_prompt_context_with_home(storage, thread_id, mode, prompt, home.as_deref());
+    append_agent_prompt_context_home(storage, thread_id, mode, prompt, home.as_deref());
 }
 
 /// The folders a chat's tools work in: an assistant's workspace folder override when set,
 /// else the folders the app has open.
-pub(crate) fn workspace_roots_for_with_override(
+pub(crate) fn workspace_roots_override(
     storage: &StorageHandle,
     _thread_id: Option<&str>,
     assistant_workspace_root: Option<&str>,
@@ -283,11 +283,11 @@ pub(crate) fn workspace_roots_for(
                 return Vec::new();
             }
         };
-    workspace_roots_for_with_override(storage, thread_id, assistant_root.as_deref())
+    workspace_roots_override(storage, thread_id, assistant_root.as_deref())
 }
 
 /// Same as [`append_agent_prompt_context`] with an explicit `home_dir` for deterministic testing.
-pub(crate) fn append_agent_prompt_context_with_home(
+pub(crate) fn append_agent_prompt_context_home(
     storage: &StorageHandle,
     thread_id: &str,
     mode: ThreadMode,
@@ -297,7 +297,7 @@ pub(crate) fn append_agent_prompt_context_with_home(
 ) {
     #[cfg(test)]
     crate::engine::engine_runs_step_tests::note_append_agent_prompt_context();
-    let tools_on = effective_trust_preset_for_thread(storage, thread_id) != TrustPreset::Off;
+    let tools_on = effective_trust_preset_thread(storage, thread_id) != TrustPreset::Off;
     let roots = workspace_roots_for(storage, Some(thread_id));
     if tools_on {
         append_harness_prompt(mode, &roots, prompt);
@@ -342,8 +342,7 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn load_workspace_roots_deduplicates_handles_bad_json() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn load_ws_roots_deduplicates_runs() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
         storage.set_kv_meta("agent.workspace_root".to_owned(), "/ws/primary".to_owned())?;
@@ -372,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn skill_load_agent_memory_schemas_are_cached_well_formed() -> Result<(), serde_json::Error> {
+    fn skill_load_agent_mem_schemas() -> Result<(), serde_json::Error> {
         #[cfg(feature = "desktop-host")]
         {
             let skill_first = skill_load_schema();

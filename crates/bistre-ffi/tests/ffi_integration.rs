@@ -11,7 +11,7 @@ use serde_json::Value;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn static_provider_descriptors_presets_endpoints_are_valid_binary() -> TestResult {
+fn static_prov_descriptors_presets() -> TestResult {
     let dialects_raw = provider_dialect_descriptors_bin();
     let mut rd = BinReader::new(&dialects_raw);
     let dialect_count = rd.read_usize_u32()?;
@@ -65,7 +65,7 @@ fn static_provider_descriptors_presets_endpoints_are_valid_binary() -> TestResul
 }
 
 #[tokio::test]
-async fn rpc_call_before_init_fails_closed() -> TestResult {
+async fn rpc_call_init_fails_closed() -> TestResult {
     shutdown_runtime()
         .await
         .map_err(|e| format!("shutdown failed: {e}"))?;
@@ -79,7 +79,7 @@ async fn rpc_call_before_init_fails_closed() -> TestResult {
 
 #[cfg(feature = "in-process-engine")]
 #[tokio::test]
-async fn in_process_runtime_init_rpc_shutdown_roundtrip() -> TestResult {
+async fn in_proc_runtime_init_rpc_stop() -> TestResult {
     let dir = tempfile::tempdir()?;
     let data_dir = dir
         .path()

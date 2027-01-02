@@ -9,7 +9,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// Every chat and its files survive a zip round trip, and a file changed inside the zip
 /// stops the import before any chat is added.
 #[test]
-fn chats_their_files_round_trip_through_a_zip() -> TestResult {
+fn chats_files_round_trip_zip() -> TestResult {
     let src_dir = tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("a.sqlite"))?;
     let att = store_attachment_bytes(
@@ -59,7 +59,7 @@ fn chats_their_files_round_trip_through_a_zip() -> TestResult {
 
 /// An assistant's opening message starts its new chats outside Write mode.
 #[test]
-fn an_opening_message_starts_the_assistants_new_chats() -> TestResult {
+fn an_opening_msg_starts_assts_new() -> TestResult {
     let dir = tempdir()?;
     let s = StorageHandle::open(dir.path().join("g.sqlite"))?;
     let assistant = s
@@ -84,7 +84,7 @@ fn an_opening_message_starts_the_assistants_new_chats() -> TestResult {
 }
 
 #[test]
-fn the_draft_prompt_follows_the_prompt_rules() {
+fn the_draft_prm_follows_prm_rules() {
     let breaks = crate::test_support::prompt_rule_breaks(DRAFT_MESSAGE_PROMPT);
     assert_eq!(breaks, Vec::<String>::new());
 }
@@ -102,7 +102,7 @@ fn write_test_zip(path: &Path, chats_json: &str, blobs: &[(&str, &[u8])]) -> Tes
 }
 
 #[test]
-fn duplicate_zip_attachment_entries_succeed_valid_fail_before() -> TestResult {
+fn dup_zip_file_ents_succeed_valid() -> TestResult {
     let src_dir = tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("src.sqlite"))?;
     let att = store_attachment_bytes(
@@ -165,7 +165,7 @@ fn duplicate_zip_attachment_entries_succeed_valid_fail_before() -> TestResult {
 }
 
 #[test]
-fn promotion_failure_leaves_sqlite_unchanged_cleans_stage_dir() -> TestResult {
+fn promotion_failure_leaves_sqlite() -> TestResult {
     let src_dir = tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("src.sqlite"))?;
     let att = store_attachment_bytes(
@@ -207,7 +207,7 @@ fn promotion_failure_leaves_sqlite_unchanged_cleans_stage_dir() -> TestResult {
 }
 
 #[test]
-fn sqlite_import_failure_rolls_back_only_newly_promoted_blobs() -> TestResult {
+fn sqlite_imp_failure_rolls_back() -> TestResult {
     let src_dir = tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("src.sqlite"))?;
     let existing_att = store_attachment_bytes(
@@ -273,7 +273,7 @@ fn sqlite_import_failure_rolls_back_only_newly_promoted_blobs() -> TestResult {
 }
 
 #[test]
-fn cyclic_dag_sqlite_commit_failure_rolls_back_only_newly() -> TestResult {
+fn cyclic_dag_sqlite_commit_failure() -> TestResult {
     let src_dir = tempdir()?;
     let existing_att = store_attachment_bytes(
         src_dir.path(),
@@ -288,7 +288,7 @@ fn cyclic_dag_sqlite_commit_failure_rolls_back_only_newly() -> TestResult {
         b"new-blob",
     )?;
     let cyclic_json = serde_json::json!({
-        "format_version": 2,
+        "format_version": 1,
         "exported_at_ms": 1,
         "threads": [{
             "title": "Cyclic",
@@ -351,7 +351,7 @@ fn cyclic_dag_sqlite_commit_failure_rolls_back_only_newly() -> TestResult {
 }
 
 #[test]
-fn imported_attachments_dir_blobs_use_private_permissions() -> TestResult {
+fn imp_files_dir_blobs_use_priv() -> TestResult {
     let src_dir = tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("src.sqlite"))?;
     let att = store_attachment_bytes(

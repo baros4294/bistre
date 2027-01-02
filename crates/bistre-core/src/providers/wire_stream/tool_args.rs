@@ -85,7 +85,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zero_dom_json_validation_handles_objects_primitives_garbage() {
+    fn zero_dom_json_check_runs_objects() {
         assert!(is_valid_json("{}"));
         assert!(is_valid_json(r#"{"a":[1,true,null,"x"]}"#));
         assert!(is_valid_json("[1,2,3]"));
@@ -110,7 +110,7 @@ mod tests {
     }
 
     #[test]
-    fn normalize_tool_args_handles_whitespace_non_objects_repairs() {
+    fn norm_tool_args_runs_ws_non() {
         assert_eq!(normalize_tool_args(""), Some("{}".to_owned()));
         assert_eq!(normalize_tool_args("  \n\t "), Some("{}".to_owned()));
         assert_eq!(

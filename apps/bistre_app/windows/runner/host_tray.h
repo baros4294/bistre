@@ -16,7 +16,7 @@ constexpr UINT kTrayCallbackMsg = WM_APP + 42;
 class HostTray {
  public:
   HostTray() = default;
-  ~HostTray() = default;
+  ~HostTray();
   HostTray(const HostTray&) = delete;
   HostTray& operator=(const HostTray&) = delete;
 
@@ -41,7 +41,7 @@ class HostTray {
                              const std::function<void()>& on_quit);
 
   void RecordPlacement(int x, int y, int w, int h, bool maximized);
-  void CaptureAndHide(HWND hwnd);
+  void HideWithPlacement(HWND hwnd);
   void RestoreWindow(HWND hwnd,
                      bool pending_maximized,
                      const std::function<void()>& on_redraw);
@@ -49,12 +49,15 @@ class HostTray {
 
  private:
   bool EnsureIcon(HWND hwnd, bool enable, HostError* out_error);
+  void ReleaseIcon();
   void ShowMenu(HWND hwnd,
                 const std::function<void()>& on_restore,
                 const std::function<void()>& on_quit);
 
   bool enabled_ = false;
   bool icon_added_ = false;
+  HICON tray_icon_ = nullptr;
+  bool owns_tray_icon_ = false;
   // The icon was added only to show a notification; it goes when the balloon closes.
   bool for_balloon_only_ = false;
   bool hidden_maximized_ = true;

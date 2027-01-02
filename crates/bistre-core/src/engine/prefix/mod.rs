@@ -77,9 +77,10 @@ impl FrozenPrefixState {
         };
         let mut notices =
             crate::agent_tools::offer_turn_tools(&mut catalog, storage, thread_id, mode, history);
-        let branch_tokens = base_tokens.saturating_add(
-            compaction::estimate_history_tokens_for_model(history, Some(model)),
-        );
+        let branch_tokens = base_tokens.saturating_add(compaction::estimate_history_tokens_model(
+            history,
+            Some(model),
+        ));
         let mut schema_tokens = catalog.schema_tokens(Some(model));
         let schemas_before = catalog.canonical_schemas.len();
         notices.extend(crate::agent_tools::offer_dynamic_turn_tools(
@@ -135,7 +136,7 @@ impl FrozenPrefixState {
             return 0;
         }
         let len_before = history.len();
-        crate::turn_context::append_ephemeral_trailing_context(
+        crate::turn_context::append_temp_trailing_context(
             thread_id,
             sections.join("\n\n"),
             history,
@@ -144,7 +145,7 @@ impl FrozenPrefixState {
             .get(len_before..)
             .filter(|a| !a.is_empty())
             .map_or(0, |added| {
-                compaction::estimate_history_tokens_for_model(added, Some(model))
+                compaction::estimate_history_tokens_model(added, Some(model))
             })
     }
 }

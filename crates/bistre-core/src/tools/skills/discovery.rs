@@ -176,11 +176,11 @@ fn cmp_skill_by_name(a: &SkillIndexEntry, b: &SkillIndexEntry) -> Ordering {
 /// deterministic order, refusing symlinks/junctions/hardlinks and capping reads at 64 KiB.
 #[cfg(feature = "desktop-host")]
 pub fn discover_workspace_instructions(workspace_root: &Path) -> Vec<(PathBuf, String)> {
-    crate::tools::rules::discover_workspace_static_instructions(workspace_root)
+    crate::tools::rules::discover_ws_static_instructions(workspace_root)
 }
 
 #[cfg(feature = "desktop-host")]
-fn discover_all_skills_entries_with_home(
+fn discover_skills_entries_home(
     storage: &bistre_storage::StorageHandle,
     workspace_roots: &[PathBuf],
     data_dir: Option<&Path>,
@@ -213,7 +213,7 @@ pub(super) fn discover_all_skills_entries(
     workspace_roots: &[PathBuf],
 ) -> Vec<SkillIndexEntry> {
     let home = crate::tools::rules::resolve_user_home_dir();
-    discover_all_skills_entries_with_home(storage, workspace_roots, None, home.as_deref())
+    discover_skills_entries_home(storage, workspace_roots, None, home.as_deref())
 }
 
 #[cfg(feature = "desktop-host")]
@@ -230,14 +230,14 @@ fn allowed_skill_roots_for_thread(
 }
 
 #[cfg(feature = "desktop-host")]
-pub(super) fn discover_skills_for_thread_with_home(
+pub(super) fn discover_skills_thread_home(
     storage: &bistre_storage::StorageHandle,
     data_dir: &Path,
     thread_id: Option<&str>,
     home_dir: Option<&Path>,
 ) -> Vec<SkillIndexEntry> {
     let workspace_roots = crate::agent_context::workspace_roots_for(storage, thread_id);
-    discover_all_skills_entries_with_home(storage, &workspace_roots, Some(data_dir), home_dir)
+    discover_skills_entries_home(storage, &workspace_roots, Some(data_dir), home_dir)
 }
 
 /// Discovers skills for `thread_id` across mounted workspace roots, opt-in user-global roots,
@@ -249,7 +249,7 @@ pub(crate) fn discover_skills_for_thread(
     thread_id: Option<&str>,
 ) -> Vec<SkillIndexEntry> {
     let home = crate::tools::rules::resolve_user_home_dir();
-    discover_skills_for_thread_with_home(storage, data_dir, thread_id, home.as_deref())
+    discover_skills_thread_home(storage, data_dir, thread_id, home.as_deref())
 }
 
 /// Discovers installed app skills (`data_dir/skills`) on non-desktop builds.
@@ -263,7 +263,7 @@ pub(crate) fn discover_skills_for_thread(
 }
 
 #[cfg(feature = "desktop-host")]
-pub(super) fn load_skill_body_for_thread_with_home(
+pub(super) fn load_skill_body_thread_home(
     storage: &bistre_storage::StorageHandle,
     data_dir: &Path,
     thread_id: Option<&str>,
@@ -306,7 +306,7 @@ pub(crate) fn load_skill_body_for_thread(
     skill_path: &Path,
 ) -> BistreResult<String> {
     let home = crate::tools::rules::resolve_user_home_dir();
-    load_skill_body_for_thread_with_home(storage, data_dir, thread_id, skill_path, home.as_deref())
+    load_skill_body_thread_home(storage, data_dir, thread_id, skill_path, home.as_deref())
 }
 
 /// Loads a `SKILL.md` body confined to `data_dir/skills` on non-desktop builds.

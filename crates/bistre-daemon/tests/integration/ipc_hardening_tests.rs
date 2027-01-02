@@ -164,7 +164,7 @@ fn spawn_test_server(
 }
 
 /// Spawns a server that handles `subscribe_events` normally, but drops the transport mid-flight
-/// immediately after receiving any `send_and_stream_reply` request (incrementing `seen`).
+/// immediately after receiving any `stream_reply` request (incrementing `seen`).
 fn spawn_drop_mutating_server(
     engine: Arc<InProcessEngine>,
     endpoint: &str,
@@ -228,7 +228,7 @@ async fn handle_drop_on_mutating<S>(
     let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(stream).await else {
         return;
     };
-    if req.method == "send_and_stream_reply" {
+    if req.method == "stream_reply" {
         seen.fetch_add(1, Ordering::SeqCst);
         // Drop stream immediately without replying: simulates daemon crash mid-mutating-RPC.
         return;
@@ -264,7 +264,7 @@ async fn handle_drop_on_mutating<S>(
 /// Req #6 & `D5-2`: Canonical IPC endpoint hash matches identically across trailing slashes,
 /// `.` / `..` segments, and relative paths.
 #[test]
-fn canonical_ipc_endpoint_matches_across_path_variants() -> TestResult {
+fn canon_ipc_ep_mch_path_variants() -> TestResult {
     let dir = tempdir()?;
     let base = daemon_ipc_endpoint(dir.path());
     let with_dot = daemon_ipc_endpoint(&dir.path().join("."));
@@ -281,7 +281,7 @@ fn canonical_ipc_endpoint_matches_across_path_variants() -> TestResult {
 /// Req #8 (`D5-6`): Concurrent callers trigger a single-flight daemon spawn (not a
 /// thundering herd) across repeated crash/relaunch rounds.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn single_flight_relaunch_spawns_daemon_once_across_concurrent() -> TestResult {
+async fn one_flight_relaunch_spawns() -> TestResult {
     let dir = tempdir()?;
     let engine = test_engine(dir.path())?;
     let apps = Arc::new(AttachedApps::default());
@@ -344,10 +344,10 @@ async fn single_flight_relaunch_spawns_daemon_once_across_concurrent() -> TestRe
     Ok(())
 }
 
-/// Req #8 (`D5-6`): A mutating `send_and_stream_reply` RPC is NEVER auto-replayed across a
+/// Req #8 (`D5-6`): A mutating `stream_reply` RPC is NEVER auto-replayed across a
 /// dropped transport or failover.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn mutating_rpc_is_never_replayed_on_dropped_transport() -> TestResult {
+async fn mutating_rpc_never_replayed() -> TestResult {
     let drop_dir = tempdir()?;
     let drop_engine = test_engine(drop_dir.path())?;
     let thread = drop_engine
@@ -361,7 +361,7 @@ async fn mutating_rpc_is_never_replayed_on_dropped_transport() -> TestResult {
     let ipc =
         LocalIpcEngine::connect_with_failover(drop_ep, drop_dir.path().to_path_buf(), None).await?;
     let err = ipc
-        .send_and_stream_reply(thread.id.clone(), None, "Do not duplicate spend".to_owned())
+        .stream_reply(thread.id.clone(), None, "Do not duplicate spend".to_owned())
         .await
         .err()
         .ok_or("expected interrupted mutating RPC")?;
@@ -383,7 +383,7 @@ async fn mutating_rpc_is_never_replayed_on_dropped_transport() -> TestResult {
 // &: Mismatched wire `protocol_version` is rejected fail-fast and unary RPCs
 /// refresh `AttachedApps::last_activity_ms()` while waking all concurrent waiters.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn protocol_version_mismatch_fails_fast_attached_apps_wakes_all() -> TestResult {
+async fn protocol_ver_mismatch_fails_fast() -> TestResult {
     let dir = tempdir()?;
     let engine = test_engine(dir.path())?;
     let apps = Arc::new(AttachedApps::default());
@@ -449,7 +449,7 @@ async fn protocol_version_mismatch_fails_fast_attached_apps_wakes_all() -> TestR
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn linux_pdeathsig_installs_from_non_main_thread() -> TestResult {
+async fn linux_pdeathsig_installs_non() -> TestResult {
     use std::os::unix::process::ExitStatusExt;
 
     let handle = std::thread::spawn(|| {
@@ -472,7 +472,7 @@ async fn linux_pdeathsig_installs_from_non_main_thread() -> TestResult {
 /// While an app event stream is attached (`apps.any() == true`), bursts of non-health unary RPCs
 /// advance `last_activity_ms()` without waking `apps.changed()` waiters.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn attached_unary_rpc_burst_advances_activity_without_waking() -> TestResult {
+async fn attached_unary_rpc_burst() -> TestResult {
     let dir = tempdir()?;
     let engine = test_engine(dir.path())?;
     let apps = Arc::new(AttachedApps::default());
@@ -553,7 +553,7 @@ async fn attached_unary_rpc_burst_advances_activity_without_waking() -> TestResu
 /// Protocol-agnostic `daemon_version_probe` answers across protocol skew without resetting the
 /// daemon's idle activity timer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn version_probe_answers_across_protocol_skew_without_touching() -> TestResult {
+async fn ver_probe_answers_protocol_skew() -> TestResult {
     let dir = tempdir()?;
     let engine = test_engine(dir.path())?;
     let apps = Arc::new(AttachedApps::default());
@@ -597,7 +597,7 @@ async fn version_probe_answers_across_protocol_skew_without_touching() -> TestRe
 
 /// Persistent multiplexed IPC serves concurrent unary RPCs over a single accepted connection.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn multiplexed_ipc_serves_concurrent_rpcs_one_persistent_connection() -> TestResult {
+async fn multiplexed_ipc_serves_parallel() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
     let endpoint = daemon_ipc_endpoint(dir.path());

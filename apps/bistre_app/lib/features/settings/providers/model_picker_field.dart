@@ -362,17 +362,20 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
               inset: !widget.formField,
               textDirection: TextDirection.ltr,
               onSubmitted: _submit,
-              trailing: AdaptiveTapTarget(
-                child: BistreIconButton(
-                  icon: _isOpen
-                      ? BistreUiIcon.chevronUp
-                      : BistreUiIcon.chevronDown,
-                  size: 13,
-                  dimension: widget.formField || widget.compact ? 24 : 28,
-                  expanded: _isOpen,
-                  semanticsLabel: widget.semanticsLabel ?? widget.placeholder,
-                  onPressed: _toggleFromChevron,
-                ),
+              trailing: BistreIconButton(
+                icon: _isOpen
+                    ? BistreUiIcon.chevronUp
+                    : BistreUiIcon.chevronDown,
+                size: 13,
+                dimension: widget.formField || widget.compact ? 24 : 28,
+                minTapSize:
+                    (widget.formField || widget.compact) &&
+                        !isTouchErgonomicsFor(context)
+                    ? 24.0
+                    : null,
+                expanded: _isOpen,
+                semanticsLabel: widget.semanticsLabel ?? widget.placeholder,
+                onPressed: _toggleFromChevron,
               ),
               onChanged: (_) {
                 _dismissedByEscape = false;

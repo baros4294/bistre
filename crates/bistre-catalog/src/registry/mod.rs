@@ -31,8 +31,8 @@ pub use table::{CatalogEntry, CatalogScope, ModelExtras, RateTable};
 
 /// Freshness window for a successful sync.
 pub const REGISTRY_TTL: Duration = Duration::from_hours(24);
-/// Version of the on-disk price cache; a different version is ignored and rebuilt.
-pub const PRICE_CACHE_FORMAT: u32 = 12;
+/// Permanent format version of the on-disk price cache (locked at v1; any mismatch rebuilds).
+pub const PRICE_CACHE_FORMAT: u32 = 1;
 /// Cooldown after a sync that yielded no rates.
 pub const REGISTRY_FAILURE_COOLDOWN: Duration = Duration::from_mins(1);
 /// Maximum wait for one model's rate during a turn.

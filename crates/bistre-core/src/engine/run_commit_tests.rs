@@ -48,7 +48,7 @@ fn encode_meta(
 }
 
 #[test]
-fn minimal_assistant_meta_omits_optional_fields_emits_all_usage() -> BistreResult<()> {
+fn minimal_asst_meta_omits_opt() -> BistreResult<()> {
     let provider = test_provider(ProviderDialect::OpenAi);
     let origin = fallback_origin(
         &provider,
@@ -128,7 +128,7 @@ fn minimal_assistant_meta_omits_optional_fields_emits_all_usage() -> BistreResul
 }
 
 #[test]
-fn full_assistant_meta_preserves_optional_fields_grounding() -> BistreResult<()> {
+fn full_asst_meta_keeps_opt_fields() -> BistreResult<()> {
     let provider = test_provider(ProviderDialect::GoogleGemini);
     let origin = fallback_origin(&provider, "test-chat-model", "s2".into(), "t2".into());
     let ctx = AssistantMetaContext {
@@ -196,7 +196,7 @@ fn full_assistant_meta_preserves_optional_fields_grounding() -> BistreResult<()>
 }
 
 #[test]
-fn continuation_segments_take_precedence_reasoning_blocks_two_or() -> BistreResult<()> {
+fn continuation_segments_take() -> BistreResult<()> {
     let provider = test_provider(ProviderDialect::Anthropic);
     let origin = fallback_origin(&provider, "test-chat-model", "s3".into(), "t3".into());
     let ctx = AssistantMetaContext {

@@ -9,7 +9,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn parent_from_another_thread_refused() -> TestResult {
+fn parent_another_thread_refused() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("graph.db"))?;
     let a = storage.create_thread(None, "A", ThreadMode::Act, None, None)?;
@@ -52,7 +52,7 @@ fn parent_from_another_thread_refused() -> TestResult {
 /// Deleting a chat deletes everything derived from it (event log rows, run journal and
 /// steps), and the event log never keeps message text in the first place.
 #[test]
-fn deleting_chat_removes_event_run_journal() -> TestResult {
+fn deleting_chat_removes_ev_run() -> TestResult {
     use crate::harness::CreateAgentRunParams;
     use bistre_protocol::{EngineEvent, UnattendedPolicy};
     let dir = tempdir()?;
@@ -111,7 +111,7 @@ fn deleting_chat_removes_event_run_journal() -> TestResult {
 
 /// Deleting a 25,000-message chat completes and removes every node.
 #[test]
-fn deleting_25k_chat_removes_every_node() -> TestResult {
+fn deleting_25k_chat_removes_node() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("big.db");
     let storage = StorageHandle::open_test_ephemeral(&db_path)?;
@@ -152,7 +152,7 @@ fn deleting_25k_chat_removes_every_node() -> TestResult {
 /// Deleting a chat deletes what was kept for it alone (keys ending in `:<chat id>`: its
 /// checklist, reply prefill, last-viewed mark); other chats' keys and global keys stay.
 #[test]
-fn deleting_chat_deletes_saved_values() -> TestResult {
+fn deleting_chat_deletes_saved_vals() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("kv.db"))?;
     let gone = storage.create_thread(None, "gone", ThreadMode::Act, None, None)?;
@@ -184,7 +184,7 @@ fn deleting_chat_deletes_saved_values() -> TestResult {
 /// drop the search triggers and mark the index stale in the same transaction, then succeed;
 /// search keeps working through a plain scan until the index is rebuilt.
 #[test]
-fn corrupt_search_index_never_blocks_writes() -> TestResult {
+fn corrupt_srch_idx_never_blk() -> TestResult {
     let dir = tempdir()?;
     let db = dir.path().join("fts.db");
     let storage = StorageHandle::open(&db)?;
@@ -256,7 +256,7 @@ fn search_finds_cjk_substrings() -> TestResult {
 /// A stale search index is rebuilt once at the next open (never live, during writes),
 /// restoring indexed search and both sets of triggers.
 #[test]
-fn stale_search_index_rebuilt_on_open() -> TestResult {
+fn stale_search_index_rebuilt_open() -> TestResult {
     let dir = tempdir()?;
     let db = dir.path().join("rebuild.db");
     let thread_id = {
@@ -315,7 +315,7 @@ fn stale_search_index_rebuilt_on_open() -> TestResult {
 /// After a disk I/O error (for example once the machine wakes from sleep) the
 /// writer reopens its connection, so the next write works instead of failing forever.
 #[test]
-fn writer_reopens_connection_after_io_error() -> TestResult {
+fn writer_reopens_conn_io_error() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("io.db"))?;
     // Simulate a dead handle: swap in a connection to nowhere and fail with an I/O error.
@@ -373,7 +373,7 @@ fn backup_does_not_wait_writer() -> TestResult {
 
 /// The branch walk returns exactly the leaf's ancestry, root first, skipping siblings.
 #[test]
-fn branch_walk_returns_leaf_ancestry() -> Result<(), Box<dyn std::error::Error>> {
+fn branch_walk_ret_leaf_ancestry() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("b.sqlite"))?;
     let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
@@ -414,7 +414,7 @@ fn branch_walk_returns_leaf_ancestry() -> Result<(), Box<dyn std::error::Error>>
 }
 
 #[test]
-fn list_nodes_window_paginates_tracks_rev() -> TestResult {
+fn list_nodes_win_paginates_trk_rev() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("window.sqlite"))?;
     let thread = storage.create_thread(None, "win", ThreadMode::Act, None, None)?;
@@ -507,7 +507,7 @@ fn seed_branching_chat_graph(
 }
 
 #[test]
-fn branch_copies_chat_turn_deletes_tail() -> TestResult {
+fn br_copies_chat_turn_deletes_tail() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("graph.db"))?;
     let (tid, q1, a1, q2) = seed_branching_chat_graph(&storage)?;

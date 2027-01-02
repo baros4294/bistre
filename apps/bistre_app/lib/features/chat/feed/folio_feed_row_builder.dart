@@ -400,7 +400,7 @@ Widget _buildPassageItem(
       () => ctrl.voiceController.speakAssistantMessage(id, text),
     ),
     onEditResend: !isAst && row.role == 'user' && has('edit')
-        ? (e) => mutations.editUserMessageAndResend(id, e)
+        ? (e) => mutations.resendEditedUserMessage(id, e)
         : null,
     onEditReply: isAst && has('edit')
         ? (e) => mutations.editReplyAsNewVersion(id, e)

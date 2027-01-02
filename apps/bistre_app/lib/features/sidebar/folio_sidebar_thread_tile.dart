@@ -243,7 +243,6 @@ class _ThreadListTileState extends State<ThreadListTile> {
 
     final actionRow = BistreActionRow(
       selected: widget.isSelected,
-      repaintBoundary: true,
       builder: (_, hovered, hasFocusWithin) {
         final showActions =
             !widget.selectionMode &&

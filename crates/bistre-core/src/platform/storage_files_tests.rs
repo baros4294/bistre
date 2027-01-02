@@ -35,7 +35,7 @@ fn cleaning_keeps_a_staged_update() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn live_sqlite_db_is_never_deletable() -> Result<(), Box<dyn std::error::Error>> {
+fn live_sqlite_db_never_deletable() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     for (name, body) in [
         ("bistre.sqlite", b"sqlite".as_slice()),
@@ -71,7 +71,7 @@ fn live_sqlite_db_is_never_deletable() -> Result<(), Box<dyn std::error::Error>>
 }
 
 #[test]
-fn categorize_rel_path_maps_all_storage_categories() {
+fn categorize_rel_path_maps_db() {
     let cases = [
         ("bistre.sqlite", StorageFileCategory::Database),
         ("bistre.db-wal", StorageFileCategory::Database),
@@ -95,7 +95,7 @@ fn categorize_rel_path_maps_all_storage_categories() {
 }
 
 #[test]
-fn export_import_preserves_sanitized_metadata() -> Result<(), Box<dyn std::error::Error>> {
+fn exp_import_keeps_sanitized_meta() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let thread = storage.create_thread(None, "Meta", ThreadMode::Act, None, None)?;
@@ -144,8 +144,7 @@ fn engine_storage()
 /// An imported settings file can never loosen trust or the spending limit unless the
 /// user confirms, and unknown fields are refused.
 #[test]
-fn settings_import_never_loosens_safety_without_confirmation()
--> Result<(), Box<dyn std::error::Error>> {
+fn cfg_imp_never_loosens_safety() -> Result<(), Box<dyn std::error::Error>> {
     use bistre_protocol::TrustPreset as P;
     let (_dir, storage) = engine_storage()?;
     let mut current = storage.load_settings()?;
@@ -155,7 +154,7 @@ fn settings_import_never_loosens_safety_without_confirmation()
     storage.save_settings(current.clone())?;
 
     let v2 = |s: &bistre_protocol::AppSettings| {
-        serde_json::json!({ "version": 2, "settings": s }).to_string()
+        serde_json::json!({ "version": 1, "settings": s }).to_string()
     };
 
     let mut looser = current.clone();

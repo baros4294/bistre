@@ -28,10 +28,13 @@ pub const ARGON2_V1_T_COST: u32 = 2;
 /// Pinned Argon2id v1 parallelism (lanes).
 pub const ARGON2_V1_P_COST: u32 = 1;
 
-const MAX_ARGON2_M_COST: u32 = 1_048_576; // 1 GiB upper bound to prevent DoS
+#[cfg(target_os = "android")]
+const MAX_ARGON2_M_COST: u32 = 65_536; // 64 MiB upper bound on mobile to prevent OOM DoS
+#[cfg(not(target_os = "android"))]
+const MAX_ARGON2_M_COST: u32 = 131_072; // 128 MiB upper bound on desktop to prevent OOM DoS
 const MIN_ARGON2_M_COST: u32 = 8;
-const MAX_ARGON2_T_COST: u32 = 64;
-const MAX_ARGON2_P_COST: u32 = 16;
+const MAX_ARGON2_T_COST: u32 = 8;
+const MAX_ARGON2_P_COST: u32 = 4;
 
 const NONCE_LEN: usize = 24;
 const SALT_LEN: usize = 16;
@@ -289,7 +292,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seal_round_trips_binds_entry_name() -> Result<(), Box<dyn std::error::Error>> {
+    fn seal_round_trips_binds_ent_name() -> Result<(), Box<dyn std::error::Error>> {
         let key = VaultKey::generate()?;
         let sealed = seal(&key, "provider:openai", b"sk-secret")?;
         assert!(sealed.starts_with(SEALED_PREFIX));
@@ -320,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn oversized_salt_file_fails_closed_as_corrupt() -> Result<(), Box<dyn std::error::Error>> {
+    fn oversized_salt_file_fails_closed() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let salt_path = dir.path().join(PASSPHRASE_SALT_FILE);
         let bloated = vec![b'a'; MAX_SALT_FILE_BYTES + 32];
@@ -334,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_vault_rename_cleans_temp_file() -> Result<(), Box<dyn std::error::Error>> {
+    fn failed_vault_rename_cleans_temp() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let blocking_dir = dir.path().join("blocked_vault.json");
         std::fs::create_dir_all(&blocking_dir)?;
@@ -362,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn locked_vault_fails_closed_on_reads_writes() -> Result<(), Box<dyn std::error::Error>> {
+    fn locked_vault_fails_closed_reads() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let vault = crate::LocalSecretVault::with_protection(
             dir.path(),
@@ -371,13 +374,15 @@ mod tests {
             },
         )?;
         assert!(!vault.contains("provider:openai")?);
+        let locked_get = vault.get("provider:nonexistent");
+        assert!(locked_get.is_err_and(|e| e.detail_code.as_deref() == Some("no_vault_key")));
         let refused = vault.put("provider:anthropic", b"sk-new");
         assert!(refused.is_err_and(|e| e.detail_code.as_deref() == Some("no_vault_key")));
         Ok(())
     }
 
     #[test]
-    fn pinned_v1_argon2_salt_file_compat() -> Result<(), Box<dyn std::error::Error>> {
+    fn pinned_v1_argon2_salt_file() -> Result<(), Box<dyn std::error::Error>> {
         let mut salt = [0_u8; SALT_LEN];
         getrandom::fill(&mut salt).map_err(|e| e.to_string())?;
         let pinned = Argon2Params::v1().derive_key(b"passphrase", &salt)?;
@@ -436,7 +441,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_salt_refuses_mint_existing_vault() -> Result<(), Box<dyn std::error::Error>> {
+    fn missing_salt_refuses_mint_old() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         bistre_protocol::atomic_io::atomic_write_bytes(
             &dir.path().join(crate::LOCAL_VAULT_FILE),

@@ -12,7 +12,7 @@ use bistre_protocol::{ProviderDialect, StoredAttachment};
 
 pub use crate::attachment_upload::{
     AnthropicImageDelivery, UploadedAttachmentRefs, delete_remote_file, gemini_upload_file,
-    prepare_anthropic_image_delivery, preupload_attachments_for_dialect, upload_provider_file_api,
+    prepare_anthropic_image_delivery, preupload_attachments_dialect, upload_provider_file_api,
 };
 pub(crate) use crate::media::attachment_cache::{
     clear_remote_file_cache, evict_remote_file_cache_async, lookup_remote_cache_async,
@@ -26,9 +26,9 @@ pub(crate) use crate::media::attachment_storage::{
     store_attachment_bytes_hashed,
 };
 pub use crate::media::attachment_storage::{
-    estimate_attachment_tokens, estimate_attachment_tokens_for_model, ingest_attachment,
+    estimate_attachment_tokens, estimate_attachment_tokens_model, ingest_attachment,
     parse_node_attachments, read_attachment_as_text_block, read_attachment_base64,
-    read_attachment_base64_for_dialect, read_attachment_bytes, resolve_blob_path,
+    read_attachment_base64_dialect, read_attachment_bytes, resolve_blob_path,
     store_attachment_bytes,
 };
 pub use crate::office_text::{extract_office_text, extract_pdf_text};
@@ -144,7 +144,7 @@ pub fn inline_byte_limit_for_attachment(att: &StoredAttachment, dialect: Provide
 
 /// Whether `att` can be delivered natively as media bytes to `(dialect, openrouter, reads)`.
 #[must_use]
-pub fn dialect_supports_attachment_natively(
+pub fn dialect_supports_file_natively(
     att: &StoredAttachment,
     dialect: ProviderDialect,
     openrouter: bool,
@@ -178,7 +178,7 @@ pub fn dialect_supports_attachment_natively(
 
 /// Names of the attachments in `history` that cannot be sent natively (missing, too large
 /// without an uploaded reference, or unsupported audio/video modality for the active target).
-pub fn unsent_attachment_names_for_target<S: std::hash::BuildHasher>(
+pub fn unsent_attachment_names_target<S: std::hash::BuildHasher>(
     data_dir: &Path,
     history: &[bistre_protocol::NodeRecord],
     refs: &HashMap<String, String, S>,
@@ -204,8 +204,7 @@ pub fn unsent_attachment_names_for_target<S: std::hash::BuildHasher>(
             let too_large = size.is_some_and(|s| s > limit)
                 && !is_text_like(&att.mime_type, &att.name)
                 && !is_office_document(&att.mime_type, &att.name);
-            let unsupported =
-                !dialect_supports_attachment_natively(&att, dialect, openrouter, reads);
+            let unsupported = !dialect_supports_file_natively(&att, dialect, openrouter, reads);
             if (size.is_none() || too_large || unsupported) && !names.contains(&att.name) {
                 names.push(att.name.clone());
             }
@@ -215,12 +214,12 @@ pub fn unsent_attachment_names_for_target<S: std::hash::BuildHasher>(
 }
 
 #[cfg(test)]
-pub(crate) fn unsent_attachment_names_with_refs<S: std::hash::BuildHasher>(
+pub(crate) fn unsent_attachment_names_refs<S: std::hash::BuildHasher>(
     data_dir: &Path,
     history: &[bistre_protocol::NodeRecord],
     refs: &HashMap<String, String, S>,
 ) -> Vec<String> {
-    unsent_attachment_names_for_target(
+    unsent_attachment_names_target(
         data_dir,
         history,
         refs,

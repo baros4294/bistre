@@ -23,6 +23,7 @@ class BistreIconButton extends StatefulWidget {
     this.shortcut,
     this.size = 17,
     this.dimension = 34,
+    this.minTapSize,
     this.color,
     this.active,
     this.toggled,
@@ -42,6 +43,7 @@ class BistreIconButton extends StatefulWidget {
   final String? tooltip, shortcut;
   final VoidCallback? onPressed;
   final double size, dimension;
+  final double? minTapSize;
   final Color? color, activeBackgroundColor, activeBorderColor;
   final BorderRadius borderRadius;
   final bool? active, toggled, expanded, selected;
@@ -160,7 +162,11 @@ class _BistreIconButtonState extends State<BistreIconButton> {
         },
       ),
     );
-    return AdaptiveTapTarget(compact: widget.dimension <= 34, child: body);
+    return AdaptiveTapTarget(
+      compact: widget.dimension <= 34,
+      minSize: widget.minTapSize,
+      child: body,
+    );
   }
 }
 
@@ -292,28 +298,26 @@ class _BistreMorphIconState extends State<BistreMorphIcon>
         ),
       ),
     );
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: curve,
-        builder: (_, _) {
-          final t = curve.value.clamp(0.0, 1.0);
-          final inLayer = layer(
-            widget.icon,
-            baseColor,
-            t,
-            (1.0 - t) * 0.62,
-            widget.semanticsLabel,
-          );
-          if (out == null) return inLayer;
-          return Stack(
-            alignment: Alignment.center,
-            children: [
-              layer(out, outBase, (1.0 - t).clamp(0.0, 1.0), -t * 0.62),
-              inLayer,
-            ],
-          );
-        },
-      ),
+    return AnimatedBuilder(
+      animation: curve,
+      builder: (_, _) {
+        final t = curve.value.clamp(0.0, 1.0);
+        final inLayer = layer(
+          widget.icon,
+          baseColor,
+          t,
+          (1.0 - t) * 0.62,
+          widget.semanticsLabel,
+        );
+        if (out == null) return inLayer;
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            layer(out, outBase, (1.0 - t).clamp(0.0, 1.0), -t * 0.62),
+            inLayer,
+          ],
+        );
+      },
     );
   }
 }

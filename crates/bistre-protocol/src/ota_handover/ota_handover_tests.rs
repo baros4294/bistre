@@ -5,11 +5,11 @@ use std::path::Path;
 
 use super::{
     APPIMAGE_HANDOVER_SCRIPT, PACKAGE_INSTALL_HANDOVER_SCRIPT, build_appimage_handover_args,
-    build_package_install_handover_args,
+    build_pkg_install_handover_args,
 };
 
 #[test]
-fn appimage_handover_uses_positional_args() {
+fn appimage_handover_uses() {
     let args = build_appimage_handover_args(
         &[0, 101, 202],
         Path::new("/opt/app with spaces/Bistre.AppImage.new"),
@@ -36,7 +36,7 @@ fn appimage_handover_uses_positional_args() {
 }
 
 #[test]
-fn package_install_handover_positional_args() {
+fn pkg_inst_handover_positional() {
     let stage_dir = Path::new("/tmp/bistre-apt-deadbeef; rm -rf /");
     let receipt = Path::new("/home/user with spaces/.local/share/bistre/ota_staging/staged.json");
     let relaunch = Path::new("/opt/bistre/bistre_app");
@@ -47,13 +47,8 @@ fn package_install_handover_positional_args() {
         OsString::from("-y"),
         OsString::from("/tmp/bistre-apt-deadbeef; rm -rf /bistre.deb"),
     ];
-    let args = build_package_install_handover_args(
-        &[0, 303, 404],
-        stage_dir,
-        receipt,
-        relaunch,
-        &install_cmd,
-    );
+    let args =
+        build_pkg_install_handover_args(&[0, 303, 404], stage_dir, receipt, relaunch, &install_cmd);
     assert_eq!(args.first().and_then(|s| s.to_str()), Some("-c"));
     assert_eq!(
         args.get(1).and_then(|s| s.to_str()),

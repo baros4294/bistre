@@ -17,8 +17,8 @@ use bistre_protocol::{
 use crate::StorageHandle;
 
 pub(crate) use maintenance::{
-    clear_memory_cjk_in_tx, delete_fts_for_doomed_nodes_in_tx, delete_fts_for_thread_in_tx,
-    delete_memory_cjk_for_thread_in_tx, delete_memory_cjk_row, disable_corrupt_search_index_on,
+    clear_memory_cjk_in_tx, delete_fts_doomed_nodes_tx, delete_fts_for_thread_in_tx,
+    delete_memory_cjk_row, delete_memory_cjk_thread_tx, disable_corrupt_search_index_on,
     rebuild_stale_search_index, sync_memory_cjk_upsert, sync_node_cjk_insert,
 };
 #[cfg(test)]
@@ -149,7 +149,7 @@ impl StorageHandle {
 
     /// Runs a non-CJK FTS5 `AND` query, retrying with `OR` on empty multi-term results, and
     /// falls back to `scan` on empty sanitized input or `StorageSearchIndexCorrupt`.
-    pub(crate) fn run_fts_and_or_fallback<T>(
+    pub(crate) fn run_fts_or_fallback<T>(
         &self,
         trimmed: &str,
         term_count: usize,

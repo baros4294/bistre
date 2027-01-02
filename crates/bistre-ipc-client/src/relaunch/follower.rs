@@ -306,7 +306,6 @@ async fn forward_frames(
         let daemon_epoch = (frame.daemon_epoch > 0).then_some(frame.daemon_epoch);
         let event_seq = (!event.is_streamed_only() && frame.cursor > 0).then_some(frame.cursor);
         emit_both(tx, sequenced_tx, daemon_epoch, event_seq, event);
-        frame_reader.shrink_idle();
     }
 }
 

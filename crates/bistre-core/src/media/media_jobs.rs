@@ -163,7 +163,7 @@ mod tests {
     /// A cut-off job is booked once at launch, even across two launches, becomes resumable
     /// for its own message and model only, and is dropped after its turn or once too old.
     #[test]
-    fn a_cut_off_video_job_is_booked_once_then_resumed() -> Result<(), Box<dyn std::error::Error>> {
+    fn a_cut_off_video_job_booked_once() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("jobs.sqlite"))?;
         let now = 10 * MAX_RESUME_AGE_MS;
@@ -196,8 +196,7 @@ mod tests {
 
     /// A turn that settled before the restart keeps a single booking.
     #[test]
-    fn a_job_settled_before_the_restart_is_not_booked_twice()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn a_job_settled_restart_not_booked() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("jobs.sqlite"))?;
         let cut = job("u2", 0);
@@ -227,8 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn video_job_serde_preserves_wire_shape_defaults_booked()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn video_job_serde_keeps_wire_shape() -> Result<(), Box<dyn std::error::Error>> {
         let mut tasks_job = job("u3", 42);
         tasks_job.api = VideoApi::Tasks;
         let encoded = serde_json::to_string(&tasks_job)?;

@@ -49,7 +49,7 @@ fn cache_file_path(data_dir: &Path) -> PathBuf {
     data_dir.join("remote_files_cache.json")
 }
 
-fn deserialize_tolerant_remote_entries<'de, D: Deserializer<'de>>(
+fn deserialize_tolerant_remote_ents<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<HashMap<String, CachedRemoteRef>, D::Error> {
     struct EntriesVisitor;
@@ -74,7 +74,7 @@ fn deserialize_tolerant_remote_entries<'de, D: Deserializer<'de>>(
 #[derive(ThinDeserialize)]
 struct DecodedRemoteCache {
     version: u32,
-    #[thin_serde(deserialize_with = "deserialize_tolerant_remote_entries")]
+    #[thin_serde(deserialize_with = "deserialize_tolerant_remote_ents")]
     entries: HashMap<String, CachedRemoteRef>,
 }
 
@@ -309,7 +309,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn oversized_remote_cache_file_fails_closed_empty() -> Result<(), Box<dyn std::error::Error>> {
+    fn oversized_rem_cache_file_fails() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let bloated = vec![b' '; MAX_REMOTE_CACHE_FILE_BYTES + 64];
         bistre_protocol::atomic_write_bytes(&cache_file_path(dir.path()), &bloated)?;
@@ -319,8 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn remote_cache_roundtrips_skips_malformed_or_expired_entries()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn rem_cache_roundtrips_skip_bad_or() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let mut entries = HashMap::new();
         entries.insert(

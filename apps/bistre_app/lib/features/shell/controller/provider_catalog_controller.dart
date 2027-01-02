@@ -45,7 +45,7 @@ abstract class _ProviderCatalogBase {
     return had;
   }
 
-  Future<void> _reloadProvidersAndNotify(
+  Future<void> _reloadProviders(
     L10nKey toast,
     int mask, {
     bool reloadSettings = false,
@@ -88,7 +88,7 @@ class ProviderCatalogController extends _ProviderCatalogBase
   }) => _folio.guardNullable(() async {
     final created = await create();
     if (_ses.disposed) return null;
-    await _reloadProvidersAndNotify(
+    await _reloadProviders(
       L10nKey.toastProviderAdded,
       reloadSettings ? StoreMask.providerSettings : StoreMask.providerSync,
       reloadSettings: reloadSettings,
@@ -133,7 +133,7 @@ class ProviderCatalogController extends _ProviderCatalogBase
           reloadSettings: false,
         );
 
-  Future<bool> verifyAndSaveProviderApiKey(String providerId, String rawKey) =>
+  Future<bool> saveVerifiedProviderKey(String providerId, String rawKey) =>
       verifyProviderApiKeyFlow(
         _folio,
         providerId,
@@ -141,7 +141,7 @@ class ProviderCatalogController extends _ProviderCatalogBase
         _autoSelectFetchedModelIfUnset,
       );
 
-  Future<EngineProvider?> verifyAndCreateCustomProvider({
+  Future<EngineProvider?> createVerifiedCustomProvider({
     required String name,
     required String baseUrl,
     required String defaultModel,
@@ -163,7 +163,7 @@ class ProviderCatalogController extends _ProviderCatalogBase
     return created;
   }
 
-  Future<bool> verifyAndSaveProviderConfig({
+  Future<bool> saveVerifiedProviderConfig({
     required EngineProvider provider,
     required String baseUrl,
     required String defaultModel,
@@ -190,7 +190,7 @@ class ProviderCatalogController extends _ProviderCatalogBase
     await op();
     if (_ses.disposed) return;
     _cat.providerKeysRevision++;
-    await _reloadProvidersAndNotify(
+    await _reloadProviders(
       toast,
       StoreMask.providerSettings,
       reloadSettings: true,
@@ -297,21 +297,21 @@ class ProviderCatalogController extends _ProviderCatalogBase
       );
     }
     if (_ses.disposed) return;
-    await _reloadProvidersAndNotify(
+    await _reloadProviders(
       L10nKey.toastSettingsSaved,
       StoreMask.providerSettings,
     );
     _autoFillCatalog(providerId, defaultModel);
   });
 
-  void _recordAndFillModel(String providerId, String modelId) {
+  void _recordActiveModel(String providerId, String modelId) {
     unawaited(
       _folio.modelCatalogController.recordRecentModel(providerId, modelId),
     );
     _autoFillCatalog(providerId, modelId);
   }
 
-  Future<bool> setActiveProviderAndModel(
+  Future<bool> selectActiveProviderModel(
     String providerId,
     String modelId, {
     bool forOpenChat = false,
@@ -331,7 +331,7 @@ class ProviderCatalogController extends _ProviderCatalogBase
       await patchThread(active!.id);
       if (_ses.disposed) return false;
       _ses.clearDiagnosticFor(active.id);
-      _recordAndFillModel(providerId, cleanModel);
+      _recordActiveModel(providerId, cleanModel);
       _folio.showToast(L10nKey.toastSettingsSaved);
       _folio.notify(StoreMask.thread | StoreMask.sessionComposer);
       return true;
@@ -344,7 +344,7 @@ class ProviderCatalogController extends _ProviderCatalogBase
     }
     await _patchActiveModel(providerId, cleanModel);
     if (_ses.disposed) return false;
-    _recordAndFillModel(providerId, cleanModel);
+    _recordActiveModel(providerId, cleanModel);
     final a = _folio.activeAssistant;
     final hasOverride =
         active != null &&
@@ -356,7 +356,7 @@ class ProviderCatalogController extends _ProviderCatalogBase
         ].any((v) => v?.trim().isNotEmpty ?? false);
     if (hasOverride) await patchThread(active.id);
     if (_ses.disposed) return false;
-    await _reloadProvidersAndNotify(
+    await _reloadProviders(
       L10nKey.toastSettingsSaved,
       StoreMask.providerSettings | (hasOverride ? StoreMask.thread : 0),
     );
@@ -367,7 +367,7 @@ class ProviderCatalogController extends _ProviderCatalogBase
     await _gw.deleteProvider(providerId);
     if (_ses.disposed) return;
     await _folio.modelCatalogController.clearProviderModelCache(providerId);
-    await _reloadProvidersAndNotify(
+    await _reloadProviders(
       L10nKey.toastProviderDeleted,
       StoreMask.provider | StoreMask.prefs,
       reloadSettings: true,

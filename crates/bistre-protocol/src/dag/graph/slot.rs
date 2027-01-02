@@ -341,7 +341,7 @@ impl SlotMeta {
 }
 
 #[inline]
-pub(in super::super) fn slot_meta_and_summary_for(
+pub(in super::super) fn slot_meta_summary_for(
     node: &DagNode,
     primary_parent_idx: u32,
 ) -> (SlotMeta, SummaryLine32) {

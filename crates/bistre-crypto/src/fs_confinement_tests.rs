@@ -13,7 +13,7 @@ fn write_test_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 #[test]
-fn open_confined_rejects_traversal_nul_components() -> io::Result<()> {
+fn open_confined_rej_traversal_nul() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     write_test_file(&dir.path().join("ok.txt"), b"ok")?;
 
@@ -35,7 +35,7 @@ fn open_confined_rejects_traversal_nul_components() -> io::Result<()> {
 
 #[cfg(unix)]
 #[test]
-fn unlink_confined_file_rejects_symlinks_directories() -> io::Result<()> {
+fn unlink_confined_file_rej() -> io::Result<()> {
     use std::os::unix::fs::symlink;
 
     let root = tempfile::tempdir()?;
@@ -62,7 +62,7 @@ fn unlink_confined_file_rejects_symlinks_directories() -> io::Result<()> {
 }
 
 #[test]
-fn rename_noreplace_refuses_overwrite_preserves_destination() -> io::Result<()> {
+fn rename_noreplace_refuses() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let src = dir.path().join("src.txt");
     let dst = dir.path().join("dst.txt");
@@ -88,7 +88,7 @@ fn rename_noreplace_refuses_overwrite_preserves_destination() -> io::Result<()> 
 
 #[cfg(unix)]
 #[test]
-fn open_regular_file_nofollow_rejects_symlink_directory_without() -> io::Result<()> {
+fn open_regular_file_nofollow_rej() -> io::Result<()> {
     use std::os::unix::fs::symlink;
 
     let dir = tempfile::tempdir()?;
@@ -127,7 +127,7 @@ fn open_regular_file_nofollow_rejects_symlink_directory_without() -> io::Result<
 
 #[cfg(unix)]
 #[test]
-fn resolve_confined_dir_rejects_parent_escape_internal_symlink() -> io::Result<()> {
+fn res_confined_dir_rej_par_escape() -> io::Result<()> {
     use std::os::unix::fs::symlink;
 
     let root = tempfile::tempdir()?;
@@ -143,7 +143,7 @@ fn resolve_confined_dir_rejects_parent_escape_internal_symlink() -> io::Result<(
 }
 
 #[test]
-fn open_confined_rejects_unc_device_backslash_ads_paths() -> io::Result<()> {
+fn open_confined_rej_unc_device() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     write_test_file(&dir.path().join("ok.txt"), b"ok")?;
 
@@ -175,7 +175,7 @@ fn open_confined_rejects_unc_device_backslash_ads_paths() -> io::Result<()> {
 
 #[cfg(unix)]
 #[test]
-fn open_confined_rejects_symlink_leaf_symlink_parent_escape() -> io::Result<()> {
+fn open_confined_rej_symlink_leaf() -> io::Result<()> {
     use std::os::unix::fs::symlink;
 
     let root = tempfile::tempdir()?;
@@ -208,7 +208,7 @@ fn open_confined_rejects_symlink_leaf_symlink_parent_escape() -> io::Result<()> 
 }
 
 #[test]
-fn normalize_windows_verbatim_handles_drive_unc_unix_paths() {
+fn norm_win_verbatim_runs_drive_unc() {
     use std::path::PathBuf;
 
     let unix = PathBuf::from("/tmp/bistre/workspace");

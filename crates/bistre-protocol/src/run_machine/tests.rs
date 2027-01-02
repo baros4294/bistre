@@ -23,7 +23,7 @@ fn sample_call(call_id: &str, name: &str) -> StoredToolCall {
 }
 
 #[test]
-fn start_step_in_finalizing_stays_finalizing() {
+fn start_step_finalizing_stays() {
     let mut state = RunMachineState::new(test_config(RunKind::Subagent, 8, 2));
     state.consecutive_tool_failures = 2;
     let (state, effects) = AgentRunMachine::step(
@@ -61,7 +61,7 @@ fn start_step_in_finalizing_stays_finalizing() {
 }
 
 #[test]
-fn context_compacted_resets_to_preparing() {
+fn ctx_compacted_resets_preparing() {
     let mut state = RunMachineState::new(test_config(RunKind::Primary, 10, 3));
     state.phase = RunPhase::Streaming;
     state.auto_continue_count = 2;
@@ -80,7 +80,7 @@ fn context_compacted_resets_to_preparing() {
 }
 
 #[test]
-fn tool_cycle_breaker_triggers_finalizing() {
+fn tool_cycle_breaker_trig() {
     let mut state = RunMachineState::new(test_config(RunKind::Primary, 20, 2));
     let calls = vec![sample_call("c1", "read")];
     for idx in 0..3 {
@@ -144,7 +144,7 @@ fn tool_cycle_breaker_triggers_finalizing() {
 }
 
 #[test]
-fn steering_wakeup_advances_step_or_finalizes() {
+fn steering_wakeup_advances_step_or() {
     let state = RunMachineState::new(test_config(RunKind::Primary, 10, 2));
     let (s1, _) = AgentRunMachine::step(state, RunEvent::StartStep);
     let (s2, fx) = AgentRunMachine::step(
@@ -196,7 +196,7 @@ fn steering_wakeup_advances_step_or_finalizes() {
 }
 
 #[test]
-fn disposition_maps_incomplete_to_resumable_interrupted() {
+fn disposition_maps_incomplete() {
     assert_eq!(
         RunDisposition::classify(false, None, None).run_status(),
         RunStatus::Completed
@@ -240,7 +240,7 @@ fn disposition_maps_incomplete_to_resumable_interrupted() {
 }
 
 #[test]
-fn commit_failure_preserves_cost_delta_finalizes_failed() {
+fn commit_failure_keeps_cost_delta() {
     let mut state = RunMachineState::new(test_config(RunKind::Primary, 10, 2));
     state.total_cost = MoneyMicros::from_micros(1_000);
     let (s1, _) = AgentRunMachine::step(state, RunEvent::StartStep);
@@ -266,7 +266,7 @@ fn commit_failure_preserves_cost_delta_finalizes_failed() {
 }
 
 #[test]
-fn sleep_paused_allows_live_worker_completion_parking() {
+fn sleep_paused_alw_live_wrk_reply() {
     for target in [
         RunStatus::Completed,
         RunStatus::Incomplete,
@@ -281,7 +281,7 @@ fn sleep_paused_allows_live_worker_completion_parking() {
 }
 
 #[test]
-fn wait_state_events_own_phase_status_transitions() {
+fn wait_st_evs_own_phase_st() {
     let mut state = RunMachineState::new(test_config(RunKind::Primary, 10, 2));
     state.phase = RunPhase::ExecutingTools;
 
@@ -357,7 +357,7 @@ fn wait_state_events_own_phase_status_transitions() {
 }
 
 #[test]
-fn hydrated_tool_batch_dispatches_execute_before_invoke_llm() {
+fn hydrated_tool_batch_routes() {
     let mut state = RunMachineState::new(test_config(RunKind::Primary, 8, 2));
     state.hydrate_tool_batch(HydratedToolBatch {
         assistant_node_id: "asst-1".to_owned(),
@@ -393,7 +393,7 @@ fn hydrated_tool_batch_dispatches_execute_before_invoke_llm() {
 }
 
 #[test]
-fn hydrated_backoff_wait_dispatches_wait_transitions_to_preparing() {
+fn hydrated_bkf_wait_routes_wait() {
     let mut state = RunMachineState::new(test_config(RunKind::Primary, 8, 2));
     state.hydrate_backoff_wait(1_700_060_000);
     assert_eq!(state.phase, RunPhase::BackoffWait);

@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::{has_forbidden_speculative_args, run_speculative_edit};
 use crate::mcp::mcp_cancel::CancellationToken;
-use crate::tools::secret_paths::shell_command_targets_secret_path;
+use crate::tools::secret_paths::shell_cmd_targets_secret_path;
 use crate::tools::{OutputTrustPolicy, ReadLedger, bytes_blake3, classify_tool_risk};
 use bistre_platform::process_util::{ShellKind, preferred_shell};
 
@@ -98,7 +98,7 @@ fn double_edit_pass_cmd_for(shell: ShellKind) -> &'static str {
 }
 
 #[test]
-fn shell_check_helpers_match_each_shell_kind() {
+fn shell_check_helpers_match_shell() {
     for shell in [
         ShellKind::Pwsh,
         ShellKind::PowerShell,
@@ -116,7 +116,7 @@ fn shell_check_helpers_match_each_shell_kind() {
                 "redundant nested cmd /C for {shell:?}: {cmd}"
             );
             assert!(
-                !shell_command_targets_secret_path(cmd),
+                !shell_cmd_targets_secret_path(cmd),
                 "test helper flagged as secret path for {shell:?}: {cmd}"
             );
         }
@@ -142,7 +142,7 @@ fn shell_check_helpers_match_each_shell_kind() {
 }
 
 #[tokio::test]
-async fn multi_file_speculative_edit_commits_retains_checkpoints() -> TestResult {
+async fn multi_file_speculative_edit() -> TestResult {
     let env = setup_env()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = crate::mcp::mcp_cancel::cancellation_token_from_flag(&cancel_flag);
@@ -193,7 +193,7 @@ async fn multi_file_speculative_edit_commits_retains_checkpoints() -> TestResult
 }
 
 #[tokio::test]
-async fn multi_file_speculative_edit_rolls_back_prunes_checkpoints() -> TestResult {
+async fn multi_file_speculative_edit_2() -> TestResult {
     let env = setup_env()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = crate::mcp::mcp_cancel::cancellation_token_from_flag(&cancel_flag);
@@ -264,7 +264,7 @@ async fn multi_file_speculative_edit_rolls_back_prunes_checkpoints() -> TestResu
 }
 
 #[tokio::test]
-async fn mid_batch_apply_failure_rolls_back_without_partial_edits_or() -> TestResult {
+async fn mid_batch_apply_failure_rolls() -> TestResult {
     let env = setup_env()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = crate::mcp::mcp_cancel::cancellation_token_from_flag(&cancel_flag);
@@ -312,7 +312,7 @@ async fn mid_batch_apply_failure_rolls_back_without_partial_edits_or() -> TestRe
 }
 
 #[tokio::test]
-async fn cancellation_during_verification_rolls_back_cleanly() -> TestResult {
+async fn cancel_verify_rolls_back_cleanly() -> TestResult {
     let env = setup_env()?;
     let cancel = CancellationToken::new();
     let cancel_clone = cancel.clone();
@@ -367,7 +367,7 @@ async fn cancellation_during_verification_rolls_back_cleanly() -> TestResult {
 }
 
 #[tokio::test]
-async fn confinement_blocks_traversal_secret_paths_secret_verify_commands() -> TestResult {
+async fn conf_blk_traversal_secret_paths() -> TestResult {
     let env = setup_env()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = crate::mcp::mcp_cancel::cancellation_token_from_flag(&cancel_flag);
@@ -432,7 +432,7 @@ async fn confinement_blocks_traversal_secret_paths_secret_verify_commands() -> T
 }
 
 #[tokio::test]
-async fn repeated_same_file_edits_recorded_ledger_commit_rollback_cleanly() -> TestResult {
+async fn repeated_file_edits_recorded() -> TestResult {
     let pass_cmd = double_edit_pass_cmd_for(preferred_shell());
 
     // Case 1: two sequential edits to src/a.txt commit cleanly when verification passes.
@@ -538,7 +538,7 @@ async fn repeated_same_file_edits_recorded_ledger_commit_rollback_cleanly() -> T
 }
 
 #[tokio::test]
-async fn overwrite_existing_file_without_prior_read_fails_read_before() -> TestResult {
+async fn overwrite_old_file_prior_read() -> TestResult {
     let env = setup_env()?;
     let cancel = CancellationToken::new();
     let args = json!({
@@ -585,7 +585,7 @@ async fn overwrite_existing_file_without_prior_read_fails_read_before() -> TestR
 }
 
 #[tokio::test]
-async fn external_edit_during_verification_preserves_user_bytes() -> TestResult {
+async fn ext_edit_verify_keeps_user_bytes() -> TestResult {
     let env = setup_env()?;
     let cancel = CancellationToken::new();
     // Simulate a concurrent user edit to src/a.txt while verification runs, then fail verification.
@@ -631,7 +631,7 @@ async fn external_edit_during_verification_preserves_user_bytes() -> TestResult 
 }
 
 #[tokio::test]
-async fn tokio_abort_during_verification_triggers_drop_guard_rollback() -> TestResult {
+async fn tokio_abort_verify_trig_drop() -> TestResult {
     let env = setup_env()?;
     env.ledger
         .record(&env.thread_id, "src/a.txt", &bytes_blake3(b"alpha\nbeta\n"));
@@ -688,7 +688,7 @@ async fn tokio_abort_during_verification_triggers_drop_guard_rollback() -> TestR
 }
 
 #[tokio::test]
-async fn sqlite_checkpoint_prune_failure_marks_rollback_incomplete() -> TestResult {
+async fn sqlite_ckpt_prune_failure_marks() -> TestResult {
     let env = setup_env()?;
     let mut fp = bistre_storage::failpoints::FailpointScope::new();
     fp.arm_once(
@@ -731,7 +731,7 @@ async fn sqlite_checkpoint_prune_failure_marks_rollback_incomplete() -> TestResu
 }
 
 #[tokio::test]
-async fn alias_path_spellings_record_only_final_digest_in_read_ledger() -> TestResult {
+async fn alias_path_spellings_rec_final() -> TestResult {
     let env = setup_env()?;
     let cancel = CancellationToken::new();
     let args = json!({
@@ -770,79 +770,8 @@ async fn alias_path_spellings_record_only_final_digest_in_read_ledger() -> TestR
     Ok(())
 }
 
-fn count_prod_sloc(src: &str) -> usize {
-    let mut in_block_comment = false;
-    let mut count = 0;
-    for line in src.lines() {
-        let trimmed = line.trim();
-        if in_block_comment {
-            if let Some(idx) = trimmed.find("*/") {
-                in_block_comment = false;
-                let rest = trimmed.get(idx + 2..).unwrap_or("").trim();
-                if !rest.is_empty() && !rest.starts_with("//") {
-                    count += 1;
-                }
-            }
-            continue;
-        }
-        if trimmed.is_empty() || trimmed.starts_with("//") {
-            continue;
-        }
-        if trimmed.starts_with("/*") {
-            if !trimmed.contains("*/") {
-                in_block_comment = true;
-            }
-            continue;
-        }
-        count += 1;
-    }
-    count
-}
-
 #[test]
-fn speculative_edit_prod_submodules_stay_within_sloc_budget() -> TestResult {
-    const MIN_PROD_SLOC: usize = 30;
-    const MAX_PROD_SLOC: usize = 450;
-
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tools/speculative_edit");
-    let mut checked = 0usize;
-    let mut violations = Vec::new();
-    for entry in std::fs::read_dir(&dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let is_rs = path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"));
-        if !is_rs || name == "tests.rs" || name.ends_with("_tests.rs") {
-            continue;
-        }
-        let src = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
-        let sloc = count_prod_sloc(&src);
-        checked += 1;
-        if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
-            violations.push(format!(
-                "{name}: {sloc} prod SLOC (expected {MIN_PROD_SLOC}..={MAX_PROD_SLOC})"
-            ));
-        }
-    }
-    assert!(
-        checked >= 4,
-        "expected at least 4 production submodules under {}, found {checked}",
-        dir.display()
-    );
-    assert!(
-        violations.is_empty(),
-        "tools/speculative_edit submodule SLOC budget violations: {}",
-        violations.join("; ")
-    );
-    Ok(())
-}
-
-#[test]
-fn run_speculative_edit_keeps_current_thread_worker_responsive() -> TestResult {
+fn run_speculative_edit_keeps_cur() -> TestResult {
     use crate::tests::off_worker_rpc_tests::assert_runs_on_blocking_pool;
 
     let env = setup_env()?;

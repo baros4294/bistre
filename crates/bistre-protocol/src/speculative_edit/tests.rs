@@ -21,7 +21,7 @@ fn sample_check(cmd: &str, status: VerificationCheckStatus) -> VerificationCheck
 }
 
 #[test]
-fn validate_request_rejects_empty_ops_empty_verify_blank_fields() {
+fn validate_req_rej_nil_ops_nil() {
     let empty_ops = SpeculativeEditRequest {
         operations: vec![],
         verify: vec![VerificationCommand {
@@ -70,8 +70,7 @@ fn validate_request_rejects_empty_ops_empty_verify_blank_fields() {
 }
 
 #[test]
-fn rollback_plan_handles_modified_deleted_created_repeated_edits()
--> Result<(), Box<dyn std::error::Error>> {
+fn rollback_plan_runs_modified_del() -> Result<(), Box<dyn std::error::Error>> {
     let mut m = SpeculativeBatchMachine::new();
     m.begin_apply()?;
     m.record_snapshot(sample_snap(
@@ -134,8 +133,7 @@ fn rollback_plan_handles_modified_deleted_created_repeated_edits()
 }
 
 #[test]
-fn state_machine_enforces_valid_transitions_commit_invariants()
--> Result<(), Box<dyn std::error::Error>> {
+fn st_machine_keeps_valid() -> Result<(), Box<dyn std::error::Error>> {
     let mut m = SpeculativeBatchMachine::new();
     // Cannot record snapshot or verify before begin_apply.
     assert!(m.begin_verify().is_err());
@@ -161,8 +159,7 @@ fn state_machine_enforces_valid_transitions_commit_invariants()
 }
 
 #[test]
-fn state_machine_blocks_commit_after_failed_check_tracks() -> Result<(), Box<dyn std::error::Error>>
-{
+fn st_machine_blk_commit_failed() -> Result<(), Box<dyn std::error::Error>> {
     let mut m = SpeculativeBatchMachine::new();
     m.begin_apply()?;
     m.record_snapshot(sample_snap("a.txt", PreEditFileState::Absent, "h1", "cp_a"))?;
@@ -209,7 +206,7 @@ fn state_machine_blocks_commit_after_failed_check_tracks() -> Result<(), Box<dyn
 }
 
 #[test]
-fn verification_classification_utf8_output_bounding_are_exact() {
+fn verify_classification_utf8_out() {
     assert_eq!(
         classify_verification_outcome(Some(0), false, false, None),
         VerificationCheckStatus::Passed
@@ -247,8 +244,7 @@ fn verification_classification_utf8_output_bounding_are_exact() {
 }
 
 #[test]
-fn tagged_wire_rejects_unknown_variants_handles_edge_cases()
--> Result<(), Box<dyn std::error::Error>> {
+fn tagged_wire_rej_unknown_variants() -> Result<(), Box<dyn std::error::Error>> {
     // Unknown tagged enum variants must fail closed rather than coercing.
     assert!(serde_json::from_str::<SpeculativeFileOp>(r#"{"op":"chmod","path":"a.rs"}"#).is_err());
     assert!(serde_json::from_str::<PreEditFileState>(r#"{"state":"symlink"}"#).is_err());

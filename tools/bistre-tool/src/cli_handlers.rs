@@ -4,6 +4,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use bistre_tool::perf::{PerfMode, PerfOptions, format_perf_report, run_perf};
+use bistre_tool::prune::{PruneOptions, format_prune_report, run_prune};
 use bistre_tool::size_check::{
     TargetPlatform, format_size_report, run_size_check, run_size_check_bundle,
 };
@@ -106,6 +107,13 @@ pub(crate) fn handle_perf(root: &Path, args: &[String]) -> Result<usize, String>
                     .parse::<u64>()
                     .map_err(|err| format!("invalid `--settle-secs` value `{val}`: {err}"))?;
             }
+            "--baseline" => {
+                idx += 1;
+                let val = args.get(idx).ok_or_else(|| {
+                    "option `--baseline` requires a path to a saved JSON PerfReport".to_owned()
+                })?;
+                opts.baseline_path = Some(PathBuf::from(val));
+            }
             other => {
                 return Err(format!("unknown perf option `{other}`"));
             }
@@ -128,6 +136,39 @@ pub(crate) fn handle_perf(root: &Path, args: &[String]) -> Result<usize, String>
             .map_err(|e| format!("stdout write failed: {e}"))?;
     }
     Ok(report.failures)
+}
+
+pub(crate) fn handle_prune(root: &Path, args: &[String]) -> Result<usize, String> {
+    let mut opts = PruneOptions {
+        dry_run: false,
+        include_temp: true,
+    };
+    let mut json = false;
+    for arg in args.iter().map(String::as_str) {
+        match arg {
+            "--dry-run" => opts.dry_run = true,
+            "--no-temp" => opts.include_temp = false,
+            "--json" => json = true,
+            other => {
+                return Err(format!("unknown prune option `{other}`"));
+            }
+        }
+    }
+    let report = run_prune(root, opts);
+    let mut out = io::stdout().lock();
+    if json {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Developer CLI `--json` output formats structured reports for human inspection."
+        )]
+        let encoded = serde_json::to_string_pretty(&report)
+            .map_err(|e| format!("json encode failed: {e}"))?;
+        writeln!(out, "{encoded}").map_err(|e| format!("stdout write failed: {e}"))?;
+    } else {
+        write!(out, "{}", format_prune_report(&report))
+            .map_err(|e| format!("stdout write failed: {e}"))?;
+    }
+    Ok(0)
 }
 
 pub(crate) fn handle_size_check(args: &[String]) -> Result<usize, String> {

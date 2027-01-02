@@ -324,7 +324,7 @@ unsafe extern "system" fn ws_status_callback(
 /// drops parent connection and session handles on the caller thread outside any callback.
 pub(super) struct AsyncWinHttpWs {
     ctx: Arc<WsAsyncContext>,
-    _conn: WinHttpHandle,
+    _conn: Arc<WinHttpHandle>,
     _session: Arc<WinHttpHandle>,
 }
 
@@ -383,7 +383,7 @@ impl AsyncWinHttpWs {
             return Err(winhttp_last_error("winhttp_ws_set_context_failed"));
         }
         // Close the upgraded HTTP request handle before transferring parent handles to `AsyncWinHttpWs`.
-        let Some((conn, session)) = req.close_and_take_parents() else {
+        let Some((conn, session)) = req.close_take_parents() else {
             ws_ctx.close_handle();
             return Err(HttpError::msg("winhttp_ws_missing_parent_handles"));
         };

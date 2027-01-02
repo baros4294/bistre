@@ -38,7 +38,7 @@ fn read_u32_le(bytes: &[u8], start: usize) -> Option<u32> {
 }
 
 #[test]
-fn envelope_header_empty_passphrase_fail_closed() -> TestResult {
+fn env_hdr_empty_pass_fail_closed() -> TestResult {
     let envelope = sample_envelope()?;
     assert_eq!(envelope.len(), HEADER_LEN_V2 + FIXED_PLAIN.len() + TAG_LEN);
     assert!(envelope.starts_with(SNAPSHOT_MAGIC));
@@ -73,7 +73,7 @@ fn envelope_header_empty_passphrase_fail_closed() -> TestResult {
 }
 
 #[test]
-fn header_fields_bitflips_fail_closed() -> TestResult {
+fn hdr_fields_bitflips_fail_closed() -> TestResult {
     let base = sample_envelope()?;
     // Flip a bit in magic (0..12)
     let mut bad_magic = base.to_vec();
@@ -133,7 +133,7 @@ proptest! {
     })]
 
     #[test]
-    fn fuzzed_bitflip_anywhere_in_envelope_fails_authentication(
+    fn fuzzed_bitflip_anywhere_env(
         offset in 0_usize..256,
         mask in 1_u8..=255,
     ) {
@@ -176,7 +176,7 @@ proptest! {
     }
 
     #[test]
-    fn arbitrary_untrusted_bytes_never_panic_and_fail_closed(
+    fn arbitrary_raw_bytes_never_panic(
         raw in prop::collection::vec(any::<u8>(), 0..256),
     ) {
         let res = decrypt_snapshot(FIXED_PASS, &raw);
@@ -191,7 +191,7 @@ proptest! {
     }
 
     #[test]
-    fn hmac_sha256_is_deterministic_and_sensitive_to_key_and_payload(
+    fn hmac_sha256_det_secret_key_pay(
         key in prop::collection::vec(any::<u8>(), 0..160),
         data in prop::collection::vec(any::<u8>(), 0..256),
         flip_byte in 1_u8..=255,

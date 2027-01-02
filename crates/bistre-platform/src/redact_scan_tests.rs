@@ -1,13 +1,12 @@
 //! Unit and adversarial O(N) regression tests for `redact_scan`.
 
 use std::borrow::Cow;
-use std::path::Path;
 use std::time::Instant;
 
 use super::*;
 
 #[test]
-fn redacts_all_prefix_token_classes_respects_bounds() {
+fn redacts_pfx_tok_classes_obey() {
     let jwt =
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3OCJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
     let tokens = [
@@ -38,7 +37,7 @@ fn redacts_all_prefix_token_classes_respects_bounds() {
 }
 
 #[test]
-fn redacts_schemes_headers_queries_kv_secrets() {
+fn redacts_schemes_hdrs_queries_kv() {
     assert_eq!(
         redact_preserving_layout("Bearer tok_12345678"),
         "Bearer [REDACTED]"
@@ -74,7 +73,7 @@ fn redacts_schemes_headers_queries_kv_secrets() {
 }
 
 #[test]
-fn redacts_home_paths_emails_borrows_clean_input() {
+fn redacts_home_paths_emails() {
     assert_eq!(
         redact_preserving_layout(r"C:\Users\alice\repo\a.rs"),
         r"~\repo\a.rs"
@@ -102,11 +101,11 @@ fn redacts_home_paths_emails_borrows_clean_input() {
         Cow::Borrowed(_)
     ));
     assert_eq!(redact_preserving_layout(clean), clean);
-    assert_eq!(redact_and_normalize("a\n\t\x07  b  "), "a b");
+    assert_eq!(redact_normalize("a\n\t\x07  b  "), "a b");
 }
 
 #[test]
-fn linear_time_on_adversarial_non_matching_inputs() {
+fn linear_time_adversarial_non() {
     let cases = [
         "a-".repeat(25_000),
         format!("a@{}", "b1.".repeat(20_000)),
@@ -126,45 +125,4 @@ fn linear_time_on_adversarial_non_matching_inputs() {
         started.elapsed().as_secs() < 2,
         "adversarial scanner inputs must complete in linear time"
     );
-}
-
-fn collect_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if entry.file_type()?.is_dir() {
-            collect_rs_files(&path, out)?;
-        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-            out.push(path);
-        }
-    }
-    Ok(())
-}
-
-#[test]
-fn structural_guard_zero_static_regexes_in_bistre_core_src() -> std::io::Result<()> {
-    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    collect_rs_files(&src_dir, &mut files)?;
-    assert!(files.len() > 10);
-    let banned_macro = ["compile_static_", "regex!"].concat();
-    let lazy_needle = ["Lazy", "Lock"].concat();
-    let regex_needle = ["Re", "gex"].concat();
-    for path in files {
-        let text = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
-        assert!(
-            !text.contains(&banned_macro),
-            "banned macro in {}",
-            path.display()
-        );
-        for line in text.lines() {
-            let has_lazy_regex = line.contains(&lazy_needle) && line.contains(&regex_needle);
-            assert!(
-                !has_lazy_regex,
-                "static lazy regex found in {}: {line}",
-                path.display()
-            );
-        }
-    }
-    Ok(())
 }

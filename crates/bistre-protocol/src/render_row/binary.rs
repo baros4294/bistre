@@ -17,11 +17,53 @@ use super::{
     RenderProjection, RenderRow, RenderTurnPayload, UnfoldBranchResponse,
 };
 
-const BIN_WIRE_VERSION: u8 = 3;
+const BIN_WIRE_VERSION: u8 = 1;
 
+/// Fast deterministic 64-bit non-cryptographic content hash (wyhash/rapidhash-style 128-bit
+/// multiply-xor fold) used solely as a UI diff key for `RenderRow` equality.
 fn row_content_hash(row_bytes: &[u8]) -> u64 {
-    let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = *blake3::hash(row_bytes).as_bytes();
-    let hash = u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]);
+    const K0: u64 = 0xa076_1d64_78bd_642f;
+    const K1: u64 = 0xe703_7ed1_a0b4_28db;
+    const K2: u64 = 0x8ebc_6af0_9c88_c6e3;
+
+    #[inline]
+    const fn mix(a: u64, b: u64) -> u64 {
+        let [
+            l0,
+            l1,
+            l2,
+            l3,
+            l4,
+            l5,
+            l6,
+            l7,
+            h0,
+            h1,
+            h2,
+            h3,
+            h4,
+            h5,
+            h6,
+            h7,
+        ] = (a as u128).wrapping_mul(b as u128).to_le_bytes();
+        u64::from_le_bytes([l0, l1, l2, l3, l4, l5, l6, l7])
+            ^ u64::from_le_bytes([h0, h1, h2, h3, h4, h5, h6, h7])
+    }
+
+    let len = row_bytes.len() as u64;
+    let mut acc = K0 ^ mix(len ^ K1, K2);
+    let (chunks, rem) = row_bytes.as_chunks::<8>();
+    for &chunk in chunks {
+        acc = mix(acc ^ u64::from_le_bytes(chunk), K1);
+    }
+    if !rem.is_empty() {
+        let mut tail = [0_u8; 8];
+        if let Some(dst) = tail.get_mut(..rem.len()) {
+            dst.copy_from_slice(rem);
+        }
+        acc = mix(acc ^ u64::from_le_bytes(tail), K2);
+    }
+    let hash = mix(acc ^ len, K0);
     if hash == 0 { 1 } else { hash }
 }
 
@@ -259,7 +301,8 @@ pub(crate) fn decode_render_projection_wire(bytes: &[u8]) -> WireResult<RenderPr
 
 /// Encodes a [`RenderProjection`] into compact little-endian binary bytes.
 pub fn encode_render_projection(proj: &RenderProjection) -> BistreResult<Vec<u8>> {
-    let mut out = Vec::with_capacity(256);
+    let cap = proj.rows.len().saturating_mul(256).saturating_add(256);
+    let mut out = Vec::with_capacity(cap);
     let mut w = BinWriter::new(&mut out);
     write_render_projection_wire(&mut w, proj).map_err(|_| frame_len_err())?;
     Ok(out)
@@ -304,7 +347,8 @@ fn decode_unfold_branch_wire(bytes: &[u8]) -> WireResult<UnfoldBranchResponse> {
 
 /// Encodes an [`UnfoldBranchResponse`] into compact little-endian binary bytes.
 pub fn encode_unfold_branch_response(resp: &UnfoldBranchResponse) -> BistreResult<Vec<u8>> {
-    let mut out = Vec::with_capacity(256);
+    let cap = resp.rows.len().saturating_mul(256).saturating_add(256);
+    let mut out = Vec::with_capacity(cap);
     let mut w = BinWriter::new(&mut out);
     write_unfold_branch_wire(&mut w, resp).map_err(|_| frame_len_err())?;
     Ok(out)

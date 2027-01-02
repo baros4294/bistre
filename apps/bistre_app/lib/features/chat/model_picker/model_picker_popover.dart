@@ -105,7 +105,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       return;
     }
     unawaited(
-      _ctrl.providerCatalogController.setActiveProviderAndModel(
+      _ctrl.providerCatalogController.selectActiveProviderModel(
         opt.provider.id,
         opt.modelId,
         forOpenChat: true,
@@ -208,7 +208,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       BistreSpacing.steb(12, 4, 12, 8).pad(
         bistreColumn([
           if (unconfigured.isNotEmpty) ...[
-            buildModelPickerUnconfiguredFooter(
+            buildUnconfiguredProvidersFooter(
               theme,
               l10n,
               providers: unconfigured,

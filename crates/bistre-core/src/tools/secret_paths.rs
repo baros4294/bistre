@@ -390,7 +390,7 @@ pub(crate) fn token_path_candidates(token: &str) -> impl Iterator<Item = &str> {
 /// Returns `true` when shell command `cmd` references a blocked credential store substring or
 /// targets a forbidden secret directory, filename, key extension, or 8.3 short-name alias.
 #[must_use]
-pub fn shell_command_targets_secret_path(cmd: &str) -> bool {
+pub fn shell_cmd_targets_secret_path(cmd: &str) -> bool {
     const BLOCKED: &str =
         "bistre_vault bistre.sqlite vault.bin id_rsa id_ed25519 cryptunprotectdata";
     let lower = cmd.to_ascii_lowercase();

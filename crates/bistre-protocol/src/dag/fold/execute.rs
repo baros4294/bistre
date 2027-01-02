@@ -13,13 +13,13 @@ use super::super::{DagNode, InMemoryDag, NodeId, NodeKind};
 use super::plan::{
     FoldPlanDecision, FoldSplit, default_dag_node_tokens, plan_branch_fold_split, sum_tokens,
 };
-use super::plan_slots::{plan_branch_fold_split_from_slots, sum_tokens_slots};
+use super::plan_slots::{plan_branch_fold_split_slots, sum_tokens_slots};
 use super::summary::{
-    deterministic_fold_summary, deterministic_fold_summary_from_slots_with_json, summary_char_cap,
+    det_fold_summary_slots_json, deterministic_fold_summary, summary_char_cap,
     truncate_summary_owned,
 };
 use super::{
-    FoldBranchRequest, FoldOutcome, FoldProjection, build_fold_node_from_prehashed_payload,
+    FoldBranchRequest, FoldOutcome, FoldProjection, build_fold_node_prehashed_pay,
     build_fold_node_with_prefix,
 };
 
@@ -46,7 +46,7 @@ fn is_default_summarizer<S: 'static>() -> bool {
 }
 
 #[inline]
-fn reanchor_tail_in_dag_with_scratch(
+fn reanchor_tail_dag_scratch(
     dag: &mut InMemoryDag,
     ctx: &mut ReanchorContext<'_>,
     fold_anchor: (u32, NodeId),
@@ -102,7 +102,7 @@ fn resolve_fold_split<T: Fn(&DagNode) -> u64>(
 ) -> Result<FoldSplit, u64> {
     let slots = active_slots.as_slots();
     if use_default_tokens {
-        match plan_branch_fold_split_from_slots(
+        match plan_branch_fold_split_slots(
             dag,
             slots,
             active_slots.total_folded_weight(),
@@ -183,7 +183,7 @@ fn build_fold_node_for_split(
             default_tokens,
         });
     }
-    let bounded_summary = deterministic_fold_summary_from_slots_with_json(
+    let bounded_summary = det_fold_summary_slots_json(
         dag,
         to_fold_slots,
         split.folded_branch_head,
@@ -195,14 +195,8 @@ fn build_fold_node_for_split(
     let default_tokens = u64::try_from(bounded_summary.len().div_ceil(4))
         .unwrap_or(u64::MAX)
         .saturating_add(4);
-    let (node, prefix_len) = build_fold_node_from_prehashed_payload(
-        buf,
-        req,
-        thread_id,
-        split,
-        bounded_summary,
-        payload_digest,
-    );
+    let (node, prefix_len) =
+        build_fold_node_prehashed_pay(buf, req, thread_id, split, bounded_summary, payload_digest);
     Ok(FoldNodeBuild {
         node,
         payload_digest,
@@ -223,7 +217,7 @@ struct FoldCommitSpec<'a> {
 }
 
 #[inline]
-fn commit_fold_and_reanchor<T: Fn(&DagNode) -> u64>(
+fn commit_fold_reanchor<T: Fn(&DagNode) -> u64>(
     dag: &mut InMemoryDag,
     spec: &FoldCommitSpec<'_>,
     shared_thread_id: &Arc<str>,
@@ -251,7 +245,7 @@ fn commit_fold_and_reanchor<T: Fn(&DagNode) -> u64>(
         let projected_tokens = spec.split.retained_tokens.saturating_add(fold_tokens);
         let fold_node_id = built.node.id;
         let rollback_len = dag.nodes_slice().len();
-        let fold_slot_idx = dag.insert_fold_node_with_known_parents(
+        let fold_slot_idx = dag.insert_fold_node_known_parents(
             built.node,
             spec.fold_ancestor_slot,
             spec.folded_branch_head_slot,
@@ -266,7 +260,7 @@ fn commit_fold_and_reanchor<T: Fn(&DagNode) -> u64>(
             thread_id: shared_thread_id,
             req: spec.req,
         };
-        let (reanchored_tail_ids, cursor) = match reanchor_tail_in_dag_with_scratch(
+        let (reanchored_tail_ids, cursor) = match reanchor_tail_dag_scratch(
             dag,
             &mut ctx,
             (fold_slot_idx, fold_node_id),
@@ -293,7 +287,7 @@ fn commit_fold_and_reanchor<T: Fn(&DagNode) -> u64>(
 
 /// Executes a deterministic branch fold inside `dag` and emits the active projected slots
 /// directly from the preserved prefix, new fold node, and re-anchored tail in one pass.
-pub fn fold_and_project_branch_in_dag<S, T>(
+pub fn fold_project_branch_in_dag<S, T>(
     dag: &mut InMemoryDag,
     req: &FoldBranchRequest<'_>,
     summarize: S,
@@ -362,7 +356,7 @@ where
             char_cap,
             use_default_tokens,
         };
-        commit_fold_and_reanchor(
+        commit_fold_reanchor(
             dag,
             &spec,
             &shared_thread_id,
@@ -385,5 +379,5 @@ where
     S: FnOnce(&[&DagNode], usize) -> String + 'static,
     T: Fn(&DagNode) -> u64 + 'static,
 {
-    fold_and_project_branch_in_dag(dag, req, summarize, token_fn).map(|proj| proj.outcome)
+    fold_project_branch_in_dag(dag, req, summarize, token_fn).map(|proj| proj.outcome)
 }

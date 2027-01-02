@@ -22,14 +22,14 @@ use std::sync::Arc;
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRole, ToolRiskTier};
 
 pub use encoding::{
-    compute_node_id, compute_node_id_and_json, compute_node_id_from_digest, compute_payload_digest,
+    compute_node_id, compute_node_id_from_digest, compute_node_id_json, compute_payload_digest,
     decode_hex_bytes, encode_canonical_payload, encode_hex_bytes,
 };
 pub use fold::{
     DEFAULT_FOLD_SUMMARY_CHARS, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan,
     FoldProjection, build_branch_fold_node, default_dag_node_tokens, deterministic_fold_summary,
-    fold_and_project_branch_in_dag, fold_branch_in_dag, partition_dag_turn_groups,
-    plan_branch_fold, truncate_summary_chars,
+    fold_branch_in_dag, fold_project_branch_in_dag, partition_dag_turn_groups, plan_branch_fold,
+    truncate_summary_chars,
 };
 pub use graph::InMemoryDag;
 pub use parents::NodeParents;
@@ -540,7 +540,7 @@ impl DagNode {
         let thread_id: Arc<str> = thread_id.into();
         let parents = NodeParents::from(parents);
         let kind = payload.kind();
-        let (id, payload_json) = compute_node_id_and_json(&thread_id, kind, &parents, &payload)?;
+        let (id, payload_json) = compute_node_id_json(&thread_id, kind, &parents, &payload)?;
         Ok((
             Self {
                 id,

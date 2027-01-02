@@ -153,10 +153,12 @@ pid_deb=$!
     "${appdir}/usr/bin" \
     "${appdir}/usr/share/applications" \
     "${appdir}/usr/share/metainfo" \
+    "${appdir}/usr/share/icons/hicolor/scalable/apps" \
     "${appdir}/usr/share/icons/hicolor/256x256/apps"
   cp -a "${STAGE_DIR}/." "${appdir}/usr/bin/"
   cp apps/bistre_app/linux/assets/bistre.png "${appdir}/bistre.png"
   cp apps/bistre_app/linux/assets/bistre.png "${appdir}/.DirIcon"
+  cp apps/bistre_app/assets/icons/bistre-icon.svg "${appdir}/usr/share/icons/hicolor/scalable/apps/bistre.svg"
   cp apps/bistre_app/linux/assets/bistre.png "${appdir}/usr/share/icons/hicolor/256x256/apps/bistre.png"
   cp "packaging/linux/${APP_ID}.metainfo.xml" "${appdir}/usr/share/metainfo/${APP_ID}.metainfo.xml"
 
@@ -177,6 +179,7 @@ DESKTOP
 #!/usr/bin/env bash
 set -euo pipefail
 HERE="$(dirname "$(readlink -f "$0")")"
+export XDG_DATA_DIRS="${HERE}/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 exec "${HERE}/usr/bin/bistre_app" "$@"
 APPRUN
   chmod 0755 "${appdir}/AppRun"

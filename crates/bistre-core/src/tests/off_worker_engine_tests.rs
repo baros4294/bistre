@@ -47,7 +47,7 @@ where
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn engine_impl_read_rpcs_offload_when_read_pool_is_quiesced() -> TestResult {
+async fn engine_impl_read_rpcs_offload() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let thread = engine
@@ -83,7 +83,7 @@ async fn engine_impl_read_rpcs_offload_when_read_pool_is_quiesced() -> TestResul
 }
 
 #[test]
-fn engine_impl_write_rpcs_side_effects_run_off_worker() -> TestResult {
+fn engine_impl_write_rpcs_side() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let args = json!({"path": "README.md"});
@@ -182,7 +182,7 @@ fn engine_impl_write_rpcs_side_effects_run_off_worker() -> TestResult {
 }
 
 #[test]
-fn engine_impl_provider_mutations_offload_to_blocking_pool() -> TestResult {
+fn engine_impl_prov_mutations() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
 
@@ -231,7 +231,7 @@ fn engine_impl_provider_mutations_offload_to_blocking_pool() -> TestResult {
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test(flavor = "current_thread")]
-async fn create_isolated_cron_worktree_registers_off_worker() -> TestResult {
+async fn mk_isolated_cron_worktree() -> TestResult {
     use crate::cron::{
         CRON_WORKTREE_DIR_PREFIX, create_isolated_cron_worktree, cron_worktrees_root,
         load_registered_cron_worktrees,
@@ -284,7 +284,7 @@ async fn create_isolated_cron_worktree_registers_off_worker() -> TestResult {
 }
 
 #[test]
-fn engine_extras_voice_shutdown_offload_to_blocking_pool() -> TestResult {
+fn engine_extras_voice_stop_offload() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let provider = assert_runs_on_blocking_pool(|| {
@@ -344,7 +344,7 @@ fn engine_extras_voice_shutdown_offload_to_blocking_pool() -> TestResult {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn power_resume_send_offload_when_read_pool_is_quiesced() -> TestResult {
+async fn power_resume_send_offload_read() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let thread = engine
@@ -390,7 +390,7 @@ async fn power_resume_send_offload_when_read_pool_is_quiesced() -> TestResult {
     // Sending without a configured provider hits prepare_thread_turn off-worker and returns Err.
     let send_res = run_while_read_pool_quiesced(
         &engine,
-        engine.send_with_attachments_and_context_inner(
+        engine.send_attachments_context_inner(
             thread.id,
             None,
             "hello".to_owned(),
@@ -407,7 +407,7 @@ async fn power_resume_send_offload_when_read_pool_is_quiesced() -> TestResult {
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test(flavor = "current_thread")]
-async fn cron_start_scheduled_run_offloads_when_read_pool_is_quiesced() -> TestResult {
+async fn cron_start_sched_run_offloads() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let job = engine
@@ -448,7 +448,7 @@ async fn cron_start_scheduled_run_offloads_when_read_pool_is_quiesced() -> TestR
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn newly_offloaded_agent_vault_rpcs_do_not_block_current_thread() -> TestResult {
+async fn newly_offloaded_agent_vault_rpcs() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let thread = engine
@@ -510,7 +510,7 @@ async fn newly_offloaded_agent_vault_rpcs_do_not_block_current_thread() -> TestR
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn spend_reservation_drop_releases_without_blocking_current_thread() -> TestResult {
+async fn spend_reservation_drop_free_blk() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let storage = engine.storage();

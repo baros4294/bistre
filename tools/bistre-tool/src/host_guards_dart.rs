@@ -145,7 +145,7 @@ fn push_invocation(
     });
 }
 
-pub(crate) fn parse_dart_platform_invocations_from_tokens(
+pub(crate) fn parse_dart_plat_invocations_toks(
     rel: &str,
     toks: &[Tok],
     consts: &BTreeMap<String, String>,

@@ -280,8 +280,18 @@ fn stream_android_body(
     handle: jobject,
     body_tx: &mpsc::Sender<Result<Bytes, HttpError>>,
 ) {
+    let read_mid = match env.get_method_id(handle, c"readChunk", c"(I)[B") {
+        Ok(mid) => mid,
+        Err(err) => {
+            let mapped = map_jni_error(env, err);
+            if body_tx.blocking_send(Err(mapped)).is_err() {
+                tracing::trace!("android body method lookup error dropped");
+            }
+            return;
+        }
+    };
     loop {
-        match read_next_chunk(env, handle) {
+        match read_next_chunk(env, handle, read_mid) {
             Ok(Some(bytes)) => {
                 if body_tx.blocking_send(Ok(bytes)).is_err() {
                     return;
@@ -299,9 +309,12 @@ fn stream_android_body(
     }
 }
 
-fn read_next_chunk(env: &JniEnv<'_>, handle: jobject) -> Result<Option<Bytes>, JniError> {
-    let arr =
-        env.call_object_method(handle, c"readChunk", c"(I)[B", &[jval_int(READ_CHUNK_SIZE)])?;
+fn read_next_chunk(
+    env: &JniEnv<'_>,
+    handle: jobject,
+    read_mid: jni_sys::jmethodID,
+) -> Result<Option<Bytes>, JniError> {
+    let arr = env.call_object_method_id(handle, read_mid, &[jval_int(READ_CHUNK_SIZE)])?;
     if arr.is_null() {
         return Ok(None);
     }

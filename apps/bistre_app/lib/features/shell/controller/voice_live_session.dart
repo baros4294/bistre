@@ -1,7 +1,7 @@
 part of 'voice_controller.dart';
 
 mixin _VoiceLiveSession on _VoiceControllerBase {
-  Future<void> _stopMicAndResetAmplitude() {
+  Future<void> _stopMicResetAmplitude() {
     _med.resetVoiceAmplitude();
     BistreHostBridge.detachMicPcmListener();
     return BistreHostBridge.stopMicCapture();
@@ -137,7 +137,7 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
     if (prev is LiveVoiceHandsFree) {
       await BistreHostBridge.stopVoiceDictation();
     }
-    await _stopMicAndResetAmplitude();
+    await _stopMicResetAmplitude();
     await BistreHostBridge.stopAudioPlayback();
     if (prev case LiveVoiceActive(:final sessionId)) {
       await _folio.nonFatalVoid(
@@ -161,10 +161,10 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
         active.gen,
         FolioControllerBase.extractDiagKey(event.detail ?? ''),
       );
-      unawaited(_stopMicAndResetAmplitude());
+      unawaited(_stopMicResetAmplitude());
     } else if (event.state == 'closed') {
       _med.resetLiveVoiceToIdle();
-      unawaited(_stopMicAndResetAmplitude());
+      unawaited(_stopMicResetAmplitude());
     } else {
       _med.liveVoiceLifecycle = LiveVoiceActive(
         active.gen,

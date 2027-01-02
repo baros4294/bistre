@@ -181,7 +181,7 @@ async fn respond(
 
 /// Two chats paused on the same provider call id. Approving chat A releases only chat A.
 #[tokio::test]
-async fn approving_one_chat_never_releases_another_chat_with_same_call_id() -> TestResult {
+async fn approving_one_chat_never_free() -> TestResult {
     let ws = Workspace::open()?;
     let server_a = MockServer::start(vec![
         edit_call("call_0", "hello", "from-a"),
@@ -199,14 +199,14 @@ async fn approving_one_chat_never_releases_another_chat_with_same_call_id() -> T
 
     ws.set_workspace(&dir_a).await?;
     ws.engine
-        .send_and_stream_reply(thread_a.clone(), None, "edit a".to_owned())
+        .stream_reply(thread_a.clone(), None, "edit a".to_owned())
         .await?;
     let req_a = next_request(&mut rx, &thread_a)
         .await?
         .ok_or("a never asked")?;
     ws.set_workspace(&dir_b).await?;
     ws.engine
-        .send_and_stream_reply(thread_b.clone(), None, "edit b".to_owned())
+        .stream_reply(thread_b.clone(), None, "edit b".to_owned())
         .await?;
     let req_b = next_request(&mut rx, &thread_b)
         .await?
@@ -243,7 +243,7 @@ async fn approving_one_chat_never_releases_another_chat_with_same_call_id() -> T
 /// An app that missed `ToolApprovalRequested` (lagged events, a window opened while the run
 /// waited) gets the request again from core until it is answered.
 #[tokio::test]
-async fn a_missed_approval_request_stays_listed_until_answered() -> TestResult {
+async fn a_missed_approval_req_stays() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         edit_call("call_7", "hello", "edited"),
@@ -254,7 +254,7 @@ async fn a_missed_approval_request_stays_listed_until_answered() -> TestResult {
     let mut rx = ws.engine.subscribe_events();
     ws.set_workspace(&dir).await?;
     ws.engine
-        .send_and_stream_reply(thread.clone(), None, "edit".to_owned())
+        .stream_reply(thread.clone(), None, "edit".to_owned())
         .await?;
     let req = next_request(&mut rx, &thread).await?.ok_or("never asked")?;
     let listed = ws.engine.pending_tool_approvals().await?;
@@ -276,7 +276,7 @@ async fn a_missed_approval_request_stays_listed_until_answered() -> TestResult {
 
 /// "Approve for this chat" covers the exact call only; other arguments ask again.
 #[tokio::test]
-async fn approve_for_chat_covers_the_exact_call_only() -> TestResult {
+async fn approve_chat_covers_exact_call() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         edit_call("call_1", "hello", "hi"),
@@ -288,7 +288,7 @@ async fn approve_for_chat_covers_the_exact_call_only() -> TestResult {
     ws.set_workspace(&dir).await?;
     let mut rx = ws.engine.subscribe_events();
     ws.engine
-        .send_and_stream_reply(thread.clone(), None, "edit twice".to_owned())
+        .stream_reply(thread.clone(), None, "edit twice".to_owned())
         .await?;
 
     let first = next_request(&mut rx, &thread)
@@ -310,7 +310,7 @@ async fn approve_for_chat_covers_the_exact_call_only() -> TestResult {
 
 /// A denied call is not asked again in the same run.
 #[tokio::test]
-async fn a_denied_call_is_not_asked_again_in_the_same_run() -> TestResult {
+async fn a_denied_call_not_asked_again() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         edit_call("call_1", "hello", "hi"),
@@ -322,7 +322,7 @@ async fn a_denied_call_is_not_asked_again_in_the_same_run() -> TestResult {
     ws.set_workspace(&dir).await?;
     let mut rx = ws.engine.subscribe_events();
     ws.engine
-        .send_and_stream_reply(thread.clone(), None, "edit".to_owned())
+        .stream_reply(thread.clone(), None, "edit".to_owned())
         .await?;
 
     let first = next_request(&mut rx, &thread).await?.ok_or("never asked")?;
@@ -345,7 +345,7 @@ async fn a_denied_call_is_not_asked_again_in_the_same_run() -> TestResult {
 
 /// Stop refuses the call and ends the run; nothing more is sent to the provider.
 #[tokio::test]
-async fn stop_ends_the_run_without_another_request() -> TestResult {
+async fn stop_ends_run_another_request() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         edit_call("call_1", "hello", "hi"),
@@ -356,7 +356,7 @@ async fn stop_ends_the_run_without_another_request() -> TestResult {
     ws.set_workspace(&dir).await?;
     let mut rx = ws.engine.subscribe_events();
     ws.engine
-        .send_and_stream_reply(thread.clone(), None, "edit".to_owned())
+        .stream_reply(thread.clone(), None, "edit".to_owned())
         .await?;
 
     let req = next_request(&mut rx, &thread).await?.ok_or("never asked")?;
@@ -377,7 +377,7 @@ async fn stop_ends_the_run_without_another_request() -> TestResult {
 /// An approval waits as long as the user needs (a virtual day here), never
 /// auto-denies, and costs no polling; cancel still ends it at once.
 #[tokio::test(start_paused = true)]
-async fn an_approval_waits_without_a_time_limit_ends_on_cancel() {
+async fn an_approval_waits_time_limit() {
     use crate::agent_tools::wait_for_decision;
 
     let cancel = crate::providers::AtomicStopSignal::new();
@@ -410,7 +410,7 @@ async fn an_approval_waits_without_a_time_limit_ends_on_cancel() {
 
 /// While a run waits for the user, its keep-awake lease is given back, then taken again.
 #[test]
-fn waiting_for_the_user_releases_keep_awake() {
+fn waiting_user_releases_keep_awake() {
     use std::sync::Arc;
 
     use bistre_platform::power::{NoopPowerGuardBackend, PowerCoordinator};
@@ -447,7 +447,7 @@ fn raw_edit_call(call_id: &str, arguments_json: &str) -> Scripted {
 /// An unreadable tool-permission map blocks every tool except Tier-0 reads, without
 /// even asking (a user's "Off" must never silently turn back on).
 #[tokio::test]
-async fn an_unreadable_permission_map_blocks_everything_but_reads() -> TestResult {
+async fn an_unreadable_perm_map_blk() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         edit_call("call_1", "hello", "hi"),
@@ -461,7 +461,7 @@ async fn an_unreadable_permission_map_blocks_everything_but_reads() -> TestResul
         .await?;
     let mut rx = ws.engine.subscribe_events();
     ws.engine
-        .send_and_stream_reply(thread.clone(), None, "edit".to_owned())
+        .stream_reply(thread.clone(), None, "edit".to_owned())
         .await?;
     assert_eq!(
         finish(&mut rx, &thread).await?,
@@ -481,7 +481,7 @@ async fn an_unreadable_permission_map_blocks_everything_but_reads() -> TestResul
 /// Tool arguments that are not valid JSON become an error result with no permit,
 /// never an empty `{}` call.
 #[tokio::test]
-async fn malformed_tool_arguments_are_an_error_not_an_empty_call() -> TestResult {
+async fn bad_tool_arguments_err_not_nil() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         raw_edit_call("call_1", r#"{"path":"note.txt","target":"hel"#),
@@ -492,7 +492,7 @@ async fn malformed_tool_arguments_are_an_error_not_an_empty_call() -> TestResult
     ws.set_workspace(&dir).await?;
     let mut rx = ws.engine.subscribe_events();
     ws.engine
-        .send_and_stream_reply(thread.clone(), None, "edit".to_owned())
+        .stream_reply(thread.clone(), None, "edit".to_owned())
         .await?;
     assert_eq!(finish(&mut rx, &thread).await?, 0, "nothing to approve");
     let seen = server.finish().await;
@@ -508,7 +508,7 @@ async fn malformed_tool_arguments_are_an_error_not_an_empty_call() -> TestResult
 /// Workspace hooks never run until the user approves this exact file, and a pre-tool
 /// hook that is unapproved or fails blocks the call.
 #[tokio::test]
-async fn pre_tool_hooks_need_approval_a_failing_one_blocks_the_call() -> TestResult {
+async fn pre_tool_hooks_need_approval() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         edit_call("call_1", "hello", "one"),
@@ -528,7 +528,7 @@ async fn pre_tool_hooks_need_approval_a_failing_one_blocks_the_call() -> TestRes
     let mut rx = ws.engine.subscribe_events();
 
     ws.engine
-        .send_and_stream_reply(thread.clone(), None, "edit".to_owned())
+        .stream_reply(thread.clone(), None, "edit".to_owned())
         .await?;
     let req = next_request(&mut rx, &thread).await?.ok_or("never asked")?;
     assert!(respond(&ws, &req, ToolApprovalDecision::ApproveOnce).await?);
@@ -548,7 +548,7 @@ async fn pre_tool_hooks_need_approval_a_failing_one_blocks_the_call() -> TestRes
         .approve_workspace_hooks(root.clone(), status.digest)
         .await?;
     ws.engine
-        .send_and_stream_reply(thread.clone(), None, "edit again".to_owned())
+        .stream_reply(thread.clone(), None, "edit again".to_owned())
         .await?;
     let req = next_request(&mut rx, &thread).await?.ok_or("never asked")?;
     assert!(respond(&ws, &req, ToolApprovalDecision::ApproveOnce).await?);
@@ -570,7 +570,7 @@ async fn pre_tool_hooks_need_approval_a_failing_one_blocks_the_call() -> TestRes
 /// MCP included), not only by hiding write tools: a write the model calls anyway is refused
 /// without asking.
 #[tokio::test]
-async fn plan_mode_refuses_every_write_even_when_the_model_calls_one() -> TestResult {
+async fn plan_mode_refuses_write_even_mdl() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         edit_call("call_1", "hello", "hi"),
@@ -596,7 +596,7 @@ async fn plan_mode_refuses_every_write_even_when_the_model_calls_one() -> TestRe
         .await?;
     let mut rx = ws.engine.subscribe_events();
     ws.engine
-        .send_and_stream_reply(thread.clone(), None, "edit".to_owned())
+        .stream_reply(thread.clone(), None, "edit".to_owned())
         .await?;
     assert_eq!(finish(&mut rx, &thread).await?, 0, "no approval is offered");
     assert_eq!(
@@ -611,7 +611,7 @@ async fn plan_mode_refuses_every_write_even_when_the_model_calls_one() -> TestRe
 
 /// Deleting a file asks every time, even with Edit files set to Allow; editing does not.
 #[tokio::test]
-async fn deleting_a_file_asks_even_when_edits_are_allowed() -> TestResult {
+async fn deleting_file_asks_even_edits() -> TestResult {
     let ws = Workspace::open()?;
     let delete = serde_json::json!({
         "type": "response.output_item.added",
@@ -641,7 +641,7 @@ async fn deleting_a_file_asks_even_when_edits_are_allowed() -> TestResult {
         .await?;
     let mut rx = ws.engine.subscribe_events();
     ws.engine
-        .send_and_stream_reply(thread.clone(), None, "tidy up".to_owned())
+        .stream_reply(thread.clone(), None, "tidy up".to_owned())
         .await?;
     let req = next_request(&mut rx, &thread)
         .await?
@@ -677,7 +677,7 @@ fn tool_turn(call_id: &str, name: &str, args: &serde_json::Value) -> Scripted {
 
 /// A helper reads the workspace with read tools only, and the run gets its summary back.
 #[tokio::test]
-async fn a_helper_reads_with_read_tools_only_reports_back() -> TestResult {
+async fn a_helper_reads_read_tools() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         tool_turn(
@@ -700,7 +700,7 @@ async fn a_helper_reads_with_read_tools_only_reports_back() -> TestResult {
         .await?;
     let mut rx = ws.engine.subscribe_events();
     ws.engine
-        .send_and_stream_reply(thread.clone(), None, "look around".to_owned())
+        .stream_reply(thread.clone(), None, "look around".to_owned())
         .await?;
     assert_eq!(finish(&mut rx, &thread).await?, 0);
     let requests = server.finish().await;
@@ -741,7 +741,7 @@ async fn a_helper_reads_with_read_tools_only_reports_back() -> TestResult {
 /// `ask_user` ends the run without another request, skips the calls after it, and the user's
 /// next message reaches the model as the answer.
 #[tokio::test]
-async fn asking_the_user_ends_the_run_the_next_message_answers() -> TestResult {
+async fn asking_user_ends_run_next_msg() -> TestResult {
     let ws = Workspace::open()?;
     let ask = serde_json::json!({
         "type": "response.output_item.added",
@@ -778,7 +778,7 @@ async fn asking_the_user_ends_the_run_the_next_message_answers() -> TestResult {
     ws.set_workspace(&dir).await?;
     let mut rx = ws.engine.subscribe_events();
     ws.engine
-        .send_and_stream_reply(thread.clone(), None, "fix it".to_owned())
+        .stream_reply(thread.clone(), None, "fix it".to_owned())
         .await?;
     assert_eq!(
         finish(&mut rx, &thread).await?,
@@ -799,7 +799,7 @@ async fn asking_the_user_ends_the_run_the_next_message_answers() -> TestResult {
     assert!(tool_texts.get(1).is_some_and(|t| t.starts_with("Not run")));
     let leaf = nodes.last().map(|n| n.id.clone());
     ws.engine
-        .send_and_stream_reply(thread.clone(), leaf, "note.txt".to_owned())
+        .stream_reply(thread.clone(), leaf, "note.txt".to_owned())
         .await?;
     finish(&mut rx, &thread).await?;
     let requests = server.finish().await;
@@ -843,7 +843,7 @@ fn scheduled_job(policy: UnattendedPolicy, use_worktree: bool) -> CronJobRecord 
 /// Skip & continue: a scheduled run refuses a call that needs approval, never asks, and the
 /// model hears why and answers.
 #[tokio::test]
-async fn a_scheduled_run_under_skip_refuses_approvals_goes_on() -> TestResult {
+async fn a_sched_run_skip_refuses() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         edit_call("call_1", "hello", "hi"),
@@ -877,7 +877,7 @@ async fn a_scheduled_run_under_skip_refuses_approvals_goes_on() -> TestResult {
 /// Sandbox auto: a scheduled run with its own worktree edits the worktree copy without asking,
 /// and the folder the app has open stays as it was.
 #[tokio::test]
-async fn a_scheduled_sandbox_run_edits_its_worktree_without_asking() -> TestResult {
+async fn a_sched_sandbox_run_edits() -> TestResult {
     let ws = Workspace::open()?;
     let server =
         MockServer::start(vec![edit_call("call_1", "hello", "hi"), text_turn("done")]).await?;
@@ -917,7 +917,7 @@ async fn a_scheduled_sandbox_run_edits_its_worktree_without_asking() -> TestResu
 
 /// Sandbox auto without a worktree is not a sandbox: the edit waits for the user (fail closed).
 #[tokio::test]
-async fn sandbox_auto_without_a_worktree_waits_for_the_user() -> TestResult {
+async fn sandbox_auto_worktree_waits_user() -> TestResult {
     let ws = Workspace::open()?;
     let server =
         MockServer::start(vec![edit_call("call_1", "hello", "hi"), text_turn("ok")]).await?;

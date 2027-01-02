@@ -105,7 +105,7 @@ pub(crate) fn dispatch_mcp_schema(
         .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
     let name = match trimmed_arg(args, "server_id") {
         Some(sid) => {
-            find_exposed_by_server_and_tool(catalog, sid, wanted).ok_or_else(unknown_mcp_tool)?
+            find_exposed_by_server_tool(catalog, sid, wanted).ok_or_else(unknown_mcp_tool)?
         }
         None => wanted,
     };
@@ -246,7 +246,7 @@ pub(crate) async fn invoke_mcp_tool(
     Ok(res)
 }
 
-fn find_exposed_by_server_and_tool<'a>(
+fn find_exposed_by_server_tool<'a>(
     catalog: &'a ActiveToolCatalog,
     server_id: &str,
     remote_tool: &str,
@@ -269,7 +269,7 @@ pub(crate) fn resolve_mcp_call_target<'a>(
         trimmed_arg(args, "server_id"),
         trimmed_arg(args, "tool_name"),
     ) {
-        find_exposed_by_server_and_tool(catalog, sid, tname).ok_or_else(unknown_mcp_tool)?
+        find_exposed_by_server_tool(catalog, sid, tname).ok_or_else(unknown_mcp_tool)?
     } else {
         return Err(invalid_input("mcp_call_target_missing"));
     };

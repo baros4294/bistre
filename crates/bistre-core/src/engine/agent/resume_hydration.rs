@@ -104,7 +104,7 @@ fn reconstruct_pending_tool_batch(
 /// Cancels any non-live parked active runs (`WaitingApproval`, `SleepPaused`, `BackoffWait`,
 /// `IndeterminateHalt`), clearing `retry_after_ms` and transitioning unfinished tool intents to
 /// `ToolIntentState::Failed`.
-pub(super) async fn cancel_parked_runs_for_thread_async(
+pub(super) async fn cancel_parked_runs_thread_async(
     storage: &Arc<StorageHandle>,
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
@@ -132,7 +132,7 @@ pub(super) fn cancel_parked_runs_for_thread(
         if !run.status.is_parked_cancellable() {
             continue;
         }
-        let transitioned = crate::run_machine::transitions::transition_non_terminal_run_emitting(
+        let transitioned = crate::run_machine::transitions::transition_non_terminal_run(
             storage,
             events_tx,
             Some(thread_id.to_owned()),
@@ -220,7 +220,7 @@ pub(super) fn fail_auto_resume_with(
     thread_id: &str,
     err: &crate::BistreError,
 ) {
-    if let Err(tx_err) = crate::run_machine::transitions::transition_non_terminal_run_emitting(
+    if let Err(tx_err) = crate::run_machine::transitions::transition_non_terminal_run(
         storage,
         events_tx,
         Some(thread_id.to_owned()),

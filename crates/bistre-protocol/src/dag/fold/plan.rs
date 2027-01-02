@@ -7,7 +7,7 @@ use serde::de::IgnoredAny;
 use crate::NodeRole;
 
 use super::super::{DagNode, InMemoryDag, NodeId, NodeKind, NodePayload};
-use super::plan_slots::cumulative_folded_count_from_slots;
+use super::plan_slots::cumulative_folded_count_slots;
 use super::summary::MIN_FOLD_SUMMARY_CHARS;
 use super::{FoldBudget, FoldPlan};
 
@@ -225,13 +225,11 @@ fn compute_folded_count(
 ) -> u32 {
     match dag_and_slots {
         Some((dag, slots, total_weight)) if prefix_end == 0 => {
-            let kept_weight = cumulative_folded_count_from_slots(
-                dag,
-                slots.get(kept_start..).unwrap_or_default(),
-            );
+            let kept_weight =
+                cumulative_folded_count_slots(dag, slots.get(kept_start..).unwrap_or_default());
             total_weight.saturating_sub(kept_weight)
         }
-        Some((dag, slots, _)) => cumulative_folded_count_from_slots(
+        Some((dag, slots, _)) => cumulative_folded_count_slots(
             dag,
             slots.get(prefix_end..kept_start).unwrap_or_default(),
         ),

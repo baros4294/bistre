@@ -122,7 +122,7 @@ async fn run_prompt(
         .await?;
     let mut rx = engine.subscribe_events();
     engine
-        .send_and_stream_reply(thread.id.clone(), None, prompt.to_owned())
+        .stream_reply(thread.id.clone(), None, prompt.to_owned())
         .await?;
     let (cancelled, failed, _) = wait_run_finished(&mut rx, &thread.id).await?;
     Ok((thread.id, cancelled, failed))
@@ -188,7 +188,7 @@ fn empty_stream_request(dialect: ProviderDialect, model: &str) -> ProviderStream
 }
 
 #[tokio::test]
-async fn plain_json_terminal_frame_replays_offline() -> TestResult {
+async fn plain_json_terminal_frame() -> TestResult {
     let body = json!({
         "id": "resp_plain_1",
         "status": "completed",
@@ -233,7 +233,7 @@ async fn plain_json_terminal_frame_replays_offline() -> TestResult {
 }
 
 #[tokio::test]
-async fn anthropic_stop_reason_usage_thinking_replay() -> TestResult {
+async fn anthropic_stop_reason_usage() -> TestResult {
     let frames = vec![
         sse_frame(
             Some("message_start"),
@@ -299,7 +299,7 @@ async fn anthropic_stop_reason_usage_thinking_replay() -> TestResult {
 }
 
 #[tokio::test]
-async fn gemini_partial_args_stream_chunks_replay() -> TestResult {
+async fn gemini_partial_args_strm_chunks() -> TestResult {
     let frames = vec![
         sse_frame(
             None,
@@ -338,7 +338,7 @@ async fn gemini_partial_args_stream_chunks_replay() -> TestResult {
 }
 
 #[tokio::test]
-async fn retryable_vs_non_retryable_stream_errors() -> TestResult {
+async fn retryable_vs_non_retryable_strm() -> TestResult {
     let mut rec = ReplayRecorder::new("stream-errors", ReplayLineage::default());
     rec.push_exchange(build_exchange(
         ProviderDialect::OpenAi,
@@ -382,7 +382,7 @@ async fn retryable_vs_non_retryable_stream_errors() -> TestResult {
 }
 
 #[tokio::test]
-async fn mid_stream_cancellation_preserves_partial_reply() -> TestResult {
+async fn mid_strm_cancel_keeps_partial() -> TestResult {
     let frames = vec![
         sse_frame(
             Some("response.output_text.delta"),
@@ -434,7 +434,7 @@ async fn mid_stream_cancellation_preserves_partial_reply() -> TestResult {
 }
 
 #[tokio::test]
-async fn tool_cancel_marks_indeterminate_intent_in_dag() -> TestResult {
+async fn tool_cancel_marks_indeterminate() -> TestResult {
     let call_frames = vec![
         sse_frame(
             Some("response.output_item.added"),
@@ -509,7 +509,7 @@ async fn tool_cancel_marks_indeterminate_intent_in_dag() -> TestResult {
 }
 
 #[tokio::test]
-async fn untrusted_tool_framing_preserved_across_replay() -> TestResult {
+async fn raw_tool_framing_kept_replay() -> TestResult {
     let turn1 = vec![
         sse_frame(
             Some("response.output_item.added"),
@@ -623,7 +623,7 @@ async fn untrusted_tool_framing_preserved_across_replay() -> TestResult {
 }
 
 #[tokio::test]
-async fn tampered_bundle_diverged_replay_fail_loudly() -> TestResult {
+async fn tampered_bundle_diverged_replay() -> TestResult {
     let mut rec = ReplayRecorder::new("strict-check", ReplayLineage::default());
     rec.push_exchange(build_exchange(
         ProviderDialect::OpenAi,
@@ -724,7 +724,7 @@ async fn setup_live_recorder_engine(
 }
 
 #[tokio::test]
-async fn live_record_offline_replay_roundtrip() -> TestResult {
+async fn live_rec_offline_replay() -> TestResult {
     let turn1_sse = concat!(
         "event: response.output_item.added\n",
         "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"call_id\":\"call_rt1\",\"name\":\"read\",\"arguments\":\"\"}}\n\n",
@@ -809,7 +809,7 @@ async fn live_record_offline_replay_roundtrip() -> TestResult {
 }
 
 #[tokio::test]
-async fn wire_replay_hosted_tool_stream_drops_mark_interrupted_without() -> TestResult {
+async fn wire_replay_hosted_tool_strm() -> TestResult {
     let mut rec = ReplayRecorder::new("hosted-tool-retry-safety", ReplayLineage::default());
     rec.push_exchange(build_exchange(
         ProviderDialect::OpenAi,

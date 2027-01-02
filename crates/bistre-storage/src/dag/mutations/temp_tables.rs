@@ -142,7 +142,7 @@ pub(super) fn purge_doomed_graph_in_tx(
     ] {
         exec_cached(tx, sql, [thread_id])?;
     }
-    crate::search::delete_fts_for_doomed_nodes_in_tx(tx, thread_id, fts_active)?;
+    crate::search::delete_fts_doomed_nodes_tx(tx, thread_id, fts_active)?;
     let deleted = exec_cached(
         tx,
         "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",

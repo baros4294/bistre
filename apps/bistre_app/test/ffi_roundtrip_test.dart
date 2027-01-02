@@ -20,6 +20,8 @@ import 'package:bistre_app/bridge/api.dart'
         reclaimIdleMemoryIfAvailable;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/bridge/display_frame.dart';
+import 'package:bistre_app/bridge/engine_event_decoder.dart';
+import 'package:bistre_app/bridge/snapshot_bin.dart';
 import 'package:bistre_app/features/chat/markdown/streaming_markdown_tracker.dart';
 import 'package:bistre_app/platform/host_bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,7 +29,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/provider_presets_fixture.dart';
 
 /// Matches `bistre_storage::CURRENT_SCHEMA_VERSION`.
-const int _kExpectedSchemaVersion = 2;
+const int _kExpectedSchemaVersion = 1;
 
 void main() {
   final gateway = FrbBistreEngineGateway(libraryPath: _locateBuiltLibrary());
@@ -156,7 +158,7 @@ void main() {
         topic: 'general',
       );
       await expectLater(
-        () => gateway.sendAndStreamReply(
+        () => gateway.streamReply(
           threadId: thread.id,
           userContent: 'Should require provider',
         ),
@@ -477,10 +479,39 @@ void main() {
         'chat',
         topic: 'general',
       );
+      final userMsg = await gateway.appendNode(
+        threadId: thread.id,
+        role: 'user',
+        content: 'Summarize binary wire v1',
+      );
+      await gateway.appendNode(
+        threadId: thread.id,
+        parentId: userMsg.id,
+        role: 'assistant',
+        content: 'Locked permanently at v1.',
+      );
       final proj = await gateway.getThreadRenderProjection(
         EngineRenderProjectionRequest(threadId: thread.id),
       );
       expect(proj.threadId, thread.id);
+      expect(proj.visibleNodeCount, 2);
+      expect(proj.rows, isNotEmpty);
+
+      // Fail-closed verification on wrong wire version and truncated frames.
+      expect(
+        () => decodeBootSnapshotBin(Uint8List.fromList(const <int>[99, 0, 0])),
+        throwsFormatException,
+      );
+      expect(
+        () => EngineRenderProjection.fromBin(
+          Uint8List.fromList(const <int>[99, 0, 0]),
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => decodeEngineEventBin(Uint8List.fromList(const <int>[99, 1])),
+        throwsFormatException,
+      );
 
       await gateway.setKvMeta(
         'settings.ui_prefs',
@@ -532,7 +563,7 @@ void main() {
         _expectVolume(restored, 1.0, muted: false);
 
         final silentWav = _buildSilentPcm16Wav();
-        await _expectPlayOkOrStructuredNoDevice(
+        await _expectPlayOrNoDevice(
           () => audioPlayWavBytes(wavBytes: silentWav),
         );
         await audioStopPlayback();
@@ -591,7 +622,7 @@ void main() {
         final longSilentWav = _buildSilentPcm16Wav(durationMs: 40);
 
         for (var i = 0; i < 4; i++) {
-          await _expectPlayOkOrStructuredNoDevice(
+          await _expectPlayOrNoDevice(
             () => audioPlayWavBytes(
               wavBytes: longSilentWav,
               waitForCompletion: false,
@@ -604,7 +635,7 @@ void main() {
           await audioStopPlayback();
         }
 
-        final blockingPlay = _expectPlayOkOrStructuredNoDevice(
+        final blockingPlay = _expectPlayOrNoDevice(
           () => audioPlayWavBytes(wavBytes: longSilentWav),
         );
         await audioStopPlayback();
@@ -796,9 +827,7 @@ void _expectStructuredAudioError(
   );
 }
 
-Future<void> _expectPlayOkOrStructuredNoDevice(
-  Future<void> Function() action,
-) async {
+Future<void> _expectPlayOrNoDevice(Future<void> Function() action) async {
   try {
     await action();
   } on Object catch (e) {
@@ -953,7 +982,7 @@ _streamOneLoopbackTurn(
       finishCompleter.complete();
     }
   });
-  final userNode = await gateway.sendAndStreamReply(
+  final userNode = await gateway.streamReply(
     threadId: thread.id,
     userContent: 'Tiếng Việt: مرحبا FTS5 native bridge',
   );
@@ -964,8 +993,12 @@ _streamOneLoopbackTurn(
 }
 
 /// On Linux/Windows locates the compiled `libbistre_ffi.so` / `bistre_ffi.dll`
-/// from the workspace `target/` directory for live FFI round-trip tests.
+/// honoring `BISTRE_FFI_LIB` first, then the workspace `target/` directory.
 String? _locateBuiltLibrary() {
+  final override = Platform.environment['BISTRE_FFI_LIB']?.trim();
+  if (override != null && override.isNotEmpty && File(override).existsSync()) {
+    return override;
+  }
   final name = Platform.isWindows ? 'bistre_ffi.dll' : 'libbistre_ffi.so';
   var dir = Directory.current.absolute;
   for (var depth = 0; depth < 6; depth++) {

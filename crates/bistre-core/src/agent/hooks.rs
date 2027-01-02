@@ -206,7 +206,7 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     #[tokio::test]
-    async fn loads_executes_matching_lifecycle_hooks() -> TestResult {
+    async fn loads_executes_matching_life() -> TestResult {
         let dir = tempdir()?;
         let cfg_dir = dir.path().join(".bistre");
         assert!(std::fs::create_dir_all(&cfg_dir).is_ok());
@@ -239,7 +239,7 @@ mod tests {
     /// Hooks run only when the user approved this exact file; any edit needs a new
     /// approval.
     #[tokio::test]
-    async fn hooks_run_only_for_the_approved_file() -> TestResult {
+    async fn hooks_run_approved_file() -> TestResult {
         let dir = tempdir()?;
         let cfg_dir = dir.path().join(".bistre");
         std::fs::create_dir_all(&cfg_dir)?;
@@ -278,9 +278,9 @@ mod tests {
     }
 
     #[test]
-    fn run_lifecycle_hooks_offloads_file_load_off_async_worker() -> TestResult {
+    fn run_life_hooks_offloads_file() -> TestResult {
         use crate::off_worker::test_util::{
-            assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+            assert_future_runs_blocking_pool, run_with_single_blocking_thread,
         };
 
         run_with_single_blocking_thread(|| async {
@@ -295,7 +295,7 @@ mod tests {
                 .await?
                 .map_or_else(String::new, |h| h.digest);
 
-            let skipped = assert_future_runs_on_blocking_pool(run_lifecycle_hooks(
+            let skipped = assert_future_runs_blocking_pool(run_lifecycle_hooks(
                 dir.path(),
                 HookEventKind::PreToolUse,
                 Some("read"),

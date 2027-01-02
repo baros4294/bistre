@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::Finding;
-use crate::host_guards_dart::parse_dart_platform_invocations_from_tokens;
+use crate::host_guards_dart::parse_dart_plat_invocations_toks;
 use crate::host_guards_native::{
     parse_android_handled_methods, parse_const_string_decls, parse_linux_handled_methods,
     parse_windows_handled_methods, tokenize_code,
@@ -24,7 +24,7 @@ const BANNED_WORKING_SET_SYMBOLS: &[&str] = &[
     "fl_engine_notify_low_memory_warning",
 ];
 
-const AUDITED_WORKING_SET_TRIM_FILE: &str = "apps/bistre_app/windows/runner/host_dispatch.cpp";
+const BANNED_WIN_COMCTL_SYMBOLS: &[&str] = &["LoadIconMetric", "LoadIconWithScaleDown"];
 
 pub(crate) const CH_DESKTOP_HOST: &str = "bistre/desktop_host";
 pub(crate) const CH_POWER_GUARD: &str = "dev.bistre.app/power_guard";
@@ -152,9 +152,6 @@ pub fn scan_working_set_purge(rel: &str, text: &str, findings: &mut Vec<Finding>
         }
         for symbol in BANNED_WORKING_SET_SYMBOLS {
             if contains_ident(code, symbol) {
-                if *symbol == "SetProcessWorkingSetSize" && rel == AUDITED_WORKING_SET_TRIM_FILE {
-                    continue;
-                }
                 findings.push(Finding::error(
                     rel,
                     idx + 1,
@@ -163,6 +160,42 @@ pub fn scan_working_set_purge(rel: &str, text: &str, findings: &mut Vec<Finding>
                         "Working-set purge forbidden: `{symbol}` forces OS page eviction or foreground low-memory warnings."
                     ),
                     "Use allocator-only compaction (`_heapmin`/`HeapCompact` on Windows, `malloc_trim(0)` on Linux) instead of purging process working sets (see `docs/ARCHITECTURE.md`).",
+                ));
+            }
+        }
+    }
+}
+
+/// Scans Windows native runner files for `ComCtl32` v6 ordinal-only icon APIs
+/// (`win-no-comctl-v6-ordinals`) that crash with `STATUS_ORDINAL_NOT_FOUND`
+/// (`0xC0000138`, ordinal 380) when `runner.exe.manifest` omits Common Controls v6.
+pub fn scan_win_comctl_ordinals(rel: &str, text: &str, findings: &mut Vec<Finding>) {
+    if !rel.starts_with("apps/bistre_app/windows/runner/") {
+        return;
+    }
+    let stem = Path::new(rel)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    if stem.ends_with("_test") {
+        return;
+    }
+    for (idx, line) in text.lines().enumerate() {
+        let code = line.split("//").next().unwrap_or("");
+        let trimmed = code.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with("/*") || trimmed.starts_with('*') {
+            continue;
+        }
+        for symbol in BANNED_WIN_COMCTL_SYMBOLS {
+            if contains_ident(code, symbol) {
+                findings.push(Finding::error(
+                    rel,
+                    idx + 1,
+                    "win-no-comctl-v6-ordinals",
+                    format!(
+                        "ComCtl32 v6 ordinal API forbidden: `{symbol}` crashes with STATUS_ORDINAL_NOT_FOUND without a Common Controls v6 manifest."
+                    ),
+                    "Use user32 `LoadImageW` with `GetSystemMetrics(SM_CXICON / SM_CXSMICON)` and `LR_DEFAULTCOLOR` instead of `commctrl.h` icon helpers.",
                 ));
             }
         }
@@ -185,7 +218,7 @@ fn expected_hosts<'a>(
     ALL_HOSTS
 }
 
-fn collect_native_handlers_from_index(
+fn collect_native_handlers_index(
     idx: &WorkspaceIndex,
 ) -> BTreeMap<(HostPlatform, String), BTreeSet<String>> {
     let mut handled: BTreeMap<(HostPlatform, String), BTreeSet<String>> = BTreeMap::new();
@@ -239,10 +272,10 @@ fn collect_native_handlers_from_index(
 /// a live Dart caller, and `DESKTOP_HOST_PLATFORM_ALLOWLIST` has no unused entries
 /// or overly narrow exclusions (`host-channel-method-parity`).
 pub fn check_host_channel_method_parity(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
-    check_host_channel_method_parity_with_allowlist(idx, DESKTOP_HOST_PLATFORM_ALLOWLIST, findings);
+    check_host_chan_method_parity(idx, DESKTOP_HOST_PLATFORM_ALLOWLIST, findings);
 }
 
-pub(crate) fn check_host_channel_method_parity_with_allowlist(
+pub(crate) fn check_host_chan_method_parity(
     idx: &WorkspaceIndex,
     allowlist: &[(&str, &[HostPlatform])],
     findings: &mut Vec<Finding>,
@@ -273,16 +306,16 @@ pub(crate) fn check_host_channel_method_parity_with_allowlist(
 
     let mut invocations = Vec::new();
     for (rel, toks) in &platform_toks {
-        parse_dart_platform_invocations_from_tokens(rel, toks, &platform_consts, &mut invocations);
+        parse_dart_plat_invocations_toks(rel, toks, &platform_consts, &mut invocations);
     }
     for (rel, src) in non_platform_candidates {
         let mut merged_consts = platform_consts.clone();
         let toks = tokenize_code(src, true);
         parse_const_string_decls(&toks, &mut merged_consts);
-        parse_dart_platform_invocations_from_tokens(rel, &toks, &merged_consts, &mut invocations);
+        parse_dart_plat_invocations_toks(rel, &toks, &merged_consts, &mut invocations);
     }
 
-    let handled = collect_native_handlers_from_index(idx);
+    let handled = collect_native_handlers_index(idx);
     let mut invoked_by_channel: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut reported: BTreeSet<(String, String, HostPlatform)> = BTreeSet::new();
     for inv in invocations {

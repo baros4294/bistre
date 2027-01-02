@@ -51,7 +51,7 @@ class AndroidBridgeHardeningTest {
     }
 
     @Test
-    fun audioFocusControllerHandlesFocusLossAndBecomingNoisyCleanly() {
+    fun audioFocusControllerRunsFocus() {
         val abandonCount = AtomicInteger(0)
         val grantFocus = AtomicBoolean(true)
         val backend = object : AndroidAudioFocusController.FocusBackend {
@@ -117,7 +117,7 @@ class AndroidBridgeHardeningTest {
     }
 
     @Test
-    fun audioFocusControllerTracksMultiOwnerLeasesNoisyRefcountAndIdempotentRelease() {
+    fun audioFocusControllerTrkMulti() {
         val requestCount = AtomicInteger(0)
         val abandonCount = AtomicInteger(0)
         val controller = AndroidAudioFocusController(
@@ -195,7 +195,7 @@ class AndroidBridgeHardeningTest {
     }
 
     @Test
-    fun duplexMicAndAudioPlayerShareFocusAndSurvivePlaybackCompletion() {
+    fun duplexMicAudioPlayerShareFocus() {
         val activity = Robolectric.buildActivity(Activity::class.java).create().get()
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
 
@@ -294,7 +294,7 @@ class AndroidBridgeHardeningTest {
     }
 
     @Test
-    fun focusLossFansOutToAllActiveDuplexOwnersAndAbandonsOnce() {
+    fun focusLossFansOutActDuplexOwners() {
         val activity = Robolectric.buildActivity(Activity::class.java).create().get()
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
 
@@ -410,7 +410,7 @@ class AndroidBridgeHardeningTest {
     }
 
     @Test
-    fun audioPlayerFailsCleanlyOnFocusDenialAndStopsOnBecomingNoisy() {
+    fun audioPlayerFailsCleanlyFocus() {
         val allowFocus = AtomicBoolean(false)
         val focusBackend = object : AndroidAudioFocusController.FocusBackend {
             override fun requestFocus(
@@ -464,7 +464,7 @@ class AndroidBridgeHardeningTest {
     }
 
     @Test
-    fun micCaptureSerializesConcurrentStartAndPropagatesReadErrors() {
+    fun micCaptureSerializesParallel() {
         val activity = Robolectric.buildActivity(Activity::class.java).create().get()
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
 
@@ -541,7 +541,7 @@ class AndroidBridgeHardeningTest {
     }
 
     @Test
-    fun filePickerHostResolvesMimeTypesAndPersistsHandoffsAcrossBundle() {
+    fun filePickerHostResMimeTypes() {
         assertEquals("image/*", AndroidFilePickerHost.resolvePickMimeType("*.png;*.jpg;*.webp"))
         assertEquals("*/*", AndroidFilePickerHost.resolvePickMimeType("*.png;*.pdf"))
         assertEquals("*/*", AndroidFilePickerHost.resolvePickMimeType(""))
@@ -567,7 +567,7 @@ class AndroidBridgeHardeningTest {
     }
 
     @Test
-    fun httpBridgeCallCancelsAllTrackedSocketsAndRejectsInvalidFraming() {
+    fun httpBridgeCallCancelsTracked() {
         val call = AndroidHttpBridge.createCall()
         val closed1 = AtomicBoolean(false)
         val closed2 = AtomicBoolean(false)

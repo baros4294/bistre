@@ -29,7 +29,7 @@ FlMethodResponse* desktop_host_copy_picture(FlValue* args);
 
 // Extracts up to kMaxDroppedFiles local regular file paths from a GTK drag payload.
 // Caller owns the returned FlValue list reference.
-FlValue* desktop_host_extract_dropped_files(GtkSelectionData* data, guint* out_count);
+FlValue* desktop_host_dropped_files(GtkSelectionData* data, guint* out_count);
 
 }  // namespace bistre_linux
 

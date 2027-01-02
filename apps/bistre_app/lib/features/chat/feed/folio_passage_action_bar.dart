@@ -293,17 +293,14 @@ extension _PassageActionBar on _PassageItemState {
         _revealed ||
         _moreActionsOpen ||
         item.showActionsAtRest;
-    final hiddenActions = RepaintBoundary(
-      child: ValueListenableBuilder<bool>(
-        valueListenable: _hovered,
-        builder: (_, hovered, _) => RestAccessibleActions(
-          visible: baseShow || hovered,
-          collapseWhenHidden: isAssistant && !phone,
-          reduceMotionOverride: item.reduceMotionOverride,
-          revealOffset: const Offset(0, 0.14),
-          onFocusWithinChanged: _setActionFocusWithin,
-          childBuilder: buildActionsWrap,
-        ),
+    final hiddenActions = ValueListenableBuilder<bool>(
+      valueListenable: _hovered,
+      builder: (_, hovered, _) => RestAccessibleActions(
+        visible: baseShow || hovered,
+        reduceMotionOverride: item.reduceMotionOverride,
+        deferredPlaceholderHeight: 32.0,
+        onFocusWithinChanged: _setActionFocusWithin,
+        childBuilder: buildActionsWrap,
       ),
     );
 

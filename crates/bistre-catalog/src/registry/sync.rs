@@ -137,7 +137,8 @@ impl PricingRegistry {
         self.inner.ensure_loaded_snapshot()
     }
 
-    async fn ensure_loaded_async(&self) {
+    /// Ensures the persisted rate table is loaded off the async worker thread before `snapshot()`.
+    pub async fn ensure_loaded_async(&self) {
         if self.inner.loaded.load(Ordering::Acquire)
             || !self.inner.persisted.load(Ordering::Acquire)
         {
@@ -190,7 +191,7 @@ impl PricingRegistry {
     }
 
     /// Starts a single-flight refresh (or joins an in-flight one) and waits until it completes.
-    pub async fn refresh_and_wait<F: CatalogFetcher + Clone>(
+    pub async fn refresh_wait<F: CatalogFetcher + Clone>(
         self: &Arc<Self>,
         fetcher: &F,
     ) -> BistreResult<()> {
@@ -240,10 +241,7 @@ impl PricingRegistry {
         self.complete_sync_with_result(result).await;
     }
 
-    async fn parse_and_merge_sync_body(
-        &self,
-        body: Vec<u8>,
-    ) -> BistreResult<Option<Arc<RateTable>>> {
+    async fn parse_merge_sync_body(&self, body: Vec<u8>) -> BistreResult<Option<Arc<RateTable>>> {
         let existing = self.inner.loaded_snapshot_if_resident();
         let cache_path = self.inner.cache_path.clone();
         let persisted = self.inner.persisted.load(Ordering::Acquire);
@@ -277,7 +275,7 @@ impl PricingRegistry {
         let mut any = false;
         let mut last_error = None;
         match result {
-            Ok(body) => match self.parse_and_merge_sync_body(body).await {
+            Ok(body) => match self.parse_merge_sync_body(body).await {
                 Ok(Some(updated)) => {
                     any = true;
                     let _guard = lock_or_recover(&self.inner.load_lock, "load_lock");
@@ -331,6 +329,9 @@ impl PricingRegistry {
             tracing::warn!("price refresh skipped: no async runtime");
             return;
         };
+        // Hold `sync_task` across CAS + spawn + store so `stop_sync()` can never race
+        // between `syncing = true` and `Some(task)` and miss cancelling the spawned task.
+        let mut task_guard = lock_or_recover(&self.inner.sync_task, "sync_task");
         if self
             .inner
             .syncing
@@ -350,7 +351,7 @@ impl PricingRegistry {
                 .await;
             registry.complete_sync_with_result(result).await;
         });
-        *lock_or_recover(&self.inner.sync_task, "sync_task") = Some(task);
+        *task_guard = Some(task);
     }
 
     /// Stops a running refresh and any idle-eviction timer. Cache writes run on the blocking

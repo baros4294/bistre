@@ -54,7 +54,7 @@ extension _FolioMobileHub on _FolioSidebarState {
               bistreRow([
                 BistreBrandMark(
                   semanticsLabel: l10n.t(L10nKey.appTitle),
-                  size: 28,
+                  size: 28 * iconScaleOf(context),
                 ),
                 InkText(
                   tabTitle,

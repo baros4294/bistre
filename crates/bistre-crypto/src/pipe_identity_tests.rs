@@ -18,7 +18,7 @@ fn owner_pipe_sddl_dacl_medium_sacl() {
 }
 
 #[test]
-fn checked_owner_pipe_sddl_rejects_malformed_sid_injection() {
+fn checked_owner_pipe_sddl_rej_bad() {
     assert!(is_valid_windows_sid("S-1-5-21-100-200-300-1001"));
     assert!(!is_valid_windows_sid("S-1-5-21)(A;;GA;;;WD"));
     assert!(!is_valid_windows_sid(""));
@@ -29,7 +29,7 @@ fn checked_owner_pipe_sddl_rejects_malformed_sid_injection() {
 }
 
 #[test]
-fn peer_identity_policy_enforces_integrity_levels() {
+fn peer_identity_policy_keeps_intg() {
     // Same-user Medium and High peers (including Medium-vs-High elevation pairs) are allowed.
     assert!(peer_identity_allowed(
         true,
@@ -71,7 +71,7 @@ fn peer_identity_policy_enforces_integrity_levels() {
 }
 
 #[test]
-fn token_info_buffer_layout_checks_bounds() -> BistreResult<()> {
+fn token_info_buf_layout_chk_bounds() -> BistreResult<()> {
     assert!(token_info_buffer_layout(0).is_err());
     assert_eq!(token_info_buffer_layout(1)?, (1, 8));
     assert_eq!(token_info_buffer_layout(8)?, (1, 8));
@@ -83,7 +83,7 @@ fn token_info_buffer_layout_checks_bounds() -> BistreResult<()> {
 
 #[cfg(unix)]
 #[test]
-fn restrict_path_owner_only_enforces_modes_rejects_symlinks() -> std::io::Result<()> {
+fn restrict_path_owner_keeps_modes() -> std::io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::{PermissionsExt as _, symlink};
 
@@ -129,7 +129,7 @@ fn restrict_path_owner_only_enforces_modes_rejects_symlinks() -> std::io::Result
 
 #[cfg(target_os = "linux")]
 #[test]
-fn scm_rights_round_trip_transfers_fd_bounds_excess() -> std::io::Result<()> {
+fn scm_rights_round_trip_transfers() -> std::io::Result<()> {
     use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
     use std::os::fd::AsFd;
     use std::os::unix::net::UnixStream;

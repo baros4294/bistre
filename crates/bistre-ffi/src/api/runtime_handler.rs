@@ -10,9 +10,12 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 /// Returns `(worker_threads, max_blocking_threads)` for the embedded Tokio runtime.
+///
+/// Android uses 1 async worker with up to 8 lazy blocking threads (reclaimed after 2 s idle)
+/// so concurrent HTTP/SQLite/audio calls never starve each other while keeping idle stacks lean.
 const fn runtime_thread_limits(is_android: bool, in_process_engine: bool) -> (usize, usize) {
     if is_android {
-        (1, 2)
+        (1, 8)
     } else if in_process_engine {
         (4, 16)
     } else {
@@ -158,10 +161,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn runtime_thread_limits_match_target_matrix() {
+    fn runtime_th_limits_match_dst() {
         assert_eq!(runtime_thread_limits(false, false), (1, 2));
         assert_eq!(runtime_thread_limits(false, true), (4, 16));
-        assert_eq!(runtime_thread_limits(true, true), (1, 2));
+        assert_eq!(runtime_thread_limits(true, true), (1, 8));
         assert_eq!(
             runtime_blocking_keep_alive(false, false),
             Duration::from_secs(2)
@@ -203,8 +206,7 @@ mod tests {
 
     #[cfg(feature = "in-process-engine")]
     #[test]
-    fn android_lean_runtime_handles_async_blocking_tasks() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn droid_lean_runtime_runs_async() -> Result<(), Box<dyn std::error::Error>> {
         let (workers, max_blocking) = runtime_thread_limits(true, true);
         let stack_bytes = runtime_thread_stack_size(true, true)
             .ok_or("android runtime must configure explicit stack size")?;
@@ -221,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn ffi_runtime_spawns_async_blocking_tasks() -> Result<(), Box<dyn std::error::Error>> {
+    fn ffi_runtime_spawns_async_blk() -> Result<(), Box<dyn std::error::Error>> {
         let rt = TOKIO_RUNTIME
             .as_ref()
             .map_err(|err| format!("runtime init failed: {err}"))?;
@@ -237,11 +239,10 @@ mod tests {
     }
 
     #[test]
-    fn android_single_worker_512k_stack_handles_markdown_blocking()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn droid_one_wrk_512k_stack_runs_md() -> Result<(), Box<dyn std::error::Error>> {
         let (workers, max_blocking) = runtime_thread_limits(true, true);
         let stack = runtime_thread_stack_size(true, true);
-        assert_eq!((workers, max_blocking, stack), (1, 2, Some(512 * 1024)));
+        assert_eq!((workers, max_blocking, stack), (1, 8, Some(512 * 1024)));
         let handle = build_single_thread_runtime(
             max_blocking,
             runtime_blocking_keep_alive(true, true),

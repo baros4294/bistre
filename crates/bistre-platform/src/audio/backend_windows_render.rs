@@ -7,7 +7,7 @@ use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
 use windows_sys::Win32::System::Threading::{WaitForMultipleObjects, WaitForSingleObject};
 
 use super::AudioError;
-use super::backend_windows::{activate_and_init_client, get_default_or_first_device};
+use super::backend_windows::{activate_init_client, get_default_or_first_device};
 use super::backend_windows_com::{
     AUDCLNT_E_DEVICE_INVALIDATED, ComMtaGuard, ComPtr, E_RENDER, Guid, HResult,
     IID_IAUDIO_RENDER_CLIENT, create_enumerator, map_wasapi_err, succeeded,
@@ -23,7 +23,7 @@ pub(super) fn play_wasapi_pcm(
     let _com = ComMtaGuard::enter(false)?;
     let enumerator = create_enumerator(false)?;
     let device = get_default_or_first_device(&enumerator, E_RENDER)?;
-    let (client, mix_fmt, event, buffer_frames) = activate_and_init_client(&device, false)?;
+    let (client, mix_fmt, event, buffer_frames) = activate_init_client(&device, false)?;
     let converted = convert_pcm(format, pcm, mix_fmt, gain);
     if converted.is_empty() {
         return Ok(());

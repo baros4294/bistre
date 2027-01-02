@@ -107,7 +107,7 @@ def _fake_decode_tool(
 
 
 class CliAndCaptionTests(unittest.TestCase):
-    def test_presets_target_build_demo_mp4(self) -> None:
+    def test_presets_dst_build_demo_mp4(self) -> None:
         self.assertEqual(mod.DESKTOP_PRESET.direct_dir, Path("apps/bistre_app/build/demo_mp4/desktop"))
         self.assertEqual(mod.DESKTOP_PRESET.output_path, Path("apps/bistre_app/build/demo_mp4/bistre-demo-60fps.mp4"))
         self.assertEqual(mod.DESKTOP_PRESET.hero_png_path, Path("apps/bistre_app/build/demo_mp4/bistre-demo-desktop.png"))
@@ -115,7 +115,7 @@ class CliAndCaptionTests(unittest.TestCase):
         self.assertEqual(mod.MOBILE_PRESET.output_path, Path("apps/bistre_app/build/demo_mp4/bistre-demo-mobile-60fps.mp4"))
         self.assertEqual(mod.MOBILE_PRESET.hero_png_path, Path("apps/bistre_app/build/demo_mp4/bistre-demo-mobile.png"))
 
-    def test_cli_flags_desktop_mobile_audit_only(self) -> None:
+    def test_cli_flags_desk_mobile_audit(self) -> None:
         parsed_desktop = mod.parse_args(["--desktop", "--audit-only"])
         self.assertTrue(parsed_desktop.desktop)
         self.assertEqual(parsed_desktop.audit_only, mod.AUDIT_PRESET_SENTINEL)
@@ -134,7 +134,7 @@ class CliAndCaptionTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 0)
         self.assertIn("--audit-only", buf.getvalue())
 
-    def test_detect_fps_mode_support_caches_result(self) -> None:
+    def test_detect_fps_mode_support(self) -> None:
         modern = subprocess.CompletedProcess(["ffmpeg"], 0, stdout="  -fps_mode[:spec] mode\n", stderr="")
         legacy = subprocess.CompletedProcess(["ffmpeg"], 0, stdout="  -vsync mode\n", stderr="")
         mod.detect_fps_mode_support.cache_clear()
@@ -147,7 +147,7 @@ class CliAndCaptionTests(unittest.TestCase):
             self.assertFalse(mod.detect_fps_mode_support("ffmpeg"))
         mod.detect_fps_mode_support.cache_clear()
 
-    def test_validate_caption_manifest_monotonic_spans(self) -> None:
+    def test_validate_caption_man_mono(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             manifest = Path(tmp) / "captions.json"
             manifest.write_text(
@@ -183,7 +183,7 @@ class CliAndCaptionTests(unittest.TestCase):
 
 
 class AtomAndMetadataAuditTests(unittest.TestCase):
-    def test_faststart_moov_order_largesize_boxes(self) -> None:
+    def test_faststart_moov_order(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ok = Path(tmp) / "ok.mp4"
             ok.write_bytes(_make_largesize_box(b"ftyp", b"isom") + _make_box(b"moov", b"meta") + _make_eof_box(b"mdat", b"data"))
@@ -199,7 +199,7 @@ class AtomAndMetadataAuditTests(unittest.TestCase):
             with self.assertRaises(mod.DemoMp4Error):
                 audit.parse_mp4_top_level_atoms(corrupt)
 
-    def test_validate_ffprobe_metadata_contract(self) -> None:
+    def test_validate_ffprobe_meta(self) -> None:
         self.assertEqual(
             audit.validate_ffprobe_metadata(_valid_stream(width=1920, height=1080), 1024, exact_width=1920, exact_height=1080),
             [],
@@ -212,7 +212,7 @@ class AtomAndMetadataAuditTests(unittest.TestCase):
         self.assertEqual(audit.estimate_frame_count({"nb_frames": "N/A"}, {"duration": "2.5"}), 150)
         self.assertEqual(audit.rgb24_max_stddev(bytes([200, 190, 180] * 16)), 0.0)
 
-    def test_extract_audit_keyframes_fail_closed(self) -> None:
+    def test_extract_audit_keyframes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             mp4 = root / "demo.mp4"
@@ -229,7 +229,7 @@ class AtomAndMetadataAuditTests(unittest.TestCase):
                         _write_synthetic_png(Path(arg), blank=False)
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-            results, loop_diff = audit.extract_and_audit_keyframes(mp4, kf_dir, total_frames=12, run_tool=fake_ok)
+            results, loop_diff = audit.audit_keyframes(mp4, kf_dir, total_frames=12, run_tool=fake_ok)
             self.assertEqual([lbl for lbl, _, _ in results], ["start", "mid", "settled"])
             self.assertEqual(loop_diff, 0.0)
             self.assertEqual(len(seen_cmds), 1)
@@ -245,10 +245,10 @@ class AtomAndMetadataAuditTests(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
             with self.assertRaises(mod.DemoMp4Error) as ctx:
-                audit.extract_and_audit_keyframes(mp4, kf_dir, total_frames=12, run_tool=fake_blank)
+                audit.audit_keyframes(mp4, kf_dir, total_frames=12, run_tool=fake_blank)
             self.assertIn("blank keyframe", str(ctx.exception))
 
-    def test_signalstats_flash_and_luminance_dip_audit(self) -> None:
+    def test_signalstats_flash_luminance(self) -> None:
         raw = "\n".join([
             "frame:0    pts:0       pts_time:0",
             "lavfi.signalstats.YMIN=28",
@@ -285,7 +285,7 @@ class AtomAndMetadataAuditTests(unittest.TestCase):
     "ffmpeg and ffprobe are required for end-to-end direct raw-RGBA audit test",
 )
 class EndToEndFfmpegTests(unittest.TestCase):
-    def test_end_to_end_direct_rgba_pipe_audit(self) -> None:
+    def test_end_end_direct_rgba_pipe(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             direct_dir = root / "desktop"

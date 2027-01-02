@@ -287,7 +287,7 @@ impl ProviderStreamTransport for WireReplayDriver {
     ) -> BoxFuture<'a, BistreResult<StreamOutcome>> {
         Box::pin(async move {
             let tools_hash = digest_canonical_json_slice(&request.tools_wire);
-            let allowed_tool_names = extract_replay_allowed_tool_names(&request.tools_wire);
+            let allowed_tool_names = extract_replay_allowed_tool(&request.tools_wire);
             let query = ProviderExchangeQuery {
                 dialect: request.dialect,
                 model: request.model.clone(),
@@ -322,7 +322,7 @@ impl ProviderStreamTransport for WireReplayDriver {
     }
 }
 
-fn extract_replay_allowed_tool_names(tools: &[Value]) -> Option<HashSet<String>> {
+fn extract_replay_allowed_tool(tools: &[Value]) -> Option<HashSet<String>> {
     let mut names = HashSet::new();
     for entry in tools {
         if let Some(name) = entry

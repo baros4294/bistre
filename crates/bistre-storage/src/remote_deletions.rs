@@ -38,7 +38,7 @@ impl StorageHandle {
 
     /// Lists due `pending_remote_deletions` whose retry deadline has passed and attempt count is
     /// strictly below `max_attempts`, oldest due first.
-    pub fn list_due_pending_remote_deletions(
+    pub fn list_due_pending_remote_dels(
         &self,
         now_ms: i64,
         max_attempts: u32,
@@ -64,7 +64,7 @@ impl StorageHandle {
     }
 
     /// Increments `attempts` for a pending deletion row and schedules its next retry timestamp.
-    pub fn mark_pending_remote_deletion_attempt(
+    pub fn mark_pending_remote_del_attempt(
         &self,
         id: String,
         next_retry_at_ms: i64,
@@ -80,7 +80,7 @@ impl StorageHandle {
     }
 
     /// Removes a pending deletion row by `(provider_id, file_id)`.
-    pub fn remove_pending_remote_deletion_by_file(
+    pub fn remove_pending_remote_del_file(
         &self,
         provider_id: String,
         file_id: String,
@@ -90,10 +90,7 @@ impl StorageHandle {
     }
 
     /// Deletes all pending deletion rows belonging to `provider_id`, returning the removed count.
-    pub fn clear_pending_remote_deletions_for_provider(
-        &self,
-        provider_id: String,
-    ) -> BistreResult<usize> {
+    pub fn clear_pending_remote_dels_prov(&self, provider_id: String) -> BistreResult<usize> {
         self.write_exec(
             "DELETE FROM pending_remote_deletions WHERE provider_id = ?1",
             [provider_id],

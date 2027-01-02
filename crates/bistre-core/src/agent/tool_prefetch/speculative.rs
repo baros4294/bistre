@@ -57,6 +57,7 @@ pub(crate) struct SpeculativePrefetcher {
     seen_signatures: HashSet<(String, String)>,
     sealed: bool,
     fingerprints: HashMap<usize, SpeculativeFingerprint>,
+    handles: HashMap<usize, tokio::task::AbortHandle>,
     join_set: crate::task_spawn::ErasedJoinSet<PrefetchTaskResult>,
 }
 
@@ -121,6 +122,7 @@ impl SpeculativePrefetcher {
             seen_signatures: HashSet::new(),
             sealed: false,
             fingerprints: HashMap::new(),
+            handles: HashMap::new(),
             join_set: crate::task_spawn::ErasedJoinSet::new(),
         })
     }
@@ -169,7 +171,7 @@ impl SpeculativePrefetcher {
         let tid_c = self.thread_id.clone();
         let rid_c = self.run_id.clone();
         let tool_name = call.name.clone();
-        self.join_set.spawn(async move {
+        let handle = self.join_set.spawn(async move {
             let started = Instant::now();
             let (cancel, _guard) = crate::mcp::mcp_cancel::cancellation_token_from_flag(&cancel_c);
             let res = crate::agent_tools::dispatch_single_tool(
@@ -185,8 +187,9 @@ impl SpeculativePrefetcher {
                 &cancel,
             )
             .await;
-            (idx, res, elapsed_ms(started))
+            (idx, 0_u64, res, elapsed_ms(started))
         });
+        self.handles.insert(idx, handle);
     }
 
     /// Returns `true` when `idx` was launched speculatively with the exact committed call
@@ -228,6 +231,11 @@ impl SpeculativePrefetcher {
                 .then_some(idx)
             })
             .collect();
+        for (idx, handle) in std::mem::take(&mut self.handles) {
+            if !adopted.contains(&idx) {
+                handle.abort();
+            }
+        }
         let join_set = std::mem::take(&mut self.join_set);
         (adopted, join_set)
     }

@@ -7,7 +7,7 @@ use bistre_protocol::ToolRiskTier;
 use serde_json::json;
 
 #[test]
-fn scoped_shell_confines_paths_symlinks() {
+fn scoped_shell_confines_paths() {
     for exe in ["rg", "fd"] {
         for tail in [
             "p /etc/hosts",
@@ -63,7 +63,7 @@ fn scoped_shell_confines_paths_symlinks() {
 }
 
 #[test]
-fn shell_risk_tier_blocks_secret_paths() {
+fn shell_risk_tier_blk_secret_paths() {
     let risk = |cmd: &str| classify_tool_risk("shell", &json!({ "command": cmd }));
     for path in ".env /home/user/.env.local ~/.aws/credentials ~/.ssh/config .npmrc .netrc \
         config/credentials.json certs/server.pem private.key"
@@ -136,7 +136,7 @@ const SCOPED_TOOL_PREFIXES: &[&str] = &[
 ];
 
 #[test]
-fn scoped_tools_block_escape_flags_values() {
+fn scoped_tools_block_escape_flags() {
     let unsafe_tails = [
         "-o ../out",
         "-o../out",
@@ -211,7 +211,7 @@ fn scoped_tools_block_escape_flags_values() {
 }
 
 #[test]
-fn confinement_preserves_benign_tool_selectors() {
+fn conf_keeps_benign_tool_selectors() {
     for benign in [
         "cargo test a::b",
         "cargo test my_mod::tests::case_1",
@@ -357,7 +357,7 @@ fn cmake_blocks_bypass_flags() {
 }
 
 #[test]
-fn build_runners_allow_benign_invocations() {
+fn bld_runners_allow_benign() {
     for (cmd, expected_scope) in [
         ("make test", "make test"),
         ("make test -j4", "make test"),
@@ -393,7 +393,7 @@ fn build_runners_allow_benign_invocations() {
 }
 
 #[test]
-fn git_ref_listings_reject_mutating_flags() -> std::io::Result<()> {
+fn git_ref_listings_reject_mutating() -> std::io::Result<()> {
     let repo = tempfile::tempdir()?;
     for cmd in [
         "git branch -D test-branch",
@@ -461,7 +461,7 @@ fn git_ref_listings_reject_mutating_flags() -> std::io::Result<()> {
 }
 
 #[test]
-fn git_ref_listings_allow_readonly_flags() -> std::io::Result<()> {
+fn git_ref_listings_allow_ro_flags() -> std::io::Result<()> {
     let repo = tempfile::tempdir()?;
     for (cmd, expected_scope) in [
         ("git branch", "git branch"),
@@ -526,7 +526,7 @@ fn git_ref_listings_allow_readonly_flags() -> std::io::Result<()> {
 }
 
 #[test]
-fn build_runners_reject_extra_positional_targets() {
+fn bld_runners_reject_extra() {
     for blocked in [
         "make test deploy",
         "make test canary_target",
@@ -665,7 +665,7 @@ fn rustc_blocks_bypass_flags() {
 }
 
 #[test]
-fn scoped_rg_fd_block_hidden_no_ignore_flags() {
+fn scoped_rg_fd_block_hidden_no() {
     for blocked in [
         "rg -u pattern src",
         "rg -uu pattern src",
@@ -710,7 +710,7 @@ proptest::proptest! {
     })]
 
     #[test]
-    fn bundled_short_flags_with_secret_or_traversal_paths_fail_closed(prefix in "[a-zA-Z]{1,5}") {
+    fn bundled_short_flags_secret_or(prefix in "[a-zA-Z]{1,5}") {
         for secret in [".env", ".env.local", "id_rsa", "credentials.json", "server.pem", ".ssh/config"] {
             for cmd in [format!("rg -{prefix}{secret} ."), format!("git grep -{prefix}{secret}")] {
                 let tier = classify_tool_risk("shell", &json!({ "command": cmd }));
@@ -726,7 +726,7 @@ proptest::proptest! {
     }
 
     #[test]
-    fn proptest_scoped_tools_reject_unsafe_payloads_in_any_position(
+    fn proptest_scoped_tools_reject(
         prefix in proptest::sample::select(SCOPED_TOOL_PREFIXES),
         payload in proptest::sample::select(vec![
             "../outside",
@@ -756,7 +756,7 @@ proptest::proptest! {
 }
 
 #[test]
-fn js_pkg_managers_enforce_fail_closed_flag_allowlist() {
+fn js_pkg_managers_enforce_fail() {
     for blocked in [
         "npm ls --onload-script=evil.js",
         "npm ls --onload-script evil.js",
@@ -811,7 +811,7 @@ fn js_pkg_managers_enforce_fail_closed_flag_allowlist() {
 }
 
 #[test]
-fn pytest_binds_single_target_rejects_extra_positionals() {
+fn pytest_binds_one_dst_rej_extra() {
     for blocked in [
         "pytest tests/a.py tests/b.py",
         "pytest -q tests/a.py tests/b.py",
@@ -864,7 +864,7 @@ fn pytest_binds_single_target_rejects_extra_positionals() {
 }
 
 #[test]
-fn rg_typed_allowlist_blocks_exec_unknown_flags() {
+fn rg_typed_allow_blk_exec_unknown() {
     for blocked in [
         "rg --hyperlink-format=default --hostname-bin=id foo src",
         "rg --hostname-bin id foo src",
@@ -913,7 +913,7 @@ fn rg_typed_allowlist_blocks_exec_unknown_flags() {
 }
 
 #[test]
-fn cmake_rustc_reject_build_compile_positionals() {
+fn cmake_rustc_reject_bld_compile() {
     for blocked in [
         "cmake .",
         "cmake build",
@@ -951,7 +951,7 @@ fn cmake_rustc_reject_build_compile_positionals() {
 }
 
 #[test]
-fn flutter_dart_pub_isolate_scopes_reject_upgrade() {
+fn flutter_dart_pub_isolate_scopes() {
     for blocked in [
         "flutter pub upgrade",
         "dart pub upgrade",

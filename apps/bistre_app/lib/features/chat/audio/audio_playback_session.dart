@@ -143,11 +143,28 @@ class AudioPlaybackSession extends ChangeNotifier {
   final int defaultBarCount;
 
   final Map<String, _TrackEntry> _tracks = <String, _TrackEntry>{};
+  final Set<Future<void>> _inFlightProbes = <Future<void>>{};
   String? _activeTrackId;
   int _playbackGeneration = 0;
   bool _disposed = false;
 
   String? get activeTrackId => _activeTrackId;
+
+  @visibleForTesting
+  Future<void> settleProbes() async {
+    while (_inFlightProbes.isNotEmpty) {
+      await Future.wait<void>(List<Future<void>>.of(_inFlightProbes));
+    }
+  }
+
+  void _startProbe(_TrackEntry entry) {
+    late final Future<void> tracked;
+    tracked = _probeTrack(entry).whenComplete(() {
+      _inFlightProbes.remove(tracked);
+    });
+    _inFlightProbes.add(tracked);
+    unawaited(tracked);
+  }
 
   AudioTrackSnapshot snapshotFor(String trackId) =>
       _tracks[trackId]?.snapshot ?? const AudioTrackSnapshot();
@@ -162,7 +179,7 @@ class AudioPlaybackSession extends ChangeNotifier {
     if (!entry.snapshot.metadataLoaded &&
         !entry.probing &&
         track.path.isNotEmpty) {
-      unawaited(_probeTrack(entry));
+      _startProbe(entry);
     }
   }
 
@@ -196,7 +213,7 @@ class AudioPlaybackSession extends ChangeNotifier {
       return;
     }
     if (!entry.snapshot.metadataLoaded && !entry.probing) {
-      unawaited(_probeTrack(entry));
+      _startProbe(entry);
     }
 
     if (_activeTrackId == track.id &&

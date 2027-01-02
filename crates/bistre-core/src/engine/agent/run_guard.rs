@@ -41,7 +41,7 @@ impl InProcessEngine {
         ))
     }
 
-    pub(super) fn try_acquire_active_run_guard_if_vacant(
+    pub(super) fn try_acquire_act_run_guard_if(
         &self,
         thread: (&str, &str),
         durable_run: AgentRunRecord,
@@ -52,7 +52,7 @@ impl InProcessEngine {
         let run_id = durable_run.id.clone();
         let wake = Arc::new(tokio::sync::Notify::new());
         let mut services = self.stream_services(&wake)?;
-        let Some((done_tx, stop_signal, power_lease)) = self.try_register_run_handles_if_vacant(
+        let Some((done_tx, stop_signal, power_lease)) = self.try_reg_run_handles_if_vacant(
             thread_id,
             title,
             durable_run,
@@ -301,7 +301,7 @@ fn reconcile_exiting_run(
     };
     let clear_retry_after =
         (target_status != bistre_protocol::RunStatus::SleepPaused).then_some(None);
-    match crate::run_machine::transitions::transition_non_terminal_run_emitting(
+    match crate::run_machine::transitions::transition_non_terminal_run(
         storage,
         events_tx,
         Some(thread_id.to_owned()),

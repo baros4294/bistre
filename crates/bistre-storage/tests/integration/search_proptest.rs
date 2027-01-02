@@ -14,7 +14,7 @@ proptest! {
     /// Sanitization, term splitting, NUL stripping, and LIKE escaping never panic and preserve
     /// their structural invariants on arbitrary Unicode and FTS5 operator input.
     #[test]
-    fn fts_query_sanitizers_preserve_invariants_on_arbitrary_input(
+    fn fts_qry_sanitizers_preserve(
         raw in ".{0,256}",
         limit in any::<u32>(),
     ) {
@@ -41,8 +41,7 @@ proptest! {
 /// Live SQLite FTS5 `search_nodes` never panics and never fails with an FTS5 syntax error
 /// on adversarial operator, quote, wildcard, NUL, or mixed CJK queries.
 #[test]
-fn live_fts5_search_never_errors_on_adversarial_queries() -> Result<(), Box<dyn std::error::Error>>
-{
+fn live_fts5_srch_never_errs() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fts_prop.sqlite"))?;
     let thread = storage.create_thread(None, "Search Fuzz", ThreadMode::Act, None, None)?;

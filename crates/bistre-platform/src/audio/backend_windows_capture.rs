@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows_sys::Win32::System::Threading::WaitForSingleObject;
 
-use super::backend_windows::{activate_and_init_client, get_default_or_first_device};
+use super::backend_windows::{activate_init_client, get_default_or_first_device};
 use super::backend_windows_com::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_S_BUFFER_EMPTY, ComMtaGuard, ComPtr, E_CAPTURE, Guid,
     HResult, IID_IAUDIO_CAPTURE_CLIENT, OwnedHandle, create_enumerator, map_wasapi_err, succeeded,
@@ -15,13 +15,15 @@ use super::pcm::{CAPTURE_SAMPLE_RATE_HZ, StreamingCaptureResampler};
 use super::{AudioError, CaptureStream};
 
 pub(super) struct WasapiCaptureStream {
-    _com: ComMtaGuard,
-    client: ComPtr,
+    // Field drop order is safety-critical: release child COM interface (`capture`),
+    // then parent (`client`), then event handle, and uninitialize COM (`_com`) LAST.
     capture: ComPtr,
+    client: ComPtr,
     event: OwnedHandle,
     resampler: StreamingCaptureResampler,
     align: usize,
     stopped: bool,
+    _com: ComMtaGuard,
 }
 
 #[expect(
@@ -157,7 +159,7 @@ pub(super) fn open_wasapi_capture() -> Result<Box<dyn CaptureStream>, AudioError
     let com = ComMtaGuard::enter(true)?;
     let enumerator = create_enumerator(true)?;
     let device = get_default_or_first_device(&enumerator, E_CAPTURE)?;
-    let (client, mix_fmt, event, _buffer_frames) = activate_and_init_client(&device, true)?;
+    let (client, mix_fmt, event, _buffer_frames) = activate_init_client(&device, true)?;
 
     let mut cap_raw: *mut c_void = ptr::null_mut();
     #[expect(
@@ -193,12 +195,12 @@ pub(super) fn open_wasapi_capture() -> Result<Box<dyn CaptureStream>, AudioError
     }
 
     Ok(Box::new(WasapiCaptureStream {
-        _com: com,
-        client,
         capture,
+        client,
         event,
         resampler: StreamingCaptureResampler::new(mix_fmt, CAPTURE_SAMPLE_RATE_HZ),
         align: usize::from(mix_fmt.block_align),
         stopped: false,
+        _com: com,
     }))
 }

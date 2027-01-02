@@ -19,7 +19,7 @@ use super::{
     replay_tool_input,
 };
 use crate::attachments::{
-    attachment_not_sent_note, read_attachment_as_text_block, read_attachment_base64_for_dialect,
+    attachment_not_sent_note, read_attachment_as_text_block, read_attachment_base64_dialect,
 };
 use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls};
 use crate::replay_policy::{
@@ -85,7 +85,7 @@ fn anthropic_tool_result_message<'a>(
                     None => AnthropicContent::Text(text),
                     Some(dir) => {
                         let mut blocks = vec![text_block(text)];
-                        blocks.extend(encode_anthropic_attachments_with_refs::<
+                        blocks.extend(encode_anthropic_files_refs::<
                             std::collections::hash_map::RandomState,
                         >(dir, None, &media));
                         AnthropicContent::Blocks(blocks)
@@ -118,7 +118,7 @@ fn anthropic_tool_result_message<'a>(
     (i, msg)
 }
 
-fn build_anthropic_assistant_message<'a>(
+fn build_anthropic_asst_message<'a>(
     prep: &'a WireHistoryPrep<'a>,
     idx: usize,
     replay_ctx: Option<&ReplayContext>,
@@ -234,8 +234,7 @@ pub(crate) fn build_anthropic_messages<'a, S: std::hash::BuildHasher>(
                 let content = match data_dir.filter(|_| !atts.is_empty()) {
                     None => AnthropicContent::Text(text),
                     Some(dir) => {
-                        let mut blocks =
-                            encode_anthropic_attachments_with_refs(dir, Some(remote_refs), &atts);
+                        let mut blocks = encode_anthropic_files_refs(dir, Some(remote_refs), &atts);
                         if !text.is_empty() {
                             blocks.push(text_block(text));
                         }
@@ -252,8 +251,7 @@ pub(crate) fn build_anthropic_messages<'a, S: std::hash::BuildHasher>(
                 i += 1;
             }
             NodeRole::Assistant => {
-                if let Some(msg) = build_anthropic_assistant_message(prep, i, replay_ctx, has_tools)
-                {
+                if let Some(msg) = build_anthropic_asst_message(prep, i, replay_ctx, has_tools) {
                     push_anthropic_message(&mut out, msg);
                 }
                 i += 1;
@@ -271,7 +269,7 @@ pub(crate) fn build_anthropic_messages<'a, S: std::hash::BuildHasher>(
     out
 }
 
-pub(crate) fn append_anthropic_transient_images<'a>(
+pub(crate) fn append_anthropic_transient<'a>(
     items: &mut Vec<AnthropicMessage<'a>>,
     shots: &'a [String],
 ) {
@@ -305,7 +303,7 @@ pub(crate) fn append_anthropic_transient_images<'a>(
     }
 }
 
-fn encode_anthropic_attachments_with_refs<'a, S: std::hash::BuildHasher>(
+fn encode_anthropic_files_refs<'a, S: std::hash::BuildHasher>(
     dir: &Path,
     remote_refs: Option<&'a HashMap<String, String, S>>,
     atts: &[&'a StoredAttachment],
@@ -325,7 +323,7 @@ fn encode_anthropic_attachments_with_refs<'a, S: std::hash::BuildHasher>(
                 cache_control: None,
             });
         } else if is_img || is_pdf {
-            if let Ok(b64) = read_attachment_base64_for_dialect(
+            if let Ok(b64) = read_attachment_base64_dialect(
                 dir,
                 att,
                 bistre_protocol::ProviderDialect::Anthropic,
@@ -355,7 +353,7 @@ fn encode_anthropic_attachments_with_refs<'a, S: std::hash::BuildHasher>(
 }
 
 #[cfg(test)]
-pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
+pub(crate) fn build_anthropic_messages_opts<S: std::hash::BuildHasher>(
     history: &[bistre_protocol::NodeRecord],
     data_dir: Option<&Path>,
     remote_refs: &HashMap<String, String, S>,

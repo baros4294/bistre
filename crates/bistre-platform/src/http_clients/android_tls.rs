@@ -48,15 +48,23 @@ fn open_android_tls_stream(
     let (in_tx, in_rx) = mpsc::channel::<io::Result<Bytes>>(32);
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(32);
     let sock_read = Arc::clone(&sock_global);
-    bistre_runtime::task_spawn::spawn_blocking_erased(move || {
-        run_tls_reader(bridge, &sock_read, &in_tx);
-    });
-    bistre_runtime::task_spawn::spawn_blocking_erased(move || {
-        while let Some(data) = out_rx.blocking_recv() {
-            if write_tls_chunk(bridge, &sock_global, &data).is_err() {
-                break;
-            }
-        }
+    // Dedicated lightweight OS threads keep long-lived live-voice TLS sockets off
+    // Tokio's bounded `spawn_blocking` pool so SQLite/HTTP tasks never starve.
+    std::thread::Builder::new()
+        .name("bistre-tls-rx".to_owned())
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            run_tls_reader(bridge, &sock_read, &in_tx);
+        })
+        .map_err(|_| bistre_runtime::errors::err_provider("live_tls_thread"))?;
+    if std::thread::Builder::new()
+        .name("bistre-tls-tx".to_owned())
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            run_tls_writer(bridge, &sock_global, &mut out_rx);
+        })
+        .is_err()
+    {
         if bridge
             .vm
             .attach_current_thread(|env| {
@@ -65,9 +73,10 @@ fn open_android_tls_stream(
             })
             .is_err()
         {
-            tracing::trace!("android tls close attach failed");
+            tracing::trace!("android tls close attach failed after tx spawn failure");
         }
-    });
+        return Err(bistre_runtime::errors::err_provider("live_tls_thread"));
+    }
     Ok((in_rx, out_tx))
 }
 
@@ -108,11 +117,20 @@ fn run_tls_reader(
     if bridge
         .vm
         .attach_current_thread(|env| {
+            let Ok(read_mid) = env.get_method_id(sock.as_raw(), c"read", c"(I)[B") else {
+                clear_pending_exception(env);
+                if tx
+                    .blocking_send(Err(io::Error::other("android_tls_read_mid")))
+                    .is_err()
+                {
+                    tracing::trace!("android tls read_mid error send dropped");
+                }
+                return Ok(());
+            };
             loop {
-                let Ok(arr) = env.call_object_method(
+                let Ok(arr) = env.call_object_method_id(
                     sock.as_raw(),
-                    c"read",
-                    c"(I)[B",
+                    read_mid,
                     &[jval_int(READ_CHUNK_SIZE)],
                 ) else {
                     clear_pending_exception(env);
@@ -149,13 +167,40 @@ fn run_tls_reader(
     }
 }
 
-fn write_tls_chunk(bridge: &AndroidJniBridge, sock: &GlobalRef, data: &[u8]) -> Result<(), ()> {
-    bridge
+fn run_tls_writer(bridge: &AndroidJniBridge, sock: &GlobalRef, out_rx: &mut mpsc::Receiver<Bytes>) {
+    // Keep the thread attached once for the full session so every PCM chunk avoids
+    // AttachCurrentThread/DetachCurrentThread overhead and resolves `write` jmethodID once.
+    if bridge
         .vm
         .attach_current_thread(|env| {
-            let arr = env.byte_array_from_slice(data)?;
-            env.call_void_method(sock.as_raw(), c"write", c"([B)V", &[jval_obj(arr.as_raw())])
-                .inspect_err(|_| clear_pending_exception(env))
+            match env.get_method_id(sock.as_raw(), c"write", c"([B)V") {
+                Ok(mid) => {
+                    while let Some(data) = out_rx.blocking_recv() {
+                        let write_res = env
+                            .byte_array_from_slice(&data)
+                            .and_then(|arr| {
+                                env.call_void_method_id(
+                                    sock.as_raw(),
+                                    mid,
+                                    &[jval_obj(arr.as_raw())],
+                                )
+                            })
+                            .inspect_err(|_| clear_pending_exception(env));
+                        if write_res.is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(err) => {
+                    clear_pending_exception(env);
+                    tracing::warn!(?err, "android tls write method lookup failed");
+                }
+            }
+            close_java_handle(env, sock.as_raw());
+            Ok(())
         })
-        .map_err(|_| ())
+        .is_err()
+    {
+        tracing::trace!("android tls writer attach failed");
+    }
 }

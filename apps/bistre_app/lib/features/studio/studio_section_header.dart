@@ -39,8 +39,7 @@ Widget buildStudioKeepAwakeFooter(
           label: l10n.t(L10nKey.settingsSleepAndroidBatteryAllow),
           compact: true,
           onPressed: () => unawaited(
-            controller.hostHandoffController
-                .requestAndroidBatteryUnrestricted(),
+            controller.hostHandoffController.requestAndroidBatteryExempt(),
           ),
         ),
     ],

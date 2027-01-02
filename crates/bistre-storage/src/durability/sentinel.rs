@@ -14,7 +14,7 @@ use super::{append_os_suffix, err_detail};
 
 /// Suffix for the private clean-shutdown sidecar sentinel (`<db_path>.clean`).
 pub const CLEAN_SHUTDOWN_SENTINEL_SUFFIX: &str = ".clean";
-const CLEAN_SENTINEL_MAGIC: &[u8; 4] = b"BCN3";
+const CLEAN_SENTINEL_MAGIC: &[u8; 4] = b"BCN1";
 const CLEAN_SENTINEL_LEN: usize = 37;
 const SQLITE_HEADER_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 const SQLITE_HEADER_LEN: usize = 100;
@@ -308,7 +308,7 @@ pub fn inject_orphan_node_for_test(db_path: &Path) -> BistreResult<()> {
             [],
         )
         .map_err(super::map_sqlite_err)?;
-        let _stats = super::checkpoint_truncate_checked_with_pool(&conn, 4, None)?;
+        let _stats = super::checkpoint_truncate_checked_pool(&conn, 4, None)?;
     }
     if had_sentinel {
         write_clean_shutdown_sentinel(db_path, 0, false)?;
@@ -324,7 +324,7 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     #[test]
-    fn sentinel_rejects_oversized_legacy_truncated_files() -> TestResult {
+    fn sentinel_rej_oversized_legacy() -> TestResult {
         let dir = tempdir()?;
         let db_path = dir.path().join("sentinel_unit.sqlite");
         let sentinel = clean_shutdown_sentinel_path(&db_path);
@@ -340,7 +340,7 @@ mod tests {
 
         write_clean_shutdown_sentinel(&db_path, 77, true)?;
         let consumed = consume_clean_shutdown_sentinel(&db_path)
-            .ok_or("expected valid BCN3 sentinel to be consumed")?;
+            .ok_or("expected valid BCN1 sentinel to be consumed")?;
         assert_eq!(consumed.latest_cursor, 77);
         assert!(consumed.fts_stale);
         assert!(consumed.wal_mode);

@@ -1,4 +1,4 @@
-//! Clean-sheet canonical SQLite Schema v2 initialization, seeding, and storage reclaim.
+//! Clean-sheet canonical SQLite Schema v1 initialization, seeding, and storage reclaim.
 
 mod ddl;
 
@@ -83,7 +83,7 @@ pub(crate) fn run_migrations(
             .map_err(map_sqlite_err)?;
     }
     if tx_v == 0 {
-        apply_batch_tx(&tx, "v0_to_v2", SCHEMA_V1_SQL)?;
+        apply_batch_tx(&tx, "v0_to_v1", SCHEMA_V1_SQL)?;
     }
     if is_empty_db {
         tx.pragma_update(None, "secure_delete", "ON")
@@ -116,7 +116,9 @@ INSERT INTO providers (id, name, dialect, base_url, default_model, key_hint, is_
 ('openrouter', 'OpenRouter', 'custom_openai', 'https://openrouter.ai/api/v1', '', '', 1, 1, 0, 'openrouter', '', 4, 4); \
 INSERT INTO kv_meta (key, value) VALUES ('providers_seeded_v1', '1'), ('providers_seeded_openrouter', '1'); \
 INSERT INTO nodes_fts(nodes_fts, rank) VALUES('pgsz', 4096); \
+INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 1); \
 INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('pgsz', 4096); \
+INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('secure-delete', 1); \
 INSERT INTO memory_entries_fts(memory_entries_fts, rank) VALUES('secure-delete', 1); \
 INSERT INTO memory_entries_fts_cjk(memory_entries_fts_cjk, rank) VALUES('secure-delete', 1);";
     let now = now_unix_ms();
@@ -129,7 +131,7 @@ INSERT INTO memory_entries_fts_cjk(memory_entries_fts_cjk, rank) VALUES('secure-
 }
 
 /// Seeds a single neutral Default assistant strictly when a fresh install has zero assistants.
-pub(crate) fn ensure_default_assistant_if_empty(conn: &Connection) -> BistreResult<()> {
+pub(crate) fn ensure_default_asst_if_empty(conn: &Connection) -> BistreResult<()> {
     if query_one::<bool, _, _>(conn, "SELECT EXISTS(SELECT 1 FROM assistants)", [], |r| {
         r.get(0)
     })? {
@@ -187,5 +189,5 @@ pub(crate) fn seed_builtin_providers_once(conn: &Connection) -> BistreResult<()>
 pub(crate) fn run_reclaim_storage(conn: &Connection) -> BistreResult<CheckpointStats> {
     conn.execute_batch("PRAGMA optimize;")
         .map_err(map_sqlite_err)?;
-    durability::checkpoint_truncate_checked_with_pool(conn, 8, None)
+    durability::checkpoint_truncate_checked_pool(conn, 8, None)
 }

@@ -291,7 +291,7 @@ mod tests {
     };
 
     #[tokio::test]
-    async fn concurrent_read_and_write_wake_independent_futures() {
+    async fn parallel_read_write_wake() {
         let core = Arc::new(Mutex::new(WsAsyncStateCore::new()));
         {
             let mut state = lock_or_recover(&core, "ws_test");
@@ -355,7 +355,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn drop_during_pending_read_and_send_retains_buffers_until_handle_closing() {
+    async fn drop_pend_read_send_keep_bufs() {
         let core = Arc::new(Mutex::new(WsAsyncStateCore::new()));
         {
             let mut state = lock_or_recover(&core, "ws_test");
@@ -389,7 +389,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn close_timeout_blocks_overlapping_write_until_handle_closing() {
+    async fn close_tmo_blk_overlapping_write() {
         let core = Arc::new(Mutex::new(WsAsyncStateCore::new()));
         assert!(lock_or_recover(&core, "ws_test").begin_close().is_ok());
 
@@ -417,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn closed_handle_rejects_read_send_and_close_and_routes_operation_errors() {
+    fn closed_handle_rej_read_send() {
         let mut state = WsAsyncStateCore::new();
         assert!(state.begin_read().is_ok());
         assert!(state.begin_send(b"payload".to_vec()).is_ok());
@@ -449,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn process_ws_chunk_reassembles_fragments_and_enforces_frame_cap() {
+    fn proc_ws_chunk_reassembles() {
         let mut assembled = Vec::new();
         assert_eq!(
             process_ws_chunk(
@@ -485,7 +485,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn abort_and_close_complete_and_unknown_error_routing() {
+    async fn abort_close_done_unknown_err() {
         let mut state = WsAsyncStateCore::new();
         assert!(state.begin_read().is_ok());
         state.abort_read();

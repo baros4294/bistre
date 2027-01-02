@@ -4,7 +4,7 @@ mod blocks;
 mod wire;
 
 use bistre_protocol::finish::{
-    WireError, error_kind_from_parts, extract_error_message, finish_from_anthropic_stop_reason,
+    WireError, error_kind_from_parts, extract_error_message, finish_anthropic_stop_reason,
 };
 
 use super::wire_parse::{merge_anthropic_usage, opt_usize_index};
@@ -131,7 +131,7 @@ fn classify_anthropic_finish(
         _ => None,
     };
     stop_reason
-        .and_then(finish_from_anthropic_stop_reason)
+        .and_then(finish_anthropic_stop_reason)
         .or_else(|| {
             is_sse_error.then(|| {
                 frame.error.as_ref().map_or_else(

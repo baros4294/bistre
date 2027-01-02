@@ -108,7 +108,7 @@ fn is_lower_hex_32(s: &str) -> bool {
 /// Replaces ephemeral 32-hex CSPRNG nonces inside `<untrusted_data_<nonce>` and
 /// `</untrusted_data_<nonce>>` tags with a deterministic placeholder while preserving
 /// tag structure, `source="..."` attributes, and payload bytes.
-fn normalize_ephemeral_untrusted_nonces(input: &str) -> String {
+fn norm_ephemeral_untrusted_nonces(input: &str) -> String {
     const PREFIX: &str = "untrusted_data_";
     if !input.contains(PREFIX) {
         return input.to_owned();
@@ -148,7 +148,7 @@ pub fn compute_request_fingerprint(
     let mut hist_hasher = blake3::Hasher::new();
     hist_hasher.update(b"bistre.replay.history.v1\0");
     for (role, content) in history {
-        let normalized = normalize_ephemeral_untrusted_nonces(content);
+        let normalized = norm_ephemeral_untrusted_nonces(content);
         hash_len_prefixed(&mut hist_hasher, role.as_str().as_bytes());
         hash_len_prefixed(&mut hist_hasher, normalized.as_bytes());
     }

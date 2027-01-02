@@ -196,7 +196,7 @@ impl StreamState {
                 }
             }
             if let Some(fc) = part.function_call.as_ref() {
-                self.capture_gemini_classic_function_call(fc, part_sig);
+                self.capture_gemini_classic_function(fc, part_sig);
             }
         }
         if out.text.is_none() && !combined_text.is_empty() {
@@ -207,7 +207,7 @@ impl StreamState {
         }
     }
 
-    fn capture_gemini_classic_function_call(
+    fn capture_gemini_classic_function(
         &mut self,
         fc: &GeminiClassicFnCall<'_>,
         part_sig: Option<String>,

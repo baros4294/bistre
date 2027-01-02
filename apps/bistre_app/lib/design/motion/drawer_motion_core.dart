@@ -6,7 +6,8 @@ import 'package:flutter/widgets.dart';
 
 import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
-import 'disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
+import 'disclosure_reveal.dart'
+    show ClampedStartSimulation, CriticallyDampedSpringSimulation;
 
 /// Exhaustive presentation mode for [SidebarDock].
 enum SidebarDockMode { docked, overlay }
@@ -98,13 +99,16 @@ class DrawerSpringDriver {
     final start = (from ?? controller.value).clamp(0.0, 1.0);
     controller.value = start;
     const desc = BistreMotion.drawerSettleSpring;
-    final sim = CriticallyDampedSpringSimulation(
-      stiffness: desc.stiffness,
-      mass: desc.mass,
-      start: start,
-      end: target,
-      velocity: velocity,
-      tolerance: BistreMotion.springTolerance,
+    final sim = ClampedStartSimulation(
+      CriticallyDampedSpringSimulation(
+        stiffness: desc.stiffness,
+        mass: desc.mass,
+        start: start,
+        end: target,
+        velocity: velocity,
+        tolerance: BistreMotion.springTolerance,
+      ),
+      firstStepSec: 1.0 / 60.0,
     );
     unawaited(
       controller.animateWith(sim).then((_) {
@@ -266,11 +270,15 @@ class RenderSidebarDock extends RenderBox
   void Function(SidebarDockMode mode, double width, double? panelWidth)
   onModeResolved;
   SidebarDockMode _mode = SidebarDockMode.docked;
-  final LayerHandle<ClipRectLayer> _contentClip = LayerHandle<ClipRectLayer>();
   final LayerHandle<ClipRectLayer> _panelClip = LayerHandle<ClipRectLayer>();
 
-  void _onProgress() =>
-      _mode == SidebarDockMode.overlay ? markNeedsPaint() : markNeedsLayout();
+  void _onProgress() {
+    if (_mode == SidebarDockMode.docked) {
+      markNeedsLayout();
+      return;
+    }
+    markNeedsPaint();
+  }
 
   @override
   void attach(PipelineOwner owner) {
@@ -372,6 +380,9 @@ class RenderSidebarDock extends RenderBox
       return;
     }
     _layoutBox(scrim, BoxConstraints.tight(Size.zero), Offset.zero);
+    // Resize docked content continuously in 1:1 lockstep with the sliding
+    // panel so centered content and composer glide seamlessly without a
+    // post-animation width snap.
     final revW = (panelW * _progress.value.clamp(0.0, 1.0)).clamp(0.0, panelW);
     _layoutBox(
       content,
@@ -382,7 +393,6 @@ class RenderSidebarDock extends RenderBox
 
   @override
   void dispose() {
-    _contentClip.layer = null;
     _panelClip.layer = null;
     super.dispose();
   }
@@ -413,26 +423,19 @@ class RenderSidebarDock extends RenderBox
     final scrim = _childFor(SidebarDockSlot.scrim);
     final panel = _childFor(SidebarDockSlot.panel);
     if (_mode == SidebarDockMode.overlay) {
-      _contentClip.layer = null;
-      if (content != null)
+      if (content != null) {
         context.paintChild(content, _pd(content).offset + offset);
+      }
       if (scrim != null) context.paintChild(scrim, _pd(scrim).offset + offset);
       _paintPanel(context, offset, panel);
       return;
     }
-    if (!_config.trailing) _paintPanel(context, offset, panel);
-    if (content == null) {
-      _contentClip.layer = null;
-    } else {
-      _contentClip.layer = context.pushClipRect(
-        needsCompositing,
-        _pd(content).offset + offset,
-        Offset.zero & content.size,
-        (ctx, off) => ctx.paintChild(content, off),
-        oldLayer: _contentClip.layer,
-      );
+    final onRight = _config.trailing != _config.isRtl;
+    if (!onRight) _paintPanel(context, offset, panel);
+    if (content != null) {
+      context.paintChild(content, _pd(content).offset + offset);
     }
-    if (_config.trailing) _paintPanel(context, offset, panel);
+    if (onRight) _paintPanel(context, offset, panel);
   }
 
   bool _hitBox(BoxHitTestResult res, Offset pos, RenderBox? box) =>
@@ -446,7 +449,9 @@ class RenderSidebarDock extends RenderBox
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     final content = _childFor(SidebarDockSlot.content);
-    if (!_config.open) return _hitBox(result, position, content);
+    if (!_config.open) {
+      return _hitBox(result, position, content);
+    }
     return _hitBox(result, position, _childFor(SidebarDockSlot.panel)) ||
         (_mode == SidebarDockMode.overlay &&
             _hitBox(result, position, _childFor(SidebarDockSlot.scrim))) ||

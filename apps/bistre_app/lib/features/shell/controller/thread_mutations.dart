@@ -1,7 +1,7 @@
 part of 'thread_controller.dart';
 
 mixin _ThreadMutations on _ThreadControllerBase {
-  Future<void> _updateThreadAndNotify(
+  Future<void> _updateThreadMeta(
     Future<EngineThread> Function() update, {
     bool reorder = false,
     L10nKey? toast,
@@ -17,7 +17,7 @@ mixin _ThreadMutations on _ThreadControllerBase {
     final trimmed = newTitle.trim();
     if (_ses.disposed || trimmed.isEmpty) return;
     _ts.manuallyRenamedThreads.add(threadId);
-    await _updateThreadAndNotify(
+    await _updateThreadMeta(
       () => _gw.updateThread(threadId: threadId, title: trimmed),
     );
   }
@@ -26,7 +26,7 @@ mixin _ThreadMutations on _ThreadControllerBase {
     final target = _ts.findThread(threadId);
     if (_ses.disposed || target == null) return;
     final nextPinned = !target.isPinned;
-    await _updateThreadAndNotify(
+    await _updateThreadMeta(
       () => _gw.updateThread(threadId: threadId, isPinned: nextPinned),
       reorder: true,
       toast: nextPinned ? L10nKey.toastPinned : L10nKey.toastUnpinned,
@@ -140,7 +140,7 @@ mixin _ThreadMutations on _ThreadControllerBase {
     final active = _ts.activeThread;
     final normalized = mode == 'plan' ? 'plan' : 'act';
     if (_ses.disposed || active == null || active.mode == normalized) return;
-    await _updateThreadAndNotify(
+    await _updateThreadMeta(
       () => _gw.updateThread(threadId: active.id, mode: normalized),
     );
   }

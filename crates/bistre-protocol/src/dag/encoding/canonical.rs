@@ -366,7 +366,7 @@ fn serialize_session_meta_canonical(
     map.end().map_err(encode_err)
 }
 
-fn serialize_other_payload_canonical(payload: &NodePayload, buf: &mut Vec<u8>) -> BistreResult<()> {
+fn serialize_other_payload_canon(payload: &NodePayload, buf: &mut Vec<u8>) -> BistreResult<()> {
     let mut ser = JsonSerializer::new(buf);
     match payload {
         NodePayload::Message { .. } | NodePayload::BranchFold { .. } => Ok(()),
@@ -406,7 +406,7 @@ pub(super) fn serialize_canonical_payload_into(
             serialize_branch_fold_canonical(buf, summary, *folded_branch_head, *folded_count);
             Ok(())
         }
-        other => serialize_other_payload_canonical(other, buf),
+        other => serialize_other_payload_canon(other, buf),
     }
 }
 

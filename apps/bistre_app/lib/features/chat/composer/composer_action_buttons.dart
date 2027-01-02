@@ -197,18 +197,25 @@ class ComposerCircleAction extends StatelessWidget {
                 reduceMotionOverride: reduceMotionOverride,
               ),
             );
-            // Halide/Leica-inspired precision concentric socket collar around sculpted orbs.
+            // Precision concentric socket collar derived in OKLCH from the active palette.
             final widgetBody = isSculptedOrb
                 ? DecoratedBox(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: theme.isDark
-                          ? const Color(0xFF17130F)
-                          : const Color(0xFFE6DAC6),
+                      color: BistreHsv.shiftOklchLightness(
+                        theme.bgSurface,
+                        theme.isDark ? -0.015 : -0.045,
+                      ),
                       border: Border.all(
-                        color: theme.isDark
-                            ? const Color(0xFFF3D7AA).withValues(alpha: 0.22)
-                            : const Color(0xFFFFFFFF).withValues(alpha: 0.85),
+                        color:
+                            (theme.isDark
+                                    ? Color.lerp(
+                                        theme.accentBrass,
+                                        const Color(0xFFFFF4E0),
+                                        0.45,
+                                      )!
+                                    : const Color(0xFFFFFFFF))
+                                .withValues(alpha: theme.isDark ? 0.22 : 0.85),
                         width: 0.9,
                       ),
                     ),

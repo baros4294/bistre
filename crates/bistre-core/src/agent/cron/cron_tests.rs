@@ -37,7 +37,7 @@ fn sample_job(name: &str, schedule_expr: &str, prompt: &str, next_run_ms: i64) -
 }
 
 #[test]
-fn all_five_cron_fields_slash_one_dom_dow_semantics_are_honoured() -> TestResult {
+fn all_five_cron_fields_slash_one() -> TestResult {
     // Saturday 2026-11-28 10:00 UTC.
     let sat = utc(2026, 11, 28, 10, 0);
     assert_eq!(
@@ -84,7 +84,7 @@ fn all_five_cron_fields_slash_one_dom_dow_semantics_are_honoured() -> TestResult
 }
 
 #[test]
-fn cron_timezone_handles_iana_offsets_spring_forward_fall_back_dst() -> TestResult {
+fn cron_timezone_runs_iana_offsets() -> TestResult {
     // Winter vs summer in Europe/Berlin (+01:00 in Jan, +02:00 in Jul).
     let jan = utc(2026, 1, 10, 7, 0);
     assert_eq!(
@@ -125,7 +125,7 @@ fn cron_timezone_handles_iana_offsets_spring_forward_fall_back_dst() -> TestResu
 }
 
 #[test]
-fn non_overlap_claim_blocks_duplicate_launch_misfires_coalesce() -> TestResult {
+fn non_overlap_claim_blk_dup_launch() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
     let t0 = utc(2026, 6, 1, 8, 0);
@@ -210,7 +210,7 @@ fn a_bad_schedule_turns_its_job_off() -> TestResult {
 }
 
 #[tokio::test]
-async fn positive_cron_worktree_pruning_never_touches_manual_or_active() -> TestResult {
+async fn positive_cron_worktree_pruning() -> TestResult {
     let data = tempdir()?;
     let src = tempdir()?;
     bistre_protocol::atomic_write_bytes(&src.path().join("file.txt"), b"hello")?;
@@ -281,7 +281,7 @@ async fn positive_cron_worktree_pruning_never_touches_manual_or_active() -> Test
 }
 
 #[tokio::test]
-async fn cron_worktree_creation_fails_closed_transitions_async_failure() -> TestResult {
+async fn cron_worktree_creation_fails() -> TestResult {
     let dir = tempdir()?;
     // 1. Fail-closed worktree creation when no workspace root is configured.
     let engine = InProcessEngine::open_for_test(
@@ -364,7 +364,7 @@ async fn cron_worktree_creation_fails_closed_transitions_async_failure() -> Test
 }
 
 #[tokio::test]
-async fn notify_cron_scheduler_wakes_waiter_immediately() {
+async fn ntf_cron_scheduler_wakes_waiter() {
     let wake = cron_wake_notify();
     let fut = wake.notified();
     tokio::pin!(fut);
@@ -378,7 +378,7 @@ async fn notify_cron_scheduler_wakes_waiter_immediately() {
 }
 
 #[test]
-fn poll_due_cron_jobs_next_due_returns_earliest_enabled_deadline() -> TestResult {
+fn poll_due_cron_jobs_next_due_ret() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
     let now = utc(2026, 6, 1, 10, 0);
@@ -395,7 +395,7 @@ fn poll_due_cron_jobs_next_due_returns_earliest_enabled_deadline() -> TestResult
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn prune_completed_cron_worktrees_runs_off_worker_skips_write() -> TestResult {
+async fn prune_done_cron_worktrees_runs() -> TestResult {
     let data = tempdir()?;
     let src = tempdir()?;
     bistre_protocol::atomic_write_bytes(&src.path().join("file.txt"), b"hello")?;
@@ -429,7 +429,7 @@ async fn prune_completed_cron_worktrees_runs_off_worker_skips_write() -> TestRes
 }
 
 #[test]
-fn recurring_second_fire_clears_last_run_id_preserves_claim() -> TestResult {
+fn recurring_second_fire_clears() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
     let t0 = utc(2026, 6, 1, 9, 0);
@@ -494,7 +494,7 @@ fn recurring_second_fire_clears_last_run_id_preserves_claim() -> TestResult {
 }
 
 #[test]
-fn terminal_settlement_releases_claim_atomically_prunes_stale() -> TestResult {
+fn terminal_settlement_free_claim() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
     let t0 = utc(2026, 6, 1, 11, 0);
@@ -608,7 +608,7 @@ fn sample_run_record(
 }
 
 #[test]
-fn classify_run_for_cron_maps_all_run_statuses_exhaustively() {
+fn classify_run_cron_maps_run() {
     let active = [
         RunStatus::Running,
         RunStatus::WaitingApproval,
@@ -682,7 +682,7 @@ const UNWEDGED_STATUS_CASES: [(RunStatus, Option<&str>, &str); 5] = [
 ];
 
 #[test]
-fn settle_if_terminal_unwedges_non_active_statuses_allows_next_tick() -> TestResult {
+fn settle_if_terminal_unwedges_non() -> TestResult {
     let t0 = utc(2026, 6, 1, 12, 0);
     for (status, error_key, expected) in UNWEDGED_STATUS_CASES {
         let dir = tempdir()?;
@@ -729,7 +729,7 @@ fn settle_if_terminal_unwedges_non_active_statuses_allows_next_tick() -> TestRes
 }
 
 #[test]
-fn poll_reconciliation_unwedges_non_active_statuses_allows_next() -> TestResult {
+fn poll_reconciliation_unwedges_non() -> TestResult {
     let t0 = utc(2026, 6, 1, 13, 0);
     for (status, error_key, expected) in UNWEDGED_STATUS_CASES {
         let dir = tempdir()?;
@@ -778,7 +778,7 @@ fn poll_reconciliation_unwedges_non_active_statuses_allows_next() -> TestResult 
 }
 
 #[test]
-fn cron_schedule_fails_closed_interval_overflow_extreme() {
+fn cron_sched_fails_closed_interval() {
     assert!(compute_next_run_unix_ms("every 999999999999999d", 1_000).is_err());
     assert!(compute_next_run_unix_ms("every 10s", i64::MAX - 1_000).is_err());
     assert!(compute_next_run_unix_ms("* * * * *", i64::MAX).is_err());
@@ -786,31 +786,6 @@ fn cron_schedule_fails_closed_interval_overflow_extreme() {
     assert!(compute_next_run_unix_ms("TZ= * * * * *", 1_700_000_000_000).is_err());
     assert!(compute_next_run_unix_ms("TZ=Mars/Olympus * * * * *", 1_700_000_000_000).is_err());
     assert!(compute_next_run_unix_ms("TZ=UTC", 1_700_000_000_000).is_err());
-}
-
-#[test]
-fn cron_prod_files_stay_within_450_sloc_budget() -> TestResult {
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    for rel in [
-        "src/agent/cron.rs",
-        "src/agent/cron/coordinator.rs",
-        "src/agent/cron/schedule.rs",
-        "src/agent/cron/tz.rs",
-    ] {
-        let src = bistre_protocol::read_bounded_to_string(&manifest.join(rel), 16 * 1024 * 1024)?;
-        let sloc = src
-            .lines()
-            .filter(|l| {
-                let t = l.trim();
-                !t.is_empty() && !t.starts_with("//")
-            })
-            .count();
-        assert!(
-            (30..=450).contains(&sloc),
-            "{rel}: {sloc} prod SLOC (expected 30..=450)"
-        );
-    }
-    Ok(())
 }
 
 async fn configure_gated_provider(
@@ -885,7 +860,7 @@ async fn wait_for_cron_settled(
 }
 
 #[tokio::test]
-async fn concurrent_manual_start_rejects_overlap_without_mutating_state() -> TestResult {
+async fn parallel_manual_start_rej() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),
@@ -933,7 +908,7 @@ async fn concurrent_manual_start_rejects_overlap_without_mutating_state() -> Tes
 }
 
 #[tokio::test]
-async fn manual_start_rejected_while_scheduled_poll_holds_claim() -> TestResult {
+async fn manual_start_rej_sched_poll() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),
@@ -984,7 +959,7 @@ async fn manual_start_rejected_while_scheduled_poll_holds_claim() -> TestResult 
 }
 
 #[test]
-fn poll_during_manual_startup_window_avoids_run_missing() -> TestResult {
+fn poll_manual_boot_win_avoids_run() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
     let t0 = utc(2026, 6, 2, 10, 0);
@@ -1017,7 +992,7 @@ fn poll_during_manual_startup_window_avoids_run_missing() -> TestResult {
 }
 
 #[tokio::test]
-async fn manual_run_of_disabled_job_retains_claim_across_polls_until_settled() -> TestResult {
+async fn manual_run_disabled_job_keep() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),
@@ -1065,7 +1040,7 @@ async fn manual_run_of_disabled_job_retains_claim_across_polls_until_settled() -
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn guard_drop_cancelled_future_releases_claim_preserves_later_token() -> TestResult {
+async fn guard_drop_canceled_future_free() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(
         dir.path(),

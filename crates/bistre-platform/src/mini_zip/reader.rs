@@ -38,6 +38,12 @@ impl ZipEntryMeta {
         self.is_symlink
     }
 
+    /// Returns the declared uncompressed byte length from the Central Directory header.
+    #[must_use]
+    pub const fn uncompressed_size(&self) -> u64 {
+        self.uncomp_size
+    }
+
     /// Returns a confined relative path if the entry name has no traversal, control bytes,
     /// drive prefix, or root.
     #[must_use]
@@ -346,7 +352,9 @@ fn parse_central_directory(cd: &[u8], expected: usize) -> io::Result<Vec<ZipEntr
             &mut comp_size,
             &mut local_header_offset,
         )?;
-        let name = String::from_utf8_lossy(name_bytes).into_owned();
+        let name = std::str::from_utf8(name_bytes)
+            .map_err(|_| bad_data("zip_name_non_utf8"))?
+            .to_owned();
         let is_symlink = ((external_attr >> 16) & 0o17_0000) == 0o12_0000;
         entries.push(ZipEntryMeta {
             name,
@@ -403,5 +411,5 @@ fn apply_zip64_extra(
         }
         pos = data_end;
     }
-    Ok(())
+    Err(bad_data("zip64_extra_missing"))
 }

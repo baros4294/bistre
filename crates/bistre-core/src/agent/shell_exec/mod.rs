@@ -180,7 +180,7 @@ fn has_unsafe_arg(exe: &str, argv: &[&str]) -> bool {
     })
 }
 
-fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String> {
+fn validate_safe_subcommand_flags(exe: &str, argv: &[&str]) -> Option<String> {
     if argv.is_empty() || has_unsafe_arg(exe, argv) {
         return None;
     }
@@ -211,7 +211,7 @@ pub fn parse_direct_invocation_syntax(raw_cmd: &str, windows: bool) -> Option<Pa
         return None;
     }
     let argv_slice = tokens.get(1..)?;
-    let scope_key = validate_safe_subcommand_and_flags(&exe_stem, argv_slice)?;
+    let scope_key = validate_safe_subcommand_flags(&exe_stem, argv_slice)?;
     Some(ParsedDirectCommand {
         exe_raw: exe_raw.to_owned(),
         exe_stem,

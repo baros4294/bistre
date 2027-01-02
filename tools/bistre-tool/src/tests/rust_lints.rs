@@ -7,7 +7,7 @@ use crate::{Finding, lint_source_map};
 use super::lint_one;
 
 #[test]
-fn catches_prod_code_after_first_cfg_test_block_truncation_bypass() {
+fn hit_prod_code_first_cfg_test() {
     let src = r#"
 #[cfg(test)]
 mod early_tests {
@@ -34,7 +34,7 @@ pub fn sneaky_prod_after_test() {
 }
 
 #[test]
-fn catches_non_cfg_test_module_named_tests_rs_misclassification() {
+fn hit_non_cfg_test_module_named() {
     let mut map = BTreeMap::new();
     map.insert(
         "crates/bistre-core/src/lib.rs".to_owned(),
@@ -54,7 +54,7 @@ fn catches_non_cfg_test_module_named_tests_rs_misclassification() {
 }
 
 #[test]
-fn skips_genuine_cfg_test_external_module() {
+fn skip_genuine_cfg_test_ext_module() {
     let mut map = BTreeMap::new();
     map.insert(
         "crates/bistre-core/src/lib.rs".to_owned(),
@@ -69,13 +69,19 @@ fn skips_genuine_cfg_test_external_module() {
 }
 
 #[test]
-fn catches_broad_allow_cfg_attr_ffi_lib_bypass() {
+fn hit_broad_allow_cfg_attr_ffi_lib() {
     let src = r#"
 #[allow(clippy::all)]
 fn a() {}
 
 #[allow(clippy::pedantic)]
 fn b() {}
+
+#[allow(clippy::perf)]
+fn b_perf() {}
+
+#[allow(clippy::nursery)]
+fn b_nursery() {}
 
 #[allow(clippy::disallowed_methods)]
 fn c() {}
@@ -98,6 +104,16 @@ pub extern "C" fn raw_ffi() {}
         findings
             .iter()
             .any(|f| f.message.contains("clippy::pedantic")),
+        "{findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.message.contains("clippy::perf")),
+        "{findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("clippy::nursery")),
         "{findings:?}"
     );
     assert!(
@@ -131,7 +147,7 @@ pub extern "C" fn raw_ffi() {}
 }
 
 #[test]
-fn allows_audited_expect_unsafe_in_bistre_ffi_c_abi() {
+fn alw_audited_expect_unsafe_bistre() {
     let src = r#"
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
@@ -160,7 +176,7 @@ pub extern "C" fn bistre_ping() -> i32 {
 }
 
 #[test]
-fn catches_derive_debug_on_secret_bearing_structs() {
+fn hit_derive_debug_secret_bearing() {
     let src = r"
 #[derive(Debug, Clone)]
 pub struct BadVault {
@@ -186,7 +202,7 @@ pub struct SafeMetrics {
 }
 
 #[test]
-fn catches_without_rowid_on_text_blob_tables() {
+fn catches_rowid_text_blob_tables() {
     let bad = r#"
 const SQL: &str = "CREATE TABLE chunks (id TEXT PRIMARY KEY, payload BLOB NOT NULL) WITHOUT ROWID;";
 "#;
@@ -198,15 +214,32 @@ const SQL: &str = "CREATE TABLE chunks (id TEXT PRIMARY KEY, payload BLOB NOT NU
         "{findings:?}"
     );
 
+    let bad_text_payload = r#"
+const SQL: &str = "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID;";
+"#;
+    let payload_findings = lint_one("crates/bistre-storage/src/m_text.rs", bad_text_payload);
+    assert!(
+        payload_findings
+            .iter()
+            .any(|f| f.rule == "rust-sqlite-without-rowid"),
+        "{payload_findings:?}"
+    );
+
     let good = r#"
 const SQL: &str = "CREATE TABLE ids (a INTEGER, b INTEGER, PRIMARY KEY (a, b)) WITHOUT ROWID;";
 "#;
     let ok = lint_one("crates/bistre-storage/src/m_ok.rs", good);
     assert!(ok.is_empty(), "{ok:?}");
+
+    let good_join = r#"
+const SQL: &str = "CREATE TABLE dag_edges (thread_id TEXT NOT NULL, child_id TEXT NOT NULL, parent_id TEXT NOT NULL, ord INTEGER NOT NULL, PRIMARY KEY (thread_id, child_id, ord, parent_id)) WITHOUT ROWID;";
+"#;
+    let ok_join = lint_one("crates/bistre-storage/src/m_join.rs", good_join);
+    assert!(ok_join.is_empty(), "{ok_join:?}");
 }
 
 #[test]
-fn catches_literal_store_true_in_prod_macro_strings() {
+fn hit_literal_store_true_prod() {
     let bad = r#"
 fn build_body() {
     let _b = json!({
@@ -223,7 +256,7 @@ fn build_body() {
 }
 
 #[test]
-fn catches_file_name_in_shell_allowlist() {
+fn catches_file_name_shell_allow() {
     let bad = r"
 fn check_tool(exe_raw: &str) -> bool {
     std::path::Path::new(exe_raw).file_name().is_some()
@@ -250,7 +283,7 @@ fn check_tool(exe_raw: &str) -> bool {
 }
 
 #[test]
-fn orphaned_rust_file_check_accepts_reachable_flags_unreferenced() -> Result<(), String> {
+fn orph_rust_file_check_ok() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_orphan_rs_test")?;
     crate::io_util::write_string(
         &root.join("crates/demo/src/lib.rs"),
@@ -333,7 +366,7 @@ fn orphaned_rust_file_check_accepts_reachable_flags_unreferenced() -> Result<(),
 }
 
 #[test]
-fn catches_ffi_calls_inside_debug_assert_macros_allows_safe() {
+fn hit_ffi_calls_inside_debug() {
     let bad = r"
 pub fn bad_unix(pid: i32) {
     let mut status = 0;
@@ -372,7 +405,7 @@ pub fn good_assertions(rc: i32, closed: i32) {
 }
 
 #[test]
-fn dead_c_abi_export_flags_unreferenced_safe_unsafe_exports() -> Result<(), String> {
+fn dead_c_abi_exp_flags() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_dead_c_abi_test")?;
     let c_abi_src = r#"
 pub extern "C" fn bistre_live_sync() -> u64 { 0 }
@@ -415,7 +448,7 @@ final _b = _lib.lookupFunction("bistre_live_unsafe");
 }
 
 #[test]
-fn dead_c_abi_export_passes_when_all_exports_are_bound() -> Result<(), String> {
+fn dead_c_abi_exp_passes_exports() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_live_c_abi_test")?;
     crate::io_util::write_string(
         &dir.join("crates/bistre-ffi/src/c_abi/mod.rs"),
@@ -444,7 +477,7 @@ const b = "bistre_ok_two";
 }
 
 #[test]
-fn dead_c_abi_export_scans_c_abi_submodule_directory() -> Result<(), String> {
+fn dead_c_abi_exp_scans_c_abi() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_dir_c_abi_test")?;
     crate::io_util::write_string(
         &dir.join("crates/bistre-ffi/src/c_abi/mod.rs"),
@@ -483,7 +516,7 @@ const b = "bistre_live_rpc";
 }
 
 #[test]
-fn missing_c_abi_export_flags_unknown_lookup_calls_across_part() -> Result<(), String> {
+fn missing_c_abi_exp_flags_unknown() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_missing_c_abi_test")?;
     crate::io_util::write_string(
         &dir.join("crates/bistre-ffi/src/c_abi/mod.rs"),
@@ -538,7 +571,7 @@ final _missingPart = _lib.lookup<NativeFunction<_VoidNative>>(
 }
 
 #[test]
-fn dead_c_abi_export_accepts_exports_bound_in_sibling_api_part_file() -> Result<(), String> {
+fn dead_c_abi_exp_ok_exports_bound() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_part_c_abi_test")?;
     crate::io_util::write_string(
         &dir.join("crates/bistre-ffi/src/c_abi/audio.rs"),
@@ -572,7 +605,7 @@ final _stop = _lib.lookup<NativeFunction<_A0N>>("bistre_audio_stop_playback");
 }
 
 #[test]
-fn missing_c_abi_export_ignores_commented_out_lookups() -> Result<(), String> {
+fn missing_c_abi_exp_ign_commented() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_commented_c_abi_test")?;
     crate::io_util::write_string(
         &dir.join("crates/bistre-ffi/src/c_abi/mod.rs"),
@@ -605,7 +638,7 @@ final _oldBlock = _lib.lookup<NativeFunction<_N>>(
 }
 
 #[test]
-fn missing_c_abi_export_flags_helper_calls_static_const_symbols() -> Result<(), String> {
+fn missing_c_abi_exp_flags_helper() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_helper_const_c_abi_test")?;
     crate::io_util::write_string(
         &dir.join("crates/bistre-ffi/src/c_abi/runtime.rs"),
@@ -655,7 +688,7 @@ void callHelpers(List<int> bytes) {
 }
 
 #[test]
-fn missing_c_abi_export_ignores_library_filenames_prose_comments() -> Result<(), String> {
+fn missing_c_abi_exp_ign_library() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_non_symbol_c_abi_test")?;
     crate::io_util::write_string(
         &dir.join("crates/bistre-ffi/src/c_abi/audio.rs"),
@@ -688,7 +721,7 @@ final probe = _async0('bistre_audio_probe');
 }
 
 #[test]
-fn hot_path_json_dom_fails_closed_crate_wide_and_respects_four_file_allowlist() {
+fn hot_path_json_dom_fails_closed() {
     let bad = r"
 use serde_json::{Map, Value};
 
@@ -760,7 +793,7 @@ mod tests {
 }
 
 #[test]
-fn strip_inline_cfg_test_preserves_early_decls_slices_inline_mod() {
+fn strip_inl_cfg_test_keeps_early() {
     let src = concat!(
         "#[cfg(test)]\nmod tests;\n",
         "#[cfg(test)]\nuse std::path::Path;\n",
@@ -798,7 +831,7 @@ fn strip_inline_cfg_test_preserves_early_decls_slices_inline_mod() {
 }
 
 #[test]
-fn catches_serde_content_buffering_deserialize_derives() {
+fn hit_serde_content_buffering() {
     let bad = r#"
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -838,7 +871,7 @@ struct BadFlatten {
 }
 
 #[test]
-fn allows_serialize_only_cfg_test_serde_tagged_or_untagged() {
+fn alw_serialize_cfg_test_serde() {
     let ok = r#"
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -869,7 +902,7 @@ enum OkTestOnly {
 }
 
 #[test]
-fn catches_serde_flatten_on_serialize_only_derives() {
+fn hit_serde_flatten_serialize() {
     let bad = r"
 #[derive(Serialize)]
 struct BadSerializeFlatten<P> {
@@ -922,7 +955,7 @@ struct OkTestSerializeFlatten<P> {
 }
 
 #[test]
-fn async_rpc_macro_guard_flags_direct_storage_vault_calls_allows() -> Result<(), String> {
+fn async_rpc_macro_guard_flags() -> Result<(), String> {
     let bad_src = concat!(
         "impl InProcessEngine {\n",
         "    async_methods! {\n",
@@ -959,7 +992,7 @@ fn async_rpc_macro_guard_flags_direct_storage_vault_calls_allows() -> Result<(),
 }
 
 #[test]
-fn protocol_silent_parse_guard_rejects_infallible_parse_allows() -> Result<(), String> {
+fn protocol_silent_parse_guard_rej() -> Result<(), String> {
     let src = concat!(
         "pub enum Demo { A, B }\n",
         "impl Demo {\n",
@@ -990,7 +1023,7 @@ fn protocol_silent_parse_guard_rejects_infallible_parse_allows() -> Result<(), S
 }
 
 #[test]
-fn ffi_safety_rejects_bare_extern_and_fake_catch_unwind() -> Result<(), String> {
+fn ffi_safety_rej_bare_extern_fake() -> Result<(), String> {
     let src = concat!(
         "#[no_mangle]\n",
         "pub extern fn bare_missing() -> i32 { 0 }\n",
@@ -1036,4 +1069,80 @@ fn ffi_safety_rejects_bare_extern_and_fake_catch_unwind() -> Result<(), String> 
         );
     }
     Ok(())
+}
+
+#[test]
+fn test_sig_guards_catch_zero() {
+    let bad_rust = r"
+#[cfg(test)]
+mod tests {
+    fn count_prod_sloc(s: &str) -> usize { s.lines().count() }
+    struct MockStorage;
+    impl StoragePort for MockStorage {}
+    struct MockBackend;
+    impl AudioBackend for MockBackend {}
+
+    #[test]
+    fn empty_smoke_test() {
+        let _x = 1 + 1;
+    }
+
+    #[test]
+    #[should_panic]
+    fn expected_panic_test() {
+        let _x = 1 + 1;
+    }
+
+    #[test]
+    fn real_assertion_test() {
+        assert_eq!(1 + 1, 2);
+    }
+}
+";
+    let findings = lint_one("crates/bistre-core/src/sample_tests.rs", bad_rust);
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "test-no-duplicate-source-scan"),
+        "expected test-no-duplicate-source-scan: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "test-zero-assertions" && f.message.contains("empty_smoke_test")),
+        "expected test-zero-assertions on empty_smoke_test: {findings:?}"
+    );
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.rule == "test-zero-assertions" && f.message.contains("expected_panic_test")),
+        "#[should_panic] must be exempt from test-zero-assertions: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "test-mock-allowlist" && f.message.contains("StoragePort")),
+        "expected test-mock-allowlist on MockStorage: {findings:?}"
+    );
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.rule == "test-mock-allowlist" && f.message.contains("AudioBackend")),
+        "audited AudioBackend mock must pass allowlist: {findings:?}"
+    );
+
+    let mut dart_findings = Vec::new();
+    crate::text_checks::scan_text_file(
+        "apps/bistre_app/test/sample_widget_test.dart",
+        "final model = 'gpt-4o';\nfinal ok = 'test-chat-model';\n",
+        &mut dart_findings,
+    );
+    assert_eq!(
+        dart_findings
+            .iter()
+            .filter(|f| f.rule == "hardcoded-model")
+            .count(),
+        1,
+        "expected 1 hardcoded-model finding in Dart test: {dart_findings:?}"
+    );
 }

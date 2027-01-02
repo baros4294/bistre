@@ -83,12 +83,12 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
     return q.isEmpty ? _scopedTurns : (_searchIndex?.search(q) ?? _scopedTurns);
   }
 
-  void _jumpAndHide(String nodeId) {
+  void _jumpThenHide(String nodeId) {
     widget.onDismiss();
     widget.onJumpToNode(nodeId);
   }
 
-  void _selectBranchAndHide(String nodeId) {
+  void _selectBranchHide(String nodeId) {
     widget.onDismiss();
     (widget.onFocusBranch ?? widget.onJumpToNode)(nodeId);
   }
@@ -119,7 +119,7 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
       return KeyEventResult.handled;
     }
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.enter) {
-      _jumpAndHide(entries[_selectedRow].$3.id);
+      _jumpThenHide(entries[_selectedRow].$3.id);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -205,7 +205,7 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
           theme,
           l10n,
           widget.dagProjection.branches,
-          _selectBranchAndHide,
+          _selectBranchHide,
         );
 
   Widget _buildSurface(
@@ -255,7 +255,7 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
           canvasBase: false,
           onChanged: (_) => setState(() => _selectedRow = 0),
           onSubmitted: () {
-            if (entries.isNotEmpty) _jumpAndHide(entries[_selectedRow].$3.id);
+            if (entries.isNotEmpty) _jumpThenHide(entries[_selectedRow].$3.id);
           },
         ),
         const SizedBox(height: 8),
@@ -341,7 +341,7 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
           setState(() => _selectedRow = rowIdx);
         }
       },
-      onTap: () => _jumpAndHide(node.id),
+      onTap: () => _jumpThenHide(node.id),
       builder: (_, hovered, focused) => EaseDecoration(
         decoration: BoxDecoration(
           color: selected

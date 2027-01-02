@@ -24,7 +24,7 @@ const ROW_TAG_KV: i64 = 4;
 const ROW_TAG_NODE: i64 = 5;
 
 const BATCHED_BOOT_SNAPSHOT_SQL: &str = "\
-WITH top_threads AS ( \
+WITH top_threads AS MATERIALIZED ( \
   SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, \
          active_head_node_id, provider_id_override, model_id_override, \
          system_prompt_override, temperature_milli, max_output_tokens, \
@@ -103,6 +103,7 @@ pub(crate) struct BatchedBootRaw {
     pub(crate) default_models_raw: Option<String>,
     pub(crate) settings_raw: Option<String>,
     pub(crate) active_nodes: Vec<NodeRecord>,
+    pub(crate) active_probe_node: Option<NodeRecord>,
     pub(crate) active_has_earlier: bool,
     pub(crate) active_history_rev: i64,
     pub(crate) active_draft: Option<String>,
@@ -313,6 +314,7 @@ pub(crate) fn query_boot_snapshot_batched_on(
         default_models_raw: None,
         settings_raw: None,
         active_nodes: Vec::with_capacity(clamped_nodes.min(512).saturating_add(1)),
+        active_probe_node: None,
         active_has_earlier: false,
         active_history_rev: 0,
         active_draft: None,
@@ -355,7 +357,10 @@ pub(crate) fn query_boot_snapshot_batched_on(
             .then(a.created_at_ms.cmp(&b.created_at_ms))
     });
     out.active_has_earlier = out.active_nodes.len() > clamped_nodes;
-    out.active_nodes.truncate(clamped_nodes);
+    if out.active_has_earlier {
+        out.active_probe_node = out.active_nodes.pop();
+        out.active_nodes.truncate(clamped_nodes);
+    }
     out.active_nodes.reverse();
     Ok(out)
 }
@@ -371,7 +376,7 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     #[test]
-    fn batched_boot_snapshot_query_plan_empty_db() -> TestResult {
+    fn batched_boot_snap_qry_plan_nil() -> TestResult {
         let dir = tempdir()?;
         let storage = StorageHandle::open_test_ephemeral(dir.path().join("plan.sqlite"))?;
         let conn = storage.open_reader()?;

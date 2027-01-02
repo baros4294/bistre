@@ -104,26 +104,41 @@ impl DurableRun<'_> {
                 let hard_batch = {
                     let mut ck = lock_or_recover(&self.wal_ck, "wal_checkpointer");
                     ck.restage_batch(batch, ts_ms);
-                    if ck.total_unsaved_bytes() >= WAL_FLUSH_BYTES_HARD {
-                        ck.drain_all(ts_ms)
+                    if ck.total_unsaved_bytes() >= WAL_FLUSH_BYTES_HARD
+                        && self
+                            .wal_fallback_in_flight
+                            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                            .is_ok()
+                    {
+                        let drained = ck.drain_all(ts_ms);
+                        if drained.is_empty() {
+                            self.wal_fallback_in_flight.store(false, Ordering::Release);
+                        }
+                        drained
                     } else {
                         Vec::new()
                     }
                 };
                 if !hard_batch.is_empty() {
                     let storage = Arc::clone(self.storage);
-                    if tokio::runtime::Handle::try_current().is_ok() {
-                        drop(crate::task_spawn::spawn_blocking_erased(move || {
-                            note_write(
-                                "agent_run_chunks_blocking_fallback",
-                                storage.append_agent_run_chunks(hard_batch),
-                            );
-                        }));
-                    } else {
+                    let in_flight = Arc::clone(&self.wal_fallback_in_flight);
+                    let run_flush = move || {
+                        struct ResetGuard(Arc<AtomicBool>);
+                        impl Drop for ResetGuard {
+                            fn drop(&mut self) {
+                                self.0.store(false, Ordering::Release);
+                            }
+                        }
+                        let _reset = ResetGuard(in_flight);
                         note_write(
                             "agent_run_chunks_blocking_fallback",
                             storage.append_agent_run_chunks(hard_batch),
                         );
+                    };
+                    if tokio::runtime::Handle::try_current().is_ok() {
+                        drop(crate::task_spawn::spawn_blocking_erased(run_flush));
+                    } else {
+                        run_flush();
                     }
                 }
             }
@@ -344,7 +359,6 @@ impl DurableRun<'_> {
             commit: self.reply_commit_ctx(Some(step), request_id, elapsed_ms),
             step_rec_id: step_rec_id.map(str::to_owned),
             reservation: step.reservation.take(),
-            surcharge_reservation: step.surcharge_reservation.take(),
             try_overflow,
             retry_budget,
             retry_started: self.retry_started,
@@ -405,7 +419,6 @@ struct StreamErrJob {
     commit: ReplyCommitCtx,
     step_rec_id: Option<String>,
     reservation: Option<SpendReservation>,
-    surcharge_reservation: Option<SpendReservation>,
     try_overflow: bool,
     retry_budget: Option<(u32, u32)>,
     retry_started: Option<Instant>,
@@ -438,7 +451,6 @@ enum StreamErrOutcome {
 
 fn complete_stream_err_sync(mut job: StreamErrJob) -> StreamErrOutcome {
     drop(job.reservation.take());
-    drop(job.surcharge_reservation.take());
     let step_id = job.step_rec_id.as_deref();
     if job.try_overflow {
         match crate::turn_context::force_fold_active_branch(
