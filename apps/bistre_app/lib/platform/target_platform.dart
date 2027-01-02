@@ -45,3 +45,6 @@ bool get kTargetIsDesktop => _kHasExplicitTarget
 
 /// True in explicit non-Android release builds so Dart AOT tree-shakes Android-only host code.
 const bool kExcludeAndroidHost = _kHasExplicitTarget && !_kExplicitAndroid;
+
+/// True in explicit Android release builds so Dart AOT tree-shakes desktop-only code.
+const bool kExcludeDesktopHost = _kHasExplicitTarget && _kExplicitAndroid;

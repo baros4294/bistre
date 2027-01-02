@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/widgets.dart';
 
 import '../../platform/host_memory.dart' show BoundedByteLruCache;
+import '../../platform/target_platform.dart' show kExcludeDesktopHost;
 import '../theme/bistre_theme.dart';
 import 'bistre_smooth_wheel_scroll.dart';
 
@@ -152,11 +153,13 @@ class BistreScrollBehavior extends ScrollBehavior {
     BuildContext context,
     Widget child,
     ScrollableDetails details,
-  ) => BistreSmoothWheelScroll(
-    controller: details.controller,
-    direction: details.direction,
-    child: child,
-  );
+  ) => kExcludeDesktopHost
+      ? child
+      : BistreSmoothWheelScroll(
+          controller: details.controller,
+          direction: details.direction,
+          child: child,
+        );
 
   @override
   Widget buildScrollbar(
@@ -164,7 +167,8 @@ class BistreScrollBehavior extends ScrollBehavior {
     Widget child,
     ScrollableDetails details,
   ) {
-    if (axisDirectionToAxis(details.direction) == Axis.horizontal ||
+    if (kExcludeDesktopHost ||
+        axisDirectionToAxis(details.direction) == Axis.horizontal ||
         !_isDesktop(defaultTargetPlatform) ||
         BistreTheme.maybeOf(context) == null) {
       return child;

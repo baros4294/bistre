@@ -78,7 +78,8 @@ abstract final class BistrePowerGuardHost {
   @visibleForTesting
   static bool? isAndroidOverride;
   static bool get isAndroid =>
-      !kExcludeAndroidHost && (isAndroidOverride ?? kTargetIsAndroid);
+      kExcludeDesktopHost ||
+      (!kExcludeAndroidHost && (isAndroidOverride ?? kTargetIsAndroid));
 
   static void attachPowerEventListener(void Function(String) onEvent) {
     if (!isAndroid) return;

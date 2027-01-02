@@ -6,6 +6,7 @@ import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/pasted_file_staging.dart';
+import '../../../platform/target_platform.dart' show kTargetIsAndroid;
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'kv_persistence_helper.dart';
@@ -307,7 +308,7 @@ List<ParsedMcpImportEntry> parseMcpJsonEntries(
     return const [];
   }
   final decoded = jsonDecode(rawJson);
-  final android = isAndroid ?? Platform.isAndroid;
+  final android = isAndroid ?? kTargetIsAndroid;
   final stamp = DateTime.now().microsecondsSinceEpoch;
   final imported = <ParsedMcpImportEntry>[];
 

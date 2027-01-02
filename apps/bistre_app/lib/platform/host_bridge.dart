@@ -173,7 +173,8 @@ class BistreHostBridge {
   static DesktopHostDelegate? _desktop;
   static HostAlertDelegate? _alerts;
 
-  static DesktopHostDelegate? get desktop => _desktop;
+  static DesktopHostDelegate? get desktop =>
+      kExcludeDesktopHost ? null : _desktop;
   static set desktop(DesktopHostDelegate? value) => _desktop = value;
 
   static HostAlertDelegate? get alerts => _alerts ?? _desktop;

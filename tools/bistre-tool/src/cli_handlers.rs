@@ -18,6 +18,9 @@ pub(crate) fn handle_verify_apk(args: &[String]) -> Result<usize, String> {
     let mut idx = 0_usize;
     while let Some(arg) = args.get(idx).map(String::as_str) {
         match arg {
+            "--ci-fast" => {
+                opts.ci_fast = true;
+            }
             "--zipalign" => {
                 idx += 1;
                 let val = args
@@ -46,7 +49,8 @@ pub(crate) fn handle_verify_apk(args: &[String]) -> Result<usize, String> {
     }
     let Some(apk) = apk_path else {
         return Err(
-            "usage: bistre-tool verify-apk <apk-path> [--zipalign <path>] [--aapt2 <path>]".into(),
+            "usage: bistre-tool verify-apk <apk-path> [--ci-fast] [--zipalign <path>] [--aapt2 <path>]"
+                .into(),
         );
     };
     let report = verify_apk(&apk, &opts)?;

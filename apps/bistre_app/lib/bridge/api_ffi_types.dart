@@ -290,15 +290,15 @@ DynamicLibrary _openNativeLibrary({String? libraryPath}) {
     final opened = _tryOpenLibrary(envPath);
     if (opened != null) return opened;
   }
-  final libName = Platform.isWindows
+  final libName = kTargetIsWindows
       ? 'bistre_ffi.dll'
-      : Platform.isMacOS
+      : kTargetIsMacOS
       ? 'libbistre_ffi.dylib'
       : 'libbistre_ffi.so';
-  if (!Platform.isAndroid) {
+  if (!kTargetIsAndroid) {
     final sep = Platform.pathSeparator;
     final exeDir = File(Platform.resolvedExecutable).parent.path;
-    final candidates = Platform.isLinux
+    final candidates = kTargetIsLinux
         ? <String>['$exeDir${sep}lib$sep$libName', '$exeDir$sep$libName']
         : <String>['$exeDir$sep$libName', '$exeDir${sep}lib$sep$libName'];
     for (final candidate in candidates) {

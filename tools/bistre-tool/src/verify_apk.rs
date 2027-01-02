@@ -53,11 +53,14 @@ const APP_SO_BUDGET: SizeBudget = SizeBudget {
     hard_fail_bytes: ANDROID_APP_SO_HARD_FAIL_BYTES,
 };
 
-/// External Android build-tools binary overrides for `verify-apk`.
+/// External Android build-tools binary overrides and mode flags for `verify-apk`.
 #[derive(Debug, Clone, Default)]
 pub struct VerifyApkOptions {
     pub zipalign_bin: Option<PathBuf>,
     pub aapt2_bin: Option<PathBuf>,
+    /// Skips `APK` and `libbistre_ffi.so` shipping size caps when Rust FFI is built with `--ci-fast`,
+    /// while still enforcing `libapp.so`, stripped assets, 16 KiB ELF alignment, `zipalign`, and `aapt2`.
+    pub ci_fast: bool,
 }
 
 /// Complete report from `bistre-tool verify-apk`.
@@ -107,6 +110,7 @@ fn check_so_budget(
     budget: &SizeBudget,
     label: &str,
     apk_display: &str,
+    enforce_cap: bool,
     report: &mut ApkVerifyReport,
 ) {
     let Some(entry) = entries.iter().find(|e| e.name == entry_path) else {
@@ -120,7 +124,7 @@ fn check_so_budget(
         "{} size ({apk_display}): {} bytes",
         budget.name, measurement.bytes
     ));
-    if measurement.status == SizeStatus::Fail {
+    if enforce_cap && measurement.status == SizeStatus::Fail {
         report.errors.push(format!(
             "ERROR: {} exceeds {label} hard-fail budget ({} bytes)",
             budget.name, measurement.bytes
@@ -130,6 +134,7 @@ fn check_so_budget(
 
 fn verify_apk_archive_contents(
     apk_path: &Path,
+    ci_fast: bool,
     report: &mut ApkVerifyReport,
 ) -> Result<(), String> {
     let apk_display = apk_path.display().to_string();
@@ -138,7 +143,7 @@ fn verify_apk_archive_contents(
     report
         .lines
         .push(format!("APK size ({apk_display}): {apk_bytes} bytes"));
-    if apk_measurement.status == SizeStatus::Fail {
+    if !ci_fast && apk_measurement.status == SizeStatus::Fail {
         report.errors.push(format!(
             "ERROR: {apk_display} exceeds 25.0 MiB hard-fail budget ({apk_bytes} bytes)"
         ));
@@ -155,6 +160,7 @@ fn verify_apk_archive_contents(
         &FFI_SO_BUDGET,
         "4.0 MiB",
         &apk_display,
+        !ci_fast,
         report,
     );
     check_so_budget(
@@ -163,6 +169,7 @@ fn verify_apk_archive_contents(
         &APP_SO_BUDGET,
         "7.2 MiB",
         &apk_display,
+        true,
         report,
     );
 
@@ -194,11 +201,20 @@ fn verify_apk_archive_contents(
 
 /// Runs pure-Rust APK budget, stripped-asset, and 16 KiB ELF checks without external tools.
 pub fn verify_apk_archive_only(apk_path: &Path) -> Result<ApkVerifyReport, String> {
+    verify_apk_archive_only_with_mode(apk_path, false)
+}
+
+/// Runs pure-Rust APK archive checks with optional `--ci-fast` mode (enforcing `libapp.so` while
+/// skipping shipping `APK` and `libbistre_ffi.so` caps).
+pub fn verify_apk_archive_only_with_mode(
+    apk_path: &Path,
+    ci_fast: bool,
+) -> Result<ApkVerifyReport, String> {
     let mut report = ApkVerifyReport {
         lines: Vec::new(),
         errors: Vec::new(),
     };
-    verify_apk_archive_contents(apk_path, &mut report)?;
+    verify_apk_archive_contents(apk_path, ci_fast, &mut report)?;
     Ok(report)
 }
 
@@ -214,7 +230,7 @@ pub fn verify_apk(apk_path: &Path, opts: &VerifyApkOptions) -> Result<ApkVerifyR
         lines: Vec::new(),
         errors: Vec::new(),
     };
-    verify_apk_archive_contents(apk_path, &mut report)?;
+    verify_apk_archive_contents(apk_path, opts.ci_fast, &mut report)?;
 
     let zipalign_out = run_program(&zipalign, &["-c", "-P", "16", "4", apk_str])?;
     if zipalign_out.status.success() {

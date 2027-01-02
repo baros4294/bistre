@@ -17,6 +17,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/crash_recorder.dart';
 import '../../../platform/host_bridge.dart';
+import '../../../platform/target_platform.dart'
+    show kTargetIsDesktop, kTargetIsMacOS;
 
 /// Full-page startup recovery surface shown when [FolioController.bootstrap] fails.
 /// Operates without an initialized Rust engine, reading [bootDataDir] directly.
@@ -274,8 +276,7 @@ class _BootFailedPageState extends State<BootFailedPage> {
         : null;
     final diagCode = diagKey.isEmpty ? 'boot.failed' : diagKey;
     final isDesktop =
-        widget.isDesktopOverride ??
-        (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+        widget.isDesktopOverride ?? (kTargetIsDesktop || kTargetIsMacOS);
     final dataDir = isDesktop && dir.isNotEmpty && dir != 'memory' ? dir : null;
     final hairline = theme.reducedEffects
         ? theme.borderControl

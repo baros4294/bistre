@@ -6,6 +6,7 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
+import '../../../platform/target_platform.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'settings_search_entries.dart';
 
@@ -29,12 +30,12 @@ class SettingsPlatformEnv {
   });
 
   factory SettingsPlatformEnv.current() => SettingsPlatformEnv(
-    isWindows: Platform.isWindows,
-    isLinux: Platform.isLinux,
-    isMacOS: Platform.isMacOS,
+    isWindows: kTargetIsWindows,
+    isLinux: kTargetIsLinux,
+    isMacOS: kTargetIsMacOS,
     isAndroid: BistrePowerGuardHost.isAndroid,
     isWayland:
-        Platform.isLinux &&
+        kTargetIsLinux &&
         (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty,
   );
 
