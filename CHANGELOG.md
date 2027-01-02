@@ -2,6 +2,54 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). Architecture and workspace details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## v3.3.0
+
+### Added
+
+- Bistre Atelier 2.0 UI craft, HTTP/2, speculative prefetch, binary IPC, and SQLite DAG walk (Pillar 3.5) (#1455)
+- signed Android OTA, native notification audio, security hardening, and dead-code teardown (Pillar 3) (#1454)
+- Bistre Atelier 3D tactile depth, motion choreography, pure-vector icon, and 60 fps demo overhaul (Pillar 2.5) (#1453)
+- Bistre Desk & Floating Folio Sheet redesign (Pillar 2) (#1445)
+- Bistre Folio Slice 1 aesthetic proof (Newsreader, tonal paper/ink/vermilion/gilt, borderless feed, editorial welcome) (#1439)
+- replace simulated audio card with shared native playback session (#1413)
+- bind full todo CRUD and rebuild SharedTodoLedgerBar with clickable proofs (#1386)
+- cursor-aware Rust trigger spans with cached Dart selection (#1379)
+
+### Fixed
+
+- normalize Windows FLUTTER_ROOT before compacting Flutter .git (#1444)
+- gate WinHTTP start_paused grace wait on test-support (#1438)
+- prevent Windows noisy-stdio worker startup exit 101 (#1429)
+- serialize model removal with worker lock and fail fast on 206 drift (#1420)
+- resolve MSVC C4245 and C2039 errors in host_media.cpp (#1416)
+- rebuild AdaptiveTapTarget around real layout hit boxes (#1414)
+- check existing release tag before required CI jobs (#1409)
+- replace loose live voice flags with sealed LiveVoiceLifecycle (#1402)
+- make Windows Defender cache exclusion resilient to provider load failures (#1398)
+- use immutable runtime store and owned worker/download lifecycles (#1387)
+- enforce fail-closed process and filesystem containment (#1382)
+- centralize contrast solving, theme copyWith, and banner reflow (#1378)
+- prewarm closed left sidebar offstage after boot (#1368)
+- expand default models pickers and eliminate sidebar tab reflash (#1367)
+
+### Internal
+
+- cut release-ci latency, compact Flutter SDK git, and streamline Windows CI (#1443)
+- fix cache pruning, prune Flutter SDK, unify FFI builds, and speed up tests (#1442)
+- extract crates/bistre-platform from bistre-core (#1437)
+- extract bistre-runtime, bistre-ota, bistre-catalog, consolidate bistre-daemon, and make CI planner crate-aware (#1435)
+- unify idle reclamation, gate post-run refresh, and narrow sidebar updates (#1419)
+- coalesce agent phase commits off-worker and remove WAL batch clone (#1415)
+- incremental IdRefRewriter and recursive ancestor CTE for thread forking (#1403)
+- retain bounded frame caches with newest-first hydration (#1400)
+- freeze offstage deck slots and hydrate displayFrameBin lazily under LRU (#1396)
+- guard backtrace symbols, collapse off_worker shims, and tighten daemon size budget (#1397)
+- batch thread snapshot SQL with CTE and drop unused nodes (#1394)
+- render EngravedIcon via direct vector paths without saveLayer (#1392)
+- split Android CI jobs and narrow Cargo.toml APK triggers (#1374)
+- replace housekeeping timers with pure deadline state machine (#1375)
+- prefer native Windows bsdtar before Flutter cache restore (#1373)
+
 ## v3.2.5
 
 ### Added
