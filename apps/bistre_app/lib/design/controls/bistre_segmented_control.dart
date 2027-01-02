@@ -285,7 +285,16 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                               color: theme.reducedEffects
                                   ? theme.bgElevated
                                   : null,
-                              gradient: folioCardSurfaceGradient(theme),
+                              gradient: folioCardSurfaceGradient(
+                                theme,
+                                base: theme.isDark
+                                    ? Color.lerp(
+                                        theme.bgElevated,
+                                        const Color(0xFF473A2E),
+                                        0.38,
+                                      )
+                                    : null,
+                              ),
                               borderRadius: BistreRadius.control,
                               border: Border.all(
                                 color: _pillBorder(theme, active: true),
@@ -391,7 +400,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     final totalContentW = contentW.fold<double>(0.0, (a, b) => a + b);
     final lineH = scaler.scale(style.fontSize ?? 12.0) * (style.height ?? 1.35);
     final pillH = math.max(28.0, lineH.ceilToDouble() + 10.0);
-    final trackH = pillH + 5.0;
+    final trackH = pillH + 6.0;
     return Semantics(
       container: true,
       label: widget.semanticsLabel,
@@ -425,13 +434,18 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                 ),
               ),
               Padding(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 2.5),
+                padding: const EdgeInsetsDirectional.fromSTEB(
+                  3.0,
+                  2.0,
+                  3.0,
+                  4.0,
+                ),
                 child: _buildContent(
                   context,
                   theme,
                   contentW,
                   totalContentW,
-                  constraints.maxWidth - 5.0,
+                  constraints.maxWidth - 6.0,
                 ),
               ),
             ],
@@ -493,9 +507,12 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                 ).flexible,
               ],
             );
+            final pillBase = theme.isDark && !theme.reducedEffects
+                ? Color.lerp(theme.bgElevated, const Color(0xFF473A2E), 0.38)!
+                : theme.bgElevated;
             final bg = showRestingPill
                 ? oklchSurfaceState(
-                    theme.bgElevated,
+                    pillBase,
                     theme,
                     hovered: hovered,
                     pressed: pressed,

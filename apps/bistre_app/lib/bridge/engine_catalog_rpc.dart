@@ -127,13 +127,9 @@ mixin FrbModelCatalogRpcMixin {
 
   Future<WalletSpendBreakdown> walletSpendBreakdown({
     required int sinceUnixMs,
-  }) async {
-    final raw = await frbRpcJson('wallet_spend_breakdown', [sinceUnixMs]);
-    if (raw is! Map<String, Object?>) {
-      throw const FormatException('wallet_spend_breakdown: expected map');
-    }
-    return WalletSpendBreakdown.fromWireMap(raw);
-  }
+  }) => frbRpcBin('wallet_spend_breakdown', decodeWalletSpendBreakdownBin, [
+    sinceUnixMs,
+  ]);
 
   Future<String> exportWalletLedger({
     required int sinceUnixMs,

@@ -50,6 +50,7 @@ pub(super) struct CurlLib {
     pub(super) multi_remove_handle: unsafe extern "C" fn(*mut CurlMulti, *mut CurlEasy) -> c_int,
     pub(super) multi_setopt_ptr:
         unsafe extern "C" fn(*mut CurlMulti, c_int, *const c_void) -> c_int,
+    pub(super) multi_setopt_long: unsafe extern "C" fn(*mut CurlMulti, c_int, c_long) -> c_int,
     pub(super) multi_setopt_socket_cb:
         unsafe extern "C" fn(*mut CurlMulti, c_int, SocketCb) -> c_int,
     pub(super) multi_setopt_timer_cb: unsafe extern "C" fn(*mut CurlMulti, c_int, TimerCb) -> c_int,
@@ -88,6 +89,8 @@ pub(super) const CURLE_AGAIN: c_int = 81;
 pub(super) const CURL_WRITEFUNC_PAUSE: usize = 0x1000_0001;
 pub(super) const CURLPAUSE_CONT: c_int = 0;
 pub(super) const CURL_HTTP_VERSION_1_1: c_long = 2;
+pub(super) const CURL_HTTP_VERSION_2TLS: c_long = 4;
+pub(super) const CURLPIPE_MULTIPLEX: c_long = 2;
 
 pub(super) const CURLOPT_WRITEDATA: c_int = 10_001;
 pub(super) const CURLOPT_URL: c_int = 10_002;
@@ -117,6 +120,7 @@ pub(super) const CURLOPT_WRITEFUNCTION: c_int = 20_011;
 pub(super) const CURLOPT_HEADERFUNCTION: c_int = 20_079;
 pub(super) const CURLINFO_ACTIVESOCKET: c_int = 0x0050_002C;
 
+pub(super) const CURLMOPT_PIPELINING: c_int = 3;
 pub(super) const CURLMOPT_SOCKETFUNCTION: c_int = 20_001;
 pub(super) const CURLMOPT_SOCKETDATA: c_int = 10_002;
 pub(super) const CURLMOPT_TIMERFUNCTION: c_int = 20_004;
@@ -130,6 +134,16 @@ pub(super) const CURL_CSELECT_IN: c_int = 0x01;
 pub(super) const CURL_CSELECT_OUT: c_int = 0x02;
 pub(super) const CURL_SOCKET_TIMEOUT: CurlSocket = -1;
 pub(super) const CURLMSG_DONE: c_int = 1;
+
+/// Selects `CURL_HTTP_VERSION_2TLS` for HTTPS (automatic ALPN fallback to HTTP/1.1)
+/// and keeps cleartext HTTP on HTTP/1.1.
+pub(super) const fn preferred_curl_http_version(is_https: bool) -> c_long {
+    if is_https {
+        CURL_HTTP_VERSION_2TLS
+    } else {
+        CURL_HTTP_VERSION_1_1
+    }
+}
 
 /// Maps `libc::pollfd::revents` into the libcurl `CURL_CSELECT_*` readiness bitmask.
 pub(super) const fn decode_poll_revents(
@@ -152,7 +166,18 @@ pub(super) const fn decode_poll_revents(
 
 #[cfg(test)]
 mod tests {
-    use super::{CURL_CSELECT_IN, CURL_CSELECT_OUT, decode_poll_revents};
+    use super::{
+        CURL_CSELECT_IN, CURL_CSELECT_OUT, CURL_HTTP_VERSION_1_1, CURL_HTTP_VERSION_2TLS,
+        CURLMOPT_PIPELINING, CURLPIPE_MULTIPLEX, decode_poll_revents, preferred_curl_http_version,
+    };
+
+    #[test]
+    fn preferred_curl_http_version_uses_h2_for_https_only() {
+        assert_eq!(preferred_curl_http_version(true), CURL_HTTP_VERSION_2TLS);
+        assert_eq!(preferred_curl_http_version(false), CURL_HTTP_VERSION_1_1);
+        assert_eq!(CURLMOPT_PIPELINING, 3);
+        assert_eq!(CURLPIPE_MULTIPLEX, 2);
+    }
 
     #[test]
     fn decode_poll_revents_respects_interest_error_flags() {

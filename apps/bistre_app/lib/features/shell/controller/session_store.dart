@@ -31,7 +31,7 @@ class SessionStore extends ChangeNotifier
     DateTime Function()? clock,
   }) : pendingCrashReport = pendingCrashReport,
        sessionClock = clock ?? DateTime.now,
-       liveTurn = LiveTurnNotifier()..shouldPace = shouldPace;
+       liveTurn = LiveTurnNotifier(clock: clock)..shouldPace = shouldPace;
 
   static const int kMaxEventResubscribes = 3, kAgentRunsPageLimit = 30;
   static const int kMaxResolvedApprovals = 512;

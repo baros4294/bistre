@@ -64,19 +64,38 @@ class BranchDagStemPainter extends CustomPainter {
 
     final center = Offset(nodeX, cy);
     if (isActive) {
-      canvas
-        ..drawCircle(
-          center,
-          4.5,
-          _fillPaint..color = activeColor.withValues(alpha: 0.22),
-        )
-        ..drawCircle(center, 2.8, _fillPaint..color = activeColor);
+      // Sculpted 3D domed antique-brass jewel junction bead with halo well.
+      canvas.drawCircle(
+        center,
+        5.2,
+        _fillPaint..color = activeColor.withValues(alpha: 0.22),
+      );
+      final beadRect = Rect.fromCircle(center: center, radius: 3.4);
+      final beadPaint = Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.35, -0.35),
+          radius: 0.9,
+          colors: <Color>[
+            Color.lerp(activeColor, const Color(0xFFFFF5DE), 0.55)!,
+            activeColor,
+            Color.lerp(activeColor, const Color(0xFF3A1D06), 0.35)!,
+          ],
+        ).createShader(beadRect);
+      canvas.drawCircle(center, 3.4, beadPaint);
     } else if (isCompared) {
       canvas
         ..drawCircle(center, 3.2, _fillPaint..color = nodeBgColor)
         ..drawCircle(center, 3.2, _ringPaint..color = activeColor);
     } else {
-      canvas.drawCircle(center, 2.2, _fillPaint..color = trunkColor);
+      canvas
+        ..drawCircle(center, 2.6, _fillPaint..color = nodeBgColor)
+        ..drawCircle(
+          center,
+          2.6,
+          _ringPaint
+            ..color = trunkColor
+            ..strokeWidth = 1.2,
+        );
     }
   }
 

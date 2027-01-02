@@ -229,7 +229,23 @@ Widget buildFloatingUpdatePillOverlay(
                                 reduceMotionOverride:
                                     ctrl.settings.reduceMotionOverride,
                               ).centered
-                            : bistreDot(theme.accentBrass, 6.5).centered,
+                            : Center(
+                                child: SizedBox.square(
+                                  dimension: 7.5,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: theme.reducedEffects
+                                          ? theme.accentBrass
+                                          : null,
+                                      gradient: satinBronzeOrbGradient(
+                                        theme,
+                                        baseColor: theme.accentBrass,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                       ),
                     ),
                     InkText.caption(

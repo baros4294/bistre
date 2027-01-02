@@ -49,12 +49,15 @@ final class CodeSurfaceLayout {
     }
 
     final wrap = config.wrap;
-    gutter.layout(
+    final widthOrRelayoutChanged =
+        bandStore.bandsNeedRelayout ||
+        _lastLayoutBounded != _hasBoundedWidth ||
+        _lastLayoutMaxW != outerMaxW;
+    gutter.prepareWidth(
       env: env,
       gutterInk: gutterInk,
-      codeBands: bandStore.bands,
       totalLineCount: bandStore.totalLineCount,
-      visible: !wrap,
+      visible: true,
       forceRelayout: bandStore.bandsNeedRelayout,
     );
     bandStore.gutterDirty = false;
@@ -76,6 +79,13 @@ final class CodeSurfaceLayout {
       baseY: StreamingCodeMetrics.codeV,
       wrap: wrap,
       highlight: config.highlight,
+    );
+    gutter.layoutBands(
+      codeBands: bandStore.bands,
+      totalLineCount: bandStore.totalLineCount,
+      visible: true,
+      wrap: wrap,
+      wrappedGeometryChanged: wrap && widthOrRelayoutChanged,
     );
     final contentMaxW = math.max(
       bandStore.bandsMaxWidth,

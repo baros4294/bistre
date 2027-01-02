@@ -257,6 +257,7 @@ fn spawn_unary_future<'a>(
         if let Some(res) = bistre_core::daemon_rpc::try_dispatch_binary_body_rpc(
             engine,
             &request.method,
+            &request.params,
             &mut request.binary_body,
         )
         .await

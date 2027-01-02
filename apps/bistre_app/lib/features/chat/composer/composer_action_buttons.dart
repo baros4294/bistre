@@ -53,10 +53,17 @@ class ComposerCircleAction extends StatelessWidget {
     final isPrimary = primary && enabled;
     final isDanger = danger && enabled;
     final isMuted = muted || !enabled;
+    final stopBase = theme.isDark
+        ? Color.lerp(theme.statusErr, const Color(0xFF8C1D18), 0.42)!
+        : theme.statusErr;
     final fg = isPrimary
         ? theme.onAccentWax
         : isDanger
-        ? theme.statusErr
+        ? (theme.reducedEffects
+              ? theme.statusErr
+              : BistreAccentOption.readableInk(const Color(0xFFFFFAF4), <Color>[
+                  stopBase,
+                ], theme.inkPrimary))
         : isMuted
         ? (theme.reducedEffects ? theme.inkMuted : theme.onAccentWax)
         : theme.inkPrimary;
@@ -85,9 +92,17 @@ class ComposerCircleAction extends StatelessWidget {
                         )
                       : theme.accentWax)
                 : isDanger
-                ? theme.statusErr.withValues(
-                    alpha: pressed ? 0.34 : (hovered ? 0.26 : 0.18),
-                  )
+                ? (theme.reducedEffects
+                      ? theme.statusErr.withValues(
+                          alpha: pressed ? 0.34 : (hovered ? 0.26 : 0.18),
+                        )
+                      : (pressed || hovered
+                            ? opaqueStateFill(
+                                stopBase,
+                                onFill: fg,
+                                amount: pressed ? 0.14 : 0.07,
+                              )
+                            : stopBase))
                 : isMuted
                 ? (theme.reducedEffects
                       ? theme.bgSurface
@@ -104,59 +119,43 @@ class ComposerCircleAction extends StatelessWidget {
                 !isMuted &&
                 !isDanger &&
                 enabled;
-            final dangerFill = BistreHsv.blendOver(
-              theme.statusErr.withValues(
-                alpha: pressed
-                    ? (theme.isDark ? 0.28 : 0.18)
-                    : (hovered
-                          ? (theme.isDark ? 0.22 : 0.14)
-                          : (theme.isDark ? 0.16 : 0.09)),
-              ),
-              theme.bgElevated,
-            );
             final neutralFill = oklchSurfaceState(
               theme.bgElevated,
               theme,
               hovered: hovered,
               pressed: pressed,
             );
-            final bronzeBase = isPrimary
+            final orbBase = isSculptedDanger
                 ? bg
-                : (hovered && enabled ? theme.accentWax : idleBronze);
+                : (isPrimary
+                      ? bg
+                      : (hovered && enabled ? theme.accentWax : idleBronze));
+            final isSculptedOrb = isSculptedBronze || isSculptedDanger;
             final decoration = BoxDecoration(
-              color: (isSculptedBronze || isSculptedDanger || isSculptedNeutral)
-                  ? null
-                  : bg,
-              gradient: isSculptedBronze
+              color: (isSculptedOrb || isSculptedNeutral) ? null : bg,
+              gradient: isSculptedOrb
                   ? satinBronzeOrbGradient(
                       theme,
-                      baseColor: bronzeBase,
+                      baseColor: orbBase,
                       hovered: hovered && enabled,
                       pressed: pressed && enabled,
                     )
-                  : isSculptedDanger
-                  ? folioCardSurfaceGradient(theme, base: dangerFill)
                   : isSculptedNeutral
                   ? folioCardSurfaceGradient(theme, base: neutralFill)
                   : null,
               shape: BoxShape.circle,
-              border: isDanger
-                  ? Border.all(
-                      color: theme.statusErr.withValues(
-                        alpha: theme.reducedEffects ? 1.0 : 0.65,
-                      ),
-                      width: 1.15,
-                    )
-                  : isSculptedBronze
+              border: isSculptedOrb
                   ? Border.all(
                       color: Color.lerp(
-                        bronzeBase,
+                        orbBase,
                         theme.isDark
                             ? const Color(0xFFFFF4E0)
-                            : const Color(0xFF4A270B),
+                            : const Color(0xFF4A1912),
                         0.32,
                       )!,
                     )
+                  : isDanger
+                  ? Border.all(color: theme.statusErr, width: 1.15)
                   : isSculptedNeutral
                   ? Border.all(
                       color: hovered || pressed
@@ -168,26 +167,13 @@ class ComposerCircleAction extends StatelessWidget {
                   : null,
               boxShadow: enabled && focused
                   ? calibratedFocusRingShadows(theme)
-                  : (isSculptedBronze
+                  : (isSculptedOrb
                         ? (pressed
                               ? satinBronzePressedShadows(
                                   theme,
-                                  baseColor: bronzeBase,
+                                  baseColor: orbBase,
                                 )
-                              : satinBronzeShadows(
-                                  theme,
-                                  baseColor: bronzeBase,
-                                ))
-                        : isSculptedDanger
-                        ? (pressed
-                              ? folioCardPressedShadows(
-                                  theme,
-                                  plinthTint: theme.statusErr,
-                                )
-                              : folioKeycapShadows(
-                                  theme,
-                                  plinthTint: theme.statusErr,
-                                ))
+                              : satinBronzeShadows(theme, baseColor: orbBase))
                         : isSculptedNeutral
                         ? (pressed
                               ? folioCardPressedShadows(theme)
@@ -200,20 +186,42 @@ class ComposerCircleAction extends StatelessWidget {
               color: fg,
               reduceMotionOverride: reduceMotionOverride,
             ).centered;
+            final orb = SizedBox.square(
+              dimension: size,
+              child: _composerSurface(
+                context,
+                decoration,
+                isSculptedOrb
+                    ? FolioMetallicBevelOverlay(circular: true, child: glyph)
+                    : glyph,
+                reduceMotionOverride: reduceMotionOverride,
+              ),
+            );
+            // Halide/Leica-inspired precision concentric socket collar around sculpted orbs.
+            final widgetBody = isSculptedOrb
+                ? DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: theme.isDark
+                          ? const Color(0xFF17130F)
+                          : const Color(0xFFE6DAC6),
+                      border: Border.all(
+                        color: theme.isDark
+                            ? const Color(0xFFF3D7AA).withValues(alpha: 0.22)
+                            : const Color(0xFFFFFFFF).withValues(alpha: 0.85),
+                        width: 0.9,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.all(1.5),
+                      child: orb,
+                    ),
+                  )
+                : orb;
             return Center(
               widthFactor: 1.0,
               heightFactor: 1.0,
-              child: SizedBox.square(
-                dimension: size,
-                child: _composerSurface(
-                  context,
-                  decoration,
-                  isSculptedBronze
-                      ? FolioMetallicBevelOverlay(circular: true, child: glyph)
-                      : glyph,
-                  reduceMotionOverride: reduceMotionOverride,
-                ),
-              ),
+              child: widgetBody,
             );
           },
         ),

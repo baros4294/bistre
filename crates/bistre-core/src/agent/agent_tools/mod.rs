@@ -23,7 +23,7 @@ use crate::context_breakdown::schema_name;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
 #[cfg(test)]
 pub(crate) use crate::tool_batch::execute_tool_batch;
-pub(crate) use crate::tool_batch::execute_tool_batch_from_parent;
+pub(crate) use crate::tool_batch::execute_tool_batch_from_parent_with_speculative;
 #[cfg(any(test, feature = "desktop-host"))]
 pub(crate) use dispatch::dispatch_single_tool;
 pub(crate) use dispatch::dispatch_with_progress;

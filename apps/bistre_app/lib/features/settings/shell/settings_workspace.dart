@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_settings_section.dart';
@@ -11,7 +12,7 @@ import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart'
-    show folioFloatingSheet, textScaleOf;
+    show folioFloatingSheet, folioScrollHeaderCastShadows, textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -87,7 +88,22 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
   final KeyedFocusNodes _tabHeaderFocus = KeyedFocusNodes(
     'settings_tab_header',
   );
+  final ValueNotifier<double> _settingsHeaderDepth = ValueNotifier<double>(0.0);
   double? _customNavWidth;
+
+  void _setSettingsHeaderDepth(double next) {
+    if (_settingsHeaderDepth.value == next) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _settingsHeaderDepth.value != next) {
+          _settingsHeaderDepth.value = next;
+        }
+      });
+      return;
+    }
+    _settingsHeaderDepth.value = next;
+  }
 
   @override
   void Function(bool Function()? handler) backRegistrarFor(SettingsTab tab) =>
@@ -122,6 +138,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     widget.onRegisterBackHandler?.call(null);
     _subpageBacks.clear();
     _tabHeaderFocus.dispose();
+    _settingsHeaderDepth.dispose();
     disposeMobile();
     super.dispose();
   }
@@ -165,10 +182,20 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     l10n,
     ctrl,
     active: active,
-    child: bistreColumn([
-      _buildDesktopHeader(context, l10n, tab),
-      buildActivePage(ctrl, tab.$1).exp,
-    ], max: true),
+    child: NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (active && n.depth == 0 && n.metrics.axis == Axis.vertical) {
+          final raw = (n.metrics.extentBefore / 16.0).clamp(0.0, 1.0);
+          final next = (raw * 20.0).round() / 20.0;
+          _setSettingsHeaderDepth(next);
+        }
+        return false;
+      },
+      child: bistreColumn([
+        _buildDesktopHeader(context, l10n, tab),
+        buildActivePage(ctrl, tab.$1).exp,
+      ], max: true),
+    ),
   );
 
   @override
@@ -337,8 +364,15 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) => ColoredBox(
-    color: theme.bgSurface,
+  ) => ValueListenableBuilder<double>(
+    valueListenable: _settingsHeaderDepth,
+    builder: (_, depth, child) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgSurface,
+        boxShadow: folioScrollHeaderCastShadows(theme, depth),
+      ),
+      child: child,
+    ),
     child: BistreSafeArea(
       bottom: false,
       child: ConstrainedBox(

@@ -140,17 +140,43 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     int at,
     bool isAdaptive, {
     required double spacing,
-  }) => bistreWrap([
-    InkChip(
-      label: l10n.t(L10nKey.chatEffortAdaptive),
-      tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
-      selected: isAdaptive && !_customOpen,
-      onSelected: () {
-        if (_customOpen) setState(() => _customOpen = false);
-        widget.onChanged('adaptive');
-      },
-    ),
-    if (levels.length == 1)
+  }) {
+    if (levels.length != 1) {
+      return BistreSegmentedControl<String>(
+        semanticsLabel: l10n.t(L10nKey.chatReasoningEffort),
+        reduceMotionOverride: widget.reduceMotionOverride,
+        selected: _customOpen ? 'custom' : 'adaptive',
+        onSelected: (v) {
+          if (v == 'custom') {
+            if (!_customOpen) _toggleCustom();
+          } else {
+            if (_customOpen) setState(() => _customOpen = false);
+            widget.onChanged('adaptive');
+          }
+        },
+        options: <BistreSegmentedOption<String>>[
+          BistreSegmentedOption<String>(
+            value: 'adaptive',
+            label: l10n.t(L10nKey.chatEffortAdaptive),
+          ),
+          BistreSegmentedOption<String>(
+            key: const ValueKey('thinking_custom_chip'),
+            value: 'custom',
+            label: l10n.t(L10nKey.settingsAssistantsSamplingCustom),
+          ),
+        ],
+      );
+    }
+    return bistreWrap([
+      InkChip(
+        label: l10n.t(L10nKey.chatEffortAdaptive),
+        tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
+        selected: isAdaptive && !_customOpen,
+        onSelected: () {
+          if (_customOpen) setState(() => _customOpen = false);
+          widget.onChanged('adaptive');
+        },
+      ),
       InkChip(
         label: l10n.t(levels.single.$2),
         selected: at == 0 && !_customOpen,
@@ -159,13 +185,14 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
           widget.onChanged(levels.single.$1);
         },
       ),
-    InkChip(
-      key: const ValueKey('thinking_custom_chip'),
-      label: l10n.t(L10nKey.settingsAssistantsSamplingCustom),
-      selected: _customOpen,
-      onSelected: _toggleCustom,
-    ),
-  ], spacing: spacing);
+      InkChip(
+        key: const ValueKey('thinking_custom_chip'),
+        label: l10n.t(L10nKey.settingsAssistantsSamplingCustom),
+        selected: _customOpen,
+        onSelected: _toggleCustom,
+      ),
+    ], spacing: spacing);
+  }
 
   Widget _buildCompactHeader(
     BuildContext context,
@@ -218,6 +245,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
       min: 0,
       max: (levels.length - 1).toDouble(),
       unset: at < 0,
+      tickCount: levels.length,
       valueLabel: at < 0
           ? thinkingDisplayLabel(l10n, widget.value)
           : l10n.t(levels[at].$2),

@@ -74,6 +74,59 @@ bool _isRedundantFileHeader(String text, DiffLineKind kind) =>
     kind == DiffLineKind.header &&
     const ['--- ', '+++ ', 'diff ', 'index '].any(text.startsWith);
 
+int _maxDiffLineNumber(List<DiffDisplayBlock> blocks) {
+  var maxLine = 1;
+  for (final b in blocks) {
+    switch (b) {
+      case DiffUnifiedLineBlock(:final lineNumber):
+        if (lineNumber != null && lineNumber > maxLine) maxLine = lineNumber;
+      case DiffSplitRowBlock(:final oldLine, :final newLine):
+        if (oldLine != null && oldLine > maxLine) maxLine = oldLine;
+        if (newLine != null && newLine > maxLine) maxLine = newLine;
+      case DiffContextFoldBlock(:final unifiedLines, :final splitRows):
+        for (final u in unifiedLines) {
+          if (u.lineNumber != null && u.lineNumber! > maxLine) {
+            maxLine = u.lineNumber!;
+          }
+        }
+        for (final s in splitRows) {
+          if (s.oldLine != null && s.oldLine! > maxLine) maxLine = s.oldLine!;
+          if (s.newLine != null && s.newLine! > maxLine) maxLine = s.newLine!;
+        }
+    }
+  }
+  return maxLine;
+}
+
+double _measureCompactDiffGutterWidth(
+  BistreThemeData theme,
+  TextScaler textScaler,
+  int maxLineNumber,
+) {
+  final digits = math.max(1, maxLineNumber.toString().length);
+  final codeStyle = BistreTypography.codeBlock(
+    theme.inkMuted,
+    config: theme.typography,
+  );
+  final style = codeStyle.copyWith(
+    fontSize: (codeStyle.fontSize ?? 13) - 1,
+    fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+  );
+  final probe = TextPainter(
+    text: TextSpan(text: '0' * digits, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: textScaler,
+    maxLines: 1,
+  );
+  try {
+    probe.layout();
+    // Matches `StreamingCodeMetrics.gutterPadL` (6) + `gutterPadR` (7) + 1 px divider.
+    return 6.0 + probe.width.ceilToDouble() + 7.0 + 1.0;
+  } finally {
+    probe.dispose();
+  }
+}
+
 typedef _DiffCtx = ({
   BistreThemeData t,
   BistreLocalizationController l,
@@ -172,6 +225,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
         kind: kind,
         lineNumber: lineNumber,
         gutterWidth: d.gutterW,
+        rowExtent: unwrap ? null : d.rowExtent,
         unwrapped: unwrap,
         focusedHunk: hunkIdx != null && hunkIdx == widget.focusedHunkIndex,
         reduceMotion: d.reduce,
@@ -238,7 +292,6 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     required bool split,
     required double viewportWidth,
   }) {
-    final hPad = widget.frameless ? 0.0 : 6.0;
     Widget item(DiffDisplayBlock b, {required bool unwrap}) =>
         _buildBlock(d, b, allLines, unwrapped: unwrap);
     if (!split && widget.horizontalScroll) {
@@ -247,14 +300,14 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
           (d.t.typography.baseFontSizePx - 1).clamp(11.0, 24.0) *
           textScaleOf(context);
       final contentW = math.max(
-        math.max(0.0, viewportWidth - hPad * 2),
-        (maxLen * charW + 96.0).ceilToDouble(),
+        math.max(0.0, viewportWidth),
+        (maxLen * charW + d.gutterW + 48.0).ceilToDouble(),
       );
       return SingleChildScrollView(
-        padding: widget.frameless ? BistreSpacing.symV(4) : EdgeInsets.zero,
+        padding: EdgeInsets.zero,
         child: FocusableHorizontalScroller(
           fadeColor: d.t.bgCanvas,
-          padding: EdgeInsetsDirectional.all(hPad),
+          padding: EdgeInsetsDirectional.zero,
           borderRadius: widget.frameless
               ? BorderRadius.zero
               : BistreRadius.control,
@@ -270,7 +323,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       );
     }
     return ListView.builder(
-      padding: BistreSpacing.symV(4),
+      padding: EdgeInsets.zero,
       itemExtent: widget.enableContextFolds ? null : d.rowExtent,
       addAutomaticKeepAlives: false,
       addRepaintBoundaries: false,
@@ -301,11 +354,16 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       split: split,
       hideFileHeaders: (showHeader || !widget.showHeader) && hasPath,
     ).blocks;
+    final maxLine = _maxDiffLineNumber(blocks);
     final d = (
       t: theme,
       l: l10n,
       rowExtent: rowExtent,
-      gutterW: math.max(38.0, (34.0 * textScaleOf(context)).ceilToDouble()),
+      gutterW: _measureCompactDiffGutterWidth(
+        theme,
+        MediaQuery.textScalerOf(context),
+        maxLine,
+      ),
       reduce: BistreMotion.shouldReduceMotion(
         context,
         reduceMotionOverride: widget.reduceMotionOverride,
@@ -332,7 +390,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     }
     final viewportHeight = math.min(
       widget.maxHeight,
-      blocks.length * rowExtent + 8.0,
+      blocks.length * rowExtent,
     );
     final body = bistreColumn([
       if (showHeader)
@@ -370,11 +428,19 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
         child: body,
       );
     }
-    return bistrePanel(
-      theme.isDark ? theme.bgCanvas : theme.bgElevated,
-      radius: BistreRadius.control,
-      border: borderColor,
-      child: ClipRRect(borderRadius: BistreRadius.control, child: body),
+    return ClipRRect(
+      borderRadius: BistreRadius.control,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BistreRadius.control,
+          border: Border.all(color: borderColor),
+        ),
+        child: ColoredBox(
+          color: theme.isDark ? theme.bgCanvas : theme.bgElevated,
+          child: body,
+        ),
+      ),
     );
   }
 

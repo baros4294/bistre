@@ -103,6 +103,25 @@ class ContextGaugePainter extends CustomPainter {
       ..color = track;
     canvas.drawCircle(geo.center, geo.radius, trackPaint);
 
+    // Subtle horological cardinal micro-ticks when hovered, open, or filled.
+    if (geo.radius >= 6.5 && (activeProgress > 0.05 || fraction > 0.02)) {
+      final tickPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.85
+        ..strokeCap = StrokeCap.round
+        ..color = track.withValues(alpha: (track.a * 0.72).clamp(0.0, 1.0));
+      final innerR = geo.radius - geo.trackStroke * 0.85;
+      final outerR = innerR - 1.5;
+      for (var k = 0; k < 4; k++) {
+        final a = -math.pi / 2 + k * (math.pi / 2);
+        canvas.drawLine(
+          geo.center + Offset(math.cos(a) * innerR, math.sin(a) * innerR),
+          geo.center + Offset(math.cos(a) * outerR, math.sin(a) * outerR),
+          tickPaint,
+        );
+      }
+    }
+
     final arcPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = geo.arcStroke

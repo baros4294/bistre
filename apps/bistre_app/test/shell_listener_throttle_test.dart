@@ -1,10 +1,14 @@
 import 'dart:async';
 
+import 'package:bistre_app/bridge/bistre_engine.dart'
+    show RunStartedEvent, ToolExecutionUpdatedEvent;
 import 'package:bistre_app/design/theme/bistre_theme.dart'
     show ViewportLayoutScope;
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart'
     show ComposerTriggerMenu;
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart'
+    show InlineLiveRunStatus;
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_screen.dart';
@@ -254,4 +258,61 @@ void main() {
     await tester.pumpAndSettle(const Duration(milliseconds: 250));
     expect(_composerListenableBuilders(tester).length, 1);
   });
+
+  testWidgets(
+    'live turn and inline status elapsed counter obey injected clock',
+    (tester) async {
+      var fakeNow = DateTime.utc(2020, 1, 1, 12);
+      final notifier = LiveTurnNotifier(clock: () => fakeNow);
+      addTearDown(notifier.dispose);
+      notifier.start('t1', 'n1');
+      expect(notifier.value?.runStartedAtMs, fakeNow.millisecondsSinceEpoch);
+      fakeNow = fakeNow.add(const Duration(seconds: 3));
+      notifier.appendThinking('t1', 'plan');
+      expect(
+        notifier.value?.thinkingStartedAtMs,
+        fakeNow.millisecondsSinceEpoch,
+      );
+
+      var shellNow = DateTime.utc(2020, 1, 1, 12);
+      final l10n = loadShellCatalogs();
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(
+        gateway: gw,
+        defaultThreadTitle: l10n.t(L10nKey.shellThreadDefaultTitle),
+        onLocaleSynced: l10n.setLocale,
+        onClockFormatSynced: l10n.setClockFormat,
+        isDevEnvironment: true,
+        clock: () => shellNow,
+      );
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.lifecycleController.bootstrap('memory');
+      final threadId = ctrl.activeThread!.id;
+
+      gw.emit(RunStartedEvent(threadId: threadId, nodeId: 'live-clock'));
+      gw.emit(
+        ToolExecutionUpdatedEvent(
+          threadId: threadId,
+          runId: 'run-clock',
+          callId: 'c1',
+          toolName: 'shell',
+          riskTier: 'tier2_side_effect',
+          status: 'running',
+          summary: 'cargo check',
+          outputText: '',
+        ),
+      );
+      await tester.pump();
+      await pumpThemed(tester, InlineLiveRunStatus(controller: ctrl));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('0s'), findsOneWidget);
+
+      shellNow = shellNow.add(const Duration(seconds: 7));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.textContaining('7s'), findsOneWidget);
+    },
+  );
 }

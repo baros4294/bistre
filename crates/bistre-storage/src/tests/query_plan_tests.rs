@@ -1224,10 +1224,11 @@ fn pinned_nodes_batched_512_branch_id_dag_plans_use_indexes() -> TestResult {
         "expected nodes unique index in subgraph plan: {subgraph_plan:?}"
     );
     assert!(
-        subgraph_plan
-            .iter()
-            .any(|line| line.contains("sqlite_autoindex_dag_edges_1")),
-        "expected dag_edges primary key in subgraph plan: {subgraph_plan:?}"
+        subgraph_plan.iter().any(|line| {
+            line.contains("COVERING INDEX idx_dag_edges_child_ord_parent")
+                && line.contains("thread_id=? AND child_id=?")
+        }),
+        "expected covering dag_edges child/ord/parent index lookup in subgraph plan: {subgraph_plan:?}"
     );
     Ok(())
 }
@@ -1824,5 +1825,152 @@ fn render_projection_unfold_snapshots_single_query_indexed() -> TestResult {
         unfold_snap.pinned_context_node_id.as_deref(),
         Some(first_id.as_str())
     );
+    Ok(())
+}
+
+#[test]
+fn unfold_and_reachable_dag_use_covering_edges_and_open_optimize_populates_stat1() -> TestResult {
+    assert!(
+        !render_projection_query::UNFOLD_BRANCH_SNAPSHOT_SQL.contains("substr("),
+        "UNFOLD_BRANCH_SNAPSHOT_SQL must not scan payload_json with substr()"
+    );
+    assert!(
+        !render_projection_query::UNFOLD_BRANCH_SNAPSHOT_SQL.contains("instr("),
+        "UNFOLD_BRANCH_SNAPSHOT_SQL must not use instr() inside recursive CTE"
+    );
+    assert!(
+        !dag::LOAD_REACHABLE_DAG_SUBGRAPH_SQL.contains("instr("),
+        "LOAD_REACHABLE_DAG_SUBGRAPH_SQL must not use instr() inside recursive CTE"
+    );
+
+    let dir = tempdir()?;
+    let db_path = dir.path().join("covering_unfold.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let t = storage.create_thread(None, "CoveringUnfold", ThreadMode::Act, None, None)?;
+
+    let p0 = storage.put_dag_node(DagNode::new(
+        t.id.clone(),
+        Vec::new(),
+        NodePayload::Message {
+            role: NodeRole::User,
+            content: "pinned".to_owned(),
+            provider_meta_json: None,
+            legacy_node_id: None,
+        },
+        1,
+    )?)?;
+    let m1 = storage.put_dag_node(DagNode::new(
+        t.id.clone(),
+        vec![p0.id],
+        NodePayload::Message {
+            role: NodeRole::Assistant,
+            content: "inner-1".to_owned(),
+            provider_meta_json: None,
+            legacy_node_id: None,
+        },
+        2,
+    )?)?;
+    let f_inner = storage.put_dag_node(DagNode::new(
+        t.id.clone(),
+        vec![p0.id, m1.id],
+        NodePayload::BranchFold {
+            summary: "inner fold".to_owned(),
+            folded_branch_head: m1.id,
+            folded_count: 1,
+        },
+        3,
+    )?)?;
+    let m2 = storage.put_dag_node(DagNode::new(
+        t.id.clone(),
+        vec![f_inner.id],
+        NodePayload::Message {
+            role: NodeRole::User,
+            content: "inner-2".to_owned(),
+            provider_meta_json: None,
+            legacy_node_id: None,
+        },
+        4,
+    )?)?;
+    let f_outer = storage.put_dag_node(DagNode::new(
+        t.id.clone(),
+        vec![p0.id, m2.id],
+        NodePayload::BranchFold {
+            summary: "outer fold".to_owned(),
+            folded_branch_head: m2.id,
+            folded_count: 2,
+        },
+        5,
+    )?)?;
+
+    let unfold_snap = storage.load_unfold_branch_snapshot(&t.id, &m2.id, Some(&f_outer.id))?;
+    let unfolded_ids: Vec<NodeId> = unfold_snap.unfolded_nodes.iter().map(|n| n.id).collect();
+    assert_eq!(unfolded_ids, vec![m1.id, m2.id]);
+
+    let conn = storage.open_reader()?;
+    let m2_hex = m2.id.to_hex();
+    let fold_hex = f_outer.id.to_hex();
+    let unfold_plan = explain_plan(
+        &conn,
+        render_projection_query::UNFOLD_BRANCH_SNAPSHOT_SQL,
+        params![
+            &t.id,
+            m2_hex.as_str(),
+            Some(fold_hex.as_str()),
+            MAX_BRANCH_DEPTH,
+            "thread_excluded:x",
+            "thread_context_start:x",
+            "thread_pinned_nodes:x",
+        ],
+    )?;
+    assert!(
+        unfold_plan.iter().any(|line| {
+            line.contains("COVERING INDEX idx_dag_edges_child_ord_parent")
+                && line.contains("thread_id=? AND child_id=?")
+        }),
+        "unfold plan missed covering dag_edges child lookup: {unfold_plan:?}"
+    );
+    assert!(
+        !has_full_table_scan(&unfold_plan, "nodes")
+            && !has_full_table_scan(&unfold_plan, "dag_edges"),
+        "unfold plan performed full scan: {unfold_plan:?}"
+    );
+
+    let reach_plan = explain_plan(
+        &conn,
+        dag::LOAD_REACHABLE_DAG_SUBGRAPH_SQL,
+        params![&t.id, fold_hex.as_str(), MAX_BRANCH_DEPTH],
+    )?;
+    assert!(
+        reach_plan.iter().any(|line| {
+            line.contains("COVERING INDEX idx_dag_edges_child_ord_parent")
+                && line.contains("thread_id=? AND child_id=?")
+        }),
+        "reachable subgraph plan missed covering dag_edges child lookup: {reach_plan:?}"
+    );
+    assert!(
+        !has_full_table_scan(&reach_plan, "nodes")
+            && !has_full_table_scan(&reach_plan, "dag_edges"),
+        "reachable subgraph plan performed full scan: {reach_plan:?}"
+    );
+    drop(conn);
+    storage.shutdown()?;
+
+    // Drop sqlite_stat1 to simulate an older database lacking planner stats, then reopen
+    // and verify writer-open `PRAGMA optimize(65538)` repopulates `sqlite_stat1`.
+    {
+        let raw = Connection::open(&db_path)?;
+        raw.execute_batch("DROP TABLE IF EXISTS sqlite_stat1;")?;
+    }
+    let reopened = StorageHandle::open(&db_path)?;
+    reopened.set_kv_meta("optimize_probe".to_owned(), "1".to_owned())?;
+    let stat_rows: i64 =
+        reopened
+            .open_reader()?
+            .query_row("SELECT COUNT(*) FROM sqlite_stat1", [], |r| r.get(0))?;
+    assert!(
+        stat_rows > 0,
+        "PRAGMA optimize(65538) on writer open must populate sqlite_stat1 rows"
+    );
+    reopened.shutdown()?;
     Ok(())
 }

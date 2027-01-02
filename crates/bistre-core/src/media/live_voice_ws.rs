@@ -331,7 +331,7 @@ pub(crate) async fn run_ws_reader(mut reader: LiveByteReader, tx: mpsc::Sender<W
 }
 
 pub(crate) enum LiveOutbound {
-    PcmChunk(String),
+    PcmChunk(Vec<u8>),
     Close,
 }
 

@@ -262,6 +262,19 @@ impl IpcRawClient {
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
     }
 
+    /// Streams raw 16 kHz PCM16 mic bytes for a live voice session over binary IPC without base64.
+    pub async fn send_live_voice_pcm_chunk(
+        &self,
+        session_id: &str,
+        pcm_bytes: &[u8],
+    ) -> BistreResult<()> {
+        let params_json = serde_json::to_string(&(session_id,))
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
+        self.call_raw_bin_response("send_live_voice_pcm_chunk", &params_json, pcm_bytes)
+            .await?;
+        Ok(())
+    }
+
     /// Forwards a Linux desktop helper action (`notify`, `open_*`, `speak_*`, `is_system_quiet`) to `bistre-daemon`.
     pub async fn linux_host_call(&self, action: &str, args_json: &str) -> BistreResult<String> {
         let raw_args: &RawValue = serde_json::from_str(args_json)

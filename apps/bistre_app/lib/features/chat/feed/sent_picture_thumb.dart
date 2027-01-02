@@ -195,20 +195,18 @@ class _SentPictureThumbState extends State<SentPictureThumb>
                 opacity: _hoverDriver.animation,
               )
             : null;
-        final content = ColoredBox(
-          color: plateFill,
+        final content = FolioCarvedWell(
+          radius: const BorderRadius.all(Radius.circular(BistreRadius.r10 - 3)),
+          fill: plateFill,
+          borderColor: folioBorderColor(theme),
+          depth: 0.78,
           child: Stack(fit: StackFit.expand, children: [scaledBody, ?overlay]),
         );
-        return bistrePanel(
-          theme.bgElevated,
-          radius: BistreRadius.card,
-          border: border,
-          padding: const EdgeInsets.all(3),
-          boxShadow: folioCardShadows(theme),
-          child: ClipRRect(
-            borderRadius: const BorderRadius.all(
-              Radius.circular(BistreRadius.r10 - 3),
-            ),
+        return folioLiftedFrame(
+          theme,
+          borderColor: border,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.all(4),
             child: widget.expand
                 ? content
                 : SizedBox.square(dimension: kSentThumbSide, child: content),

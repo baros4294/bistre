@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -10,7 +9,6 @@ import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -107,79 +105,87 @@ class _ContextMcpPageState extends State<ContextMcpPage> {
     final showSearch =
         _allTools.length >= _kSearchThreshold || _query.isNotEmpty;
     final groups = _filteredGroups();
-    return bistreColumn([
-      bistreWrap(
-        [
-          EngravedButton(
-            label: l10n.t(L10nKey.chatContextBack),
-            compact: true,
-            quiet: true,
-            icon: BistreUiIcon.chevronStart,
-            iconSize: 11,
-            onPressed: widget.onBack,
-          ),
-          BistrePanelHeader(title: l10n.t(L10nKey.chatContextMcpPageTitle)),
-        ],
-        spacing: 8,
-        runSpacing: 6,
-        center: true,
-      ),
-      if (showSearch)
-        BistreSearchField(
-          controller: _searchCtrl,
-          focusNode: _searchFocus,
-          inputKey: const Key('context_mcp_search_input'),
-          placeholder: l10n.t(L10nKey.chatContextMcpPageTitle),
-          compact: true,
-          canvasBase: false,
-          onChanged: (v) => setState(() => _query = v),
-        ),
-      const FolioDivider(),
-      ScrollEdgeFade.singleChild(
-        fadeColor: theme.bgElevated,
-        child: groups.isEmpty
-            ? BistreSpacing.symV(16).pad(
-                Center(
-                  child: InkText.caption(
-                    l10n.t(L10nKey.commonNoMatches),
-                    color: theme.inkMuted,
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final list = ScrollEdgeFade.singleChild(
+          fadeColor: theme.bgElevated,
+          child: groups.isEmpty
+              ? BistreSpacing.symV(16).pad(
+                  Center(
+                    child: InkText.caption(
+                      l10n.t(L10nKey.commonNoMatches),
+                      color: theme.inkMuted,
+                    ),
                   ),
-                ),
-              )
-            : bistreColumn([
-                for (var sIdx = 0; sIdx < groups.length; sIdx++) ...[
-                  if (sIdx > 0) const FolioDivider(),
-                  _mcpTokenRow(
-                    theme,
-                    l10n,
-                    groups[sIdx].server.label,
-                    groups[sIdx].server.tokens,
-                    header: true,
-                  ),
-                  for (
-                    var tIdx = 0;
-                    tIdx < groups[sIdx].tools.length;
-                    tIdx++
-                  ) ...[
-                    if (tIdx > 0) const FolioDivider(),
-                    _mcpToolEntry(
+                )
+              : bistreColumn([
+                  for (var sIdx = 0; sIdx < groups.length; sIdx++) ...[
+                    if (sIdx > 0) const FolioDivider(),
+                    _mcpTokenRow(
                       theme,
                       l10n,
-                      groups[sIdx].server.serverId,
-                      groups[sIdx].tools[tIdx],
-                      widget.onToggleTool,
+                      groups[sIdx].server.label,
+                      groups[sIdx].server.tokens,
+                      header: true,
+                    ),
+                    for (
+                      var tIdx = 0;
+                      tIdx < groups[sIdx].tools.length;
+                      tIdx++
+                    ) ...[
+                      if (tIdx > 0) const FolioDivider(),
+                      _mcpToolEntry(
+                        theme,
+                        l10n,
+                        groups[sIdx].server.serverId,
+                        groups[sIdx].tools[tIdx],
+                        widget.onToggleTool,
+                      ),
+                    ],
+                  ],
+                  if (widget.breakdown.mcpTruncated) ...[
+                    const FolioDivider(),
+                    BistreSpacing.only(t: 6).pad(
+                      InkText.caption(l10n.t(L10nKey.chatContextMcpTruncated)),
                     ),
                   ],
-                ],
-                if (widget.breakdown.mcpTruncated) ...[
-                  const FolioDivider(),
-                  BistreSpacing.only(t: 6).pad(
-                    InkText.caption(l10n.t(L10nKey.chatContextMcpTruncated)),
-                  ),
-                ],
-              ]),
-      ).constrain(maxHeight: 320.0 * math.max(1.0, textScaleOf(context))),
-    ], spacing: BistreSpacing.s8);
+                ]),
+        );
+        return bistreColumn([
+          bistreWrap(
+            [
+              EngravedButton(
+                label: l10n.t(L10nKey.chatContextBack),
+                compact: true,
+                quiet: true,
+                icon: BistreUiIcon.chevronStart,
+                iconSize: 11,
+                onPressed: widget.onBack,
+              ),
+              BistrePanelHeader(title: l10n.t(L10nKey.chatContextMcpPageTitle)),
+            ],
+            spacing: 8,
+            runSpacing: 6,
+            center: true,
+          ),
+          if (showSearch)
+            BistreSearchField(
+              controller: _searchCtrl,
+              focusNode: _searchFocus,
+              inputKey: const Key('context_mcp_search_input'),
+              placeholder: l10n.t(L10nKey.chatContextMcpPageTitle),
+              compact: true,
+              canvasBase: false,
+              onChanged: (v) => setState(() => _query = v),
+            ),
+          const FolioDivider(),
+          if (constraints.hasBoundedHeight)
+            Flexible(child: list)
+          else
+            list.constrain(maxHeight: 320.0),
+        ], spacing: BistreSpacing.s8);
+      },
+    );
   }
 }
 

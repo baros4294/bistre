@@ -408,7 +408,6 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
               'unload_button',
               L10nKey.settingsDefaultModelsSttLocalActionUnload,
               widget.controller.gateway.localSttUnload,
-              quiet: true,
             ),
     );
   }

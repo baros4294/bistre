@@ -209,7 +209,7 @@ EngineTodoProofLink _readTodoProofLinkBin(BinReader r) => EngineTodoProofLink(
   label: r.readOptString(),
 );
 
-EngineTodoItemRecord _readTodoItemBin(BinReader r) => EngineTodoItemRecord(
+EngineTodoItemRecord readTodoItemBin(BinReader r) => EngineTodoItemRecord(
   id: r.readString(),
   threadId: r.readString(),
   title: r.readString(),
@@ -225,7 +225,7 @@ EngineTodoItemRecord _readTodoItemBin(BinReader r) => EngineTodoItemRecord(
 );
 
 List<EngineTodoItemRecord> readTodosBin(BinReader r) =>
-    r.readList(_readTodoItemBin);
+    r.readList(readTodoItemBin);
 
 EngineBackgroundTask readBackgroundTaskBin(BinReader r) => EngineBackgroundTask(
   id: r.readString(),

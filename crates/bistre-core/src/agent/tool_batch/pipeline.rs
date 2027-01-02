@@ -76,6 +76,14 @@ pub(super) enum CallOutcome<'a> {
 /// and subagent ephemeral output collection. Async hooks return type-erased futures to preserve
 /// `dyn BatchAdapter` dispatch without generic monomorphization growth.
 pub(super) trait BatchAdapter: Send {
+    fn prepare_segment<'a>(
+        &'a mut self,
+        _call_idx: usize,
+        _calls: &'a [StoredToolCall],
+    ) -> crate::BoxFuture<'a, ()> {
+        Box::pin(std::future::ready(()))
+    }
+
     fn before_parse(&mut self, call_idx: usize, call: &StoredToolCall) -> CallGate;
 
     fn before_authorize<'a>(
@@ -118,18 +126,22 @@ pub(super) fn run_tool_batch<'a>(
     adapter: &'a mut (dyn BatchAdapter + 'a),
 ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
     Box::pin(async move {
-        for (call_idx, call) in calls.iter().enumerate() {
-            run_single_call(ctx, call_idx, call, adapter).await;
+        for call_idx in 0..calls.len() {
+            run_single_call(ctx, calls, call_idx, adapter).await;
         }
     })
 }
 
 async fn run_single_call(
     ctx: &BatchContext<'_, '_>,
+    calls: &[StoredToolCall],
     call_idx: usize,
-    call: &StoredToolCall,
     adapter: &mut dyn BatchAdapter,
 ) {
+    adapter.prepare_segment(call_idx, calls).await;
+    let Some(call) = calls.get(call_idx) else {
+        return;
+    };
     if matches!(adapter.before_parse(call_idx, call), CallGate::Skip) {
         return;
     }

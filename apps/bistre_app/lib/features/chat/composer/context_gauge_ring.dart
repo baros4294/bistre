@@ -354,12 +354,11 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
       preferredMaxHeight: availH,
       minAboveBeforeFlip: 260,
       alignStart: false,
-      scrollable: true,
       padding: EdgeInsetsDirectional.fromSTEB(
         16,
         14,
         16,
-        scale >= 1.5 ? 20 : (phone ? 16 : 14),
+        scale >= 1.5 ? 16 : (phone ? 16 : 14),
       ),
       child: ContextBreakdownPanel(
         breakdown: _withDraft ?? widget.usage,

@@ -9,16 +9,9 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
 
   VoidCallback _attachLiveVoicePcmListener(int gen, String sid) =>
       BistreHostBridge.attachMicPcmListener((pcm) {
-        if (!_med.isLiveVoiceActive(gen, sid)) return;
-        try {
-          final bytes = base64Decode(pcm);
-          if (bytes.length >= 2) {
-            _med.pushVoiceAmplitude(computePcm16RmsNormalized(bytes));
-          }
-        } on FormatException catch (e) {
-          _folio.noteNonFatal('live_voice_mic_pcm_decode', e);
-        }
-        unawaited(_gw.sendLiveVoicePcmChunk(sessionId: sid, pcmBase64: pcm));
+        if (!_med.isLiveVoiceActive(gen, sid) || pcm.length < 2) return;
+        _med.pushVoiceAmplitude(computePcm16RmsNormalized(pcm));
+        unawaited(_gw.sendLiveVoicePcmChunk(sessionId: sid, pcmBytes: pcm));
       });
 
   Future<void> toggleLiveVoiceSession() async {

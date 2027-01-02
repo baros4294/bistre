@@ -13,6 +13,7 @@ import 'diagram_viewer_stage.dart';
 import 'markdown_code_card.dart'
     show
         artifactActionDimension,
+        buildArtifactCarvedBody,
         buildArtifactCopyButton,
         buildArtifactHeaderStrip,
         buildHoverFocusRegion,
@@ -121,37 +122,34 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
     return buildMarkdownCardFrame(
       theme,
       surfaceColor: sheetBg,
-      children: [
-        buildArtifactHeaderStrip(
-          theme,
-          sheetSurface: sheetBg,
-          icon: BistreUiIcon.diagram,
-          label: headerLabel,
-          actions: [
-            sourceToggle,
-            buildArtifactCopyButton(
-              key: const Key('mermaid_copy_source'),
-              theme: theme,
-              ink: resolveArtifactActionInk(
-                theme,
-                sheetBg,
-                prominent: prominent,
-              ),
-              phone: phone,
-              semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
-              copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-              onCopiedChanged: (v) {
-                if (_sourceCopied != v && mounted) {
-                  setState(() => _sourceCopied = v);
-                }
-              },
-              onCopy: () => widget.onCopySource(widget.source),
-            ),
-          ],
-        ),
+      header: buildArtifactHeaderStrip(
+        theme,
+        sheetSurface: sheetBg,
+        icon: BistreUiIcon.diagram,
+        label: headerLabel,
+        actions: [
+          sourceToggle,
+          buildArtifactCopyButton(
+            key: const Key('mermaid_copy_source'),
+            theme: theme,
+            ink: resolveArtifactActionInk(theme, sheetBg, prominent: prominent),
+            phone: phone,
+            semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
+            copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+            onCopiedChanged: (v) {
+              if (_sourceCopied != v && mounted) {
+                setState(() => _sourceCopied = v);
+              }
+            },
+            onCopy: () => widget.onCopySource(widget.source),
+          ),
+        ],
+      ),
+      body: bistreColumn([
         const FolioDivider(),
-        ColoredBox(
-          color: canvasBg,
+        buildArtifactCarvedBody(
+          theme,
+          surfaceColor: canvasBg,
           child: Directionality(
             textDirection: TextDirection.ltr,
             child: FocusableHorizontalScroller(
@@ -167,7 +165,7 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
             ),
           ),
         ),
-      ],
+      ], max: true),
     );
   }
 

@@ -37,7 +37,7 @@ class CodeLineNumberGutter extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final count = lineCount < 1 ? 1 : lineCount;
     final digits = count.toString().length;
-    final minWidth = digits <= 2 ? 22.0 : (digits * 9.0 + 4.0);
+    final minWidth = digits * 8.0;
     final baseStyle = BistreTypography.codeBlock(
       theme.inkMuted,
       config: theme.typography,
@@ -82,9 +82,9 @@ class CodeLineNumberGutter extends StatelessWidget {
         ),
         child: Padding(
           padding: EdgeInsetsDirectional.fromSTEB(
-            12,
+            6,
             verticalPadding,
-            10,
+            7,
             verticalPadding,
           ),
           child: ConstrainedBox(

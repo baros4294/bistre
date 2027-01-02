@@ -1,8 +1,10 @@
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_decorations.dart' show folioCardShadows;
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -313,11 +315,13 @@ class AssistantDirectoryPane extends StatelessWidget {
     required this.onCreateAssistant,
     required this.onEditAssistant,
     required this.onDeleteAssistant,
+    this.bottomPad = 0,
   });
 
   final FolioController controller;
   final List<EngineAssistant> assistants;
   final bool hasFilter, canDelete;
+  final double bottomPad;
   final VoidCallback onClearSearch, onCreateAssistant;
   final ValueChanged<EngineAssistant> onSelectAssistant;
   final ValueChanged<EngineAssistant> onEditAssistant;
@@ -346,32 +350,63 @@ class AssistantDirectoryPane extends StatelessWidget {
         padding: BistreSpacing.sym(12, 20),
       );
     }
+    final theme = BistreTheme.of(context);
+    final activeId = controller.activeAssistantId;
+    final assistantIds = <String>[for (final a in assistants) a.id];
     return RepaintBoundary(
-      child: ListView.separated(
-        key: const Key('sidebar_assistant_list'),
-        padding: kSidebarListPadding,
-        scrollCacheExtent: const ScrollCacheExtent.pixels(160),
-        addAutomaticKeepAlives: false,
-        itemCount: assistants.length,
-        separatorBuilder: (_, _) =>
-            BistreSpacing.xy(10, 0).pad(const FolioDivider()),
-        itemBuilder: (_, index) {
-          final assistant = assistants[index];
-          final hasOverrides = controller.assistantCatalogController
-              .assistantToolsFor(assistant.id)
-              .hasCustomOverrides;
-          return AssistantListTile(
-            key: ValueKey<String>('assistant_tile_${assistant.id}'),
-            assistant: assistant,
-            isSelected: controller.activeAssistantId == assistant.id,
-            hasToolOverrides: hasOverrides,
-            canDelete: canDelete,
-            reduceMotionOverride: controller.reduceMotionOverride,
-            onTap: () => onSelectAssistant(assistant),
-            onEdit: () => onEditAssistant(assistant),
-            onDelete: canDelete ? () => onDeleteAssistant(assistant) : null,
-          );
-        },
+      child: SlidingRubricSelectionRail<String>(
+        selected: assistantIds.contains(activeId) ? activeId : null,
+        itemIds: assistantIds,
+        reduceMotionOverride: controller.reduceMotionOverride,
+        fillColor: theme.bgElevated,
+        boxShadow: folioCardShadows(theme),
+        showBookmarkBar: true,
+        barStartInset: 3.5,
+        fullHeightBar: true,
+        builder: (_, keyFor, gliding) => ListView.separated(
+          key: const Key('sidebar_assistant_list'),
+          padding: bottomPad > 0
+              ? kSidebarListPadding.add(
+                  EdgeInsetsDirectional.only(bottom: bottomPad),
+                )
+              : kSidebarListPadding,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(160),
+          addAutomaticKeepAlives: false,
+          itemCount: assistants.length,
+          separatorBuilder: (_, _) =>
+              BistreSpacing.xy(10, 0).pad(const FolioDivider()),
+          itemBuilder: (_, index) {
+            final assistant = assistants[index];
+            final hasOverrides = controller.assistantCatalogController
+                .assistantToolsFor(assistant.id)
+                .hasCustomOverrides;
+            final isSelected = activeId == assistant.id;
+            return Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: SizedBox.expand(key: keyFor(assistant.id)),
+                  ),
+                ),
+                AssistantListTile(
+                  key: ValueKey<String>('assistant_tile_${assistant.id}'),
+                  assistant: assistant,
+                  isSelected: isSelected,
+                  suppressActiveChrome: gliding && isSelected,
+                  hasToolOverrides: hasOverrides,
+                  canDelete: canDelete,
+                  reduceMotionOverride: controller.reduceMotionOverride,
+                  onTap: () => onSelectAssistant(assistant),
+                  onEdit: () => onEditAssistant(assistant),
+                  onDelete: canDelete
+                      ? () => onDeleteAssistant(assistant)
+                      : null,
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

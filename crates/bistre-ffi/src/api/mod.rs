@@ -230,6 +230,17 @@ pub async fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> Result<String, St
         .map_err(ffi_err)
 }
 
+/// Streams raw 16 kHz PCM16 mic bytes for a live voice session without base64 across FFI/IPC.
+pub async fn send_live_voice_pcm_chunk(
+    session_id: String,
+    pcm_bytes: Vec<u8>,
+) -> Result<(), String> {
+    current_engine()?
+        .send_live_voice_pcm_chunk(session_id, pcm_bytes)
+        .await
+        .map_err(ffi_err)
+}
+
 /// Resets the IPC relaunch circuit-breaker budget and wakes the event-stream supervisor
 /// immediately without tearing down the active engine.
 pub fn reconnect_event_stream() -> Result<(), String> {

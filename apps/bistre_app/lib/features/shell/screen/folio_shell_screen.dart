@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -52,6 +53,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   final _composerFocus = FocusNode();
   final _inlineFind = LazyInlineFindController();
   final _nav = ShellNavigationCoordinator();
+  final _chatHeaderDepth = ValueNotifier<double>(0.0);
 
   bool Function()? _settingsBackHandler;
   bool _hadConfiguredProvider = false,
@@ -64,6 +66,20 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     if (!_branchesRailDismissed && mounted) {
       setState(() => _branchesRailDismissed = true);
     }
+  }
+
+  void _setChatHeaderDepth(double next) {
+    if (_chatHeaderDepth.value == next) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _chatHeaderDepth.value != next) {
+          _chatHeaderDepth.value = next;
+        }
+      });
+      return;
+    }
+    _chatHeaderDepth.value = next;
   }
 
   String? _cachedShortcutJson;
@@ -175,6 +191,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     _chatFocusScope.dispose();
     _composerFocus.dispose();
     _inlineFind.dispose();
+    _chatHeaderDepth.dispose();
     super.dispose();
   }
 

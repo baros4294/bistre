@@ -20,26 +20,12 @@ Widget buildQuickSetupBrandHeader(
 }) {
   final outerDim = compact ? 70.0 : 84.0;
   final markSize = compact ? 42.0 : 52.0;
-  final plaqueInk = theme.reducedEffects
+  final sealInk = theme.reducedEffects
       ? theme.inkPrimary
-      : (theme.isDark ? const Color(0xFFF6E7CE) : const Color(0xFF2B180B));
-  final plaqueGradient = theme.reducedEffects
-      ? null
-      : LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: theme.isDark
-              ? const <Color>[
-                  Color(0xFF47311E),
-                  Color(0xFF332113),
-                  Color(0xFF26170C),
-                ]
-              : const <Color>[
-                  Color(0xFFE0C5A0),
-                  Color(0xFFC8A375),
-                  Color(0xFFB38B5B),
-                ],
-        );
+      : BistreAccentOption.readableInk(theme.accentBrass, <Color>[
+          theme.bgElevated,
+          theme.bgSurface,
+        ], theme.inkPrimary);
   return Column(
     mainAxisSize: MainAxisSize.min,
     children: [
@@ -60,52 +46,26 @@ Widget buildQuickSetupBrandHeader(
         isHeader: true,
       ),
       const SizedBox(height: BistreSpacing.s8),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.reducedEffects ? theme.bgSurface : null,
-          gradient: plaqueGradient,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: theme.reducedEffects
-                ? theme.borderControl
-                : (theme.isDark
-                      ? const Color(0xFF7D5834)
-                      : const Color(0xFF8C6438)),
-          ),
-          boxShadow: theme.reducedEffects
-              ? null
-              : <BoxShadow>[
-                  BoxShadow(
-                    color: (theme.isDark ? theme.scrim : theme.inkPrimary)
-                        .withValues(alpha: theme.isDark ? 0.42 : 0.16),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: FolioMetallicBevelOverlay(
-            radius: BorderRadius.circular(14),
-            child: BistreSpacing.xy(12, 5).pad(
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: 6,
-                children: [
-                  BistreUiIcon.shield.glyph(13, plaqueInk),
-                  Flexible(
-                    child: InkText.caption(
-                      l10n.t(L10nKey.providerSetupBody),
-                      color: plaqueInk,
-                      fontWeight: FontWeight.w600,
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ],
+      folioTonePill(
+        theme,
+        tone: theme.accentBrass,
+        host: theme.bgElevated,
+        padding: BistreSpacing.xy(12, 5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: 6,
+          children: [
+            BistreUiIcon.shield.glyph(13, sealInk),
+            Flexible(
+              child: InkText.caption(
+                l10n.t(L10nKey.providerSetupBody),
+                color: theme.inkSecondary,
+                fontWeight: FontWeight.w500,
+                textAlign: TextAlign.center,
               ),
             ),
-          ),
+          ],
         ),
       ),
     ],

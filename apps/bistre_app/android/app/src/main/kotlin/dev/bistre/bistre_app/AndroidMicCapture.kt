@@ -11,7 +11,6 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
-import android.util.Base64
 import android.util.Log
 import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.MethodChannel
@@ -20,7 +19,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Bounded Android `AudioRecord` microphone stream (`3B D3-3`): captures 16 kHz 16-bit mono PCM
- * chunks and delivers base64 frames over `bistre/desktop_host` (`onMicPcmChunk`).
+ * chunks and delivers raw PCM16 byte frames over `bistre/desktop_host` (`onMicPcmChunk`).
  *
  * Serializes concurrent start/stop/destroy transitions, coordinates audio focus and headset
  * disconnect handling, and reports structured `<Failure>: <Cause>. <Fix>` errors on permission,
@@ -29,7 +28,7 @@ import java.util.concurrent.atomic.AtomicLong
 class AndroidMicCapture(
     private val activity: Activity,
     private val requestAudioPermission: () -> Unit,
-    private val onPcmChunk: (String) -> Unit,
+    private val onPcmChunk: (ByteArray) -> Unit,
     private val audioFocusController: AndroidAudioFocusController? = null,
     private val onCaptureError: ((code: String, message: String) -> Unit)? = null,
     private val recorderFactory: ((source: Int, bufferBytes: Int) -> RecorderHandle?)? = null,
@@ -286,10 +285,9 @@ class AndroidMicCapture(
                 }
                 if (read == 0) continue
                 val chunk = if (read == buf.size) buf.copyOf() else buf.copyOfRange(0, read)
-                val b64 = Base64.encodeToString(chunk, Base64.NO_WRAP)
                 mainHandler.post {
                     if (active.get() && !destroyed.get() && generation.get() == myGen) {
-                        onPcmChunk(b64)
+                        onPcmChunk(chunk)
                     }
                 }
             }

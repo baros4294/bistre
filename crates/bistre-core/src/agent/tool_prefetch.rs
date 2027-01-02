@@ -3,8 +3,14 @@
 //! spawning any concurrent future.
 
 mod plan;
+mod speculative;
+mod subagent;
 
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Instant,
+};
 
 #[cfg(any(test, feature = "replay-harness"))]
 use bistre_protocol::ToolRiskTier;
@@ -22,10 +28,14 @@ use crate::{
 };
 #[cfg(test)]
 use plan::MAX_PREFETCH_CALLS;
+#[cfg(test)]
+use plan::collect_prefetch_candidates;
 use plan::{
-    PrefetchCtx, PrefetchSettlementGuard, ReadyPrefetchCall, collect_prefetch_candidates,
+    PrefetchCtx, PrefetchSettlementGuard, ReadyPrefetchCall, collect_prefetch_segment_candidates,
     elapsed_ms,
 };
+pub(crate) use speculative::SpeculativePrefetcher;
+pub(crate) use subagent::prefetch_subagent_segment_reads;
 
 /// Result of one prefetched read-only tool call that already claimed its single broker permit
 /// and recorded `Executing` via `begin_tool_pre_dispatch` before running.
@@ -39,12 +49,8 @@ pub(crate) struct PrefetchedToolCall {
 type PrefetchTaskResult = (usize, BistreResult<ToolExecutionOutput>, i64);
 
 /// Pre-executes the leading contiguous run of auto-approved, replay-safe read-only calls
-/// (`read`, `grep`, `glob`) concurrently when `calls.len() >= 2` and no pre-tool
-/// workspace hooks are active across any workspace root.
-/// Each prefetched call claims exactly one broker permit and journals `Executing` via
-/// `begin_tool_pre_dispatch` BEFORE spawning execution.
-/// Non-idempotent network tools (`web_fetch`, `web_search`) are excluded so they never
-/// execute before `begin_tool_pre_dispatch` persists `tool_execution_intents`.
+/// concurrently when `calls.len() >= 2` and no pre-tool workspace hooks are active.
+#[cfg(test)]
 pub(crate) async fn prefetch_parallel_reads(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
@@ -56,39 +62,102 @@ pub(crate) async fn prefetch_parallel_reads(
     run_policy: &RunApprovalPolicy,
     calls: &[StoredToolCall],
 ) -> HashMap<usize, PrefetchedToolCall> {
-    let out = HashMap::new();
+    prefetch_segment_reads(
+        storage,
+        services,
+        catalog,
+        cancel_flag,
+        thread_id,
+        run_id,
+        base_step_seq,
+        run_policy,
+        calls,
+        0,
+        None,
+    )
+    .await
+}
+
+/// Checks turn-level preconditions shared by parent and subagent segment prefetching.
+pub(super) async fn prefetch_turn_preconditions_met(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    catalog: &ActiveToolCatalog,
+    cancel_flag: &Arc<AtomicStopSignal>,
+    thread_id: &str,
+    check_steer_lane: bool,
+) -> bool {
     let Some(token) = catalog.capability_token.as_ref() else {
-        return out;
+        return false;
     };
     let Ok(verified) = services
         .broker
         .authority()
         .verify(token, services.now_unix_ms())
     else {
-        return out;
+        return false;
     };
     let preset = verified.claims().trust_preset;
-    if calls.len() < 2
-        || catalog.policy_unreadable
+    if catalog.policy_unreadable
         || matches!(preset, TrustPreset::Off | TrustPreset::Strict)
         || cancel_flag.is_stopped()
     {
-        return out;
+        return false;
     }
-    let tid = thread_id.to_owned();
-    let steer_res = off_worker(storage, move |s| {
-        Ok(crate::turn_context::has_pending_steer_lane(s, &tid))
-    })
-    .await;
-    let has_steer = match steer_res {
-        Ok(pending) => pending,
-        Err(err) => {
-            tracing::warn!(%err, "prefetch steer-lane check failed; skipping prefetch");
-            return out;
+    if check_steer_lane {
+        let tid = thread_id.to_owned();
+        let steer_res = off_worker(storage, move |s| {
+            Ok(crate::turn_context::has_pending_steer_lane(s, &tid))
+        })
+        .await;
+        match steer_res {
+            Ok(true) => return false,
+            Ok(false) => {}
+            Err(err) => {
+                tracing::warn!(%err, "prefetch steer-lane check failed; skipping prefetch");
+                return false;
+            }
         }
+    }
+    !crate::agent_approvals::has_any_workspace_hooks(catalog.effective_hook_roots()).await
+}
+
+/// Pre-executes a contiguous segment of auto-approved, replay-safe read-only calls starting at
+/// `start_idx`, adopting any matching mid-stream [`SpeculativePrefetcher`] tasks for segment 0.
+/// Each prefetched call claims exactly one broker permit and journals `Executing` via
+/// `begin_tool_pre_dispatch` BEFORE settling execution.
+pub(crate) async fn prefetch_segment_reads(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    catalog: &ActiveToolCatalog,
+    cancel_flag: &Arc<AtomicStopSignal>,
+    thread_id: &str,
+    run_id: &str,
+    base_step_seq: u32,
+    run_policy: &RunApprovalPolicy,
+    calls: &[StoredToolCall],
+    start_idx: usize,
+    speculative: Option<SpeculativePrefetcher>,
+) -> HashMap<usize, PrefetchedToolCall> {
+    let out = HashMap::new();
+    let spec_matches = if start_idx == 0 {
+        speculative
+            .as_ref()
+            .map_or(0, |sp| sp.matching_prefix_len(calls))
+    } else {
+        0
     };
-    if has_steer
-        || crate::agent_approvals::has_any_workspace_hooks(catalog.effective_hook_roots()).await
+    let min_calls = if spec_matches > 0 { 1 } else { 2 };
+    if calls.len().saturating_sub(start_idx) < min_calls
+        || !prefetch_turn_preconditions_met(
+            storage,
+            services,
+            catalog,
+            cancel_flag,
+            thread_id,
+            true,
+        )
+        .await
     {
         return out;
     }
@@ -99,17 +168,36 @@ pub(crate) async fn prefetch_parallel_reads(
         thread_id,
         run_id,
     };
-    let ready = collect_prefetch_candidates(&ctx, base_step_seq, run_policy, calls).await;
+    let ready = collect_prefetch_segment_candidates(
+        &ctx,
+        base_step_seq,
+        run_policy,
+        calls,
+        start_idx,
+        min_calls,
+    )
+    .await;
     if ready.is_empty() {
         return out;
     }
-    execute_ready_prefetch(&ctx, cancel_flag, ready).await
+    execute_ready_prefetch_with_speculative(&ctx, cancel_flag, ready, calls, speculative).await
 }
 
+#[cfg(test)]
 async fn execute_ready_prefetch(
     ctx: &PrefetchCtx<'_>,
     cancel_flag: &Arc<AtomicStopSignal>,
     ready: Vec<ReadyPrefetchCall>,
+) -> HashMap<usize, PrefetchedToolCall> {
+    execute_ready_prefetch_with_speculative(ctx, cancel_flag, ready, &[], None).await
+}
+
+async fn execute_ready_prefetch_with_speculative(
+    ctx: &PrefetchCtx<'_>,
+    cancel_flag: &Arc<AtomicStopSignal>,
+    ready: Vec<ReadyPrefetchCall>,
+    calls: &[StoredToolCall],
+    speculative: Option<SpeculativePrefetcher>,
 ) -> HashMap<usize, PrefetchedToolCall> {
     #[cfg(any(test, feature = "replay-harness"))]
     let record_meta = ctx.services.replay_recorder.as_ref().map(|_| {
@@ -120,12 +208,13 @@ async fn execute_ready_prefetch(
     });
     #[cfg(any(test, feature = "replay-harness"))]
     let out = if let Some(transport) = &ctx.services.tool_transport {
+        drop(speculative);
         execute_prefetch_via_transport(ctx, transport.as_ref(), cancel_flag, ready).await
     } else {
-        execute_prefetch_concurrent(ctx, cancel_flag, ready).await
+        execute_prefetch_concurrent(ctx, cancel_flag, ready, calls, speculative).await
     };
     #[cfg(not(any(test, feature = "replay-harness")))]
-    let out = execute_prefetch_concurrent(ctx, cancel_flag, ready).await;
+    let out = execute_prefetch_concurrent(ctx, cancel_flag, ready, calls, speculative).await;
     #[cfg(any(test, feature = "replay-harness"))]
     if let (Some(rec), Some(meta)) = (&ctx.services.replay_recorder, &record_meta) {
         let priv_res = off_worker(ctx.storage, |s| {
@@ -195,18 +284,29 @@ async fn execute_prefetch_concurrent(
     ctx: &PrefetchCtx<'_>,
     cancel_flag: &Arc<AtomicStopSignal>,
     ready: Vec<ReadyPrefetchCall>,
+    calls: &[StoredToolCall],
+    speculative: Option<SpeculativePrefetcher>,
 ) -> HashMap<usize, PrefetchedToolCall> {
     let mut guard = PrefetchSettlementGuard::new(ctx.storage, ctx.run_id, ready.len());
     let mut to_spawn = Vec::with_capacity(ready.len());
+    let mut target_indices = HashSet::with_capacity(ready.len());
     for (idx, call, args, step_seq, pre_dispatch) in ready {
         guard.register(idx, call.call_id.clone(), step_seq, pre_dispatch);
+        target_indices.insert(idx);
         to_spawn.push((idx, call, args));
     }
     if cancel_flag.is_stopped() {
+        drop(speculative);
         return guard.drain_cancelled();
     }
-    let mut join_set = crate::task_spawn::ErasedJoinSet::new();
+    let (adopted, mut join_set) = match speculative {
+        Some(sp) => sp.into_join_set(&target_indices, calls),
+        None => (HashSet::new(), crate::task_spawn::ErasedJoinSet::new()),
+    };
     for (idx, call, args) in to_spawn {
+        if adopted.contains(&idx) {
+            continue;
+        }
         let storage_c = Arc::clone(ctx.storage);
         let services_c = ctx.services.clone();
         let catalog_c = ctx.catalog.clone();
@@ -242,7 +342,7 @@ async fn drive_prefetch_join_set(
 ) -> HashMap<usize, PrefetchedToolCall> {
     let mut out = HashMap::with_capacity(guard.pending.len());
     let mut aborted_for_cancel = false;
-    loop {
+    while !guard.pending.is_empty() {
         tokio::select! {
             biased;
             () = crate::providers::until_cancelled(cancel_flag) => {
@@ -263,6 +363,9 @@ async fn drive_prefetch_join_set(
                 None => break,
             }
         }
+    }
+    if guard.pending.is_empty() {
+        join_set.abort_all();
     }
     let fallback_dur = elapsed_ms(guard.started);
     let cancelled = aborted_for_cancel || cancel_flag.is_stopped();

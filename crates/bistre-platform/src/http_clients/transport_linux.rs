@@ -1,4 +1,4 @@
-//! Linux OS-native HTTP/1.1 multi transport driver backed by dynamic `libcurl.so.4`.
+//! Linux OS-native HTTP/2 + HTTP/1.1 multi transport driver backed by dynamic `libcurl.so.4`.
 
 use std::collections::HashMap;
 use std::ffi::{c_int, c_long};

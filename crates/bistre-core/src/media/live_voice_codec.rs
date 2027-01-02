@@ -282,26 +282,33 @@ pub(crate) fn build_live_setup_frame(
     encoded.map_err(|_| crate::tool_spill::err_internal("live_setup_encode"))
 }
 
-/// Encodes an outbound 16 kHz PCM16 mic chunk for `dialect` (resampling to 24 kHz for `OpenAI`).
+/// Hard safety cap on one outbound 16 kHz PCM16 mic chunk (`256 KiB` = 8 seconds of mono PCM16).
+pub(crate) const MAX_OUTBOUND_PCM_CHUNK_BYTES: usize = 256 * 1024;
+
+/// Encodes a raw 16 kHz PCM16 mic chunk for `dialect` (resampling to 24 kHz for `OpenAI`),
+/// base64-encoding once at the upstream provider WebSocket JSON boundary.
 pub(crate) fn build_live_audio_payload(
     dialect: ProviderDialect,
-    pcm16_16k_base64: &str,
+    pcm16_16k: &[u8],
 ) -> BistreResult<(String, usize)> {
-    let trimmed = pcm16_16k_base64.trim();
-    let raw_16k = base64::engine::general_purpose::STANDARD
-        .decode(trimmed)
-        .map_err(|_| crate::tool_spill::err_invalid("live_pcm_b64"))?;
+    if pcm16_16k.is_empty()
+        || (pcm16_16k.len() & 1) != 0
+        || pcm16_16k.len() > MAX_OUTBOUND_PCM_CHUNK_BYTES
+    {
+        return Err(crate::tool_spill::err_invalid("live_pcm_invalid"));
+    }
     let payload = if dialect == ProviderDialect::GoogleGemini {
+        let b64_16k = base64::engine::general_purpose::STANDARD.encode(pcm16_16k);
         serde_json::to_string(&GeminiRealtimeInputEnvelope {
             realtime_input: GeminiRealtimeInput {
                 media_chunks: [GeminiMediaChunk {
                     mime_type: "audio/pcm;rate=16000",
-                    data: trimmed,
+                    data: &b64_16k,
                 }],
             },
         })
     } else {
-        let resampled = resample_pcm16_16k_to_24k(&raw_16k);
+        let resampled = resample_pcm16_16k_to_24k(pcm16_16k);
         let b64_24k = base64::engine::general_purpose::STANDARD.encode(resampled);
         serde_json::to_string(&OpenAiAudioAppend {
             kind: "input_audio_buffer.append",
@@ -309,7 +316,7 @@ pub(crate) fn build_live_audio_payload(
         })
     }
     .map_err(|_| crate::tool_spill::err_internal("live_audio_encode"))?;
-    Ok((payload, raw_16k.len()))
+    Ok((payload, pcm16_16k.len()))
 }
 
 /// Pure transport action produced by [`process_inbound_ws_msg`].

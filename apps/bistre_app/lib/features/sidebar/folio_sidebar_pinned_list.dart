@@ -48,11 +48,13 @@ class SidebarPinnedList extends StatelessWidget {
     required this.ctrl,
     required this.buildThreadRow,
     required this.onCloseThen,
+    this.bottomPad = 0,
   });
 
   final FolioController ctrl;
   final Widget Function(EngineThread thread) buildThreadRow;
   final void Function(VoidCallback action) onCloseThen;
+  final double bottomPad;
 
   @override
   Widget build(BuildContext context) {
@@ -89,7 +91,11 @@ class SidebarPinnedList extends StatelessWidget {
       ],
     ];
     return ListView.builder(
-      padding: kSidebarListPadding,
+      padding: bottomPad > 0
+          ? kSidebarListPadding.add(
+              EdgeInsetsDirectional.only(bottom: bottomPad),
+            )
+          : kSidebarListPadding,
       scrollCacheExtent: const ScrollCacheExtent.pixels(160),
       addAutomaticKeepAlives: false,
       itemCount: entries.length,

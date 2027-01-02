@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 
 use bistre_protocol::{
-    BinWriter, BinaryRpcPayload, BistreResult, ChatFile, ModelCatalogInfo, ProviderModelInfo,
-    ResolveContextResponse, RestoreDatabaseResult, RewindExecutionResult, RewindFileAction,
-    RewindPreview, StorageFileEntry, StorageStats, UnreadDoneEntry, UpdateCheckResult,
+    BinWriter, BinaryRpcPayload, BistreResult, ChatFile, DraftRecord, ModelCatalogInfo,
+    ProviderModelInfo, ResolveContextResponse, RestoreDatabaseResult, RewindExecutionResult,
+    RewindFileAction, RewindPreview, SpendBreakdownRow, StorageFileEntry, StorageStats,
+    UnreadDoneEntry, UpdateCheckResult, WalletSpendBreakdown,
 };
 
 use crate::context::context_breakdown::{ContextBreakdown, ContextCategoryKind};
@@ -323,5 +324,56 @@ pub(super) fn write_resolve_context_response(
         w.write_bool(i.ok);
         w.write_opt_str(i.error_detail.as_deref())?;
     }
+    Ok(())
+}
+
+fn write_spend_breakdown_rows(
+    w: &mut BinWriter<'_>,
+    rows: &[SpendBreakdownRow],
+) -> BistreResult<()> {
+    w.write_len(rows.len())?;
+    for row in rows {
+        w.write_str(&row.key)?;
+        w.write_u64(row.requests);
+        w.write_u64(row.input_tokens);
+        w.write_u64(row.output_tokens);
+        w.write_i64(row.cost.as_micros());
+    }
+    Ok(())
+}
+
+pub(super) fn write_wallet_spend_breakdown(
+    w: &mut BinWriter<'_>,
+    b: &WalletSpendBreakdown,
+) -> BistreResult<()> {
+    w.write_u64(b.total_requests);
+    w.write_u64(b.total_input_tokens);
+    w.write_u64(b.total_output_tokens);
+    w.write_i64(b.total_cost.as_micros());
+    write_spend_breakdown_rows(w, &b.by_model)?;
+    write_spend_breakdown_rows(w, &b.by_provider)?;
+    w.write_len(b.by_purpose.len())?;
+    for p in &b.by_purpose {
+        w.write_str(p.purpose.as_str())?;
+        w.write_u64(p.requests);
+        w.write_u64(p.input_tokens);
+        w.write_u64(p.output_tokens);
+        w.write_i64(p.cost.as_micros());
+    }
+    w.write_len(b.by_day.len())?;
+    for d in &b.by_day {
+        w.write_str(&d.day_utc)?;
+        w.write_u64(d.requests);
+        w.write_u64(d.input_tokens);
+        w.write_u64(d.output_tokens);
+        w.write_i64(d.cost.as_micros());
+    }
+    Ok(())
+}
+
+pub(super) fn write_draft_record(w: &mut BinWriter<'_>, d: &DraftRecord) -> BistreResult<()> {
+    w.write_str(&d.thread_id)?;
+    w.write_str(&d.text)?;
+    w.write_i64(d.updated_at_ms);
     Ok(())
 }

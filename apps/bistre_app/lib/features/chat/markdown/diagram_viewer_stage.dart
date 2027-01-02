@@ -14,6 +14,7 @@ import 'diagram_lightbox_overlay.dart';
 import 'markdown_code_card.dart'
     show
         artifactActionDimension,
+        buildArtifactCarvedBody,
         buildArtifactCopyButton,
         buildArtifactHeaderStrip,
         buildDiagramFloatingBar,
@@ -249,14 +250,22 @@ class _DiagramViewerStageState extends State<DiagramViewerStage>
           ),
       ],
     );
-    final children = [header, const FolioDivider(), body];
+    final bodySection = bistreColumn([
+      const FolioDivider(),
+      buildArtifactCarvedBody(
+        theme,
+        surfaceColor: widget.canvasBg,
+        child: body,
+      ),
+    ], max: true);
     return widget.framed
         ? buildMarkdownCardFrame(
             theme,
             surfaceColor: sheetBg,
-            children: children,
+            header: header,
+            body: bodySection,
           )
-        : bistreColumn(children, max: true);
+        : bistreColumn([header, bodySection], max: true);
   }
 
   @override

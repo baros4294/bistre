@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
@@ -27,12 +29,38 @@ class MermaidDiagramPainter extends CustomPainter {
     if (!size.isFinite || size.isEmpty) return;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
+    if (!theme.reducedEffects) {
+      _paintDraftingDotGrid(canvas, size);
+    }
     if (diagram.kind == 'sequence') {
       _paintSequence(canvas, size);
     } else {
       _paintGraph(canvas, size);
     }
     canvas.restore();
+  }
+
+  void _paintDraftingDotGrid(Canvas canvas, Size size) {
+    const pitch = 16.0;
+    final cols = ((size.width - 8) / pitch).floor();
+    final rows = ((size.height - 8) / pitch).floor();
+    if (cols <= 0 || rows <= 0 || cols * rows > 4000) return;
+    final pts = Float32List(cols * rows * 2);
+    var idx = 0;
+    for (var r = 0; r < rows; r++) {
+      final y = 8.0 + r * pitch;
+      for (var c = 0; c < cols; c++) {
+        pts[idx++] = 8.0 + c * pitch;
+        pts[idx++] = y;
+      }
+    }
+    final dotPaint = Paint()
+      ..strokeWidth = 1.25
+      ..strokeCap = StrokeCap.round
+      ..color =
+          (theme.isDark ? const Color(0xFFEAD4B0) : const Color(0xFF5A432C))
+              .withValues(alpha: theme.isDark ? 0.11 : 0.09);
+    canvas.drawRawPoints(ui.PointMode.points, pts, dotPaint);
   }
 
   static Paint _stroke(Color color, double width) => Paint()
@@ -60,36 +88,60 @@ class MermaidDiagramPainter extends CustomPainter {
   }
 
   void _drawNodeCard(Canvas canvas, RRect rect, Paint fill, Paint stroke) {
+    final bounds = rect.outerRect;
+    final rse = RSuperellipse.fromRectAndRadius(bounds, rect.tlRadius);
     if (!theme.reducedEffects) {
+      final shadowTint = theme.isDark
+          ? const Color(0xFF14100C)
+          : const Color(0xFF3A2512);
       final contact = Paint()
-        ..color = (theme.isDark ? theme.scrim : theme.inkPrimary).withValues(
-          alpha: theme.isDark ? 0.44 : 0.09,
-        )
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.0);
+        ..color = shadowTint.withValues(alpha: theme.isDark ? 0.54 : 0.13)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.8);
       final ambient = Paint()
-        ..color = (theme.isDark ? theme.scrim : theme.inkPrimary).withValues(
-          alpha: theme.isDark ? 0.46 : 0.10,
-        )
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6.5);
+        ..color = shadowTint.withValues(alpha: theme.isDark ? 0.50 : 0.11)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7.5);
       canvas
-        ..drawRRect(rect.shift(const Offset(0, 1.2)), contact)
-        ..drawRRect(rect.shift(const Offset(0, 3.5)), ambient);
+        ..drawRSuperellipse(rse.shift(const Offset(0, 1.2)), contact)
+        ..drawRSuperellipse(rse.shift(const Offset(0, 4.2)), ambient);
+      final domeFill = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: theme.isDark
+              ? const <Color>[
+                  Color(0xFF362C23),
+                  Color(0xFF2A231C),
+                  Color(0xFF1E1813),
+                ]
+              : const <Color>[
+                  Color(0xFFFFFFFF),
+                  Color(0xFFFAF6EE),
+                  Color(0xFFECE2D0),
+                ],
+          stops: const <double>[0.0, 0.45, 1.0],
+        ).createShader(bounds);
+      canvas
+        ..drawRSuperellipse(rse, domeFill)
+        ..drawRSuperellipse(rse, stroke);
+      final rim = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            (theme.isDark ? const Color(0xFFF6DAA8) : const Color(0xFFFFFFFF))
+                .withValues(alpha: theme.isDark ? 0.42 : 0.90),
+            const Color(0x00FFFFFF),
+          ],
+          stops: const <double>[0.0, 0.42],
+        ).createShader(bounds);
+      canvas.drawRSuperellipse(rse.deflate(1.0), rim);
+      return;
     }
     canvas
       ..drawRRect(rect, fill)
       ..drawRRect(rect, stroke);
-    if (!theme.reducedEffects) {
-      final rim = Paint()
-        ..color = (theme.isDark ? theme.accentBrass : const Color(0xFFFFFFFF))
-            .withValues(alpha: theme.isDark ? 0.28 : 0.78)
-        ..strokeWidth = 1.0
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(
-        Offset(rect.left + 8, rect.top + 1.1),
-        Offset(rect.right - 8, rect.top + 1.1),
-        rim,
-      );
-    }
   }
 
   void _paintSequence(Canvas canvas, Size size) {

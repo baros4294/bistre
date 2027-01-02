@@ -7,10 +7,11 @@ use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::Networking::WinHttp::{
     WINHTTP_ACCESS_TYPE_NAMED_PROXY, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_ADDREQ_FLAG_ADD,
     WINHTTP_DISABLE_REDIRECTS, WINHTTP_FLAG_ASYNC, WINHTTP_FLAG_SECURE,
-    WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_OPTION_PROXY, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET,
-    WINHTTP_PROXY_INFO, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RAW_HEADERS_CRLF,
-    WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect,
-    WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpSetOption, WinHttpSetTimeouts,
+    WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, WINHTTP_OPTION_PROXY,
+    WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, WINHTTP_PROTOCOL_FLAG_HTTP2, WINHTTP_PROXY_INFO,
+    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_QUERY_STATUS_CODE,
+    WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
+    WinHttpQueryHeaders, WinHttpSetOption, WinHttpSetTimeouts,
 };
 
 use super::client::HttpError;
@@ -146,6 +147,32 @@ pub(super) fn open_request(
             flags,
         )
     })
+}
+
+/// Returns `true` when `WinHTTP` should advertise HTTP/2 over ALPN (HTTPS non-WebSocket only).
+pub(super) const fn should_enable_winhttp_http2(is_https: bool, is_websocket: bool) -> bool {
+    is_https && !is_websocket
+}
+
+#[expect(
+    unsafe_code,
+    reason = "Enables WinHTTP HTTP/2 ALPN negotiation on HTTPS request handles with automatic HTTP/1.1 fallback."
+)]
+pub(super) fn enable_http2(request: &WinHttpHandle) {
+    let mut flags: u32 = WINHTTP_PROTOCOL_FLAG_HTTP2;
+    // SAFETY: `request.0` is valid; `flags` is a 4-byte `u32` matching WinHTTP option size.
+    let ok = unsafe {
+        WinHttpSetOption(
+            request.0,
+            WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL,
+            (&raw mut flags).cast(),
+            u32::try_from(size_of::<u32>()).unwrap_or(4),
+        )
+    };
+    if ok == 0 {
+        let err = winhttp_last_error("winhttp_enable_http2_fallback");
+        tracing::debug!(%err, "WinHTTP HTTP/2 unavailable; falling back to HTTP/1.1");
+    }
 }
 
 #[expect(
@@ -299,5 +326,18 @@ pub(super) fn prepare_ws_upgrade(request: &WinHttpHandle, timeout_ms: i32) {
             ptr::null(),
             0,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_enable_winhttp_http2;
+
+    #[test]
+    fn winhttp_http2_enabled_only_for_non_websocket_https() {
+        assert!(should_enable_winhttp_http2(true, false));
+        assert!(!should_enable_winhttp_http2(false, false));
+        assert!(!should_enable_winhttp_http2(true, true));
+        assert!(!should_enable_winhttp_http2(false, true));
     }
 }

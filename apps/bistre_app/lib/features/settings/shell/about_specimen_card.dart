@@ -131,9 +131,10 @@ class AboutSpecimenCard extends StatelessWidget {
     return Semantics(
       container: true,
       label: l10n.t(L10nKey.settingsAboutHeading),
-      child: FolioSurface(
+      child: folioLiftedFrame(
+        theme,
         key: const Key('about_specimen_card'),
-        padding: EdgeInsetsDirectional.zero,
+        borderColor: folioBorderColor(theme),
         child: bistreColumn([
           BistreSpacing.xy(BistreSpacing.s16, 12).pad(
             LayoutBuilder(

@@ -33,12 +33,14 @@ class BistreSlider extends StatefulWidget {
     this.onChangeEnd,
     this.reduceMotionOverride = false,
     this.unset = false,
+    this.tickCount,
     this.valueLabel,
     this.valueLabelBuilder,
   });
 
   final double value, min, max, step;
   final bool unset, reduceMotionOverride;
+  final int? tickCount;
   final String? valueLabel;
   final String Function(double)? valueLabelBuilder;
   final ValueChanged<double> onChanged;
@@ -336,7 +338,9 @@ class _BistreSliderState extends State<BistreSlider>
                                     : theme.bgSurface,
                                 trackBorder: active
                                     ? theme.inkSecondary
-                                    : theme.borderControl,
+                                    : (theme.reducedEffects
+                                          ? theme.borderControl
+                                          : folioBorderColor(theme)),
                                 fillColor: theme.accentBrass,
                                 thumbFill: widget.unset
                                     ? theme.bgCanvas
@@ -357,6 +361,7 @@ class _BistreSliderState extends State<BistreSlider>
                                     : null,
                                 isDark: theme.isDark,
                                 reducedEffects: theme.reducedEffects,
+                                tickCount: widget.tickCount,
                               ),
                             );
                           },
@@ -393,9 +398,10 @@ class BistreSliderPainter extends CustomPainter {
     this.focusRingColor,
     this.isDark = false,
     this.reducedEffects = false,
+    this.tickCount,
   }) : super(repaint: animation);
 
-  static const double _thumbSize = 18.0, _trackHeight = 5.5;
+  static const double _thumbSize = 19.0, _trackHeight = 6.5;
   static const double _thumbInset =
       (_thumbSize / 2.0) * 1.15 + kDualFocusInnerWidth + kDualFocusOuterWidth;
 
@@ -410,6 +416,7 @@ class BistreSliderPainter extends CustomPainter {
   final double thumbScale, thumbBorderWidth;
   final Color trackColor, trackBorder, fillColor, thumbFill, thumbBorder;
   final Color? focusHaloColor, focusRingColor;
+  final int? tickCount;
 
   /// Horizontal center of the painted thumb inside a track of [width] logical pixels.
   double thumbCenterXForWidth(double width) {
@@ -481,14 +488,46 @@ class BistreSliderPainter extends CustomPainter {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: <Color>[
-              Color.lerp(fillColor, const Color(0xFFFFF2D4), 0.24)!,
+              Color.lerp(fillColor, const Color(0xFFFFF4DC), 0.34)!,
               fillColor,
-              Color.lerp(fillColor, const Color(0xFF3B1E08), 0.26)!,
+              Color.lerp(fillColor, const Color(0xFF3B1E08), 0.30)!,
             ],
           ).createShader(fillRect);
         canvas.drawRRect(fillBar, brassFill);
+        if (fillW > 6.0) {
+          canvas.drawLine(
+            Offset(fillLeft + 2.5, top + 1.1),
+            Offset(fillLeft + fillW - 2.5, top + 1.1),
+            stroke(const Color(0xFFFFFFFF).withValues(alpha: 0.38), 0.8),
+          );
+        }
       } else {
         canvas.drawRRect(fillBar, _fillPaint..color = fillColor);
+      }
+    }
+
+    // Horological engraved vernier calibration ticks along discrete tracks.
+    final ticks = tickCount;
+    if (ticks != null && ticks >= 2 && trackW > 24) {
+      final tickPaint = stroke(
+        (isDark ? const Color(0xFFEAD4B0) : const Color(0xFF6B533B)).withValues(
+          alpha: reducedEffects ? 0.8 : 0.38,
+        ),
+        1.0,
+      );
+      final usableW = (size.width - _thumbInset * 2).clamp(
+        0.0,
+        double.infinity,
+      );
+      for (var i = 0; i < ticks; i++) {
+        final tf = i / (ticks - 1);
+        final tx = isRtl
+            ? size.width - _thumbInset - tf * usableW
+            : _thumbInset + tf * usableW;
+        final major = i == 0 || i == ticks - 1 || i == ticks ~/ 2;
+        final tickTop = top + _trackHeight + 2.8;
+        final tickBot = tickTop + (major ? 4.2 : 2.8);
+        canvas.drawLine(Offset(tx, tickTop), Offset(tx, tickBot), tickPaint);
       }
     }
 
@@ -589,5 +628,6 @@ class BistreSliderPainter extends CustomPainter {
       old.thumbBorder != thumbBorder ||
       old.thumbBorderWidth != thumbBorderWidth ||
       old.focusHaloColor != focusHaloColor ||
-      old.focusRingColor != focusRingColor;
+      old.focusRingColor != focusRingColor ||
+      old.tickCount != tickCount;
 }

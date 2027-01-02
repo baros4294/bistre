@@ -1,4 +1,4 @@
-//! Structural and round-trip invariants for the 38 secondary binary RPCs (`BinExtra`).
+//! Structural and round-trip invariants for the 47 secondary binary RPCs (`BinExtra`).
 
 use std::collections::HashSet;
 
@@ -26,8 +26,8 @@ fn extra_binary_rpc_table_matches_bin_extra_wire_tags_is_disjoint() {
     );
     assert_eq!(
         extra_set.len(),
-        42,
-        "expected 42 secondary binary RPCs in EXTRA_BINARY_RPC_HANDLERS"
+        47,
+        "expected 47 secondary binary RPCs in EXTRA_BINARY_RPC_HANDLERS"
     );
 
     let tagged_names = bin_extra_rpc_method_names();
@@ -99,6 +99,7 @@ async fn extra_binary_rpcs_reject_malformed_params_round_trip() -> TestResult {
 
     let cases = [
         ("storage_stats", "[]"),
+        ("wallet_spend_breakdown", "[0]"),
         ("list_storage_files", ""),
         ("list_unread_done_summary", "null"),
         ("power_guard_status", "[]"),
@@ -120,5 +121,85 @@ async fn extra_binary_rpcs_reject_malformed_params_round_trip() -> TestResult {
             "expected non-empty RpcBytes payload for {method}"
         );
     }
+
+    let thread = engine
+        .create_thread(
+            None,
+            "BinExtra roundtrip".to_owned(),
+            crate::ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+    let draft_payload = try_dispatch_binary_rpc(
+        engine.as_ref(),
+        "save_draft",
+        &serde_json::json!([thread.id, "unsent draft"]).to_string(),
+    )
+    .await
+    .ok_or("missing save_draft binary handler")??;
+    assert!(matches!(
+        draft_payload,
+        BinaryRpcPayload::RpcBytes(ref bytes) if !bytes.is_empty()
+    ));
+
+    let todo_payload = try_dispatch_binary_rpc(
+        engine.as_ref(),
+        "create_todo",
+        &serde_json::json!([{
+            "thread_id": thread.id,
+            "title": "Binary todo",
+            "details": "roundtrip",
+            "status": "pending",
+            "priority": 1
+        }])
+        .to_string(),
+    )
+    .await
+    .ok_or("missing create_todo binary handler")??;
+    assert!(matches!(
+        todo_payload,
+        BinaryRpcPayload::RpcBytes(ref bytes) if !bytes.is_empty()
+    ));
+    let created = engine
+        .list_todos_for_branch(thread.id.clone(), None)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or("expected created todo")?;
+    let updated_payload = try_dispatch_binary_rpc(
+        engine.as_ref(),
+        "update_todo",
+        &serde_json::json!([created.id, {"status": "completed"}]).to_string(),
+    )
+    .await
+    .ok_or("missing update_todo binary handler")??;
+    assert!(matches!(
+        updated_payload,
+        BinaryRpcPayload::RpcBytes(ref bytes) if !bytes.is_empty()
+    ));
+
+    let run = engine
+        .storage
+        .create_agent_run(bistre_storage::CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: crate::ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+    let steps_payload = try_dispatch_binary_rpc(
+        engine.as_ref(),
+        "list_run_steps",
+        &serde_json::json!([run.id]).to_string(),
+    )
+    .await
+    .ok_or("missing list_run_steps binary handler")??;
+    assert!(matches!(
+        steps_payload,
+        BinaryRpcPayload::RpcBytes(ref bytes) if bytes == &[0, 0, 0, 0]
+    ));
     Ok(())
 }

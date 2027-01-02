@@ -50,6 +50,8 @@ pub use lifecycle::AtomicStopSignal;
 pub(crate) use lifecycle::{
     RunStopReason, note_app_resumed, trigger_cancel, trigger_suspend_pause, until_cancelled,
 };
+#[cfg(feature = "desktop-host")]
+pub(crate) use stream::stream_completion_with_tool_hook;
 pub(crate) use stream::{StreamCompletionRequest, stream_completion};
 
 /// Exact integer micro-USD cost from live registry rates (zero floats, zero hardcoded rates).

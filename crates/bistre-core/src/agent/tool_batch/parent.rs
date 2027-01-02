@@ -10,7 +10,9 @@ use bistre_storage::ToolStepSettlement;
 use serde_json::Value;
 
 #[cfg(feature = "desktop-host")]
-use crate::agent::tool_prefetch::PrefetchedToolCall;
+use crate::agent::tool_prefetch::{
+    PrefetchedToolCall, SpeculativePrefetcher, prefetch_segment_reads,
+};
 use crate::durability::{
     PostDispatchCommit, ToolPreDispatchInput, ToolPreDispatchOutcome, begin_tool_pre_dispatch,
     finish_tool_post_dispatch,
@@ -28,6 +30,10 @@ pub(super) struct ParentBatchAdapter<'a, 'b> {
     pub(super) run_step_seq: &'a mut u32,
     #[cfg(feature = "desktop-host")]
     prefetched: HashMap<usize, PrefetchedToolCall>,
+    #[cfg(feature = "desktop-host")]
+    speculative: Option<SpeculativePrefetcher>,
+    #[cfg(feature = "desktop-host")]
+    next_segment_scan_idx: usize,
     pub(super) outcome: ToolBatchOutcome,
     #[cfg(feature = "desktop-host")]
     pub(super) current_prefetched: Option<PrefetchedToolCall>,
@@ -42,14 +48,18 @@ impl<'a, 'b> ParentBatchAdapter<'a, 'b> {
         assistant_node_id: &'a str,
         initial_parent_id: &str,
         run_step_seq: &'a mut u32,
-        #[cfg(feature = "desktop-host")] prefetched: HashMap<usize, PrefetchedToolCall>,
+        #[cfg(feature = "desktop-host")] speculative: Option<SpeculativePrefetcher>,
     ) -> Self {
         Self {
             ctx,
             assistant_node_id,
             run_step_seq,
             #[cfg(feature = "desktop-host")]
-            prefetched,
+            prefetched: HashMap::new(),
+            #[cfg(feature = "desktop-host")]
+            speculative,
+            #[cfg(feature = "desktop-host")]
+            next_segment_scan_idx: 0,
             outcome: ToolBatchOutcome {
                 last_node_id: initial_parent_id.to_owned(),
                 any_succeeded: false,
@@ -144,6 +154,51 @@ impl<'a, 'b> ParentBatchAdapter<'a, 'b> {
 }
 
 impl BatchAdapter for ParentBatchAdapter<'_, '_> {
+    #[cfg(feature = "desktop-host")]
+    fn prepare_segment<'a>(
+        &'a mut self,
+        call_idx: usize,
+        calls: &'a [StoredToolCall],
+    ) -> crate::BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if self.outcome.steered
+                || self.outcome.waiting_for_user
+                || self.ctx.cancel_flag.is_stopped()
+            {
+                self.speculative = None;
+                return;
+            }
+            if self.prefetched.contains_key(&call_idx) || call_idx < self.next_segment_scan_idx {
+                return;
+            }
+            let speculative = if call_idx == 0 {
+                self.speculative.take()
+            } else {
+                None
+            };
+            let hits = prefetch_segment_reads(
+                self.ctx.storage,
+                self.ctx.services,
+                self.ctx.catalog,
+                self.ctx.cancel_flag,
+                self.ctx.thread_id,
+                self.ctx.run_id,
+                *self.run_step_seq,
+                self.ctx.run_policy,
+                calls,
+                call_idx,
+                speculative,
+            )
+            .await;
+            self.next_segment_scan_idx = hits
+                .keys()
+                .copied()
+                .max()
+                .map_or(call_idx.saturating_add(1), |m| m.saturating_add(1));
+            self.prefetched.extend(hits);
+        })
+    }
+
     fn before_parse(
         &mut self,
         #[cfg(feature = "desktop-host")] call_idx: usize,

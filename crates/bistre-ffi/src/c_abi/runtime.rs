@@ -363,6 +363,41 @@ pub unsafe extern "C" fn bistre_transcribe_dictation_audio(
     }
 }
 
+/// Streams raw 16 kHz PCM16 mic bytes for an active live voice session without base64.
+///
+/// # Safety
+/// Pointer/length pairs must reference valid readable memory for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_send_live_voice_pcm_chunk(
+    req_id: u64,
+    session_ptr: *const u8,
+    session_len: usize,
+    pcm_ptr: *const u8,
+    pcm_len: usize,
+    cb: BistreAsyncCallback,
+) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let session_id = unsafe { read_utf8(session_ptr, session_len) };
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let pcm = unsafe { read_bytes(pcm_ptr, pcm_len) };
+        match session_id {
+            Ok(sid) => spawn_async(req_id, cb, async move {
+                result_unit(api::send_live_voice_pcm_chunk(sid, pcm).await)
+            }),
+            Err(err) => {
+                let buf = string_to_buf(err);
+                cb(req_id, STATUS_ERR, buf.ptr, buf.len);
+            }
+        }
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
 /// Resets the IPC relaunch circuit-breaker budget and wakes the event-stream supervisor.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]

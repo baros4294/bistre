@@ -2,7 +2,7 @@
 
 use bistre_protocol::{
     BinWriter, BistreResult, CronJobRecord, EngineEvent, MemoryEntryRecord, NodeGrounding,
-    PowerGuardStatus, SkillStateEntry,
+    PowerGuardStatus, RunStepRecord, SkillStateEntry,
 };
 
 use crate::agent::hooks::{HookEventKind, WorkspaceHooksStatus};
@@ -280,6 +280,26 @@ pub(super) fn write_local_stt_status(
             w.write_str(p.state.as_str())?;
         }
         w.write_opt_str(m.last_error.as_deref())?;
+    }
+    Ok(())
+}
+
+pub(super) fn write_run_steps(w: &mut BinWriter<'_>, items: &[RunStepRecord]) -> BistreResult<()> {
+    w.write_len(items.len())?;
+    for s in items {
+        w.write_str(&s.id)?;
+        w.write_str(&s.run_id)?;
+        w.write_u32(s.step_index);
+        w.write_str(s.kind.as_str())?;
+        w.write_str(&s.tool_name)?;
+        w.write_u8(s.risk_tier.as_u8());
+        w.write_str(&s.idempotency_key)?;
+        w.write_str(s.status.as_str())?;
+        w.write_str(&s.input_json)?;
+        w.write_str(&s.output_json)?;
+        w.write_i64(s.duration_ms);
+        w.write_i64(s.created_at_ms);
+        w.write_opt_i64(s.completed_at_ms);
     }
     Ok(())
 }

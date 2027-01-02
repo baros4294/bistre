@@ -9,6 +9,7 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -152,23 +153,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     final compactScale = textScaleOf(context) >= 1.5;
     final gap = compactScale ? 4.0 : BistreSpacing.s8;
 
-    return bistreColumn([
-      _buildHeader(theme, l10n, used, limit, level),
-      SizedBox(height: gap),
-      ContextBudgetMeter(
-        segments: [
-          for (final s in sent) (tokens: s.tokens, color: s.color),
-          if (free > 0) (tokens: free, color: trackColor),
-        ],
-        trackColor: trackColor,
-        highContrast: theme.reducedEffects,
-        reduceMotionOverride: widget.reduceMotionOverride,
-        highlightedIndex: _hoveredBarIndex,
-      ),
-      SizedBox(height: compactScale ? 4 : 6),
-      _buildTelemetrySubrow(theme, l10n, used, limit, b),
-      SizedBox(height: gap),
-      const FolioDivider(),
+    final middleBody = bistreColumn([
       buildContextBreakdownLedger(
         theme,
         l10n,
@@ -197,12 +182,44 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           ),
         ),
       ],
-      if (footer.isNotEmpty) ...[
-        const FolioDivider(),
-        SizedBox(height: gap),
-        ...footer,
-      ],
     ]);
+
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final scrollableMiddle = constraints.hasBoundedHeight
+            ? Flexible(
+                child: ScrollEdgeFade.singleChild(
+                  fadeColor: theme.bgElevated,
+                  child: middleBody,
+                ),
+              )
+            : middleBody;
+        return bistreColumn([
+          _buildHeader(theme, l10n, used, limit, level),
+          SizedBox(height: gap),
+          ContextBudgetMeter(
+            segments: [
+              for (final s in sent) (tokens: s.tokens, color: s.color),
+              if (free > 0) (tokens: free, color: const Color(0x00000000)),
+            ],
+            trackColor: trackColor,
+            highContrast: theme.reducedEffects,
+            reduceMotionOverride: widget.reduceMotionOverride,
+            highlightedIndex: _hoveredBarIndex,
+          ),
+          SizedBox(height: compactScale ? 4 : 6),
+          _buildTelemetrySubrow(theme, l10n, used, limit, b),
+          SizedBox(height: gap),
+          const FolioDivider(),
+          scrollableMiddle,
+          if (footer.isNotEmpty) ...[
+            const FolioDivider(),
+            SizedBox(height: gap),
+            ...footer,
+          ],
+        ]);
+      },
+    );
   }
 
   Widget _buildHeader(
@@ -361,12 +378,12 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
               bistreWrap(actions, spacing: 8, runSpacing: 6, center: true),
           ]);
     return [
-      bistrePanel(
-        folioRecessedFill(theme, host: theme.bgElevated),
+      FolioCarvedWell(
         radius: BistreRadius.control,
-        border: folioBorderColor(theme),
-        padding: BistreSpacing.xy(10, 8),
-        child: footerContent,
+        fill: folioRecessedFill(theme, host: theme.bgElevated),
+        borderColor: folioBorderColor(theme),
+        depth: 0.65,
+        child: BistreSpacing.xy(10, 8).pad(footerContent),
       ),
     ];
   }

@@ -11,7 +11,7 @@ import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart'
-    show folioBorderColor, folioIconPlaque, folioRecessedWellDecoration;
+    show FolioCarvedWell, folioBorderColor, folioIconPlaque;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -220,20 +220,17 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
           maxHeight: media.height * 0.78,
           reduceMotionOverride: widget.controller.reduceMotionOverride,
           child: pinned.isEmpty
-              ? DecoratedBox(
+              ? FolioCarvedWell(
                   key: const Key('pinned_replies_empty_state'),
-                  decoration: folioRecessedWellDecoration(
-                    t,
-                    radius: BistreRadius.card,
-                    fill: t.reducedEffects
-                        ? t.bgSurface
-                        : t.recessedSurfaceOn(
-                            t.bgElevated,
-                            lightDepth: 0.035,
-                            darkDepth: 0.24,
-                          ),
-                    borderColor: folioBorderColor(t),
-                  ),
+                  fill: t.reducedEffects
+                      ? t.bgSurface
+                      : t.recessedSurfaceOn(
+                          t.bgElevated,
+                          lightDepth: 0.035,
+                          darkDepth: 0.24,
+                        ),
+                  borderColor: folioBorderColor(t),
+                  depth: 0.80,
                   child: SingleChildScrollView(
                     padding: BistreSpacing.xy(20, 22),
                     child: Center(

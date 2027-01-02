@@ -378,32 +378,9 @@ class _SideAnswerCard extends StatelessWidget {
               ),
         ),
         PositionedDirectional(
-          top: -5,
+          top: -2,
           start: 16,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.reducedEffects ? theme.accentWax : null,
-                gradient: theme.reducedEffects
-                    ? null
-                    : satinBronzeGradient(theme),
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(3),
-                  bottom: Radius.circular(4),
-                ),
-                border: Border.all(
-                  color: theme.reducedEffects
-                      ? theme.borderControl
-                      : (theme.isDark
-                            ? const Color(0xFFE6BC80)
-                            : const Color(0xFF5A3110)),
-                  width: 0.8,
-                ),
-                boxShadow: satinBronzeShadows(theme),
-              ),
-              child: const SizedBox(width: 14, height: 18),
-            ),
-          ),
+          child: IgnorePointer(child: folioRibbonBookmark(theme)),
         ),
       ],
     ).constrain(maxHeight: viewportCap);

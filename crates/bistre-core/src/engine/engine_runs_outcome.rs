@@ -78,6 +78,10 @@ impl DurableRun<'_> {
         };
         let effective_paused = paused_turn && !is_cancelled;
         let will_gate = state.will_gate_tools(&pending_tool_calls, effective_paused);
+        #[cfg(feature = "desktop-host")]
+        if will_gate || is_cancelled || pending_tool_calls.is_empty() {
+            self.pending_speculative_prefetch = None;
+        }
         let job = StreamOkJob {
             commit: self.reply_commit_ctx(Some(step), request_id, elapsed_ms),
             scope: self.scope.clone(),

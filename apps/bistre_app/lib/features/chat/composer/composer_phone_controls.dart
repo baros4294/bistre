@@ -45,25 +45,29 @@ Widget bistreComposerSheet(
   bool reduceMotionOverride = false,
   required Widget child,
 }) {
-  final idleBorder = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  final decoration = BoxDecoration(
+  final idleBorder = folioBorderColor(theme);
+  final decoration = ShapeDecoration(
     color: theme.reducedEffects ? theme.bgElevated : null,
     gradient: folioCardSurfaceGradient(theme),
-    borderRadius: BistreRadius.modal,
-    border: Border.all(
-      color: focused
-          ? (theme.reducedEffects ? theme.borderControl : theme.accentWax)
-          : idleBorder,
+    shape: RoundedSuperellipseBorder(
+      borderRadius: BistreRadius.sheet,
+      side: BorderSide(
+        color: focused
+            ? (theme.reducedEffects ? theme.borderControl : theme.accentWax)
+            : idleBorder,
+      ),
     ),
-    boxShadow: folioFloatingShadows(theme, focused: focused),
+    shadows: folioFloatingShadows(theme, focused: focused),
   );
   final Widget framedChild = theme.reducedEffects
       ? child
-      : ClipRRect(
-          borderRadius: BistreRadius.modal,
-          child: Folio3DBevelOverlay(radius: BistreRadius.modal, child: child),
+      : ClipRSuperellipse(
+          borderRadius: BistreRadius.sheet,
+          child: Folio3DBevelOverlay(
+            radius: BistreRadius.sheet,
+            superellipse: true,
+            child: child,
+          ),
         );
   final Widget sheet = (theme.reducedEffects || reduceMotionOverride)
       ? DecoratedBox(key: key, decoration: decoration, child: framedChild)

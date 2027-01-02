@@ -54,13 +54,10 @@ class ComposerToolsPanel extends StatelessWidget {
   Widget _buildHeader(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) => DecoratedBox(
-    decoration: folioRecessedWellDecoration(
-      theme,
-      radius: BistreRadius.card,
-      fill: folioRecessedFill(theme, host: theme.bgElevated),
-      borderColor: folioBorderColor(theme),
-    ),
+  ) => FolioCarvedWell(
+    fill: folioRecessedFill(theme, host: theme.bgElevated),
+    borderColor: folioBorderColor(theme),
+    depth: 0.78,
     child: BistreSpacing.xy(10, 6).pad(
       bistreRow(
         [

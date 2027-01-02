@@ -118,14 +118,14 @@ Future<bool> playDesktopWavBytesImpl(
 }
 
 Future<bool> startDesktopMicCaptureImpl({
-  required void Function(String pcmBase64) onPcmBase64,
+  required void Function(Uint8List pcmBytes) onPcmBytes,
   required void Function(double rmsLevel) onLevel,
   required void Function(String error) onError,
 }) async {
   void handleFrame(Uint8List pcm16, double rmsLevel) {
     onLevel(rmsLevel);
     if (pcm16.isNotEmpty) {
-      onPcmBase64(base64Encode(pcm16));
+      onPcmBytes(pcm16);
     }
   }
 

@@ -158,8 +158,13 @@ async fn every_engine_method_has_a_daemon_route() -> TestResult {
                     try_dispatch_binary_rpc(engine.as_ref(), method, bad_params.get()).await
                 {
                     res.err()
-                } else if let Some(res) =
-                    try_dispatch_binary_body_rpc(engine.as_ref(), method, &mut missing_body).await
+                } else if let Some(res) = try_dispatch_binary_body_rpc(
+                    engine.as_ref(),
+                    method,
+                    &bad_params,
+                    &mut missing_body,
+                )
+                .await
                 {
                     res.err()
                 } else {
@@ -475,13 +480,18 @@ async fn transcribe_dictation_audio_reads_binary_body_rejects_missing() -> TestR
     let dir = tempfile::tempdir()?;
     let engine = test_engine(dir.path())?;
 
+    let null_params = serde_json::value::RawValue::from_string("null".to_owned())?;
     for (mut body, expected_detail) in [(None, "rpc_params"), (Some(Vec::new()), "dictation_empty")]
     {
-        let err =
-            try_dispatch_binary_body_rpc(engine.as_ref(), "transcribe_dictation_audio", &mut body)
-                .await
-                .ok_or("expected transcribe_dictation_audio handler")?
-                .err();
+        let err = try_dispatch_binary_body_rpc(
+            engine.as_ref(),
+            "transcribe_dictation_audio",
+            &null_params,
+            &mut body,
+        )
+        .await
+        .ok_or("expected transcribe_dictation_audio handler")?
+        .err();
         assert_eq!(
             err.as_ref().map(|e| e.key),
             Some(DiagnosticKey::InvalidInput)
@@ -494,14 +504,49 @@ async fn transcribe_dictation_audio_reads_binary_body_rejects_missing() -> TestR
 
     let sample_wav = b"RIFFtest-wav-payload".to_vec();
     let mut wav_body = Some(sample_wav.clone());
-    let via_rpc =
-        try_dispatch_binary_body_rpc(engine.as_ref(), "transcribe_dictation_audio", &mut wav_body)
-            .await
-            .ok_or("expected transcribe_dictation_audio handler")?
-            .err();
+    let via_rpc = try_dispatch_binary_body_rpc(
+        engine.as_ref(),
+        "transcribe_dictation_audio",
+        &null_params,
+        &mut wav_body,
+    )
+    .await
+    .ok_or("expected transcribe_dictation_audio handler")?
+    .err();
     let direct = engine.transcribe_dictation_audio(sample_wav).await.err();
     assert!(via_rpc.is_some());
     assert_eq!(via_rpc, direct);
+
+    let live_params = serde_json::value::RawValue::from_string(r#"["missing-live"]"#.to_owned())?;
+    let mut missing_pcm = None;
+    let missing_err = try_dispatch_binary_body_rpc(
+        engine.as_ref(),
+        "send_live_voice_pcm_chunk",
+        &live_params,
+        &mut missing_pcm,
+    )
+    .await
+    .ok_or("expected send_live_voice_pcm_chunk handler")?
+    .err();
+    assert_eq!(
+        missing_err.and_then(|e| e.detail_code).as_deref(),
+        Some("rpc_params")
+    );
+
+    let mut odd_pcm = Some(vec![0xAA]);
+    let odd_err = try_dispatch_binary_body_rpc(
+        engine.as_ref(),
+        "send_live_voice_pcm_chunk",
+        &live_params,
+        &mut odd_pcm,
+    )
+    .await
+    .ok_or("expected send_live_voice_pcm_chunk handler")?
+    .err();
+    assert_eq!(
+        odd_err.and_then(|e| e.detail_code).as_deref(),
+        Some("live_pcm_invalid")
+    );
     Ok(())
 }
 
@@ -594,6 +639,33 @@ async fn transcribe_dictation_audio_ipc_uses_raw_binary_wire_payload() -> TestRe
         "expected binary IPC frame < {MAX_BINARY_WIRE_BYTES} bytes, got {wire_len}"
     );
     assert_eq!(captured.binary_body.as_deref(), Some(wav.as_slice()));
+
+    ipc.shutdown().await?;
+    mock_server.abort();
+    Ok(())
+}
+
+/// Captures the wire `DaemonRpcRequest` sent by `LocalIpcEngine::send_live_voice_pcm_chunk`
+/// and verifies raw PCM16 bytes travel over `FrameKind::RpcRequestBin` without base64 inflation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn send_live_voice_pcm_chunk_ipc_uses_raw_binary_wire_payload() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let endpoint = test_endpoint(dir.path());
+    let (mock_server, req_rx) = serve_capture_one_rpc(&endpoint, serde_json::Value::Null)?;
+
+    let pcm = vec![0x5A_u8; 3_200];
+    let ipc = LocalIpcEngine::connect(endpoint, None).await?;
+    ipc.send_live_voice_pcm_chunk("live-sid-1".to_owned(), pcm.clone())
+        .await?;
+
+    let (wire_len, captured) = req_rx.await?;
+    assert_eq!(captured.method, "send_live_voice_pcm_chunk");
+    assert_eq!(captured.params.get(), r#"["live-sid-1"]"#);
+    assert!(
+        wire_len < pcm.len() + 128,
+        "expected raw binary PCM frame without base64 inflation, got {wire_len} bytes"
+    );
+    assert_eq!(captured.binary_body.as_deref(), Some(pcm.as_slice()));
 
     ipc.shutdown().await?;
     mock_server.abort();

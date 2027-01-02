@@ -36,16 +36,29 @@ extension _FolioShellPanes on _FolioShellScreenState {
       _composerFocus.requestFocus();
     }
 
-    final feed = RepaintBoundary(
-      child: ListenableBuilder(
-        listenable: ctrl.stores.feed,
-        builder: (_, _) => FolioMessageFeed(
-          controller: ctrl,
-          onReplyToPassage: (s) =>
-              quote(ctrl.composerDraftController.replyToPassage, s),
-          onQuoteSelection: (s) =>
-              quote(ctrl.composerDraftController.quoteSelectedText, s),
-          onFocusComposer: _composerFocus.requestFocus,
+    final feed = NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
+          final topExtent = n.metrics.axisDirection == AxisDirection.up
+              ? n.metrics.extentAfter
+              : n.metrics.extentBefore;
+          final raw = (topExtent / 16.0).clamp(0.0, 1.0);
+          final next = (raw * 20.0).round() / 20.0;
+          _setChatHeaderDepth(next);
+        }
+        return false;
+      },
+      child: RepaintBoundary(
+        child: ListenableBuilder(
+          listenable: ctrl.stores.feed,
+          builder: (_, _) => FolioMessageFeed(
+            controller: ctrl,
+            onReplyToPassage: (s) =>
+                quote(ctrl.composerDraftController.replyToPassage, s),
+            onQuoteSelection: (s) =>
+                quote(ctrl.composerDraftController.quoteSelectedText, s),
+            onFocusComposer: _composerFocus.requestFocus,
+          ),
         ),
       ),
     );
@@ -356,13 +369,20 @@ extension _FolioShellPanes on _FolioShellScreenState {
       ).pad(headerContent),
     );
     return bistreColumn([
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: headerBg,
-          border: Border(bottom: BorderSide(color: headerRule)),
-          boxShadow: isWide ? null : folioHeaderCastShadows(theme),
-        ),
+      ValueListenableBuilder<double>(
+        valueListenable: _chatHeaderDepth,
         child: headerBand,
+        builder: (_, depth, child) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: headerBg,
+            border: Border(bottom: BorderSide(color: headerRule)),
+            boxShadow: folioScrollHeaderCastShadows(
+              theme,
+              isWide ? depth : math.max(depth, 0.35),
+            ),
+          ),
+          child: child,
+        ),
       ),
       ?_inlineFind.buildSlot(
         hPad: hPad,

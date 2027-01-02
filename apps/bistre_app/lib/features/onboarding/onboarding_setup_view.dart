@@ -410,12 +410,12 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                 beginOffset: const Offset(0, 0.03),
                 fade: true,
                 reduceMotionOverride: reduce,
-                child: folioLiftedFrame(
+                child: folioFiligreeFrame(
                   theme,
                   key: const Key('quick_setup_card_surface'),
-                  radius: BistreRadius.r14,
+                  radius: BistreRadius.r16,
                   shadows: folioFloatingShadows(theme),
-                  rimInset: 20,
+                  inset: 5.0,
                   child: bistreColumn([
                     BistreSpacing.steb(
                       hPad,

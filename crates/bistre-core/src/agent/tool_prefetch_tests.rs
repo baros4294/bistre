@@ -529,12 +529,283 @@ async fn prefetch_bounds_concurrency_deduplicates_calls() -> TestResult {
     Ok(())
 }
 
+#[tokio::test]
+async fn expanded_readonly_allowlist_prefetches_and_blocks_stateful_tools() -> TestResult {
+    let mut env = PrefetchTestEnv::open("prefetch-expanded", "turn:expanded", false)?;
+    for name in [
+        "diff",
+        "history_search",
+        "history_open",
+        "mcp_schema",
+        "skill_load",
+    ] {
+        env.catalog
+            .canonical_schemas
+            .push(crate::WireFunctionDef::new(
+                name,
+                "",
+                crate::WireSchema::default_object(),
+            ));
+    }
+    env.catalog.capability_token = Some(env.services.broker.mint_turn_capability(
+        &env.engine.storage,
+        &env.catalog,
+        &env.thread_id,
+        &env.run_id,
+        "turn:expanded-cap".to_owned(),
+        env.services.now_unix_ms(),
+    )?);
+    let ctx = env.ctx();
+    let expanded_calls = vec![
+        test_call("e1", "diff", r#"{"before":"a\n","after":"b\n"}"#),
+        test_call("e2", "history_search", r#"{"query":"wal"}"#),
+        test_call("e3", "history_open", r#"{"thread_id":"t1"}"#),
+        test_call("e4", "mcp_schema", r#"{"tool":"demo"}"#),
+        test_call("e5", "skill_load", r#"{"name":"demo"}"#),
+    ];
+    let ready = collect_prefetch_candidates(&ctx, 0, &env.policy, &expanded_calls).await;
+    assert_eq!(ready.len(), 4, "all 4 Tier0 ReplaySafe tools must prefetch");
+    assert_eq!(ready.first().map(|r| r.1.name.as_str()), Some("diff"));
+    assert_eq!(ready.get(3).map(|r| r.1.name.as_str()), Some("mcp_schema"));
+
+    // Asking permission on `read` fails closed immediately.
+    env.catalog
+        .permissions
+        .insert("read".to_owned(), crate::agent_tools::ToolPermission::Ask);
+    let ask_reads = vec![
+        test_call("a1", "read", r#"{"path":"a.txt"}"#),
+        test_call("a2", "read", r#"{"path":"b.txt"}"#),
+    ];
+    let blocked = collect_prefetch_candidates(&env.ctx(), 10, &env.policy, &ask_reads).await;
+    assert!(blocked.is_empty(), "ToolPermission::Ask must fail closed");
+    Ok(())
+}
+
+#[tokio::test]
+async fn speculative_midstream_prefetch_adopts_single_call_and_drops_cleanly() -> TestResult {
+    let env = PrefetchTestEnv::open("prefetch-spec", "turn:spec", false)?;
+    let cancel = Arc::new(AtomicStopSignal::new());
+
+    // 1. Dropped speculative prefetcher leaves zero SQLite rows.
+    let mut dropped_sp = SpeculativePrefetcher::try_prepare(
+        &env.engine.storage,
+        &env.services,
+        &env.catalog,
+        &cancel,
+        &env.thread_id,
+        &env.run_id,
+        &env.policy,
+    )
+    .await
+    .ok_or("expected SpeculativePrefetcher")?;
+    let c0 = test_call("sp_drop_0", "read", r#"{"path":"a.txt"}"#);
+    dropped_sp.on_tool_call(0, &c0);
+    assert!(dropped_sp.matches_call(0, &c0));
+    drop(dropped_sp);
+    assert_eq!(env.engine.storage.list_run_steps(&env.run_id)?.len(), 0);
+    assert_eq!(
+        env.engine
+            .storage
+            .list_tool_execution_intents(&env.run_id)?
+            .len(),
+        0
+    );
+
+    // 2. Handed-off speculative prefetcher adopts even a single leading read followed by edit.
+    let mut sp = SpeculativePrefetcher::try_prepare(
+        &env.engine.storage,
+        &env.services,
+        &env.catalog,
+        &cancel,
+        &env.thread_id,
+        &env.run_id,
+        &env.policy,
+    )
+    .await
+    .ok_or("expected SpeculativePrefetcher")?;
+    let calls = vec![
+        test_call("sp_0", "read", r#"{"path":"a.txt"}"#),
+        test_call(
+            "sp_1",
+            "edit",
+            r#"{"path":"a.txt","old_string":"a","new_string":"b"}"#,
+        ),
+        test_call("sp_2", "read", r#"{"path":"b.txt"}"#),
+    ];
+    for (idx, call) in calls.iter().enumerate() {
+        sp.on_tool_call(idx, call);
+    }
+    assert!(sp.matches_call(0, calls.first().ok_or("missing call 0")?));
+    assert!(
+        !sp.matches_call(2, calls.get(2).ok_or("missing call 2")?),
+        "first mutating call must seal mid-stream speculative prefetch"
+    );
+    let hits = prefetch_segment_reads(
+        &env.engine.storage,
+        &env.services,
+        &env.catalog,
+        &cancel,
+        &env.thread_id,
+        &env.run_id,
+        0,
+        &env.policy,
+        &calls,
+        0,
+        Some(sp),
+    )
+    .await;
+    assert_eq!(hits.len(), 1);
+    let out = hits
+        .get(&0)
+        .ok_or("missing adopted hit")?
+        .outcome
+        .as_ref()
+        .map_err(ToString::to_string)?;
+    assert!(out.output_text.contains("alpha"));
+    assert_eq!(env.engine.storage.list_run_steps(&env.run_id)?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn multi_segment_batch_prefetch_respects_write_then_parallel_reads() -> TestResult {
+    let mut env = PrefetchTestEnv::open("prefetch-multi-seg", "turn:multi-seg", true)?;
+    env.catalog
+        .permissions
+        .insert("edit".to_owned(), crate::agent_tools::ToolPermission::Allow);
+    env.catalog
+        .canonical_schemas
+        .push(crate::WireFunctionDef::new(
+            "write",
+            "",
+            crate::WireSchema::default_object(),
+        ));
+    env.catalog.capability_token = Some(env.services.broker.mint_turn_capability(
+        &env.engine.storage,
+        &env.catalog,
+        &env.thread_id,
+        &env.run_id,
+        "turn:multi-seg-cap".to_owned(),
+        env.services.now_unix_ms(),
+    )?);
+    let cancel = Arc::new(AtomicStopSignal::new());
+    let prov = env
+        .engine
+        .storage
+        .list_providers()?
+        .into_iter()
+        .next()
+        .ok_or("no builtin provider seeded")?;
+    let keys = crate::credentials::KeyRing::new(Vec::new());
+    let helper = crate::agent::spawn_subagent::HelperContext {
+        provider: &prov,
+        keys: &keys,
+        model: "test-chat-model",
+        cancel_flag: &cancel,
+        approval_stop_flag: &cancel,
+        run_policy: &env.policy,
+        run_stepper: None,
+    };
+    let calls = vec![
+        test_call("ms_0", "write", r#"{"path":"c.txt","content":"gamma\n"}"#),
+        test_call("ms_1", "read", r#"{"path":"c.txt"}"#),
+        test_call("ms_2", "read", r#"{"path":"a.txt"}"#),
+    ];
+    let mut step_seq = 0_u32;
+    let assistant_id = env.assistant_id.clone().ok_or("missing assistant")?;
+    let outcome = crate::agent_tools::execute_tool_batch(
+        &env.engine.storage,
+        &env.services,
+        &env.engine.events_tx,
+        &cancel,
+        &env.catalog,
+        &env.thread_id,
+        &env.run_id,
+        &assistant_id,
+        &mut step_seq,
+        &calls,
+        &helper,
+        &env.policy,
+        None,
+    )
+    .await;
+    assert!(outcome.any_succeeded && !outcome.all_failed && !outcome.cancelled);
+    assert_eq!(step_seq, 3);
+    let nodes = env.engine.storage.list_nodes(&env.thread_id)?;
+    let tool_outputs: Vec<&str> = nodes
+        .iter()
+        .filter(|n| n.role == bistre_protocol::NodeRole::Tool)
+        .map(|n| n.content.as_str())
+        .collect();
+    assert_eq!(tool_outputs.len(), 3);
+    assert!(
+        tool_outputs.get(1).is_some_and(|t| t.contains("gamma")),
+        "post-write parallel read must see freshly written content"
+    );
+    assert!(tool_outputs.get(2).is_some_and(|t| t.contains("alpha")));
+    Ok(())
+}
+
+#[tokio::test]
+async fn subagent_parallel_segment_prefetch_enforces_allowlist_without_parent_rows() -> TestResult {
+    let env = PrefetchTestEnv::open("prefetch-subagent", "turn:subagent", false)?;
+    let cancel = Arc::new(AtomicStopSignal::new());
+    let prov = env
+        .engine
+        .storage
+        .list_providers()?
+        .into_iter()
+        .next()
+        .ok_or("no builtin provider seeded")?;
+    let keys = crate::credentials::KeyRing::new(Vec::new());
+    let helper = crate::agent::spawn_subagent::HelperContext {
+        provider: &prov,
+        keys: &keys,
+        model: "test-chat-model",
+        cancel_flag: &cancel,
+        approval_stop_flag: &cancel,
+        run_policy: &env.policy,
+        run_stepper: None,
+    };
+    let calls = vec![
+        test_call("sub_0", "read", r#"{"path":"a.txt"}"#),
+        test_call("sub_1", "read", r#"{"path":"b.txt"}"#),
+        test_call("sub_2", "edit", r#"{"path":"a.txt"}"#),
+    ];
+    let allowed = vec!["read".to_owned()];
+    let batch = crate::tool_batch::execute_subagent_tool_batch(
+        &env.engine.storage,
+        &env.services,
+        &env.engine.events_tx,
+        &cancel,
+        &env.catalog,
+        &env.thread_id,
+        &env.run_id,
+        &calls,
+        &helper,
+        &env.policy,
+        &allowed,
+    )
+    .await;
+    assert!(!batch.cancelled);
+    assert_eq!(batch.outcomes.len(), 3);
+    let o0 = batch.outcomes.first().ok_or("missing subagent outcome 0")?;
+    let o1 = batch.outcomes.get(1).ok_or("missing subagent outcome 1")?;
+    let o2 = batch.outcomes.get(2).ok_or("missing subagent outcome 2")?;
+    assert!(!o0.is_error && o0.output_text.contains("alpha"));
+    assert!(!o1.is_error && o1.output_text.contains("beta"));
+    assert!(o2.is_error && o2.output_text.contains("outside subagent allowlist"));
+    assert_eq!(env.engine.storage.list_run_steps(&env.run_id)?.len(), 0);
+    Ok(())
+}
+
 #[test]
 fn tool_prefetch_prod_files_stay_within_450_sloc_budget() -> TestResult {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     for rel in [
         "src/agent/tool_prefetch.rs",
         "src/agent/tool_prefetch/plan.rs",
+        "src/agent/tool_prefetch/speculative.rs",
+        "src/agent/tool_prefetch/subagent.rs",
     ] {
         let src = bistre_protocol::read_bounded_to_string(&manifest.join(rel), 16 * 1024 * 1024)?;
         let sloc = src

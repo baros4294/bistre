@@ -9,6 +9,7 @@ use bistre_protocol::{BistreResult, ProviderDialect};
 use super::lifecycle::{resume_epoch, stalled_across_resume, until_cancelled};
 use super::stream::StreamCompletionRequest;
 use crate::providers::idle_timeout::StreamIdleTracker;
+use crate::replay_policy::StoredToolCall;
 #[cfg(any(test, feature = "replay-harness"))]
 use crate::run_machine::wire_tap::WireExchangeTap;
 use crate::sse::SseFramer;
@@ -16,9 +17,30 @@ use crate::tool_spill::err_stream;
 use crate::wire_stream::{StreamDisposition, StreamOutcome, StreamState};
 use bistre_platform::http_clients::HttpResponse;
 
+pub(super) type ToolCallHook<'a> = &'a mut (dyn FnMut(usize, &StoredToolCall) + Send);
+
 pub(super) struct StreamCallbacks<'a> {
     pub(super) on_delta: &'a mut (dyn FnMut(&str) + Send),
     pub(super) on_thinking: &'a mut (dyn FnMut(&str) + Send),
+    pub(super) tool_call_hook: Option<ToolCallHook<'a>>,
+}
+
+fn notify_ready_tool_calls(
+    state: &StreamState,
+    emitted_tool_calls: &mut usize,
+    callbacks: &mut StreamCallbacks<'_>,
+) {
+    let Some(cb) = callbacks.tool_call_hook.as_deref_mut() else {
+        *emitted_tool_calls = state.out.tool_calls.len();
+        return;
+    };
+    while *emitted_tool_calls < state.out.tool_calls.len() {
+        let idx = *emitted_tool_calls;
+        if let Some(call) = state.out.tool_calls.get(idx) {
+            cb(idx, call);
+        }
+        *emitted_tool_calls = idx.saturating_add(1);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +82,7 @@ pub(super) async fn read_sse_stream(
     );
     let mut epoch = resume_epoch();
     let mut last_byte = Instant::now();
+    let mut emitted_tool_calls = state.out.tool_calls.len();
     loop {
         if req.cancel_flag.is_stopped() {
             state.out.disposition = StreamDisposition::Cancelled;
@@ -112,6 +135,7 @@ pub(super) async fn read_sse_stream(
             #[cfg(any(test, feature = "replay-harness"))]
             wire_tap,
             idle_tracker,
+            &mut emitted_tool_calls,
             callbacks,
         )? {
             break;
@@ -134,6 +158,7 @@ fn process_sse_bytes(
     state: &mut StreamState,
     #[cfg(any(test, feature = "replay-harness"))] wire_tap: &mut WireExchangeTap<'_>,
     idle_tracker: &mut StreamIdleTracker,
+    emitted_tool_calls: &mut usize,
     callbacks: &mut StreamCallbacks<'_>,
 ) -> BistreResult<bool> {
     let push_res = sse.push_frames_with(
@@ -159,6 +184,7 @@ fn process_sse_bytes(
                 &mut callbacks.on_delta,
                 &mut callbacks.on_thinking,
             );
+            notify_ready_tool_calls(state, emitted_tool_calls, callbacks);
             idle_tracker.observe_frame(state, before);
         },
     );

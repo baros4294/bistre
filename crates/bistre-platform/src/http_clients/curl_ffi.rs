@@ -52,6 +52,7 @@ unsafe fn load_curl_symbols(handle: *mut c_void) -> Result<CurlLib, String> {
             multi_add_handle: load_sym(handle, c"curl_multi_add_handle")?,
             multi_remove_handle: load_sym(handle, c"curl_multi_remove_handle")?,
             multi_setopt_ptr: load_sym(handle, c"curl_multi_setopt")?,
+            multi_setopt_long: load_sym(handle, c"curl_multi_setopt")?,
             multi_setopt_socket_cb: load_sym(handle, c"curl_multi_setopt")?,
             multi_setopt_timer_cb: load_sym(handle, c"curl_multi_setopt")?,
             multi_socket_action: load_sym(handle, c"curl_multi_socket_action")?,
@@ -427,6 +428,16 @@ impl SafeMulti {
         if !ok {
             tracing::warn!("failed to configure libcurl multi callbacks");
             return None;
+        }
+        // Enable HTTP/2 stream multiplexing on reused TLS connections; degrade gracefully if unsupported.
+        // SAFETY: `ptr` is valid and `CURLMOPT_PIPELINING` takes a `c_long` bitmask.
+        let mux_rc =
+            unsafe { (lib.multi_setopt_long)(ptr, CURLMOPT_PIPELINING, CURLPIPE_MULTIPLEX) };
+        if mux_rc != CURLM_OK {
+            tracing::debug!(
+                rc = mux_rc,
+                "libcurl HTTP/2 multiplexing unavailable; falling back to HTTP/1.1"
+            );
         }
         Some(multi)
     }

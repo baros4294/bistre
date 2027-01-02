@@ -3,7 +3,13 @@ import 'package:flutter/widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart'
-    show folioFiligreeFrame, folioFloatingShadows;
+    show
+        folioBorderColor,
+        folioCardShadows,
+        folioFiligreeFrame,
+        folioFloatingShadows,
+        folioLiftedFrame,
+        folioRecessedFill;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -383,20 +389,6 @@ Widget frameDrawerSurface(
   required bool isLiveToolCard,
   required bool reduceMotionOverride,
 }) {
-  final border = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  Widget card(Color fill, Color stroke, Widget child) => ClipRRect(
-    borderRadius: BistreRadius.card,
-    child: DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        borderRadius: BistreRadius.card,
-        border: Border.all(color: stroke),
-      ),
-      child: ColoredBox(color: fill, child: child),
-    ),
-  );
   if (pendingApprovalRisk != null) {
     final accent = switch (pendingApprovalRisk) {
       ToolApprovalRiskLevel.destructive => theme.statusErr,
@@ -429,18 +421,22 @@ Widget frameDrawerSurface(
     );
   }
   if (isLiveToolCard) {
-    return card(
-      theme.isDark
-          ? theme.bgSurface.withValues(alpha: 0.52)
-          : theme.bgElevated.withValues(alpha: 0.68),
-      border,
-      bistreColumn([
-        BistreSpacing.xy(12, 7).pad(bodyCol),
-        RepaintBoundary(
-          child: LiveHairlineActivityRule(
-            active: true,
-            color: theme.accentBrass,
-            reduceMotionOverride: reduceMotionOverride,
+    final grooveBg = folioRecessedFill(theme, host: theme.bgElevated);
+    return folioLiftedFrame(
+      theme,
+      fill: theme.bgElevated,
+      borderColor: folioBorderColor(theme),
+      shadows: folioCardShadows(theme),
+      child: bistreColumn([
+        BistreSpacing.xy(12, 8).pad(bodyCol),
+        ColoredBox(
+          color: grooveBg,
+          child: RepaintBoundary(
+            child: LiveHairlineActivityRule(
+              active: true,
+              color: theme.accentBrass,
+              reduceMotionOverride: reduceMotionOverride,
+            ),
           ),
         ),
       ]),

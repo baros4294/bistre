@@ -58,6 +58,7 @@ pub use binary_ipc::{
     encode_thread_node_summary, encode_thread_snapshot_ui, encode_thread_summaries,
     encode_thread_summary, encode_todos, encode_tree_outline, reset_scratch_after_frame,
     shrink_scratch_if_idle, truncate_chars_in_place, write_background_task, write_search_hits,
+    write_todo_item,
 };
 pub mod branch_compare;
 mod branch_compare_bin;

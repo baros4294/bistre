@@ -219,6 +219,9 @@ class _SlidingRubricSelectionRailState<T>
       radius: widget.borderRadius,
       fill: widget.fillColor,
     );
+    final barH = widget.fullHeightBar
+        ? math.max(12.0, rect.height - 16.0)
+        : widget.barHeight;
     final inner = widget.showBookmarkBar
         ? Align(
             alignment: AlignmentDirectional.centerStart,
@@ -227,7 +230,7 @@ class _SlidingRubricSelectionRailState<T>
               child: folioBookmarkBar(
                 theme,
                 width: widget.barWidth,
-                height: widget.barHeight,
+                height: barH,
               ),
             ),
           )
@@ -265,39 +268,45 @@ class _SlidingRubricSelectionRailState<T>
       child: widget.builder(context, _keyFor, _gliding),
     );
     final anim = _anim;
-    if (!_gliding || anim == null) return content;
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
-          child: IgnorePointer(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final rtl = Directionality.of(context) == TextDirection.rtl;
-                return RepaintBoundary(
-                  child: AnimatedBuilder(
-                    animation: anim,
-                    builder: (_, _) {
-                      final rect = _currentRect();
-                      if (rect == null || !rect.isFinite) {
-                        return const SizedBox.shrink();
-                      }
-                      final dx = rtl
-                          ? rect.right - constraints.maxWidth
-                          : rect.left;
-                      return Align(
-                        alignment: AlignmentDirectional.topStart,
-                        child: Transform.translate(
-                          offset: Offset(dx, rect.top),
-                          child: _buildGlidingPill(theme, rect, anim.value),
+          child: _gliding && anim != null
+              ? IgnorePointer(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final rtl =
+                          Directionality.of(context) == TextDirection.rtl;
+                      return RepaintBoundary(
+                        child: AnimatedBuilder(
+                          animation: anim,
+                          builder: (_, _) {
+                            final rect = _currentRect();
+                            if (rect == null || !rect.isFinite) {
+                              return const SizedBox.shrink();
+                            }
+                            final dx = rtl
+                                ? rect.right - constraints.maxWidth
+                                : rect.left;
+                            return Align(
+                              alignment: AlignmentDirectional.topStart,
+                              child: Transform.translate(
+                                offset: Offset(dx, rect.top),
+                                child: _buildGlidingPill(
+                                  theme,
+                                  rect,
+                                  anim.value,
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       );
                     },
                   ),
-                );
-              },
-            ),
-          ),
+                )
+              : const SizedBox.shrink(),
         ),
         content,
       ],

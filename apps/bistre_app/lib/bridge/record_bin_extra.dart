@@ -4,6 +4,7 @@ import 'bin_reader.dart';
 import 'engine_harness_records.dart';
 import 'engine_local_stt_records.dart';
 import 'engine_records.dart';
+import 'engine_usage.dart';
 import 'snapshot_bin_fields.dart'
     show readChatFilesBin, readGroundingBin, readSearchHitBin;
 
@@ -344,3 +345,50 @@ EngineLocalSttStatus _readLocalSttStatus(BinReader r) => EngineLocalSttStatus(
 
 EngineLocalSttStatus decodeLocalSttStatusBin(Uint8List bytes) =>
     decodeBinFull(bytes, _readLocalSttStatus);
+
+WalletUsageBucket _readWalletUsageBucket(BinReader r) => WalletUsageBucket(
+  key: r.readString(),
+  requests: r.readU64(),
+  inputTokens: r.readU64(),
+  outputTokens: r.readU64(),
+  costMicros: r.readI64(),
+);
+
+WalletDailyUsage _readWalletDailyUsage(BinReader r) => WalletDailyUsage(
+  dayUtc: r.readString(),
+  requests: r.readU64(),
+  inputTokens: r.readU64(),
+  outputTokens: r.readU64(),
+  costMicros: r.readI64(),
+);
+
+WalletSpendBreakdown _readWalletSpendBreakdown(BinReader r) =>
+    WalletSpendBreakdown(
+      totalRequests: r.readU64(),
+      totalInputTokens: r.readU64(),
+      totalOutputTokens: r.readU64(),
+      totalCostMicros: r.readI64(),
+      byModel: List<WalletUsageBucket>.unmodifiable(
+        r.readList(_readWalletUsageBucket),
+      ),
+      byProvider: List<WalletUsageBucket>.unmodifiable(
+        r.readList(_readWalletUsageBucket),
+      ),
+      byPurpose: List<WalletUsageBucket>.unmodifiable(
+        r.readList(_readWalletUsageBucket),
+      ),
+      byDay: List<WalletDailyUsage>.unmodifiable(
+        r.readList(_readWalletDailyUsage),
+      ),
+    );
+
+WalletSpendBreakdown decodeWalletSpendBreakdownBin(Uint8List bytes) =>
+    decodeBinFull(bytes, _readWalletSpendBreakdown);
+
+({String threadId, String text, int updatedAtMs}) _readDraftRecord(
+  BinReader r,
+) => (threadId: r.readString(), text: r.readString(), updatedAtMs: r.readI64());
+
+({String threadId, String text, int updatedAtMs}) decodeDraftRecordBin(
+  Uint8List bytes,
+) => decodeBinFull(bytes, _readDraftRecord);

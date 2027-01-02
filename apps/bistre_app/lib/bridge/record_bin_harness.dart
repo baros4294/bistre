@@ -195,3 +195,28 @@ EngineCronJob decodeCronJobBin(Uint8List bytes) =>
 
 List<EngineCronJob> decodeCronJobsBin(Uint8List bytes) =>
     decodeBinList(bytes, _readCronJob);
+
+EngineRunStep _readRunStep(BinReader r) => EngineRunStep(
+  id: r.readString(),
+  runId: r.readString(),
+  stepIndex: r.readU32(),
+  kind: r.readString(),
+  toolName: r.readString(),
+  riskTier: readRiskTierBin(r),
+  idempotencyKey: r.readString(),
+  status: r.readString(),
+  inputJson: r.readString(),
+  outputJson: r.readString(),
+  durationMs: r.readI64(),
+  createdAtMs: r.readI64(),
+  completedAtMs: r.readOptI64(),
+);
+
+List<EngineRunStep> decodeRunStepsBin(Uint8List bytes) {
+  final steps = decodeBinList(bytes, _readRunStep);
+  steps.sort((a, b) {
+    final byIndex = a.stepIndex.compareTo(b.stepIndex);
+    return byIndex != 0 ? byIndex : a.createdAtMs.compareTo(b.createdAtMs);
+  });
+  return List<EngineRunStep>.unmodifiable(steps);
+}
