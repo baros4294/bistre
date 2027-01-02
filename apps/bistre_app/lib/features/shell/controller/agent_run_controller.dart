@@ -186,7 +186,7 @@ class AgentRunController {
       }
     }
     if (threadId == _ts.activeThread?.id) {
-      _folio.liveTurn.start(threadId, nodeId);
+      _folio.liveTurn.start(threadId, nodeId, runStartedAtMs: nowMs);
     } else {
       _ses.backgroundTurns[threadId] = BackgroundTurnBuffer(
         threadId: threadId,

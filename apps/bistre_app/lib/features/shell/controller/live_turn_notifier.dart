@@ -15,7 +15,11 @@ part 'live_turn_snapshot.dart';
 /// read by the single streaming message widget. The shell, header, sidebar, and the rest of the
 /// feed listen to `FolioController` and therefore rebuild zero times per delta.
 class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
-  LiveTurnNotifier() : super(null);
+  LiveTurnNotifier({DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now,
+      super(null);
+
+  final DateTime Function() _clock;
 
   /// Minimum time between leaf redraws (`33 ms` = 30 fps in low-memory mode, else none).
   Duration minInterval = Duration.zero;
@@ -90,7 +94,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
       nodeId: nodeId,
       textWordCount: 0,
       thinkingWordCount: 0,
-      runStartedAtMs: runStartedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+      runStartedAtMs: runStartedAtMs ?? _clock().millisecondsSinceEpoch,
     );
   }
 
@@ -115,7 +119,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
           thinkingStartedAtMs ??
           turn.thinkingStartedAtMs ??
           ((markThinking ?? hadThinking)
-              ? DateTime.now().millisecondsSinceEpoch
+              ? _clock().millisecondsSinceEpoch
               : null),
     );
   }

@@ -120,7 +120,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
         child: ValueListenableBuilder(
           valueListenable: ctrl.liveTurn,
           builder: (context, turn, _) {
-            final nowMs = DateTime.now().millisecondsSinceEpoch;
+            final nowMs = ctrl.now().millisecondsSinceEpoch;
             final startedMs =
                 turn?.runStartedAtMs ?? turn?.thinkingStartedAtMs ?? nowMs;
             final elapsedMs = (nowMs - startedMs).clamp(0, 864000000);
