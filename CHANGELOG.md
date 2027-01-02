@@ -4,51 +4,28 @@ Each release, newest first. Release dates, installers, checksums, and build atte
 
 ## v3.3.0
 
-### Added
+### Bistre Atelier 2.0 UI, Icons, and Motion
 
-- Bistre Atelier 2.0 UI craft, HTTP/2, speculative prefetch, binary IPC, and SQLite DAG walk (Pillar 3.5) (#1455)
-- signed Android OTA, native notification audio, security hardening, and dead-code teardown (Pillar 3) (#1454)
-- Bistre Atelier 3D tactile depth, motion choreography, pure-vector icon, and 60 fps demo overhaul (Pillar 2.5) (#1453)
-- Bistre Desk & Floating Folio Sheet redesign (Pillar 2) (#1445)
-- Bistre Folio Slice 1 aesthetic proof (Newsreader, tonal paper/ink/vermilion/gilt, borderless feed, editorial welcome) (#1439)
-- replace simulated audio card with shared native playback session (#1413)
-- bind full todo CRUD and rebuild SharedTodoLedgerBar with clickable proofs (#1386)
-- cursor-aware Rust trigger spans with cached Dart selection (#1379)
+- Tactile 3D design system (`Light` and `Dark`): Replaced flat chrome with an intentional 3-plane Atelier material system built on continuous `ClipRSuperellipse` bookplate frames, directional top specular bevels, recessed carved wells (`FolioCarvedWell`), milled brass switches with fluted thumb grooves, vernier slider tick marks, sculpted crimson-wax Stop and satin-bronze Send orbs, carved jewel-filled progress and storage gauges, and decorative colophon turn dividers. Streamlined built-in palettes to `System`, `Light` (warm parchment), and `Dark` (candlelit espresso), removing `Sepia` and `Pure Black` with automatic preference migration.
+- Pure-vector brand emblem and engraved duotone icons: Authored a 100% pure-vector 45-degree fountain-nib folio mark across SVG/VEC, Windows `.ico`, Linux `.png`, and Android adaptive icons, and unified all 60 UI `.vec` glyphs into engraved duotone strokes.
+- Code blocks, search wells, and first-class desktop/mobile ergonomics: Added compact digit-measured line-number gutters across desktop code blocks, mobile wrapped code blocks, tool approval diffs, split-diff views, and syntax specimens; unified sidebar chat and assistant search bars with tucked filter, multi-select, and add buttons behind a vertical divider; unified the mobile drafting deck with an icon-only Context Ring and polished Mobile Pocket Hub scroll fading and dock alignment.
+- Motion choreography and deterministic live status: Added `260 ms` critically damped `Light <-> Dark` theme crossfades (`AnimatedBistreTheme`), Frame-0 `+2.0 px` keycap press detents (`PressFeedback`), zero-idle-cost desktop hover specular sheen, gliding 3D selection slates, anchor-origin popover unfurling, continuous scroll-coupled header cast shadows, and injected-clock elapsed timers for live streaming status.
 
-### Fixed
+### Rust Engine, Protocols, and Storage
 
-- normalize Windows FLUTTER_ROOT before compacting Flutter .git (#1444)
-- gate WinHTTP start_paused grace wait on test-support (#1438)
-- prevent Windows noisy-stdio worker startup exit 101 (#1429)
-- serialize model removal with worker lock and fail fast on 206 drift (#1420)
-- resolve MSVC C4245 and C2039 errors in host_media.cpp (#1416)
-- rebuild AdaptiveTapTarget around real layout hit boxes (#1414)
-- check existing release tag before required CI jobs (#1409)
-- replace loose live voice flags with sealed LiveVoiceLifecycle (#1402)
-- make Windows Defender cache exclusion resilient to provider load failures (#1398)
-- use immutable runtime store and owned worker/download lifecycles (#1387)
-- enforce fail-closed process and filesystem containment (#1382)
-- centralize contrast solving, theme copyWith, and banner reflow (#1378)
-- prewarm closed left sidebar offstage after boot (#1368)
-- expand default models pickers and eliminate sidebar tab reflash (#1367)
+- Native HTTP/2 multiplexing and speculative tool prefetch: Enabled `CURL_HTTP_VERSION_2TLS` and `CURLPIPE_MULTIPLEX` on Linux `libcurl` and `WINHTTP_PROTOCOL_FLAG_HTTP2` on Windows `WinHTTP` with automatic HTTP/1.1 fallback, and added zero-allocation mid-stream speculative prefetch, post-write multi-segment parallel prefetch, and subagent parallel prefetch across 7 pure local read-only tools (`read`, `grep`, `glob`, `diff`, `history_search`, `history_open`, `mcp_schema`).
+- 100% binary DTO IPC and zero-base64 live voice PCM: Converged the remaining structured engine DTO RPCs onto compact binary IPC framing (`52` core `Bin` and `47` `BinExtra` codecs) and routed live voice microphone PCM16 audio as raw bytes over `FrameKind::RpcRequestBin` from Desktop and Android capture directly to the upstream WebSocket boundary.
+- Covering SQLite DAG walks and query planner optimization: Added covering index `idx_dag_edges_child_ord_parent`, replaced recursive `payload_json` scanning in branch snapshot unfolding and reachable subgraph loading with `CROSS JOIN dag_edges`, and wired decimal `PRAGMA optimize(65538)` on dirty shutdown and active writer opens while preserving zero WAL writes on clean boot.
+- Workspace modularity, audio playback, and memory efficiency: Extracted `bistre-platform`, `bistre-runtime`, `bistre-catalog`, and `bistre-ota` from `bistre-core`, batched thread snapshot SQL with CTEs, coalesced off-worker phase commits, unified idle memory reclamation, froze offstage surface deck slots with lazy LRU frame hydration, bound full todo CRUD in `SharedTodoLedgerBar`, added cursor-aware Rust trigger spans, and replaced simulated audio cards with shared native playback sessions.
 
-### Internal
+### Android, Security, and Reliability
 
-- cut release-ci latency, compact Flutter SDK git, and streamline Windows CI (#1443)
-- fix cache pruning, prune Flutter SDK, unify FFI builds, and speed up tests (#1442)
-- extract crates/bistre-platform from bistre-core (#1437)
-- extract bistre-runtime, bistre-ota, bistre-catalog, consolidate bistre-daemon, and make CI planner crate-aware (#1435)
-- unify idle reclamation, gate post-run refresh, and narrow sidebar updates (#1419)
-- coalesce agent phase commits off-worker and remove WAL batch clone (#1415)
-- incremental IdRefRewriter and recursive ancestor CTE for thread forking (#1403)
-- retain bounded frame caches with newest-first hydration (#1400)
-- freeze offstage deck slots and hydrate displayFrameBin lazily under LRU (#1396)
-- guard backtrace symbols, collapse off_worker shims, and tighten daemon size budget (#1397)
-- batch thread snapshot SQL with CTE and drop unused nodes (#1394)
-- render EngravedIcon via direct vector paths without saveLayer (#1392)
-- split Android CI jobs and narrow Cargo.toml APK triggers (#1374)
-- replace housekeeping timers with pure deadline state machine (#1375)
-- prefer native Windows bsdtar before Flutter cache restore (#1373)
+- Signed Android OTA and native notification audio: Enabled offline `minisign-verify` format-2 OTA manifest verification for Android direct builds alongside desktop, and wired native Android notification sound playback into Settings and live run events.
+- Fail-closed containment and lifecycle hardening: Enforced fail-closed process and filesystem containment, replaced loose live voice flags with sealed `LiveVoiceLifecycle`, serialized model removal with fail-fast HTTP 206 drift checks, fixed single-pass feed hit-test reconciliation on newly revealed approval controls, rebuilt `AdaptiveTapTarget` around real layout hit boxes, and removed dead competitor discovery paths and legacy shims.
+
+### CI, Demos, and Packaging
+
+- 60 fps showcase walkthroughs and faster CI: Overhauled deterministic 60 fps Desktop (`1920x1080`) and Mobile (`1080x2340`) H.264 walkthroughs with HCI-calibrated pacing, brass focus spotlights, and physical 3D keycap shortcut HUDs; added crate-aware CI routing, pruned Flutter SDK caching, native Windows `bsdtar` cache restoration, and split Android/Rust CI jobs.
 
 ## v3.2.5
 
