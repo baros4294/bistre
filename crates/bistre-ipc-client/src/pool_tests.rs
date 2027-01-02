@@ -633,10 +633,7 @@ mod unix_roundtrip_tests {
                 } else {
                     DaemonRpcResponse::from_error(
                         id,
-                        bistre_protocol::BistreError::with_detail(
-                            bistre_protocol::DiagnosticKey::InvalidInput,
-                            "bad_pcm_mock",
-                        ),
+                        BistreError::with_detail(DiagnosticKey::InvalidInput, "bad_pcm_mock"),
                     )
                 }
             }
