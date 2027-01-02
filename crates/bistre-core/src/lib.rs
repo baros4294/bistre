@@ -452,7 +452,7 @@ impl InProcessEngine {
         engine.boot_housekeeping.start(
             dir,
             Arc::downgrade(&engine),
-            Arc::clone(&storage),
+            Arc::downgrade(&storage),
             Arc::clone(&power),
             boot_http,
         );

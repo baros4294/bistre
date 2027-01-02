@@ -25,7 +25,7 @@ pub(super) static RECLAIM_CALL_COUNT_FOR_TEST: std::sync::atomic::AtomicUsize =
 struct BootHousekeepingWork {
     dir: PathBuf,
     engine: std::sync::Weak<InProcessEngine>,
-    storage: Arc<StorageHandle>,
+    storage: std::sync::Weak<StorageHandle>,
     power: Arc<PowerCoordinator>,
     preseeded_http: Option<http_clients::HttpClient>,
 }
@@ -39,13 +39,16 @@ impl Drop for DoneOnDrop {
 }
 
 fn execute_boot_housekeeping_work(work: &BootHousekeepingWork) {
-    if work.storage.is_shutting_down() {
+    let Some(storage) = work.storage.upgrade() else {
+        return;
+    };
+    if storage.is_shutting_down() {
         return;
     }
     run_boot_housekeeping(
         &work.dir,
         &work.engine,
-        &work.storage,
+        &storage,
         &work.power,
         work.preseeded_http.as_ref(),
     );
@@ -56,8 +59,21 @@ fn execute_boot_housekeeping_work(work: &BootHousekeepingWork) {
 /// any agent run or media job begins.
 pub(crate) struct BootHousekeepingGate {
     work: Arc<Mutex<Option<BootHousekeepingWork>>>,
+    task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     done_tx: Arc<tokio::sync::watch::Sender<bool>>,
     done_rx: tokio::sync::watch::Receiver<bool>,
+}
+
+impl Drop for BootHousekeepingGate {
+    fn drop(&mut self) {
+        let _dropped = bistre_protocol::lock_or_recover(&self.work, "boot_housekeeping").take();
+        if let Some(handle) =
+            bistre_protocol::lock_or_recover(&self.task, "boot_housekeeping_task").take()
+        {
+            handle.abort();
+        }
+        let _prev = self.done_tx.send_replace(true);
+    }
 }
 
 impl BootHousekeepingGate {
@@ -65,6 +81,7 @@ impl BootHousekeepingGate {
         let (done_tx, done_rx) = tokio::sync::watch::channel(false);
         Self {
             work: Arc::new(Mutex::new(None)),
+            task: Mutex::new(None),
             done_tx: Arc::new(done_tx),
             done_rx,
         }
@@ -74,7 +91,7 @@ impl BootHousekeepingGate {
         &self,
         dir: PathBuf,
         engine: std::sync::Weak<InProcessEngine>,
-        storage: Arc<StorageHandle>,
+        storage: std::sync::Weak<StorageHandle>,
         power: Arc<PowerCoordinator>,
         preseeded_http: Option<http_clients::HttpClient>,
     ) {
@@ -91,7 +108,7 @@ impl BootHousekeepingGate {
         };
         let work_ref = Arc::clone(&self.work);
         let done_ref = Arc::clone(&self.done_tx);
-        crate::task_spawn::spawn_on_erased(&handle, async move {
+        let join_handle = crate::task_spawn::spawn_on_erased(&handle, async move {
             // Defer background housekeeping past the cold-boot snapshot window so
             // startup stays on 1 SQLite reader; `wait()` still runs work eagerly.
             tokio::time::sleep(std::time::Duration::from_millis(180)).await;
@@ -109,6 +126,7 @@ impl BootHousekeepingGate {
                 tracing::warn!(error = %join_err, "deferred boot housekeeping task panicked");
             }
         });
+        *bistre_protocol::lock_or_recover(&self.task, "boot_housekeeping_task") = Some(join_handle);
     }
 
     pub(crate) async fn wait(&self) {
