@@ -438,34 +438,46 @@ class _CalibratedSpendBar extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final w = constraints.maxWidth.isFinite ? constraints.maxWidth : 0.0;
+        final bar = FolioProgressBar(
+          progress: ratio,
+          height: 7,
+          borderless: true,
+          color: barColor,
+          reduceMotionOverride: reduceMotionOverride,
+        );
         return Stack(
           alignment: AlignmentDirectional.centerStart,
           children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgSurface,
-                border: Border.all(color: ruleColor),
-              ),
-              child: FolioProgressBar(
-                progress: ratio,
-                height: 5,
-                borderless: true,
-                color: barColor,
-                reduceMotionOverride: reduceMotionOverride,
+            FolioCarvedWell(
+              radius: BistreRadius.full,
+              fill: theme.reducedEffects
+                  ? theme.bgSurface
+                  : theme.recessedSurfaceOn(
+                      theme.bgCanvas,
+                      lightDepth: 0.07,
+                      darkDepth: 0.32,
+                    ),
+              borderColor: ruleColor,
+              depth: 0.85,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.all(1.0),
+                child: ClipRRect(borderRadius: BistreRadius.full, child: bar),
               ),
             ),
             if (w >= 120)
               for (final mark in const <double>[0.75, 0.90])
                 PositionedDirectional(
                   start: w * mark,
-                  top: 0,
-                  bottom: 0,
-                  width: 1,
+                  top: 1,
+                  bottom: 1,
+                  width: 1.5,
                   child: ColoredBox(
                     key: ValueKey<String>(
                       'budget_threshold_tick_${(mark * 100).round()}',
                     ),
-                    color: theme.bgCanvas,
+                    color: theme.reducedEffects
+                        ? theme.bgCanvas
+                        : theme.bgCanvas.withValues(alpha: 0.88),
                   ),
                 ),
           ],

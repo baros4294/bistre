@@ -283,6 +283,8 @@ impl StepTestHarness {
             wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
             last_wal_backpressure_warn: Mutex::new(None),
             pending_tool_ctx: None,
+            #[cfg(feature = "desktop-host")]
+            pending_speculative_prefetch: None,
             pending_steering: None,
         }
     }

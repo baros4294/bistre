@@ -9,6 +9,8 @@ import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart'
+    show FolioCarvedWell, folioBorderColor, folioRecessedFill;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -160,58 +162,63 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
     final tr = l10n.t, ctrl = widget.controller;
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(vertical: 12),
-      child: FolioSurface(
-        padding: BistreSpacing.xy(BistreSpacing.s16, 14),
-        child: bistreColumn([
-          bistreWrap(
-            [
-              BistrePanelHeader(
-                title: tr(L10nKey.settingsOtaUpdateAvailable, {
-                  'version': check.latestVersion,
-                }),
-                titleColor: theme.inkPrimary,
-              ),
-              if (check.downloadSizeBytes > 0)
-                InkText.caption(
-                  l10n.fileSize(check.downloadSizeBytes),
-                  tabularFigures: true,
+      child: FolioCarvedWell(
+        fill: folioRecessedFill(theme, host: theme.bgElevated),
+        borderColor: folioBorderColor(theme),
+        depth: 0.62,
+        child: Padding(
+          padding: BistreSpacing.xy(BistreSpacing.s16, 14),
+          child: bistreColumn([
+            bistreWrap(
+              [
+                BistrePanelHeader(
+                  title: tr(L10nKey.settingsOtaUpdateAvailable, {
+                    'version': check.latestVersion,
+                  }),
+                  titleColor: theme.inkPrimary,
                 ),
-              if (check.signatureVerified)
-                BistreStatusNote(
-                  label: tr(L10nKey.settingsOtaSignatureVerified),
-                ),
-            ],
-            spacing: 8,
-            runSpacing: 6,
-            center: true,
-          ),
-          if (check.releaseNotes.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            InkText.compact(check.releaseNotes, color: theme.inkSecondary),
-          ],
-          if (ctrl.hasAnyActiveRun || check.activeRunsBlocking) ...[
-            const SizedBox(height: 8),
-            InkText.caption(
-              tr(L10nKey.settingsOtaActiveRunsNotice),
-              color: theme.statusWarn,
+                if (check.downloadSizeBytes > 0)
+                  InkText.caption(
+                    l10n.fileSize(check.downloadSizeBytes),
+                    tabularFigures: true,
+                  ),
+                if (check.signatureVerified)
+                  BistreStatusNote(
+                    label: tr(L10nKey.settingsOtaSignatureVerified),
+                  ),
+              ],
+              spacing: 8,
+              runSpacing: 6,
+              center: true,
             ),
-          ],
-          const SizedBox(height: 10),
-          ValueListenableBuilder<UpdateDownloadProgress?>(
-            valueListenable: ctrl.updateDownloadProgress,
-            builder: (ctx, progress, _) =>
-                !ctrl.stagingUpdate && progress == null
-                ? _compactBtn(
-                    ctx,
-                    L10nKey.settingsOtaDownloadStage,
-                    () => unawaited(
-                      ctrl.otaStorageController.stageAvailableUpdate(),
-                    ),
-                    primary: true,
-                  )
-                : _buildProgressPanel(ctx, progress),
-          ),
-        ], start: true),
+            if (check.releaseNotes.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              InkText.compact(check.releaseNotes, color: theme.inkSecondary),
+            ],
+            if (ctrl.hasAnyActiveRun || check.activeRunsBlocking) ...[
+              const SizedBox(height: 8),
+              InkText.caption(
+                tr(L10nKey.settingsOtaActiveRunsNotice),
+                color: theme.statusWarn,
+              ),
+            ],
+            const SizedBox(height: 10),
+            ValueListenableBuilder<UpdateDownloadProgress?>(
+              valueListenable: ctrl.updateDownloadProgress,
+              builder: (ctx, progress, _) =>
+                  !ctrl.stagingUpdate && progress == null
+                  ? _compactBtn(
+                      ctx,
+                      L10nKey.settingsOtaDownloadStage,
+                      () => unawaited(
+                        ctrl.otaStorageController.stageAvailableUpdate(),
+                      ),
+                      primary: true,
+                    )
+                  : _buildProgressPanel(ctx, progress),
+            ),
+          ], start: true),
+        ),
       ),
     );
   }

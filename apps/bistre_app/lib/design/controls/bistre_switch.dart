@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
@@ -174,12 +175,18 @@ class ArchitecturalSwitchPainter extends CustomPainter {
   final BistreThemeData theme;
   final bool enabled, hovered, isRtl;
 
-  /// Computes the mechanical thumb tile rect in track-local coordinates.
+  /// Computes the mechanical thumb tile rect in track-local coordinates with
+  /// smooth velocity-coupled organic elongation during glide and press.
   Rect computeThumbRect(Size size) {
     const inset = BistreSwitchMetrics.thumbInset;
     final thumbH = size.height - inset * 2.0;
-    final stretch = enabled ? press * BistreSwitchMetrics.pressStretch : 0.0;
-    final thumbW = thumbH + stretch;
+    final glideStretch = enabled && !theme.reducedEffects
+        ? math.sin(math.pi * progress.clamp(0.0, 1.0)) * 2.4
+        : 0.0;
+    final pressStretch = enabled
+        ? press * BistreSwitchMetrics.pressStretch
+        : 0.0;
+    final thumbW = thumbH + math.max(glideStretch, pressStretch);
     final travel = (size.width - inset * 2.0 - thumbW).clamp(0.0, size.width);
     final visualT = isRtl ? (1.0 - progress) : progress;
     return Rect.fromLTWH(inset + visualT * travel, inset, thumbW, thumbH);
@@ -267,11 +274,11 @@ class ArchitecturalSwitchPainter extends CustomPainter {
       )!,
     ];
     final onStops = theme.isDark
-        ? const <Color>[Color(0xFF9E7037), Color(0xFFBC8B4A), Color(0xFFD2A466)]
+        ? const <Color>[Color(0xFF8C602B), Color(0xFFBC8A48), Color(0xFFD9AC6D)]
         : const <Color>[
-            Color(0xFFA27B4B),
-            Color(0xFFBC9462),
-            Color(0xFFCDA978),
+            Color(0xFF9B6F3A),
+            Color(0xFFBE9054),
+            Color(0xFFD4AA72),
           ];
     final trackShader = !theme.reducedEffects && enabled
         ? LinearGradient(
@@ -465,29 +472,43 @@ class ArchitecturalSwitchPainter extends CustomPainter {
       );
     }
 
-    // Subtle engraved triple vertical grip ribs (`|||`) centered on the domed pearl dial.
+    // Engraved triple vertical ceramic grip flutes (`|||`) with micro specular edge.
     final cx = rect.center.dx, cy = rect.center.dy;
     final offGrip = (theme.isDark ? const Color(0xFFD6CBB9) : theme.inkMuted)
         .withValues(
-          alpha: !enabled ? 0.26 : (theme.reducedEffects ? 0.85 : 0.44),
+          alpha: !enabled ? 0.26 : (theme.reducedEffects ? 0.85 : 0.48),
         );
     final onGrip = const Color(
-      0xFF7B6247,
-    ).withValues(alpha: !enabled ? 0.34 : (theme.reducedEffects ? 0.85 : 0.64));
+      0xFF72573C,
+    ).withValues(alpha: !enabled ? 0.34 : (theme.reducedEffects ? 0.85 : 0.70));
     final gripPaint = _gripPaint
       ..color = BistreHsv.lerpColor(offGrip, onGrip, t);
-    canvas
-      ..drawLine(
-        Offset(cx - 2.5, cy - 3.0),
-        Offset(cx - 2.5, cy + 3.0),
-        gripPaint,
-      )
-      ..drawLine(Offset(cx, cy - 3.5), Offset(cx, cy + 3.5), gripPaint)
-      ..drawLine(
-        Offset(cx + 2.5, cy - 3.0),
-        Offset(cx + 2.5, cy + 3.0),
+    final ridgeHighlight = Paint()
+      ..strokeWidth = 0.65
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xFFFFFFFF).withValues(
+        alpha: !enabled || theme.reducedEffects
+            ? 0.0
+            : (theme.isDark ? 0.28 : 0.78),
+      );
+    for (final (dx, halfH) in const <(double, double)>[
+      (-2.6, 3.0),
+      (0.0, 3.6),
+      (2.6, 3.0),
+    ]) {
+      canvas.drawLine(
+        Offset(cx + dx, cy - halfH),
+        Offset(cx + dx, cy + halfH),
         gripPaint,
       );
+      if (ridgeHighlight.color.a > 0) {
+        canvas.drawLine(
+          Offset(cx + dx + 0.75, cy - halfH + 0.3),
+          Offset(cx + dx + 0.75, cy + halfH - 0.3),
+          ridgeHighlight,
+        );
+      }
+    }
   }
 
   @override

@@ -20,7 +20,8 @@ use uuid::Uuid;
 #[cfg(not(test))]
 use super::live_voice_codec::LiveStreamState;
 use super::live_voice_codec::{
-    InboundAction, build_live_audio_payload, build_live_setup_frame, process_inbound_ws_msg,
+    InboundAction, MAX_OUTBOUND_PCM_CHUNK_BYTES, build_live_audio_payload, build_live_setup_frame,
+    process_inbound_ws_msg,
 };
 #[cfg(test)]
 pub(crate) use super::live_voice_codec::{LiveStreamState, STREAM_CHUNK_PCM_BYTES};
@@ -141,12 +142,18 @@ impl LiveVoiceManager {
         Ok(session_id)
     }
 
-    pub(crate) fn send_pcm_chunk(&self, session_id: &str, pcm_base64: String) -> BistreResult<()> {
+    pub(crate) fn send_pcm_chunk(&self, session_id: &str, pcm_bytes: Vec<u8>) -> BistreResult<()> {
+        if pcm_bytes.is_empty()
+            || (pcm_bytes.len() & 1) != 0
+            || pcm_bytes.len() > MAX_OUTBOUND_PCM_CHUNK_BYTES
+        {
+            return Err(crate::tool_spill::err_invalid("live_pcm_invalid"));
+        }
         let tx = lock_or_recover(&self.sessions, "live_voice_sessions")
             .get(session_id)
             .map(|s| s.tx.clone())
             .ok_or_else(|| crate::tool_spill::err_invalid("live_no_session"))?;
-        if tx.try_send(LiveOutbound::PcmChunk(pcm_base64)).is_err() {
+        if tx.try_send(LiveOutbound::PcmChunk(pcm_bytes)).is_err() {
             tracing::debug!(
                 session_id,
                 "dropping live voice mic chunk due to backpressure"
@@ -316,8 +323,8 @@ async fn dispatch_outbound_msg(
     billing: Option<&mut LiveVoiceBilling>,
 ) -> BistreResult<bool> {
     match msg {
-        LiveOutbound::PcmChunk(b64) => {
-            let (payload, raw_len) = build_live_audio_payload(params.dialect, &b64)?;
+        LiveOutbound::PcmChunk(pcm) => {
+            let (payload, raw_len) = build_live_audio_payload(params.dialect, &pcm)?;
             if let Some(b) = billing {
                 b.record_input_pcm(raw_len);
             }

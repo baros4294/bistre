@@ -256,8 +256,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     return CallbackShortcuts(
       bindings: _scopedBindings(),
       child: bistreColumn([
-        const FolioDivider(),
-        BistreSpacing.only(t: 8).pad(
+        BistreSpacing.only(t: 10).pad(
           ValueListenableBuilder(
             valueListenable: _fbCtrl,
             builder: (_, v, _) =>

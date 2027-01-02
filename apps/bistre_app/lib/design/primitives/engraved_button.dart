@@ -403,6 +403,7 @@ class _EngravedButtonState extends State<EngravedButton> {
                       borderRadius: radius,
                       child: FolioMetallicBevelOverlay(
                         radius: radius,
+                        engravedGroove: !widget.compact && !widget.pill,
                         child: content,
                       ),
                     )

@@ -110,7 +110,7 @@ class BranchCompareHeader extends StatelessWidget {
       minMenuWidth: 260,
       alignStart: true,
       expand: true,
-      active: safeBase == activeIndex,
+      carved: true,
       reduceMotionOverride: reduceMotionOverride,
     );
     final swapBtn = BistreIconButton(
@@ -146,7 +146,7 @@ class BranchCompareHeader extends StatelessWidget {
       minMenuWidth: 260,
       alignStart: true,
       expand: true,
-      active: safeCompare == activeIndex,
+      carved: true,
       reduceMotionOverride: reduceMotionOverride,
     );
     final closeBtn = bistreCloseButton(
@@ -184,6 +184,7 @@ class BranchCompareHeader extends StatelessWidget {
       key: const ValueKey<String>('branch_compare_mode_switcher'),
       semanticsLabel: l10n.t(L10nKey.chatBranchCompareModeLabel),
       expand: compact,
+      walnutTrack: true,
       selected: viewMode,
       onSelected: onSelectMode,
       options: <BistreSegmentedOption<BranchCompareViewMode>>[
@@ -324,7 +325,7 @@ class BranchCompareHeader extends StatelessWidget {
                 minMenuWidth: 220,
                 alignStart: true,
                 expand: true,
-                active: safeBase == activeIndex,
+                carved: true,
                 reduceMotionOverride: reduceMotionOverride,
               ),
             );
@@ -365,7 +366,7 @@ class BranchCompareHeader extends StatelessWidget {
                 minMenuWidth: 220,
                 alignStart: true,
                 expand: true,
-                active: safeCompare == activeIndex,
+                carved: true,
                 reduceMotionOverride: reduceMotionOverride,
               ),
             );

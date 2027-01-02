@@ -212,7 +212,7 @@ class _PassageItemState extends State<PassageItem>
           if (phone) BistreSpacing.only(t: 6).pad(actionBar),
           if (widget.showBottomDivider) ...[
             const SizedBox(height: BistreSpacing.s24),
-            const FolioDivider(),
+            folioColophonDivider(theme),
           ],
         ], start: true),
       );

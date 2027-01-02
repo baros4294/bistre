@@ -62,6 +62,29 @@ where
     let mut callbacks = StreamCallbacks {
         on_delta: &mut on_delta,
         on_thinking: &mut on_thinking,
+        tool_call_hook: None,
+    };
+    stream_completion_dyn(&req, &mut callbacks).await
+}
+
+/// Variant of [`stream_completion`] that also invokes `on_tool_call` immediately as each
+/// individual tool call finishes decoding mid-stream (before the SSE stream terminates).
+#[cfg(feature = "desktop-host")]
+pub(crate) async fn stream_completion_with_tool_hook<F, T, C>(
+    req: StreamCompletionRequest<'_, '_>,
+    mut on_delta: F,
+    mut on_thinking: T,
+    mut on_tool_call: C,
+) -> BistreResult<StreamOutcome>
+where
+    F: FnMut(&str) + Send,
+    T: FnMut(&str) + Send,
+    C: FnMut(usize, &crate::replay_policy::StoredToolCall) + Send,
+{
+    let mut callbacks = StreamCallbacks {
+        on_delta: &mut on_delta,
+        on_thinking: &mut on_thinking,
+        tool_call_hook: Some(&mut on_tool_call),
     };
     stream_completion_dyn(&req, &mut callbacks).await
 }

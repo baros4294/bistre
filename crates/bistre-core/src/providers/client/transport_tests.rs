@@ -72,6 +72,7 @@ fn finish_sse_stream_short_circuits_on_cancel() -> TestResult {
     let mut callbacks = StreamCallbacks {
         on_delta: &mut on_delta,
         on_thinking: &mut on_thinking,
+        tool_call_hook: None,
     };
 
     let outcome = finish_sse_stream(
@@ -225,6 +226,7 @@ async fn cancelled_sse_stream_finalizes_text_reasoning_grounding() -> TestResult
     let mut callbacks = StreamCallbacks {
         on_delta: &mut on_delta,
         on_thinking: &mut on_thinking,
+        tool_call_hook: None,
     };
 
     let outcome = finish_sse_stream(

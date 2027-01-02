@@ -40,6 +40,7 @@ class BistreDropdown<T> extends StatefulWidget {
     this.pill = false,
     this.quiet = false,
     this.formField = false,
+    this.carved = false,
     this.active = false,
     this.searchable = false,
     this.autoSearchThreshold,
@@ -63,6 +64,7 @@ class BistreDropdown<T> extends StatefulWidget {
       pill,
       quiet,
       formField,
+      carved,
       active,
       searchable,
       reduceMotionOverride,
@@ -358,8 +360,10 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       ),
     );
     final triggerBorder = _open ? theme.accentBrass : restBorder;
-    final useCarvedForm = isForm && !_open && !theme.reducedEffects;
-    final isRaisedChip = !isQuiet && !isForm && !theme.reducedEffects;
+    final useCarvedForm =
+        (isForm || widget.carved) && !_open && !theme.reducedEffects;
+    final isRaisedChip =
+        !isQuiet && !isForm && !widget.carved && !theme.reducedEffects;
     final Widget box = useCarvedForm
         ? FolioCarvedWell(
             radius: radius,
@@ -367,6 +371,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 ? fill
                 : folioRecessedFill(theme, host: theme.bgElevated),
             borderColor: triggerBorder,
+            depth: widget.carved ? 0.85 : 1.0,
             child: triggerBody,
           )
         : EaseDecoration(

@@ -11,6 +11,8 @@ import '../../../design/motion/sliding_rubric_rail.dart'
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart'
+    show FolioCarvedWell, folioBorderColor, folioRecessedFill;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -323,30 +325,40 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
   ) => DisclosureReveal(
     open: widget.entry.status == 'awaiting_approval',
     reduceMotionOverride: widget.reduceMotionOverride,
-    childBuilder: (_) => BistreLiveStatus(
-      announcement: l10n.t(L10nKey.subagentStatusAwaitingApproval, {
-        'label': bidiIsolateAuto(label),
-      }),
-      excludeSemantics: false,
-      child: bistreColumn([
-        const FolioDivider(),
-        ToolApprovalPreview(
-          entry: widget.entry,
-          frameless: true,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        ),
-        ToolApprovalControls(
-          entry: widget.entry,
-          isActiveApproval: widget.isActiveApproval,
-          reduceMotionOverride: widget.reduceMotionOverride,
-          onToolApproval: widget.onToolApproval,
-          onApproveOnce: widget.onApproveOnce,
-          onApproveChat: widget.onApproveChat,
-          onDeny: widget.onDeny,
-          onStop: widget.onStop,
-        ),
-      ]),
-    ),
+    childBuilder: (ctx) {
+      final theme = BistreTheme.of(ctx);
+      return BistreLiveStatus(
+        announcement: l10n.t(L10nKey.subagentStatusAwaitingApproval, {
+          'label': bidiIsolateAuto(label),
+        }),
+        excludeSemantics: false,
+        child: bistreColumn([
+          BistreSpacing.only(t: 4).pad(
+            FolioCarvedWell(
+              radius: BistreRadius.control,
+              fill: folioRecessedFill(theme, host: theme.bgElevated),
+              borderColor: folioBorderColor(theme),
+              depth: 0.72,
+              child: ToolApprovalPreview(
+                entry: widget.entry,
+                frameless: true,
+                reduceMotionOverride: widget.reduceMotionOverride,
+              ),
+            ),
+          ),
+          ToolApprovalControls(
+            entry: widget.entry,
+            isActiveApproval: widget.isActiveApproval,
+            reduceMotionOverride: widget.reduceMotionOverride,
+            onToolApproval: widget.onToolApproval,
+            onApproveOnce: widget.onApproveOnce,
+            onApproveChat: widget.onApproveChat,
+            onDeny: widget.onDeny,
+            onStop: widget.onStop,
+          ),
+        ]),
+      );
+    },
   );
 
   Widget _diffBadges(

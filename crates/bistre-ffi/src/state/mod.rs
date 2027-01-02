@@ -264,6 +264,29 @@ impl ActiveEngine {
         }
     }
 
+    pub(crate) async fn send_live_voice_pcm_chunk(
+        &self,
+        session_id: String,
+        pcm_bytes: Vec<u8>,
+    ) -> BistreResult<()> {
+        match self {
+            #[cfg(any(windows, target_os = "linux"))]
+            Self::Ipc(client) => {
+                client
+                    .send_live_voice_pcm_chunk(&session_id, &pcm_bytes)
+                    .await
+            }
+            #[cfg(feature = "in-process-engine")]
+            Self::InProcess { client, .. } => {
+                client
+                    .send_live_voice_pcm_chunk(session_id, pcm_bytes)
+                    .await
+            }
+            #[cfg(test)]
+            Self::TestStub(_) => Err(BistreError::new(DiagnosticKey::InvalidInput)),
+        }
+    }
+
     pub(crate) fn subscribe_events(&self) -> EventReceiver {
         match self {
             #[cfg(any(windows, target_os = "linux"))]

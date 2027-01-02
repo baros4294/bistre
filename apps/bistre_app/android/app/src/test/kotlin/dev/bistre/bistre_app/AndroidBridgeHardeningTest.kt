@@ -468,7 +468,7 @@ class AndroidBridgeHardeningTest {
         val activity = Robolectric.buildActivity(Activity::class.java).create().get()
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
 
-        val chunks = mutableListOf<String>()
+        val chunks = mutableListOf<ByteArray>()
         val errors = mutableListOf<Pair<String, String>>()
         val readLatch = CountDownLatch(1)
         val recorderCreates = AtomicInteger(0)
@@ -532,6 +532,7 @@ class AndroidBridgeHardeningTest {
         assertEquals(listOf(true), res2.successes)
         assertEquals(2, recorderCreates.get())
         assertTrue("Expected at least one PCM chunk", chunks.isNotEmpty())
+        assertTrue(chunks.first().contentEquals(byteArrayOf(7, 8)))
         assertTrue("Expected read error to be reported", errors.any { it.first == "android_mic_read_error" })
         assertTrue(errors.first().second.contains("Microphone capture stopped:"))
         assertTrue("Both recorders must be released cleanly", releaseCount.get() >= 2)

@@ -34,9 +34,15 @@ impl DurableRun<'_> {
             }
         };
         let step_id = step.step_rec_id.take();
-        let (outcome, ms) = self.stream_one_llm_call(&mut step, &request_id).await;
+        let (outcome, ms, speculative) = self.stream_one_llm_call(&mut step, &request_id).await;
         match outcome {
             Ok(res) => {
+                #[cfg(feature = "desktop-host")]
+                {
+                    self.pending_speculative_prefetch = speculative;
+                }
+                #[cfg(not(feature = "desktop-host"))]
+                let () = speculative;
                 let ev = self
                     .handle_stream_ok(state, &mut step, (&request_id, step_id.as_deref(), ms), res)
                     .await;
@@ -44,6 +50,13 @@ impl DurableRun<'_> {
                 ev
             }
             Err(err) => {
+                #[cfg(feature = "desktop-host")]
+                {
+                    drop(speculative);
+                    self.pending_speculative_prefetch = None;
+                }
+                #[cfg(not(feature = "desktop-host"))]
+                let () = speculative;
                 self.handle_stream_err(state, &mut step, (&request_id, step_id.as_deref(), ms), err)
                     .await
             }
@@ -94,7 +107,14 @@ impl DurableRun<'_> {
                 run_policy: &self.run_policy,
                 run_stepper: Some(&stepper),
             };
-            let batch = crate::agent_tools::execute_tool_batch_from_parent(
+            #[cfg(feature = "desktop-host")]
+            let speculative = if hydrated_replay {
+                self.pending_speculative_prefetch = None;
+                None
+            } else {
+                self.pending_speculative_prefetch.take()
+            };
+            let batch = crate::agent_tools::execute_tool_batch_from_parent_with_speculative(
                 self.storage,
                 self.services,
                 self.events_tx,
@@ -108,6 +128,8 @@ impl DurableRun<'_> {
                 &helper_ctx,
                 &self.run_policy,
                 None,
+                #[cfg(feature = "desktop-host")]
+                speculative,
             )
             .await;
             (batch, stepper.take_deferred_finalize())

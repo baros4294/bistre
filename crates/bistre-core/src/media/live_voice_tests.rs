@@ -263,9 +263,9 @@ async fn stop_session_sends_close_frame_closes_socket_emits_closed() -> TestResu
     let sid = mgr.start_session(loopback_session_cfg(port), events_tx)?;
     wait_for_state(&mut events_rx, "listening").await?;
 
-    let b64 = base64::engine::general_purpose::STANDARD.encode([0_u8; 32]);
+    let pcm = vec![0_u8; 32];
     for _ in 0..LIVE_VOICE_CHANNEL_CAP.saturating_add(4) {
-        mgr.send_pcm_chunk(&sid, b64.clone())?;
+        mgr.send_pcm_chunk(&sid, pcm.clone())?;
     }
     mgr.stop_session(&sid);
 
@@ -374,9 +374,9 @@ async fn unified_driver_dispatches_barge_cancel_pong_close_mock_transport() -> T
     inbound_tx.send(Ok(Some((0x9, b"ping!".to_vec())))).await?;
     wait_for_state(&mut events_rx, "interrupted").await?;
 
-    let valid_b64 = base64::engine::general_purpose::STANDARD.encode([0_u8; 16]);
+    let valid_pcm = vec![0_u8; 16];
     while tx
-        .try_send(LiveOutbound::PcmChunk(valid_b64.clone()))
+        .try_send(LiveOutbound::PcmChunk(valid_pcm.clone()))
         .is_ok()
     {}
     close_tx.send(true)?;
@@ -396,9 +396,9 @@ async fn unified_driver_dispatches_barge_cancel_pong_close_mock_transport() -> T
     Ok(())
 }
 
-/// Invalid base64 PCM input returns `live_pcm_b64` and aborts the reader task via `AbortOnDrop`.
+/// Odd-byte PCM input returns `live_pcm_invalid` and aborts the reader task via `AbortOnDrop`.
 #[tokio::test]
-async fn invalid_base64_pcm_aborts_reader_via_raii_guard() -> TestResult {
+async fn invalid_odd_pcm_aborts_reader_via_raii_guard() -> TestResult {
     let (transport, log, _inbound_slot) = MockFrameTransport::new();
     let (tx, mut rx) = mpsc::channel(4);
     let (_close_tx, mut close_rx) = watch::channel(false);
@@ -406,7 +406,7 @@ async fn invalid_base64_pcm_aborts_reader_via_raii_guard() -> TestResult {
 
     let driver = crate::task_spawn::spawn_erased_value(async move {
         let params = LiveSessionParams {
-            session_id: "mock-b64",
+            session_id: "mock-pcm",
             dialect: ProviderDialect::OpenAi,
             model: "test-live-model",
             voice: "alloy",
@@ -424,13 +424,12 @@ async fn invalid_base64_pcm_aborts_reader_via_raii_guard() -> TestResult {
     });
 
     wait_for_state(&mut events_rx, "listening").await?;
-    tx.send(LiveOutbound::PcmChunk("!!!not-valid-base64!!!".to_owned()))
-        .await?;
+    tx.send(LiveOutbound::PcmChunk(vec![0xFF])).await?;
     let err = driver
         .await?
         .err()
-        .ok_or("invalid base64 PCM must return an error")?;
-    assert_eq!(err.detail_code.as_deref(), Some("live_pcm_b64"));
+        .ok_or("odd-byte PCM must return an error")?;
+    assert_eq!(err.detail_code.as_deref(), Some("live_pcm_invalid"));
     assert_reader_cancelled(&log).await?;
     Ok(())
 }

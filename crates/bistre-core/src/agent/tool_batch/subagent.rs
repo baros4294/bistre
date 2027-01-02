@@ -1,31 +1,52 @@
-//! Subagent batch adapter: ephemeral output collection under subagent allowlist and cancel
-//! constraints without mutating parent conversation nodes.
+//! Subagent batch adapter: ephemeral output collection with concurrent read-only segment
+//! prefetching under subagent allowlist and cancel constraints without mutating parent nodes.
 
-use crate::providers::AtomicStopSignal;
-use std::sync::Arc;
+#[cfg(feature = "desktop-host")]
+use std::collections::HashMap;
 
+#[cfg(feature = "desktop-host")]
+use bistre_protocol::{BistreResult, ToolRiskTier};
+
+#[cfg(feature = "desktop-host")]
+use crate::agent::tool_prefetch::prefetch_subagent_segment_reads;
 use crate::replay_policy::StoredToolCall;
+#[cfg(feature = "desktop-host")]
+use crate::tools::ToolExecutionOutput;
 
+#[cfg(feature = "desktop-host")]
+use super::pipeline::{AuthorizePrep, DispatchPrep};
 use super::pipeline::{BatchAdapter, CallGate, CallOutcome};
-use super::{SubagentToolBatchOutcome, SubagentToolCallOutcome};
+use super::{BatchContext, SubagentToolBatchOutcome, SubagentToolCallOutcome};
 
 /// Ephemeral sink collecting structured per-call tool outcomes for one subagent step.
-pub(super) struct SubagentBatchAdapter<'a> {
-    cancel_flag: &'a Arc<AtomicStopSignal>,
+pub(super) struct SubagentBatchAdapter<'a, 'b> {
+    ctx: &'a BatchContext<'a, 'b>,
     allowed_tools: &'a [String],
+    #[cfg(feature = "desktop-host")]
+    prefetched: HashMap<usize, BistreResult<ToolExecutionOutput>>,
+    #[cfg(feature = "desktop-host")]
+    current_prefetched: Option<BistreResult<ToolExecutionOutput>>,
+    #[cfg(feature = "desktop-host")]
+    next_segment_scan_idx: usize,
     outcomes: Vec<SubagentToolCallOutcome>,
     cancelled: bool,
 }
 
-impl<'a> SubagentBatchAdapter<'a> {
+impl<'a, 'b> SubagentBatchAdapter<'a, 'b> {
     pub(super) fn new(
-        cancel_flag: &'a Arc<AtomicStopSignal>,
+        ctx: &'a BatchContext<'a, 'b>,
         allowed_tools: &'a [String],
         capacity: usize,
     ) -> Self {
         Self {
-            cancel_flag,
+            ctx,
             allowed_tools,
+            #[cfg(feature = "desktop-host")]
+            prefetched: HashMap::new(),
+            #[cfg(feature = "desktop-host")]
+            current_prefetched: None,
+            #[cfg(feature = "desktop-host")]
+            next_segment_scan_idx: 0,
             outcomes: Vec::with_capacity(capacity),
             cancelled: false,
         }
@@ -48,9 +69,58 @@ impl<'a> SubagentBatchAdapter<'a> {
     }
 }
 
-impl BatchAdapter for SubagentBatchAdapter<'_> {
-    fn before_parse(&mut self, _call_idx: usize, call: &StoredToolCall) -> CallGate {
-        if self.cancelled || self.cancel_flag.is_stopped() {
+impl BatchAdapter for SubagentBatchAdapter<'_, '_> {
+    #[cfg(feature = "desktop-host")]
+    fn prepare_segment<'a>(
+        &'a mut self,
+        call_idx: usize,
+        calls: &'a [StoredToolCall],
+    ) -> crate::BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if self.cancelled
+                || self.ctx.cancel_flag.is_stopped()
+                || self.prefetched.contains_key(&call_idx)
+                || call_idx < self.next_segment_scan_idx
+            {
+                return;
+            }
+            let hits = prefetch_subagent_segment_reads(
+                self.ctx.storage,
+                self.ctx.services,
+                self.ctx.catalog,
+                self.ctx.cancel_flag,
+                self.ctx.thread_id,
+                self.ctx.run_id,
+                self.ctx.run_policy,
+                calls,
+                call_idx,
+                self.allowed_tools,
+            )
+            .await;
+            self.next_segment_scan_idx = hits
+                .keys()
+                .copied()
+                .max()
+                .map_or(call_idx.saturating_add(1), |m| m.saturating_add(1));
+            self.prefetched.extend(hits);
+        })
+    }
+
+    fn before_parse(
+        &mut self,
+        #[cfg(feature = "desktop-host")] call_idx: usize,
+        #[cfg(not(feature = "desktop-host"))] _call_idx: usize,
+        call: &StoredToolCall,
+    ) -> CallGate {
+        #[cfg(feature = "desktop-host")]
+        {
+            self.current_prefetched = self.prefetched.remove(&call_idx);
+        }
+        if self.cancelled || self.ctx.cancel_flag.is_stopped() {
+            #[cfg(feature = "desktop-host")]
+            {
+                self.current_prefetched = None;
+            }
             self.cancelled = true;
             self.push_outcome(
                 call,
@@ -64,6 +134,10 @@ impl BatchAdapter for SubagentBatchAdapter<'_> {
             .iter()
             .any(|allowed| allowed == &call.name)
         {
+            #[cfg(feature = "desktop-host")]
+            {
+                self.current_prefetched = None;
+            }
             self.push_outcome(
                 call,
                 format!("[tool {} denied: outside subagent allowlist]", call.name),
@@ -72,6 +146,32 @@ impl BatchAdapter for SubagentBatchAdapter<'_> {
             return CallGate::Skip;
         }
         CallGate::Proceed
+    }
+
+    #[cfg(feature = "desktop-host")]
+    fn before_authorize<'a>(
+        &'a mut self,
+        _call_idx: usize,
+        _call: &'a StoredToolCall,
+        _risk: ToolRiskTier,
+    ) -> crate::BoxFuture<'a, AuthorizePrep> {
+        Box::pin(std::future::ready(AuthorizePrep::Proceed {
+            skip_approval_for_prefetch: self.current_prefetched.is_some(),
+        }))
+    }
+
+    #[cfg(feature = "desktop-host")]
+    fn prepare_dispatch<'a>(
+        &'a mut self,
+        _call: &'a StoredToolCall,
+        _risk: ToolRiskTier,
+    ) -> crate::BoxFuture<'a, DispatchPrep> {
+        if let Some(hit) = self.current_prefetched.take() {
+            return Box::pin(std::future::ready(DispatchPrep::Prefetched(hit)));
+        }
+        Box::pin(std::future::ready(DispatchPrep::RunLive {
+            assistant_node_id: None,
+        }))
     }
 
     fn record_outcome<'a>(

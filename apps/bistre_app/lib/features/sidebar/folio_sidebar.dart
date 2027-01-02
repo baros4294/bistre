@@ -9,6 +9,7 @@ import '../../design/layout/bistre_safe_area.dart';
 import '../../design/layout/fuzzy_search.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
+import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/overlays/popover_placement.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -390,30 +391,25 @@ class _FolioSidebarState extends State<FolioSidebar> {
       final pane = switch (SidebarTab.values[index]) {
         SidebarTab.assistant => ListenableBuilder(
           listenable: ctrl.stores.sidebarAssistants,
-          builder: (ctx, _) => _buildAssistantPane(ctx, l10n, ctrl),
+          builder: (ctx, _) =>
+              _buildAssistantPane(ctx, l10n, ctrl, bottomPad: bottomPad),
         ),
         SidebarTab.chat => ListenableBuilder(
           listenable: ctrl.stores.sidebarFilter,
-          builder: (_, _) => _buildGroupedChatsList(theme, l10n, ctrl),
+          builder: (_, _) =>
+              _buildGroupedChatsList(theme, l10n, ctrl, bottomPad: bottomPad),
         ),
         SidebarTab.pinned => ListenableBuilder(
           listenable: ctrl.stores.sidebarFilter,
           builder: (_, _) => SidebarPinnedList(
             ctrl: ctrl,
+            bottomPad: bottomPad,
             buildThreadRow: (t) => _buildThreadRow(t, inPinnedGroup: true),
             onCloseThen: _closeThen,
           ),
         ),
       };
-      return ScrollEdgeFade(
-        fadeColor: theme.bgSurface,
-        child: bottomPad > 0
-            ? Padding(
-                padding: EdgeInsetsDirectional.only(bottom: bottomPad),
-                child: pane,
-              )
-            : pane,
-      );
+      return ScrollEdgeFade(fadeColor: theme.bgSurface, child: pane);
     },
   );
 

@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
@@ -70,22 +72,49 @@ class _PaperLinenPainter extends CustomPainter {
   final bool vignette;
   final bool subtle;
 
-  // Deterministic scattered cotton-rag fiber specs (normalized tile offsets).
-  static final List<(double, double, double, bool)> _kFibers = _buildFibers();
+  static const double _kTile = 96.0;
 
-  static List<(double, double, double, bool)> _buildFibers() {
+  // Pre-baked deterministic isotropic cotton-rag micro-grain point clouds
+  // (dark tooth + bright tooth) and delicate organic silk fibers per 96x96 tile.
+  static final ({
+    Float32List darkDots,
+    Float32List lightDots,
+    List<(double, double, double, double, bool)> fibers,
+  })
+  _kTileData = _buildTileData();
+
+  static ({
+    Float32List darkDots,
+    Float32List lightDots,
+    List<(double, double, double, double, bool)> fibers,
+  })
+  _buildTileData() {
     final rng = math.Random(4294);
-    return List<(double, double, double, bool)>.unmodifiable(
-      List.generate(
-        56,
-        (_) => (
-          rng.nextDouble(),
-          rng.nextDouble(),
-          2.0 + rng.nextDouble() * 5.0,
+    const grainCount = 170;
+    final dark = Float32List(grainCount * 2);
+    final light = Float32List(grainCount * 2);
+    for (var i = 0; i < grainCount; i++) {
+      dark[i * 2] = rng.nextDouble() * _kTile;
+      dark[i * 2 + 1] = rng.nextDouble() * _kTile;
+      light[i * 2] = rng.nextDouble() * _kTile;
+      light[i * 2 + 1] = rng.nextDouble() * _kTile;
+    }
+    final fibers = List<(double, double, double, double, bool)>.unmodifiable(
+      List.generate(34, (_) {
+        final x = rng.nextDouble() * _kTile;
+        final y = rng.nextDouble() * _kTile;
+        final len = 2.4 + rng.nextDouble() * 4.8;
+        final angle = (rng.nextDouble() - 0.5) * 0.55;
+        return (
+          x,
+          y,
+          len * math.cos(angle),
+          len * math.sin(angle),
           rng.nextBool(),
-        ),
-      ),
+        );
+      }),
     );
+    return (darkDots: dark, lightDots: light, fibers: fibers);
   }
 
   @override
@@ -95,14 +124,14 @@ class _PaperLinenPainter extends CustomPainter {
     canvas.drawRect(rect, Paint()..color = baseColor);
 
     if (vignette) {
-      final glowCenter = Offset(size.width * 0.5, size.height * 0.12);
-      final glowRadius = math.max(size.width, size.height) * 0.90;
+      final glowCenter = Offset(size.width * 0.5, size.height * 0.14);
+      final glowRadius = math.max(size.width, size.height) * 0.92;
       final glowColor = isDark
-          ? accent.withValues(alpha: 0.065)
-          : const Color(0xFFFFFFFF).withValues(alpha: 0.42);
+          ? accent.withValues(alpha: 0.085)
+          : const Color(0xFFFFFFFF).withValues(alpha: 0.48);
       final edgeShade = isDark
-          ? const Color(0xFF15120F).withValues(alpha: 0.14)
-          : const Color(0xFF3E2916).withValues(alpha: 0.065);
+          ? const Color(0xFF16120E).withValues(alpha: 0.18)
+          : const Color(0xFF3E2916).withValues(alpha: 0.082);
       canvas.drawRect(
         rect,
         Paint()
@@ -117,56 +146,60 @@ class _PaperLinenPainter extends CustomPainter {
               baseColor.withValues(alpha: 0),
               edgeShade,
             ],
-            stops: const <double>[0.0, 0.54, 1.0],
+            stops: const <double>[0.0, 0.52, 1.0],
           ).createShader(rect),
       );
     }
 
-    // Fine organic woven cotton-rag fibers (subtle multi-scale weave + flecks).
-    final fiberInk = isDark ? const Color(0xFFEAD7B8) : const Color(0xFF533B24);
-    final strength = subtle ? 0.55 : 1.0;
-    final weave = Paint()..strokeWidth = 0.6;
-    const tile = 96.0;
-    final cols = (size.width / tile).ceil();
-    final rows = (size.height / tile).ceil();
-
-    weave.color = fiberInk.withValues(
-      alpha: (isDark ? 0.015 : 0.020) * strength,
-    );
-    for (var y = 0.0; y < size.height; y += 8.0) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), weave);
-    }
-    weave.color = fiberInk.withValues(
-      alpha: (isDark ? 0.010 : 0.014) * strength,
-    );
-    for (var x = 0.0; x < size.width; x += 8.0) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), weave);
-    }
-
-    final fleckDark = Paint()
-      ..strokeWidth = 0.75
+    // Authentic organic cotton-rag micro-grain (Light) / satin walnut tooth (Dark).
+    final fiberInk = isDark ? const Color(0xFFF2DFC2) : const Color(0xFF4A331E);
+    final strength = subtle ? 0.52 : 1.0;
+    final darkGrainPaint = Paint()
+      ..strokeWidth = 1.0
+      ..strokeCap = StrokeCap.square
+      ..color = fiberInk.withValues(alpha: (isDark ? 0.026 : 0.036) * strength);
+    final lightGrainPaint = Paint()
+      ..strokeWidth = 1.0
+      ..strokeCap = StrokeCap.square
+      ..color = const Color(0xFFFFFFFF)
+          .withValues(alpha: (isDark ? 0.018 : 0.085) * strength);
+    final fiberDark = Paint()
+      ..strokeWidth = 0.65
       ..strokeCap = StrokeCap.round
-      ..color = fiberInk.withValues(alpha: (isDark ? 0.022 : 0.032) * strength);
-    final fleckLight = Paint()
-      ..strokeWidth = 0.75
+      ..color = fiberInk.withValues(alpha: (isDark ? 0.020 : 0.028) * strength);
+    final fiberLight = Paint()
+      ..strokeWidth = 0.65
       ..strokeCap = StrokeCap.round
       ..color = const Color(0xFFFFFFFF)
-          .withValues(alpha: (isDark ? 0.016 : 0.065) * strength);
+          .withValues(alpha: (isDark ? 0.014 : 0.062) * strength);
 
+    final cols = (size.width / _kTile).ceil();
+    final rows = (size.height / _kTile).ceil();
+    final data = _kTileData;
     for (var r = 0; r < rows; r++) {
-      final by = r * tile;
+      final by = r * _kTile;
       for (var c = 0; c < cols; c++) {
-        final bx = c * tile;
-        for (final (fx, fy, len, horiz) in _kFibers) {
-          final px = bx + fx * tile;
-          final py = by + fy * tile;
-          if (px > size.width || py > size.height) continue;
-          final p = horiz ? fleckDark : fleckLight;
-          final end = horiz
-              ? Offset(px + len, py + 0.5)
-              : Offset(px + 0.5, py + len);
-          canvas.drawLine(Offset(px, py), end, p);
+        final bx = c * _kTile;
+        canvas.save();
+        canvas.translate(bx, by);
+        canvas.drawRawPoints(
+          ui.PointMode.points,
+          data.darkDots,
+          darkGrainPaint,
+        );
+        canvas.drawRawPoints(
+          ui.PointMode.points,
+          data.lightDots,
+          lightGrainPaint,
+        );
+        for (final (fx, fy, dx, dy, darkTone) in data.fibers) {
+          canvas.drawLine(
+            Offset(fx, fy),
+            Offset(fx + dx, fy + dy),
+            darkTone ? fiberDark : fiberLight,
+          );
         }
+        canvas.restore();
       }
     }
   }
@@ -180,22 +213,25 @@ class _PaperLinenPainter extends CustomPainter {
       old.subtle != subtle;
 }
 
-/// Physical overhead cardstock / oiled-walnut surface dome gradient for lifted
-/// slabs (returns `null` in High Contrast / `reducedEffects`).
+/// Physical overhead cardstock / candlelit oiled-walnut studio dome gradient
+/// for lifted slabs (returns `null` in High Contrast / `reducedEffects`).
 LinearGradient? folioCardSurfaceGradient(BistreThemeData theme, {Color? base}) {
   if (theme.reducedEffects) return null;
   final c = base ?? theme.bgElevated;
   final top = theme.isDark
-      ? Color.lerp(c, const Color(0xFF45392E), 0.22)!
-      : Color.lerp(c, const Color(0xFFFFFFFF), 0.55)!;
+      ? Color.lerp(c, const Color(0xFF4C3F32), 0.34)!
+      : Color.lerp(c, const Color(0xFFFFFFFF), 0.72)!;
+  final upperMid = theme.isDark
+      ? Color.lerp(c, const Color(0xFF362C23), 0.24)!
+      : Color.lerp(c, const Color(0xFFFFFEFB), 0.32)!;
   final bottom = theme.isDark
-      ? Color.lerp(c, const Color(0xFF191511), 0.24)!
-      : Color.lerp(c, const Color(0xFFE5DAC8), 0.26)!;
+      ? Color.lerp(c, const Color(0xFF1A1511), 0.32)!
+      : Color.lerp(c, const Color(0xFFE3D7C3), 0.30)!;
   return LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: <Color>[top, c, bottom],
-    stops: const <double>[0.0, 0.36, 1.0],
+    colors: <Color>[top, upperMid, c, bottom],
+    stops: const <double>[0.0, 0.24, 0.54, 1.0],
   );
 }
 
@@ -211,24 +247,24 @@ RadialGradient? satinBronzeOrbGradient(
   final base = baseColor ?? theme.accentWax;
   final spec = Color.lerp(
     base,
-    theme.isDark ? const Color(0xFFFFF8E8) : const Color(0xFFFFF0D4),
-    pressed ? 0.16 : (hovered ? 0.54 : 0.46),
+    theme.isDark ? const Color(0xFFFFF9EC) : const Color(0xFFFFF3DA),
+    pressed ? 0.18 : (hovered ? 0.62 : 0.54),
   )!;
   final mid = Color.lerp(
     base,
-    theme.isDark ? const Color(0xFFF3CFA0) : const Color(0xFFD99E5F),
-    pressed ? 0.0 : 0.16,
+    theme.isDark ? const Color(0xFFF5D5A6) : const Color(0xFFE0A765),
+    pressed ? 0.04 : 0.22,
   )!;
   final deep = Color.lerp(
     base,
-    theme.isDark ? const Color(0xFF4E2D10) : const Color(0xFF3E1F08),
-    pressed ? 0.38 : 0.32,
+    theme.isDark ? const Color(0xFF4A290D) : const Color(0xFF381A06),
+    pressed ? 0.42 : 0.36,
   )!;
   return RadialGradient(
     center: const Alignment(-0.32, -0.38),
-    radius: 0.94,
+    radius: 0.92,
     colors: <Color>[spec, mid, base, deep],
-    stops: const <double>[0.0, 0.32, 0.68, 1.0],
+    stops: const <double>[0.0, 0.30, 0.68, 1.0],
   );
 }
 
@@ -319,8 +355,9 @@ BoxDecoration folioWalnutTrackDecoration(
   );
 }
 
-/// Architectural double-line filigree 3D frame wrapping Bistre's signature modal
-/// cards (Tool Approval, Command Palette, Assistant Editor).
+/// Architectural double-line bookplate filigree 3D frame with delicate inward
+/// scalloped corner notches wrapping Bistre's signature cards (Tool Approval,
+/// Onboarding Quick Setup, Assistant Editor).
 Widget folioFiligreeFrame(
   BistreThemeData theme, {
   Key? key,
@@ -328,60 +365,270 @@ Widget folioFiligreeFrame(
   double radius = BistreRadius.r14,
   Color? fill,
   List<BoxShadow>? shadows,
-  double inset = 4.0,
+  double inset = 4.5,
 }) {
   final outerRadius = BorderRadius.all(Radius.circular(radius));
-  final innerRadius = BorderRadius.all(
-    Radius.circular(math.max(2.0, radius - inset)),
+  final innerClipRadius = BorderRadius.all(
+    Radius.circular(math.max(0, radius - 1)),
   );
   final outerBorder = theme.reducedEffects
       ? theme.borderControl
       : BistreHsv.blendOver(
-          theme.accentWax.withValues(alpha: theme.isDark ? 0.36 : 0.26),
+          theme.accentWax.withValues(alpha: theme.isDark ? 0.40 : 0.28),
           folioBorderColor(theme),
         );
   final innerHairline = theme.isDark
-      ? theme.accentBrass.withValues(alpha: 0.26)
-      : theme.accentWax.withValues(alpha: 0.24);
-  Widget framed = ClipRRect(
-    borderRadius: BorderRadius.all(Radius.circular(math.max(0, radius - 1))),
+      ? theme.accentBrass.withValues(alpha: 0.32)
+      : theme.accentWax.withValues(alpha: 0.26);
+  Widget framed = ClipRSuperellipse(
+    borderRadius: innerClipRadius,
     child: Folio3DBevelOverlay(
-      radius: BorderRadius.all(Radius.circular(math.max(0, radius - 1))),
+      radius: innerClipRadius,
+      superellipse: true,
       child: child,
     ),
   );
   if (!theme.reducedEffects) {
-    framed = Stack(
-      fit: StackFit.passthrough,
-      children: [
-        framed,
-        Positioned.fill(
-          child: IgnorePointer(
-            child: Padding(
-              padding: EdgeInsetsDirectional.all(inset),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: innerRadius,
-                  border: Border.all(color: innerHairline, width: 0.9),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
+    framed = CustomPaint(
+      foregroundPainter: _FiligreeBookplatePainter(
+        color: innerHairline,
+        inset: inset,
+        notchRadius: math.min(6.0, math.max(3.5, radius * 0.40)),
+      ),
+      child: framed,
     );
   }
   return DecoratedBox(
     key: key,
-    decoration: BoxDecoration(
+    decoration: ShapeDecoration(
       color: theme.reducedEffects ? (fill ?? theme.bgElevated) : null,
       gradient: folioCardSurfaceGradient(theme, base: fill),
-      borderRadius: outerRadius,
-      border: Border.all(color: outerBorder),
-      boxShadow: shadows ?? folioFloatingShadows(theme),
+      shape: RoundedSuperellipseBorder(
+        borderRadius: outerRadius,
+        side: BorderSide(color: outerBorder),
+      ),
+      shadows: shadows ?? folioFloatingShadows(theme),
     ),
     child: framed,
   );
+}
+
+class _FiligreeBookplatePainter extends CustomPainter {
+  const _FiligreeBookplatePainter({
+    required this.color,
+    required this.inset,
+    required this.notchRadius,
+  });
+
+  final Color color;
+  final double inset;
+  final double notchRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.width <= inset * 2 + notchRadius * 2) return;
+    if (size.height <= inset * 2 + notchRadius * 2) return;
+    final l = inset;
+    final t = inset;
+    final r = size.width - inset;
+    final b = size.height - inset;
+    final n = notchRadius;
+    final nr = Radius.circular(n);
+
+    // Classic bookplate filigree rectangle with inward scalloped corner notches.
+    final path = Path()
+      ..moveTo(l + n, t)
+      ..lineTo(r - n, t)
+      ..arcToPoint(Offset(r, t + n), radius: nr, clockwise: false)
+      ..lineTo(r, b - n)
+      ..arcToPoint(Offset(r - n, b), radius: nr, clockwise: false)
+      ..lineTo(l + n, b)
+      ..arcToPoint(Offset(l, b - n), radius: nr, clockwise: false)
+      ..lineTo(l, t + n)
+      ..arcToPoint(Offset(l + n, t), radius: nr, clockwise: false)
+      ..close();
+
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.85
+        ..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FiligreeBookplatePainter old) =>
+      old.color != color ||
+      old.inset != inset ||
+      old.notchRadius != notchRadius;
+}
+
+/// Delicate editorial bookbinding turn separator: tapered warm hairline rule
+/// centered on an antique-brass diamond colophon ornament.
+Widget folioColophonDivider(BistreThemeData theme) => SizedBox(
+  height: 12,
+  width: double.infinity,
+  child: CustomPaint(
+    painter: _ColophonDividerPainter(
+      ruleColor: theme.reducedEffects
+          ? theme.borderControl
+          : theme.borderHairline,
+      ornamentColor: theme.reducedEffects
+          ? theme.borderControl
+          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.62 : 0.56),
+      reducedEffects: theme.reducedEffects,
+    ),
+  ),
+);
+
+class _ColophonDividerPainter extends CustomPainter {
+  const _ColophonDividerPainter({
+    required this.ruleColor,
+    required this.ornamentColor,
+    required this.reducedEffects,
+  });
+
+  final Color ruleColor;
+  final Color ornamentColor;
+  final bool reducedEffects;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.isEmpty) return;
+    final cy = size.height * 0.5;
+    final cx = size.width * 0.5;
+    if (reducedEffects || size.width < 48) {
+      canvas.drawLine(
+        Offset(0, cy),
+        Offset(size.width, cy),
+        Paint()
+          ..color = ruleColor
+          ..strokeWidth = 1.0,
+      );
+      return;
+    }
+    const gap = 10.0;
+    final leftRect = Rect.fromLTWH(0, cy - 0.5, cx - gap, 1.0);
+    final rightRect = Rect.fromLTWH(
+      cx + gap,
+      cy - 0.5,
+      size.width - (cx + gap),
+      1.0,
+    );
+    canvas
+      ..drawRect(
+        leftRect,
+        Paint()
+          ..shader = LinearGradient(
+            colors: <Color>[ruleColor.withValues(alpha: 0), ruleColor],
+            stops: const <double>[0.0, 0.32],
+          ).createShader(leftRect),
+      )
+      ..drawRect(
+        rightRect,
+        Paint()
+          ..shader = LinearGradient(
+            colors: <Color>[ruleColor, ruleColor.withValues(alpha: 0)],
+            stops: const <double>[0.68, 1.0],
+          ).createShader(rightRect),
+      );
+    const r = 2.6;
+    final diamond = Path()
+      ..moveTo(cx, cy - r)
+      ..lineTo(cx + r, cy)
+      ..lineTo(cx, cy + r)
+      ..lineTo(cx - r, cy)
+      ..close();
+    canvas.drawPath(diamond, Paint()..color = ornamentColor);
+  }
+
+  @override
+  bool shouldRepaint(_ColophonDividerPainter old) =>
+      old.ruleColor != ruleColor ||
+      old.ornamentColor != ornamentColor ||
+      old.reducedEffects != reducedEffects;
+}
+
+/// Sculpted dove-tail notched brushed-bronze ribbon bookmark for Side Question cards.
+Widget folioRibbonBookmark(BistreThemeData theme) => SizedBox(
+  width: 15,
+  height: 20,
+  child: CustomPaint(
+    painter: _RibbonBookmarkPainter(
+      theme: theme,
+      reducedEffects: theme.reducedEffects,
+    ),
+  ),
+);
+
+class _RibbonBookmarkPainter extends CustomPainter {
+  const _RibbonBookmarkPainter({
+    required this.theme,
+    required this.reducedEffects,
+  });
+
+  final BistreThemeData theme;
+  final bool reducedEffects;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.isEmpty) return;
+    final w = size.width;
+    final h = size.height;
+    final path = Path()
+      ..moveTo(2, 0)
+      ..lineTo(w - 2, 0)
+      ..quadraticBezierTo(w, 0, w, 2.5)
+      ..lineTo(w, h)
+      ..lineTo(w * 0.5, h - 4.5)
+      ..lineTo(0, h)
+      ..lineTo(0, 2.5)
+      ..quadraticBezierTo(0, 0, 2, 0)
+      ..close();
+    if (!reducedEffects) {
+      canvas.drawPath(
+        path.shift(const Offset(0, 1.8)),
+        Paint()
+          ..color = (theme.isDark ? theme.scrim : const Color(0xFF2E1808))
+              .withValues(alpha: theme.isDark ? 0.54 : 0.24)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2),
+      );
+    }
+    final fillPaint = Paint();
+    if (reducedEffects) {
+      fillPaint.color = theme.accentWax;
+    } else {
+      fillPaint.shader = LinearGradient(
+        colors: theme.isDark
+            ? const <Color>[
+                Color(0xFFA06E38),
+                Color(0xFFE4B474),
+                Color(0xFFB47F44),
+              ]
+            : const <Color>[
+                Color(0xFF7B481B),
+                Color(0xFFBD8447),
+                Color(0xFF734217),
+              ],
+      ).createShader(Offset.zero & size);
+    }
+    canvas.drawPath(path, fillPaint);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.75
+        ..color = reducedEffects
+            ? theme.borderControl
+            : (theme.isDark ? const Color(0xFFF3D29D) : const Color(0xFF562E0D))
+                  .withValues(alpha: 0.65),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RibbonBookmarkPainter old) =>
+      old.theme != theme || old.reducedEffects != reducedEffects;
 }
 
 /// Sculpted 3D domed circular antique-brass medallion plaque for signature headers.

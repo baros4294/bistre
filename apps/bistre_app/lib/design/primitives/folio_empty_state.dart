@@ -1,11 +1,11 @@
 import 'package:flutter/widgets.dart';
 
-import '../theme/bistre_decorations.dart' show iconScaleOf;
+import '../theme/bistre_decorations.dart'
+    show FolioCarvedWell, folioBorderColor, folioRecessedFill, iconScaleOf;
 import '../theme/bistre_theme.dart';
 import 'bistre_icons.dart';
 import 'bistre_live_status.dart';
 import 'engraved_button.dart';
-import 'folio_surfaces.dart';
 import 'ink_text.dart';
 import 'ink_text_style.dart';
 
@@ -118,83 +118,88 @@ class FolioEmptyState extends StatelessWidget {
     );
     final contentIndent = scaledIconSize + BistreSpacing.s8;
 
-    final fill = theme.reducedEffects
-        ? theme.bgSurface
-        : BistreHsv.blendOver(
-            theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.48),
-            theme.bgCanvas,
-          );
     final titleText = InkText(
       title,
       role: titleRole,
       color: titleColor,
       isHeader: isHeader,
     );
-    final body = FolioSurface(
-      backgroundColor: fill,
-      borderRadius: isCompact ? BistreRadius.r6 : BistreRadius.r10,
-      padding: EdgeInsetsDirectional.fromSTEB(
-        isCompact ? 10 : BistreSpacing.s12,
-        isCompact ? 8 : 10,
-        isCompact ? 10 : BistreSpacing.s12,
-        isCompact ? 8 : 10,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: isCompact ? 6 : BistreSpacing.s8,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: BistreSpacing.s8,
-            children: [
+    final body = FolioCarvedWell(
+      radius: isCompact ? BistreRadius.chip : BistreRadius.card,
+      fill: theme.reducedEffects
+          ? theme.bgSurface
+          : folioRecessedFill(theme, host: theme.bgCanvas),
+      borderColor: folioBorderColor(theme),
+      depth: 0.62,
+      child: Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          isCompact ? 10 : BistreSpacing.s12,
+          isCompact ? 8 : 10,
+          isCompact ? 10 : BistreSpacing.s12,
+          isCompact ? 8 : 10,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: isCompact ? 6 : BistreSpacing.s8,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: BistreSpacing.s8,
+              children: [
+                Padding(
+                  padding: EdgeInsetsDirectional.only(top: iconTopInset),
+                  child: icon.glyph(rawIconSize, iconColor),
+                ),
+                Expanded(
+                  child: announce
+                      ? BistreLiveStatus(
+                          announcement: hasCue
+                              ? '$title. ${cue!.trim()}'
+                              : title,
+                          debounce: announceDebounce,
+                          child: titleText,
+                        )
+                      : titleText,
+                ),
+              ],
+            ),
+            if (hasCue)
               Padding(
-                padding: EdgeInsetsDirectional.only(top: iconTopInset),
-                child: icon.glyph(rawIconSize, iconColor),
+                padding: EdgeInsetsDirectional.only(start: contentIndent),
+                child: InkText.caption(cue!, color: theme.inkMuted),
               ),
-              Expanded(
-                child: announce
-                    ? BistreLiveStatus(
-                        announcement: hasCue ? '$title. ${cue!.trim()}' : title,
-                        debounce: announceDebounce,
-                        child: titleText,
-                      )
-                    : titleText,
+            if (hasAction || hasSecondaryAction)
+              Padding(
+                padding: EdgeInsetsDirectional.only(
+                  start: contentIndent,
+                  top: 2,
+                ),
+                child: Wrap(
+                  spacing: BistreSpacing.s8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (hasAction)
+                      EngravedButton(
+                        key: actionKey,
+                        label: actionLabel!,
+                        compact: true,
+                        tonal: !isCompact,
+                        onPressed: onAction,
+                      ),
+                    if (hasSecondaryAction)
+                      EngravedButton(
+                        key: secondaryActionKey,
+                        label: secondaryActionLabel!,
+                        compact: true,
+                        onPressed: onSecondaryAction,
+                      ),
+                  ],
+                ),
               ),
-            ],
-          ),
-          if (hasCue)
-            Padding(
-              padding: EdgeInsetsDirectional.only(start: contentIndent),
-              child: InkText.caption(cue!, color: theme.inkMuted),
-            ),
-          if (hasAction || hasSecondaryAction)
-            Padding(
-              padding: EdgeInsetsDirectional.only(start: contentIndent, top: 2),
-              child: Wrap(
-                spacing: BistreSpacing.s8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (hasAction)
-                    EngravedButton(
-                      key: actionKey,
-                      label: actionLabel!,
-                      compact: true,
-                      tonal: !isCompact,
-                      onPressed: onAction,
-                    ),
-                  if (hasSecondaryAction)
-                    EngravedButton(
-                      key: secondaryActionKey,
-                      label: secondaryActionLabel!,
-                      compact: true,
-                      onPressed: onSecondaryAction,
-                    ),
-                ],
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
 

@@ -193,57 +193,72 @@ extension _FolioMobileHub on _FolioSidebarState {
           selected: active,
           focusBorderRadius: BistreRadius.r6,
           onTap: onTap,
-          builder: (_, hovered, _) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: hovered ? theme.hoverTint : null,
-              border: Border(
-                top: BorderSide(
-                  color: active ? activeBar : activeBar.withValues(alpha: 0),
-                  width: 2.5,
-                ),
-              ),
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 54),
-              child: BistreSpacing.xy(4, 6).pad(
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  spacing: 3,
-                  children: [
-                    if (active)
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: satinBronzeGradient(theme),
-                          color: theme.reducedEffects ? activeBar : null,
-                          boxShadow: theme.reducedEffects
-                              ? null
-                              : <BoxShadow>[
-                                  BoxShadow(
-                                    color: theme.accentWax.withValues(
-                                      alpha: theme.isDark ? 0.45 : 0.30,
-                                    ),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 1),
-                                  ),
-                                ],
-                        ),
-                        child: const SizedBox.square(dimension: 6),
-                      )
-                    else
-                      const SizedBox(height: 6),
-                    icon.glyph(18, ink),
-                    if (showLabels)
-                      InkText.caption(
-                        label,
-                        color: active ? theme.inkPrimary : theme.inkMuted,
-                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                        singleLine: true,
+          builder: (_, hovered, _) => SizedBox(
+            width: double.infinity,
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: hovered ? theme.hoverTint : null,
+                    gradient: active && !theme.reducedEffects
+                        ? LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: <Color>[
+                              theme.accentBrass.withValues(
+                                alpha: theme.isDark ? 0.14 : 0.08,
+                              ),
+                              theme.accentBrass.withValues(alpha: 0),
+                            ],
+                            stops: const <double>[0.0, 0.55],
+                          )
+                        : null,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 54),
+                    child: BistreSpacing.xy(4, 8).pad(
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        spacing: 4,
+                        children: [
+                          icon.glyph(18, ink),
+                          if (showLabels)
+                            InkText.caption(
+                              label,
+                              color: active ? theme.inkPrimary : theme.inkMuted,
+                              fontWeight: active
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              singleLine: true,
+                            ),
+                        ],
                       ),
-                  ],
+                    ),
+                  ),
                 ),
-              ),
+                if (active)
+                  PositionedDirectional(
+                    top: 0,
+                    start: 16,
+                    end: 16,
+                    height: 3.0,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: theme.reducedEffects ? activeBar : null,
+                          gradient: theme.reducedEffects
+                              ? null
+                              : satinBronzeGradient(theme),
+                          borderRadius: const BorderRadius.vertical(
+                            bottom: Radius.circular(3),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -253,14 +268,14 @@ extension _FolioMobileHub on _FolioSidebarState {
     return DecoratedBox(
       key: const ValueKey<String>('mobile_hub_bottom_nav'),
       decoration: BoxDecoration(
-        color: theme.bgElevated,
+        color: theme.isDark ? theme.bgElevated : theme.bgCanvas,
         border: Border(top: BorderSide(color: hairline)),
         boxShadow: theme.reducedEffects
             ? null
             : <BoxShadow>[
                 BoxShadow(
                   color: (theme.isDark ? theme.scrim : theme.inkPrimary)
-                      .withValues(alpha: theme.isDark ? 0.42 : 0.075),
+                      .withValues(alpha: theme.isDark ? 0.30 : 0.065),
                   blurRadius: 12,
                   offset: const Offset(0, -3),
                 ),

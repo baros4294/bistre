@@ -71,7 +71,9 @@ export 'code_block_interaction.dart' show StreamingCodeMetrics;
       clipTop,
       clipBottom,
       x: offset.dx + StreamingCodeMetrics.gutterPadL,
+      offsetY: offset.dy,
       startY: bandStartY,
+      bandStore: bandStore,
       gutter: gutter,
     );
   }
@@ -127,26 +129,60 @@ int _paintCulledGutterBands(
   double clipTop,
   double clipBottom, {
   required double x,
+  required double offsetY,
   required double startY,
+  required CodeBandStore bandStore,
   required CodeGutterLayout gutter,
 }) {
-  var painted = 0;
-  var y = startY;
   final bands = gutter.bands;
-  for (var i = 0; i < bands.length; i++) {
-    if (y > clipBottom) break;
+  final codeBands = bandStore.bands;
+  var startIdx = 0;
+  if (bands.length > 8 && codeBands.length == bands.length) {
+    var lo = 0;
+    var hi = bands.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      final cb = codeBands[mid];
+      if (offsetY + cb.y + cb.height < clipTop) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    startIdx = lo;
+  }
+  var painted = 0;
+  var fallbackY = startY;
+  for (var i = startIdx; i < bands.length; i++) {
     final band = bands[i];
-    final h = band.height;
+    final hasCodeBand = i < codeBands.length;
+    final y = hasCodeBand ? offsetY + codeBands[i].y : fallbackY;
+    final h = hasCodeBand ? codeBands[i].height : band.height;
+    if (y > clipBottom) break;
     if (y + h >= clipTop) {
-      band.painter?.paint(canvas, Offset(x, y));
+      if (band.wrapped) {
+        band.paintWrapped(
+          canvas,
+          x: x,
+          bandY: y,
+          clipTop: clipTop,
+          clipBottom: clipBottom,
+          style: gutter.style,
+          scaler: gutter.textScaler,
+          minWidth: gutter.minWidth,
+        );
+      } else {
+        band.painter?.paint(canvas, Offset(x, y));
+      }
       painted++;
     }
-    y += h;
+    fallbackY = y + h;
   }
+  final activeY = startY + bandStore.bandsHeight;
   if (gutter.hasActive &&
-      y <= clipBottom &&
-      y + gutter.activeHeight >= clipTop) {
-    gutter.activePainter?.paint(canvas, Offset(x, y));
+      activeY <= clipBottom &&
+      activeY + gutter.activeHeight >= clipTop) {
+    gutter.activePainter?.paint(canvas, Offset(x, activeY));
     painted++;
   }
   return painted;

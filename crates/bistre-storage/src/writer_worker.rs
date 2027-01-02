@@ -56,6 +56,9 @@ pub(crate) fn shutdown_writer_conn(
             checkpointed_frames: 0,
         }
     } else {
+        if has_written {
+            durability::run_writer_open_optimize(conn);
+        }
         durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool))?
     };
     if mark_clean {

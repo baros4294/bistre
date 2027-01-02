@@ -215,8 +215,9 @@ mixin FrbThreadRpcMixin {
   }) => frbRpcStr('draft_next_message', [threadId, note]);
 
   Future<List<EngineNode>> listNodes(String id) => _nodes('list_nodes', [id]);
-  Future<void> saveDraft(String id, String text) =>
-      frbRpcJson('save_draft', [id, text]);
+  Future<void> saveDraft(String id, String text) async {
+    await frbRpcBin('save_draft', decodeDraftRecordBin, [id, text]);
+  }
 
   Future<EngineContextBreakdown> contextBreakdown(
     String threadId,
@@ -328,24 +329,19 @@ mixin FrbThreadRpcMixin {
     String? createdAtNodeId,
     String? completedAtNodeId,
     List<EngineTodoProofLink> proofLinks = const <EngineTodoProofLink>[],
-  }) async {
-    final raw = await frbRpcJson('create_todo', [
-      <String, Object?>{
-        'thread_id': threadId,
-        'title': title,
-        'details': details,
-        'status': status,
-        'priority': priority,
-        'position': ?position,
-        'created_at_node_id': ?createdAtNodeId,
-        'completed_at_node_id': ?completedAtNodeId,
-        'proof_links': [for (final link in proofLinks) link.toWireMap()],
-      },
-    ]);
-    return EngineTodoItemRecord.fromJson(
-      (raw! as Map<Object?, Object?>).cast<String, Object?>(),
-    );
-  }
+  }) => frbRpcBin('create_todo', decodeTodoItemBin, [
+    <String, Object?>{
+      'thread_id': threadId,
+      'title': title,
+      'details': details,
+      'status': status,
+      'priority': priority,
+      'position': ?position,
+      'created_at_node_id': ?createdAtNodeId,
+      'completed_at_node_id': ?completedAtNodeId,
+      'proof_links': [for (final link in proofLinks) link.toWireMap()],
+    },
+  ]);
 
   Future<EngineTodoItemRecord> updateTodo(
     String id, {
@@ -356,24 +352,19 @@ mixin FrbThreadRpcMixin {
     int? position,
     String? completedAtNodeId,
     List<EngineTodoProofLink>? proofLinks,
-  }) async {
-    final raw = await frbRpcJson('update_todo', [
-      id,
-      <String, Object?>{
-        'title': ?title,
-        'details': ?details,
-        'status': ?status,
-        'priority': ?priority,
-        'position': ?position,
-        'completed_at_node_id': ?completedAtNodeId,
-        if (proofLinks != null)
-          'proof_links': [for (final link in proofLinks) link.toWireMap()],
-      },
-    ]);
-    return EngineTodoItemRecord.fromJson(
-      (raw! as Map<Object?, Object?>).cast<String, Object?>(),
-    );
-  }
+  }) => frbRpcBin('update_todo', decodeTodoItemBin, [
+    id,
+    <String, Object?>{
+      'title': ?title,
+      'details': ?details,
+      'status': ?status,
+      'priority': ?priority,
+      'position': ?position,
+      'completed_at_node_id': ?completedAtNodeId,
+      if (proofLinks != null)
+        'proof_links': [for (final link in proofLinks) link.toWireMap()],
+    },
+  ]);
 
   Future<bool> deleteTodo(String id) => frbRpcBool('delete_todo', [id]);
 }

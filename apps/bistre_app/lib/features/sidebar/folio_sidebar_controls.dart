@@ -310,8 +310,8 @@ Widget _buildChatSearchActions(
         builder: (_, isOpen) => BistreIconButton(
           key: const ValueKey<String>('sidebar_scope_filter_btn'),
           icon: BistreUiIcon.sliders,
-          size: 14,
-          dimension: 28,
+          size: 13,
+          dimension: 24,
           active: isOpen || filtered,
           color: isOpen || filtered ? theme.accentBrass : theme.inkSecondary,
           semanticsLabel: l10n.t(L10nKey.sidebarScopeLabel),
@@ -321,8 +321,8 @@ Widget _buildChatSearchActions(
     BistreIconButton(
       key: const ValueKey<String>('sidebar_bulk_toggle_btn'),
       icon: BistreUiIcon.check,
-      size: 14,
-      dimension: 28,
+      size: 13,
+      dimension: 24,
       active: selectionMode,
       color: selectionMode
           ? (theme.reducedEffects ? theme.inkPrimary : theme.accentWax)
@@ -332,7 +332,7 @@ Widget _buildChatSearchActions(
       ),
       onPressed: onToggleSelectionMode,
     ),
-  ], spacing: 4);
+  ], spacing: 2);
 }
 
 Widget buildSidebarSearchBar(
@@ -380,33 +380,14 @@ Widget buildSidebarSearchBar(
               ? L10nKey.sidebarAssistantsSearchPlaceholder
               : L10nKey.sidebarFilterPlaceholder,
         );
-        final searchField = BistreSearchField(
-          key: ValueKey<bool>(isAssistant),
-          controller: isAssistant
-              ? assistantFilterController
-              : filterController,
-          focusNode: isAssistant ? assistantFilterFocus : filterFocus,
-          inputKey: isAssistant ? const Key('sidebar_assistant_search') : null,
-          counterKey: isAssistant ? const Key('sidebar_assistant_count') : null,
-          placeholder: placeholder,
-          semanticsLabel: placeholder,
-          clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-          counterText: filtering ? '$count' : null,
-          compact: true,
-          canvasBase: false,
-          onChanged: isAssistant
-              ? onAssistantFilterChanged
-              : ctrl.settingsController.setSidebarFilter,
-          onClear: isAssistant ? onClearAssistantFilter : onClearFilter,
-        );
         final trailingAction = !showTrailingActions
             ? null
             : switch (tab) {
                 SidebarTab.assistant => BistreIconButton(
                   key: const Key('sidebar_add_assistant_btn'),
                   icon: BistreUiIcon.plus,
-                  size: 15,
-                  dimension: 28,
+                  size: 14,
+                  dimension: 24,
                   color: theme.accentBrass,
                   semanticsLabel: l10n.t(
                     L10nKey.settingsAssistantsCreateAction,
@@ -428,10 +409,26 @@ Widget buildSidebarSearchBar(
                 ),
                 SidebarTab.pinned => null,
               };
-        return bistreRow(
-          [searchField.exp, ?trailingAction],
-          spacing: BistreSpacing.s8,
-          max: true,
+        return BistreSearchField(
+          key: ValueKey<bool>(isAssistant),
+          controller: isAssistant
+              ? assistantFilterController
+              : filterController,
+          focusNode: isAssistant ? assistantFilterFocus : filterFocus,
+          inputKey: isAssistant ? const Key('sidebar_assistant_search') : null,
+          counterKey: isAssistant ? const Key('sidebar_assistant_count') : null,
+          placeholder: placeholder,
+          semanticsLabel: placeholder,
+          clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+          counterText: filtering ? '$count' : null,
+          compact: true,
+          canvasBase: false,
+          showTrailingDivider: trailingAction != null,
+          trailing: trailingAction,
+          onChanged: isAssistant
+              ? onAssistantFilterChanged
+              : ctrl.settingsController.setSidebarFilter,
+          onClear: isAssistant ? onClearAssistantFilter : onClearFilter,
         );
       },
     ),

@@ -13,7 +13,11 @@ import '../../../design/motion/sliding_rubric_rail.dart'
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart'
-    show Folio3DBevelOverlay, folioCardShadows, folioCardSurfaceGradient;
+    show
+        Folio3DBevelOverlay,
+        folioCardSurfaceGradient,
+        folioKeycapShadows,
+        satinBronzeOrbGradient;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -368,12 +372,26 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             decoration: BoxDecoration(
               color: _t.reducedEffects
                   ? _t.bgSurface
-                  : _t.accentBrass.withValues(alpha: _t.isDark ? 0.24 : 0.18),
+                  : _t.accentBrass.withValues(alpha: _t.isDark ? 0.28 : 0.20),
               shape: BoxShape.circle,
             ),
             child: SizedBox.square(
-              dimension: 12,
-              child: bistreDot(_t.accentBrass, 5).centered,
+              dimension: 13,
+              child: Center(
+                child: SizedBox.square(
+                  dimension: 6,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: _t.reducedEffects ? _t.accentBrass : null,
+                      gradient: satinBronzeOrbGradient(
+                        _t,
+                        baseColor: _t.accentBrass,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           );
     final labelColor = hasFailedTool
@@ -454,16 +472,21 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: _t.reducedEffects ? pillFill : null,
-                    gradient: folioCardSurfaceGradient(_t, base: pillFill),
+                    gradient: folioCardSurfaceGradient(
+                      _t,
+                      base: _t.isDark ? _t.bgElevated : pillFill,
+                    ),
                     borderRadius: BistreRadius.control,
                     border: Border.all(color: pillBorder),
-                    boxShadow: _t.reducedEffects ? null : folioCardShadows(_t),
+                    boxShadow: _t.reducedEffects
+                        ? null
+                        : folioKeycapShadows(_t),
                   ),
                   child: ClipRRect(
                     borderRadius: BistreRadius.control,
                     child: Folio3DBevelOverlay(
                       radius: BistreRadius.control,
-                      child: BistreSpacing.xy(10, 4).pad(pillContent),
+                      child: BistreSpacing.xy(10, 4.5).pad(pillContent),
                     ),
                   ),
                 ),

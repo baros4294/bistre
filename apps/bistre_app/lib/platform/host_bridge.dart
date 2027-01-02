@@ -182,7 +182,7 @@ class BistreHostBridge {
   }
 
   static final List<Future<void> Function(MethodCall call)> _extraHandlers = [];
-  static final _micPcmListeners = <void Function(String)>{};
+  static final _micPcmListeners = <void Function(Uint8List)>{};
   static final _dictationPartialListeners = <void Function(String)>{};
   static final _filesDroppedListeners = <void Function(List<String>)>{};
   static final _mediaPlaybackFailedListeners = <void Function(String?)>{};
@@ -268,9 +268,19 @@ class BistreHostBridge {
           }
         }
       case 'onMicPcmChunk':
-        if (call.arguments case final String b64 when b64.isNotEmpty) {
+        Uint8List? bytes;
+        if (call.arguments case final Uint8List raw when raw.isNotEmpty) {
+          bytes = raw;
+        } else if (call.arguments case final String b64 when b64.isNotEmpty) {
+          try {
+            bytes = base64Decode(b64);
+          } on FormatException {
+            bytes = null;
+          }
+        }
+        if (bytes != null && bytes.isNotEmpty) {
           for (final l in List.of(_micPcmListeners)) {
-            l(b64);
+            l(bytes);
           }
         }
       case 'onDictationPartial':
@@ -357,10 +367,10 @@ class BistreHostBridge {
   ) => _attachListener(_filesDroppedListeners, cb);
 
   static VoidCallback attachMicPcmListener(
-    void Function(String pcmBase64) cb,
+    void Function(Uint8List pcmBytes) cb,
   ) => _attachListener(_micPcmListeners, cb);
 
-  static void detachMicPcmListener([void Function(String)? cb]) =>
+  static void detachMicPcmListener([void Function(Uint8List)? cb]) =>
       cb == null ? _micPcmListeners.clear() : _micPcmListeners.remove(cb);
 
   static VoidCallback attachDictationPartialListener(
@@ -623,9 +633,9 @@ class BistreHostBridge {
     if (!canCaptureMic) return false;
     if (kTargetIsDesktop) {
       return startDesktopMicCaptureImpl(
-        onPcmBase64: (b64) {
+        onPcmBytes: (pcm) {
           for (final listener in List.of(_micPcmListeners)) {
-            listener(b64);
+            listener(pcm);
           }
         },
         onLevel: (level) => _lastMicInputLevel = level,

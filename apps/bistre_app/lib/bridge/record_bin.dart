@@ -45,6 +45,9 @@ List<EngineSteeringMessage> decodeSteeringMessagesBin(Uint8List bytes) =>
 List<EngineCheckpoint> decodeCheckpointsBin(Uint8List bytes) =>
     decodeBinFull(bytes, readCheckpointsBin);
 
+EngineTodoItemRecord decodeTodoItemBin(Uint8List bytes) =>
+    decodeBinFull(bytes, readTodoItemBin);
+
 List<EngineTodoItemRecord> decodeTodosBin(Uint8List bytes) =>
     decodeBinFull(bytes, readTodosBin);
 

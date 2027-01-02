@@ -99,7 +99,6 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
                   focusNode: _queryFocus,
                   placeholder: tr(L10nKey.chatModelSearch),
                   compact: true,
-                  canvasBase: false,
                   submitOnEnter: false,
                   clearOnEscape: false,
                   counterText: totalCount > 0

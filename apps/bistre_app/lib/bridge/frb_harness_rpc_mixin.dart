@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../platform/vault_key_contract.dart';
 import 'api.dart' as ffi_api;
 import 'engine_catalog_rpc.dart' show frbRpcBin;
@@ -39,8 +41,8 @@ mixin FrbHarnessRpcMixin {
 
   Future<void> sendLiveVoicePcmChunk({
     required String sessionId,
-    required String pcmBase64,
-  }) => frbRpcJson('send_live_voice_pcm_chunk', [sessionId, pcmBase64]);
+    required Uint8List pcmBytes,
+  }) => ffi_api.sendLiveVoicePcmChunk(sessionId: sessionId, pcmBytes: pcmBytes);
 
   Future<void> stopLiveVoiceSession(String id) =>
       frbRpcJson('stop_live_voice_session', [id]);
@@ -84,13 +86,8 @@ mixin FrbHarnessRpcMixin {
     limit,
   ]);
 
-  Future<List<EngineRunStep>> listRunSteps(String runId) async {
-    final raw = await frbRpcJson('list_run_steps', [runId]);
-    if (raw is! List<Object?>) {
-      throw const FormatException('list_run_steps: expected list');
-    }
-    return decodeEngineRunSteps(raw);
-  }
+  Future<List<EngineRunStep>> listRunSteps(String runId) =>
+      frbRpcBin('list_run_steps', decodeRunStepsBin, [runId]);
 
   Future<EnginePowerGuardStatus> powerGuardStatus() =>
       frbRpcBin('power_guard_status', decodePowerGuardStatusBin);

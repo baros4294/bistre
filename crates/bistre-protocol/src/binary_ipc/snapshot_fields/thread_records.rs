@@ -107,26 +107,33 @@ pub(crate) fn read_checkpoints(r: &mut BinReader<'_>) -> WireResult<Vec<Checkpoi
     })
 }
 
+fn write_todo_item_wire(w: &mut BinWriter<'_>, t: &TodoItemRecord) -> WireResult<()> {
+    w.str(&t.id)?;
+    w.str(&t.thread_id)?;
+    w.str(&t.title)?;
+    w.str(&t.details)?;
+    w.write_u8(encode_todo_status(t.status));
+    w.write_u8(t.priority);
+    w.write_i64(t.position);
+    w.opt_str(t.created_at_node_id.as_deref())?;
+    w.opt_str(t.completed_at_node_id.as_deref())?;
+    w.slice(&t.proof_links, |w, p| {
+        w.write_u8(encode_todo_proof_kind(p.kind));
+        w.str(&p.target)?;
+        w.opt_str(p.label.as_deref())
+    })?;
+    w.write_i64(t.created_at_ms);
+    w.write_i64(t.updated_at_ms);
+    Ok(())
+}
+
+/// Encodes a single [`TodoItemRecord`] into `w` using the canonical `u8`-tagged wire layout.
+pub fn write_todo_item(w: &mut BinWriter<'_>, t: &TodoItemRecord) -> BistreResult<()> {
+    write_todo_item_wire(w, t).map_err(|_| frame_len_err())
+}
+
 pub(crate) fn write_todos(w: &mut BinWriter<'_>, items: &[TodoItemRecord]) -> WireResult<()> {
-    w.slice(items, |w, t| {
-        w.str(&t.id)?;
-        w.str(&t.thread_id)?;
-        w.str(&t.title)?;
-        w.str(&t.details)?;
-        w.write_u8(encode_todo_status(t.status));
-        w.write_u8(t.priority);
-        w.write_i64(t.position);
-        w.opt_str(t.created_at_node_id.as_deref())?;
-        w.opt_str(t.completed_at_node_id.as_deref())?;
-        w.slice(&t.proof_links, |w, p| {
-            w.write_u8(encode_todo_proof_kind(p.kind));
-            w.str(&p.target)?;
-            w.opt_str(p.label.as_deref())
-        })?;
-        w.write_i64(t.created_at_ms);
-        w.write_i64(t.updated_at_ms);
-        Ok(())
-    })
+    w.slice(items, write_todo_item_wire)
 }
 
 pub(crate) fn read_todos(r: &mut BinReader<'_>) -> WireResult<Vec<TodoItemRecord>> {

@@ -17,7 +17,7 @@ use tokio::sync::broadcast;
 use crate::agent::RunApprovalPolicy;
 use crate::agent::spawn_subagent::HelperContext;
 #[cfg(feature = "desktop-host")]
-use crate::agent::tool_prefetch::prefetch_parallel_reads;
+use crate::agent::tool_prefetch::SpeculativePrefetcher;
 use crate::agent_tools::ActiveToolCatalog;
 use crate::engine_runs::StreamServices;
 use crate::replay_policy::StoredToolCall;
@@ -152,7 +152,7 @@ pub(crate) async fn execute_subagent_tool_batch(
         helper,
         run_policy,
     };
-    let mut adapter = SubagentBatchAdapter::new(cancel_flag, allowed_tools, calls.len());
+    let mut adapter = SubagentBatchAdapter::new(&ctx, allowed_tools, calls.len());
     run_tool_batch(&ctx, calls, &mut adapter).await;
     adapter.into_outcome()
 }
@@ -176,7 +176,7 @@ pub(crate) async fn execute_tool_batch(
     run_policy: &RunApprovalPolicy,
     meter_footer: Option<&str>,
 ) -> ToolBatchOutcome {
-    execute_tool_batch_from_parent(
+    execute_tool_batch_from_parent_with_speculative(
         storage,
         services,
         events_tx,
@@ -190,11 +190,13 @@ pub(crate) async fn execute_tool_batch(
         helper,
         run_policy,
         meter_footer,
+        #[cfg(feature = "desktop-host")]
+        None,
     )
     .await
 }
 
-pub(crate) async fn execute_tool_batch_from_parent(
+pub(crate) async fn execute_tool_batch_from_parent_with_speculative(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,
@@ -208,20 +210,8 @@ pub(crate) async fn execute_tool_batch_from_parent(
     helper: &HelperContext<'_, '_>,
     run_policy: &RunApprovalPolicy,
     meter_footer: Option<&str>,
+    #[cfg(feature = "desktop-host")] speculative: Option<SpeculativePrefetcher>,
 ) -> ToolBatchOutcome {
-    #[cfg(feature = "desktop-host")]
-    let prefetched = prefetch_parallel_reads(
-        storage,
-        services,
-        catalog,
-        cancel_flag,
-        thread_id,
-        run_id,
-        *run_step_seq,
-        run_policy,
-        calls,
-    )
-    .await;
     if let Some(meter) = meter_footer.filter(|m| !m.is_empty()) {
         bistre_platform::diag_log::record("debug", "turn_meter", meter);
     }
@@ -243,7 +233,7 @@ pub(crate) async fn execute_tool_batch_from_parent(
         initial_parent_id,
         run_step_seq,
         #[cfg(feature = "desktop-host")]
-        prefetched,
+        speculative,
     );
     run_tool_batch(&ctx, calls, &mut adapter).await;
     adapter.into_outcome(calls.is_empty())

@@ -45,6 +45,13 @@ class RenderCodeBlockSurface extends RenderBox
   int debugLastPaintedCodeBands = 0;
   @visibleForTesting
   int debugLastPaintedGutterBands = 0;
+  @visibleForTesting
+  double get debugGutterWidth => _gutter.width;
+  @visibleForTesting
+  List<double>? debugWrappedLineDysAt(int bandIndex) =>
+      bandIndex >= 0 && bandIndex < _gutter.bands.length
+      ? _gutter.bands[bandIndex].wrappedLineDys
+      : null;
 
   @override
   bool get hasCodeContent => _bandStore.hasContent;

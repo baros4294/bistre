@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -187,28 +186,22 @@ Future<Uint8List?> streamDictationMicPcm({
 }) async {
   final vad = segmenter ?? DictationVadSegmenter();
   var totalBytes = 0;
-  BistreHostBridge.attachMicPcmListener((pcmBase64) {
-    if (!isActive() || done.isCompleted) return;
-    try {
-      final chunk = base64Decode(pcmBase64);
-      if (chunk.length < 2) return;
-      final rms = math.max(
-        computePcm16RmsNormalized(chunk),
-        BistreHostBridge.lastMicInputLevel,
-      );
-      onAmplitude?.call(rms);
-      final remaining = maxBytes - totalBytes;
-      if (remaining <= 0) return;
-      final clipped = chunk.length <= remaining
-          ? chunk
-          : chunk.sublist(0, remaining & ~1);
-      totalBytes += clipped.length;
-      final completed = vad.addChunk(clipped, rms);
-      if (completed != null) onSegment(completed);
-      if (totalBytes >= maxBytes && !done.isCompleted) done.complete(true);
-    } on FormatException {
-      // Malformed base64 PCM chunk dropped at stream boundary.
-    }
+  BistreHostBridge.attachMicPcmListener((chunk) {
+    if (!isActive() || done.isCompleted || chunk.length < 2) return;
+    final rms = math.max(
+      computePcm16RmsNormalized(chunk),
+      BistreHostBridge.lastMicInputLevel,
+    );
+    onAmplitude?.call(rms);
+    final remaining = maxBytes - totalBytes;
+    if (remaining <= 0) return;
+    final clipped = chunk.length <= remaining
+        ? chunk
+        : chunk.sublist(0, remaining & ~1);
+    totalBytes += clipped.length;
+    final completed = vad.addChunk(clipped, rms);
+    if (completed != null) onSegment(completed);
+    if (totalBytes >= maxBytes && !done.isCompleted) done.complete(true);
   });
   void clear() {
     BistreHostBridge.detachMicPcmListener();

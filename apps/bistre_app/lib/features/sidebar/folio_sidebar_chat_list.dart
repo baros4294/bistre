@@ -59,14 +59,16 @@ extension _FolioSidebarChatList on _FolioSidebarState {
   Widget _buildAssistantPane(
     BuildContext context,
     BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+    FolioController ctrl, {
+    double bottomPad = 0,
+  }) {
     final filtered = _filteredAssistants(ctrl, l10n);
     return AssistantDirectoryPane(
       controller: ctrl,
       assistants: filtered,
       hasFilter: _assistantQuery.trim().isNotEmpty,
       canDelete: ctrl.assistants.length > 1,
+      bottomPad: bottomPad,
       onClearSearch: _clearAssistantFilter,
       onSelectAssistant: (a) {
         unawaited(ctrl.assistantCatalogController.selectAssistant(a.id));
@@ -95,8 +97,9 @@ extension _FolioSidebarChatList on _FolioSidebarState {
   Widget _buildGroupedChatsList(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+    FolioController ctrl, {
+    double bottomPad = 0,
+  }) {
     if (_dateEntries.isEmpty) {
       final hasNonDefaultScope =
           ctrl.settingsController.sidebarThreadScope !=
@@ -136,6 +139,11 @@ extension _FolioSidebarChatList on _FolioSidebarState {
     }
     final now = ctrl.now();
     final showMore = ctrl.threadStore.loadingMoreThreads;
+    final threadIds = <String>[
+      for (final e in _dateEntries)
+        if (e is ChatListThread) e.thread.id,
+    ];
+    final activeId = ctrl.activeThread?.id;
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (n.metrics.extentAfter < 240 &&
@@ -145,68 +153,98 @@ extension _FolioSidebarChatList on _FolioSidebarState {
         }
         return false;
       },
-      child: ListView.builder(
-        padding: kSidebarListPadding,
-        scrollCacheExtent: ScrollCacheExtent.pixels(
-          CodeHighlightGate.isReady ? 160 : 0,
-        ),
-        addAutomaticKeepAlives: false,
-        itemCount: _dateEntries.length + (showMore ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index == _dateEntries.length && showMore) {
-            return BistreSpacing.steb(10, 8, 10, 8).pad(
-              FolioLoadingShimmer(
-                lines: 2,
-                variant: FolioSkeletonVariant.compactSection,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-              ),
-            );
-          }
-          if (!ctrl.session.postBootDeferred &&
-              index >= _dateEntries.length - 4 &&
-              ctrl.threadStore.hasMoreThreads &&
-              !showMore) {
-            unawaited(ctrl.threadController.loadMoreThreads());
-          }
-          return switch (_dateEntries[index]) {
-            ChatListHeader(
-              :final labelKey,
-              :final isFirst,
-              :final count,
-              :final isPinnedGroup,
-            ) =>
-              sidebarSectionHeader(
-                theme,
-                l10n.t(labelKey),
-                count: count,
-                isFirst: isFirst,
-                isPinnedGroup: isPinnedGroup,
-              ),
-            ChatListThread(
-              :final thread,
-              :final inPinnedGroup,
-              :final isArchived,
-            ) =>
-              () {
-                final row = _buildThreadRow(
-                  thread,
-                  inPinnedGroup: inPinnedGroup,
-                  isArchived: isArchived,
-                  now: now,
-                );
-                if (!_kineticThreadIds.contains(thread.id)) return row;
-                final prefix = isArchived
-                    ? 'arch'
-                    : (inPinnedGroup ? 'pin' : 'rec');
-                return SidebarKineticEntry(
-                  key: ValueKey<String>('$prefix:${thread.id}'),
-                  animateOnMount: true,
+      child: SlidingRubricSelectionRail<String>(
+        selected:
+            !_mode.isSelectionMode &&
+                activeId != null &&
+                threadIds.contains(activeId)
+            ? activeId
+            : null,
+        itemIds: threadIds,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        fillColor: theme.bgElevated,
+        boxShadow: folioCardShadows(theme),
+        showBookmarkBar: true,
+        barStartInset: 7.0,
+        barHeight: 24.0,
+        builder: (_, keyFor, gliding) => ListView.builder(
+          padding: bottomPad > 0
+              ? kSidebarListPadding.add(
+                  EdgeInsetsDirectional.only(bottom: bottomPad),
+                )
+              : kSidebarListPadding,
+          scrollCacheExtent: ScrollCacheExtent.pixels(
+            CodeHighlightGate.isReady ? 160 : 0,
+          ),
+          addAutomaticKeepAlives: false,
+          itemCount: _dateEntries.length + (showMore ? 1 : 0),
+          itemBuilder: (context, index) {
+            if (index == _dateEntries.length && showMore) {
+              return BistreSpacing.steb(10, 8, 10, 8).pad(
+                FolioLoadingShimmer(
+                  lines: 2,
+                  variant: FolioSkeletonVariant.compactSection,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
-                  child: row,
-                );
-              }(),
-          };
-        },
+                ),
+              );
+            }
+            if (!ctrl.session.postBootDeferred &&
+                index >= _dateEntries.length - 4 &&
+                ctrl.threadStore.hasMoreThreads &&
+                !showMore) {
+              unawaited(ctrl.threadController.loadMoreThreads());
+            }
+            return switch (_dateEntries[index]) {
+              ChatListHeader(
+                :final labelKey,
+                :final isFirst,
+                :final count,
+                :final isPinnedGroup,
+              ) =>
+                sidebarSectionHeader(
+                  theme,
+                  l10n.t(labelKey),
+                  count: count,
+                  isFirst: isFirst,
+                  isPinnedGroup: isPinnedGroup,
+                ),
+              ChatListThread(
+                :final thread,
+                :final inPinnedGroup,
+                :final isArchived,
+              ) =>
+                () {
+                  final row = Stack(
+                    fit: StackFit.passthrough,
+                    children: [
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: SizedBox.expand(key: keyFor(thread.id)),
+                        ),
+                      ),
+                      _buildThreadRow(
+                        thread,
+                        inPinnedGroup: inPinnedGroup,
+                        isArchived: isArchived,
+                        now: now,
+                        suppressActiveChrome: gliding && thread.id == activeId,
+                      ),
+                    ],
+                  );
+                  if (!_kineticThreadIds.contains(thread.id)) return row;
+                  final prefix = isArchived
+                      ? 'arch'
+                      : (inPinnedGroup ? 'pin' : 'rec');
+                  return SidebarKineticEntry(
+                    key: ValueKey<String>('$prefix:${thread.id}'),
+                    animateOnMount: true,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    child: row,
+                  );
+                }(),
+            };
+          },
+        ),
       ),
     );
   }
@@ -216,6 +254,7 @@ extension _FolioSidebarChatList on _FolioSidebarState {
     bool inPinnedGroup = false,
     bool isArchived = false,
     DateTime? now,
+    bool suppressActiveChrome = false,
   }) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
@@ -255,6 +294,7 @@ extension _FolioSidebarChatList on _FolioSidebarState {
           ? () => _setMode(const SidebarBrowseMode())
           : null,
       reduceMotionOverride: ctrl.reduceMotionOverride,
+      suppressActiveChrome: suppressActiveChrome,
       onTap: () => _handleThreadTap(ctrl, thread),
       onToggleBulkSelect: () => _setMode(_mode.toggleBulkSelection(thread.id)),
       onEnterSelectionMode: () => _setMode(_mode.enterSelectionWith(thread.id)),

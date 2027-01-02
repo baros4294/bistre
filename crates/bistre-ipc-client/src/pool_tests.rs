@@ -625,6 +625,21 @@ mod unix_roundtrip_tests {
                     .unwrap_or_else(|_| Box::default());
                 DaemonRpcResponse::ok_json(id, raw)
             }
+            "send_live_voice_pcm_chunk" => {
+                let has_pcm = req.binary_body.as_deref() == Some(&[1_u8, 2, 3, 4][..]);
+                let has_sid = req.params.get() == r#"["sid-1"]"#;
+                if has_pcm && has_sid {
+                    DaemonRpcResponse::ok_json(id, Box::default())
+                } else {
+                    DaemonRpcResponse::from_error(
+                        id,
+                        bistre_protocol::BistreError::with_detail(
+                            bistre_protocol::DiagnosticKey::InvalidInput,
+                            "bad_pcm_mock",
+                        ),
+                    )
+                }
+            }
             "_host_linux_clipboard" => {
                 let with_png = clip_toggle.fetch_add(1, Ordering::SeqCst) == 0;
                 let files = vec!["/tmp/doc.txt".to_owned()];
@@ -705,6 +720,9 @@ mod unix_roundtrip_tests {
             client.transcribe_dictation_audio(b"RIFF\x00\xFF").await?,
             "wav:6"
         );
+        client
+            .send_live_voice_pcm_chunk("sid-1", &[1, 2, 3, 4])
+            .await?;
         assert_eq!(
             client.linux_clipboard_attachments().await?,
             (vec!["/tmp/doc.txt".to_owned()], Some(b"\x89PNG".to_vec()))

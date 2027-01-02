@@ -122,11 +122,11 @@ class MainActivity : FlutterActivity() {
             requestAudioPermission = {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_PERM_MIC)
             },
-            onPcmChunk = { b64 ->
+            onPcmChunk = { pcmBytes ->
                 lifecycleCoordinator.invokeChannelMethod(
                     HOST_CHANNEL,
                     AndroidHostContract.CALLBACK_MIC_PCM_CHUNK,
-                    b64,
+                    pcmBytes,
                 )
             },
             audioFocusController = obtainAudioFocusController(),

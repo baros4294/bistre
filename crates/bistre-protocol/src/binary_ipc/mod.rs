@@ -44,7 +44,7 @@ pub use record_codecs::{
 pub use snapshot_fields::{
     AGENT_RUN_PARTIAL_TEXT_MAX_CHARS, AGENT_RUN_PARTIAL_THINKING_MAX_CHARS,
     ProjectedProviderProfile, clip_chars, truncate_chars_in_place, write_background_task,
-    write_search_hits,
+    write_search_hits, write_todo_item,
 };
 pub(crate) use snapshot_fields::{read_settings_wire, write_settings_wire};
 pub use snapshots::{

@@ -103,6 +103,14 @@ Future<String> transcribeDictationAudio({required List<int> wavBytes}) =>
       wavBytes: wavBytes,
     );
 
+Future<void> sendLiveVoicePcmChunk({
+  required String sessionId,
+  required List<int> pcmBytes,
+}) => BistreNativeBridge.ensureInitialized().sendLiveVoicePcmChunk(
+  sessionId: sessionId,
+  pcmBytes: pcmBytes,
+);
+
 Future<void> reconnectEventStream() =>
     BistreNativeBridge.ensureInitialized().reconnectEventStream();
 

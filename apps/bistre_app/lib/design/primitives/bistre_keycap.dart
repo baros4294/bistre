@@ -211,20 +211,42 @@ class _BistreKeycapState extends State<BistreKeycap>
     }
 
     final pad = widget.compact
-        ? const EdgeInsetsDirectional.symmetric(horizontal: 5.5, vertical: 1.5)
-        : const EdgeInsetsDirectional.symmetric(horizontal: 7.0, vertical: 2.0);
+        ? const EdgeInsetsDirectional.symmetric(horizontal: 6.0, vertical: 2.0)
+        : const EdgeInsetsDirectional.symmetric(horizontal: 7.5, vertical: 2.5);
+
+    final topFaceGradient = reduced
+        ? null
+        : LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: theme.isDark
+                ? <Color>[
+                    Color.lerp(fill, const Color(0xFF473B30), 0.36)!,
+                    fill,
+                    Color.lerp(fill, const Color(0xFF17130F), 0.28)!,
+                  ]
+                : <Color>[
+                    Color.lerp(fill, const Color(0xFFFFFFFF), 0.80)!,
+                    fill,
+                    Color.lerp(fill, const Color(0xFFE4D8C5), 0.38)!,
+                  ],
+            stops: const <double>[0.0, 0.45, 1.0],
+          );
 
     final cap = ConstrainedBox(
       constraints: BoxConstraints(
-        minWidth: widget.compact ? 20 : 24,
+        minWidth: widget.compact ? 21 : 25,
         minHeight: widget.compact ? 20 : 22,
       ),
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: fill,
-          borderRadius: BistreRadius.tiny,
-          border: Border.all(color: border, width: reduced ? 1.5 : 1.0),
-          boxShadow: keycapBevelShadows(theme, highlighted: hi),
+        decoration: ShapeDecoration(
+          color: reduced ? fill : null,
+          gradient: topFaceGradient,
+          shape: RoundedSuperellipseBorder(
+            borderRadius: BistreRadius.chip,
+            side: BorderSide(color: border, width: reduced ? 1.5 : 1.0),
+          ),
+          shadows: keycapBevelShadows(theme, highlighted: hi),
         ),
         child: Padding(
           padding: pad,

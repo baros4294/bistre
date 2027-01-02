@@ -514,6 +514,21 @@ class BistreNativeBridge {
     );
   }
 
+  Future<void> sendLiveVoicePcmChunk({
+    required String sessionId,
+    required List<int> pcmBytes,
+  }) {
+    final fn = _async2('bistre_send_live_voice_pcm_chunk');
+    return _withUtf8(
+      sessionId,
+      (sp, sl) => _withBytes(
+        pcmBytes,
+        (bp, bl) =>
+            _expectVoid(_invokeAsync((id, cb) => fn(id, sp, sl, bp, bl, cb))),
+      ),
+    );
+  }
+
   Stream<EventFrame> subscribeEvents() {
     final gen = ++_eventStreamGen;
     late final StreamController<EventFrame> controller;

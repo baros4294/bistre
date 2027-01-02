@@ -170,6 +170,8 @@ pub(super) struct DurableRun<'a> {
     pub(super) wal_ck: Mutex<StreamingWalCheckpointer>,
     pub(super) last_wal_backpressure_warn: Mutex<Option<Instant>>,
     pub(super) pending_tool_ctx: Option<(ActiveToolCatalog, u64, Option<u64>)>,
+    #[cfg(feature = "desktop-host")]
+    pub(super) pending_speculative_prefetch: Option<agent::tool_prefetch::SpeculativePrefetcher>,
     pub(super) pending_steering: Option<PendingSteering>,
     pub(super) turn_snapshot: Option<TurnStepSnapshot>,
 }
@@ -400,6 +402,8 @@ pub(crate) async fn execute_durable_stream_loop(
         wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
         last_wal_backpressure_warn: Mutex::new(None),
         pending_tool_ctx: None,
+        #[cfg(feature = "desktop-host")]
+        pending_speculative_prefetch: None,
         pending_steering: None,
         turn_snapshot: None,
     };

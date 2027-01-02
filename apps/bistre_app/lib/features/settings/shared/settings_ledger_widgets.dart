@@ -238,10 +238,12 @@ class SettingsLedgerToolbar extends StatelessWidget {
     if (hasSearch || (filterBuilder == null && countText == null)) {
       return actions ?? const SizedBox.shrink();
     }
+    final showStandaloneCount =
+        countText != null && (filterBuilder == null || isFiltered);
     final meta = bistreWrap(
       [
         if (filterBuilder case final buildFilter?) buildFilter(false),
-        if (countText != null)
+        if (showStandaloneCount)
           SettingsLtrMetricText(
             countText,
             key: counterKey,

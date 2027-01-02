@@ -1,4 +1,4 @@
-//! Windows OS-native asynchronous HTTP/1.1 transport backed by `windows-sys` `WinHTTP`.
+//! Windows OS-native asynchronous HTTP/2 + HTTP/1.1 transport backed by `windows-sys` `WinHTTP`.
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -14,8 +14,8 @@ use crate::http_types::{
 use super::client::{HttpError, TransportConfig, TransportRequest, TransportResponse};
 use super::winhttp_async::AsyncWinHttpRequest;
 use super::winhttp_ffi::{
-    WinHttpHandle, add_request_headers, configure_timeouts_and_no_redirects, connect,
-    open_async_session, open_request, set_named_proxy,
+    WinHttpHandle, add_request_headers, configure_timeouts_and_no_redirects, connect, enable_http2,
+    open_async_session, open_request, set_named_proxy, should_enable_winhttp_http2,
 };
 
 const BODY_CHANNEL_CAP: usize = 32;
@@ -104,7 +104,14 @@ fn prepare_async_request(
         None => req.url.path().to_owned(),
     };
     let request = open_request(&conn, req.method.as_str(), &path_q, is_https)?;
-    configure_winhttp_request(&request, cfg, &req, &orig_host, connect_host != orig_host)?;
+    configure_winhttp_request(
+        &request,
+        cfg,
+        &req,
+        &orig_host,
+        connect_host != orig_host,
+        is_https,
+    )?;
     // Enforce CONNECTED_TO_SERVER public-IP check only when WinHTTP performs its own DNS lookup
     // (HTTPS or unpinned requests); plain HTTP with a pinned DnsResolver already validated the IP.
     let require_public_ip =
@@ -151,6 +158,7 @@ fn configure_winhttp_request(
     req: &TransportRequest,
     orig_host: &str,
     override_host_header: bool,
+    is_https: bool,
 ) -> Result<(), HttpError> {
     let connect_ms = i32::try_from(cfg.connect_timeout.as_millis())
         .unwrap_or(15_000)
@@ -159,6 +167,9 @@ fn configure_winhttp_request(
         .read_timeout
         .map_or(0, |d| i32::try_from(d.as_millis()).unwrap_or(60_000).max(1));
     configure_timeouts_and_no_redirects(request, connect_ms, read_ms);
+    if should_enable_winhttp_http2(is_https, false) {
+        enable_http2(request);
+    }
     if let Some(proxy) = &req.proxy {
         set_named_proxy(request, &format!("{}:{}", proxy.host, proxy.port));
     }

@@ -20,6 +20,11 @@ use crate::wallet::SpendReservation;
 use crate::{Arc, EngineEvent, providers};
 use bistre_protocol::run_machine::IncompleteReason;
 
+#[cfg(feature = "desktop-host")]
+type SpeculativeSlot = Option<crate::agent::tool_prefetch::SpeculativePrefetcher>;
+#[cfg(not(feature = "desktop-host"))]
+type SpeculativeSlot = ();
+
 impl DurableRun<'_> {
     pub(super) fn build_stream_options<'a>(
         &'a self,
@@ -211,7 +216,7 @@ impl DurableRun<'_> {
         &self,
         step: &mut PreparedStep,
         request_id: &str,
-    ) -> (BistreResult<providers::StreamOutcome>, i64) {
+    ) -> (BistreResult<providers::StreamOutcome>, i64, SpeculativeSlot) {
         let step_started = Instant::now();
         let pending_delta = Mutex::new(String::new());
         let pending_thinking = Mutex::new(String::new());
@@ -242,6 +247,23 @@ impl DurableRun<'_> {
             }
             self.push_stream_chunk(ChunkKind::Thinking, chunk, &pending_thinking);
         };
+        #[cfg(feature = "desktop-host")]
+        let mut speculative = if !step.hop_is_continuation && !step.tools_wire.is_empty() {
+            crate::agent::tool_prefetch::SpeculativePrefetcher::try_prepare(
+                self.storage,
+                self.services,
+                &step.tool_catalog,
+                self.stop_signal,
+                self.thread_id,
+                self.run_id,
+                &self.run_policy,
+            )
+            .await
+        } else {
+            None
+        };
+        #[cfg(not(feature = "desktop-host"))]
+        let speculative = ();
         #[cfg(any(test, feature = "replay-harness"))]
         let replay_outcome = if let Some(transport) = &self.services.stream_transport {
             let stream = crate::run_machine::replay::stream_durable_step(
@@ -266,22 +288,31 @@ impl DurableRun<'_> {
         } else {
             let step_ref: &PreparedStep = step;
             let stream_opts = self.build_stream_options(step_ref, request_id, &transient_shots);
-            let stream = providers::stream_completion(
-                providers::StreamCompletionRequest {
-                    client: &self.services.http,
-                    provider: self.provider,
-                    keys: self.keys,
-                    model: self.model,
-                    system_prompt: &step_ref.effective_system_prompt,
-                    history: &step_ref.history,
-                    gen_params: step_ref.step_gen_params.clone(),
-                    data_dir: Some(&self.services.data_dir),
-                    options: &stream_opts,
-                    cancel_flag: self.stop_signal,
-                },
+            let req = providers::StreamCompletionRequest {
+                client: &self.services.http,
+                provider: self.provider,
+                keys: self.keys,
+                model: self.model,
+                system_prompt: &step_ref.effective_system_prompt,
+                history: &step_ref.history,
+                gen_params: step_ref.step_gen_params.clone(),
+                data_dir: Some(&self.services.data_dir),
+                options: &stream_opts,
+                cancel_flag: self.stop_signal,
+            };
+            #[cfg(feature = "desktop-host")]
+            let stream = providers::stream_completion_with_tool_hook(
+                req,
                 on_text,
                 on_thinking,
+                |idx, call| {
+                    if let Some(sp) = speculative.as_mut() {
+                        sp.on_tool_call(idx, call);
+                    }
+                },
             );
+            #[cfg(not(feature = "desktop-host"))]
+            let stream = providers::stream_completion(req, on_text, on_thinking);
             self.drive_stream_with_flushes(stream, &pending_delta, &pending_thinking)
                 .await
         };
@@ -291,7 +322,7 @@ impl DurableRun<'_> {
         }
         self.flush_wal_tail(&pending_delta, &pending_thinking).await;
         let elapsed_ms = i64::try_from(step_started.elapsed().as_millis()).unwrap_or(i64::MAX);
-        (outcome, elapsed_ms)
+        (outcome, elapsed_ms, speculative)
     }
 
     pub(super) async fn handle_stream_err(

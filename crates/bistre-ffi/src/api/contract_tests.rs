@@ -723,13 +723,35 @@ mod in_process_contract {
             let local_stt_bin =
                 rpc_call_bin("local_stt_status".to_owned(), "[]".to_owned()).await?;
             assert_ne!(local_stt_bin.len(), 0);
-            let breakdown_json =
-                rpc_call("wallet_spend_breakdown".to_owned(), "[0]".to_owned()).await?;
-            let breakdown: bistre_protocol::WalletSpendBreakdown =
-                serde_json::from_str(&breakdown_json)?;
-            assert_eq!(breakdown.total_requests, 0);
-            assert_eq!(breakdown.by_purpose, Vec::new());
-            assert_eq!(breakdown.by_day, Vec::new());
+            let breakdown_bin =
+                rpc_call_bin("wallet_spend_breakdown".to_owned(), "[0]".to_owned()).await?;
+            // 4 zero 8-byte totals + 4 zero 4-byte list lengths = 48 bytes
+            assert_eq!(breakdown_bin.len(), 48);
+            let draft_bin = rpc_call_bin(
+                "save_draft".to_owned(),
+                json!([s.thread_id, "binary draft"]).to_string(),
+            )
+            .await?;
+            assert_ne!(draft_bin.len(), 0);
+            let todo_bin = rpc_call_bin(
+                "create_todo".to_owned(),
+                json!([{
+                    "thread_id": s.thread_id,
+                    "title": "FFI binary todo",
+                    "details": "",
+                    "status": "pending",
+                    "priority": 0
+                }])
+                .to_string(),
+            )
+            .await?;
+            assert_ne!(todo_bin.len(), 0);
+            let steps_bin = rpc_call_bin(
+                "list_run_steps".to_owned(),
+                json!(["missing-run"]).to_string(),
+            )
+            .await?;
+            assert_eq!(steps_bin, vec![0, 0, 0, 0]);
             let csv_json =
                 rpc_call("export_wallet_ledger".to_owned(), r#"[0,"csv"]"#.to_owned()).await?;
             let csv: String = serde_json::from_str(&csv_json)?;

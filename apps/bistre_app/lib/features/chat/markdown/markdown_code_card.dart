@@ -142,38 +142,51 @@ mixin CopiedFeedbackMixin<T extends StatefulWidget> on State<T> {
   }
 }
 
-/// Engraved recessed 3D specimen well shared by code, Mermaid, and Math artifacts
-/// (deep carved inset inner shadow contrasting against lifted Inquiry Cards and Drafting Deck).
+/// Machined architectural frame shared by code, Mermaid, and Math artifacts:
+/// crisp flush header plate above a subtly recessed 3D carved specimen cavity.
 Widget buildMarkdownCardFrame(
   BistreThemeData theme, {
-  required List<Widget> children,
+  required Widget header,
+  required Widget body,
   Color? surfaceColor,
   Color? borderColor,
 }) {
   final bg = surfaceColor ?? theme.codeCardSurface;
-  final stroke =
-      borderColor ??
-      (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
-  if (theme.reducedEffects) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
+  final stroke = borderColor ?? folioBorderColor(theme);
+  final innerRadius = BistreRadius.concentric(BistreRadius.r10, 1.0);
+  final content = Padding(
+    padding: const EdgeInsetsDirectional.all(1.0),
+    child: ClipRRect(
+      borderRadius: innerRadius,
+      child: ColoredBox(
         color: bg,
-        borderRadius: BistreRadius.card,
-        border: Border.all(color: stroke),
+        child: bistreColumn([header, body], max: true),
       ),
-      child: ClipRRect(
-        borderRadius: BistreRadius.concentric(BistreRadius.r10, 1.0),
-        child: ColoredBox(color: bg, child: bistreColumn(children, max: true)),
-      ),
-    );
-  }
-  return FolioCarvedWell(
-    fill: bg,
-    borderColor: stroke,
-    depth: 1.15,
-    child: bistreColumn(children, max: true),
+    ),
+  );
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BistreRadius.card,
+      border: Border.all(color: stroke),
+    ),
+    child: folioTopRimOverlay(theme, inset: 12, child: content),
   );
 }
+
+/// Recessed body cavity mounted cleanly beneath [buildArtifactHeaderStrip] so
+/// the header plate stays crisp and unsmudged while code/diagrams sit carved in.
+Widget buildArtifactCarvedBody(
+  BistreThemeData theme, {
+  required Color surfaceColor,
+  required Widget child,
+}) => FolioCarvedWell(
+  radius: BorderRadius.zero,
+  fill: surfaceColor,
+  drawBorder: false,
+  depth: 0.72,
+  child: child,
+);
 
 /// Unified hairline specimen header strip shared across code, table, Mermaid, and Math plates.
 Widget buildArtifactHeaderStrip(
@@ -184,12 +197,9 @@ Widget buildArtifactHeaderStrip(
   required List<Widget> actions,
   bool fullRadius = false,
 }) {
-  final rule = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
   final stripBg = theme.reducedEffects
       ? theme.bgSurface
-      : folioRecessedFill(theme, host: sheetSurface);
+      : resolveArtifactHeaderSurface(theme, sheetSurface);
   return SelectionContainer.disabled(
     child: Builder(
       builder: (context) => DecoratedBox(
@@ -204,28 +214,18 @@ Widget buildArtifactHeaderStrip(
                     Color.lerp(
                       stripBg,
                       theme.isDark
-                          ? const Color(0xFF3A3026)
+                          ? const Color(0xFF3E3328)
                           : const Color(0xFFFFFFFF),
-                      theme.isDark ? 0.14 : 0.36,
+                      theme.isDark ? 0.14 : 0.42,
                     )!,
                     stripBg,
                   ],
                 ),
           borderRadius: fullRadius
-              ? BistreRadius.card
-              : BorderRadius.vertical(top: BistreRadius.card.topLeft),
-          border: fullRadius ? null : Border(bottom: BorderSide(color: rule)),
-          boxShadow: theme.reducedEffects || fullRadius
-              ? null
-              : <BoxShadow>[
-                  BoxShadow(
-                    color:
-                        (theme.isDark ? theme.scrim : const Color(0xFF3A2412))
-                            .withValues(alpha: theme.isDark ? 0.42 : 0.08),
-                    blurRadius: 4,
-                    offset: const Offset(0, 1.5),
-                  ),
-                ],
+              ? BistreRadius.concentric(BistreRadius.r10, 1.0)
+              : BorderRadius.vertical(
+                  top: BistreRadius.concentric(BistreRadius.r10, 1.0).topLeft,
+                ),
         ),
         child: const EdgeInsetsDirectional.fromSTEB(14, 6, 8, 6).pad(
           bistreRow([
@@ -418,9 +418,17 @@ List<Widget> buildCodeHeaderActions({
         size: 13,
         dimension: dim,
         active: wrap,
+        activeBackgroundColor: theme.reducedEffects
+            ? null
+            : theme.surfaceWash(
+                theme.accentBrass,
+                darkAlpha: 0.16,
+                lightAlpha: 0.10,
+                blendOver: headerSurface,
+              ),
         activeBorderColor: theme.reducedEffects
             ? theme.borderControl
-            : const Color(0x00000000),
+            : theme.accentBrass.withValues(alpha: theme.isDark ? 0.36 : 0.28),
         toggled: wrap,
         color: wrap ? wrapActiveInk : ink,
         semanticsLabel: wrap

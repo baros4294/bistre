@@ -420,4 +420,107 @@ void main() {
       <String>['first', 'second'],
     );
   });
+
+  test('decodeWalletSpendBreakdownBin, decodeRunStepsBin, decodeTodoItemBin, decodeDraftRecordBin', () {
+    final spendWriter = _BinWriter()
+      ..u64(3)
+      ..u64(1200)
+      ..u64(450)
+      ..i64(98765)
+      ..u32(1)
+      ..str('test-chat-model')
+      ..u64(3)
+      ..u64(1200)
+      ..u64(450)
+      ..i64(98765)
+      ..u32(1)
+      ..str('openai')
+      ..u64(3)
+      ..u64(1200)
+      ..u64(450)
+      ..i64(98765)
+      ..u32(1)
+      ..str('chat')
+      ..u64(3)
+      ..u64(1200)
+      ..u64(450)
+      ..i64(98765)
+      ..u32(1)
+      ..str('2026-06-01')
+      ..u64(3)
+      ..u64(1200)
+      ..u64(450)
+      ..i64(98765);
+    final spend = decodeWalletSpendBreakdownBin(spendWriter.takeBytes());
+    expect(spend.totalRequests, 3);
+    expect(spend.totalCostMicros, 98765);
+    expect(spend.byModel.single.key, 'test-chat-model');
+    expect(spend.byProvider.single.key, 'openai');
+    expect(spend.byPurpose.single.key, 'chat');
+    expect(spend.byDay.single.dayUtc, '2026-06-01');
+
+    final stepsWriter = _BinWriter()
+      ..u32(2)
+      ..str('step-2')
+      ..str('run-1')
+      ..u32(2)
+      ..str('tool_result')
+      ..str('read')
+      ..u8(0)
+      ..str('run-1:tool:call-2')
+      ..str('completed')
+      ..str('{"path":"a"}')
+      ..str('{"ok":true}')
+      ..i64(14)
+      ..i64(200)
+      ..optI64(214)
+      ..str('step-1')
+      ..str('run-1')
+      ..u32(1)
+      ..str('tool_call')
+      ..str('grep')
+      ..u8(0)
+      ..str('run-1:tool:call-1')
+      ..str('running')
+      ..str('{}')
+      ..str('{}')
+      ..i64(0)
+      ..i64(100)
+      ..optI64(null);
+    final steps = decodeRunStepsBin(stepsWriter.takeBytes());
+    expect(steps.map((s) => s.id), <String>['step-1', 'step-2']);
+    expect(steps.first.riskTier, 'tier0_read_only');
+    expect(steps.last.completedAtMs, 214);
+
+    final todoWriter = _BinWriter()
+      ..str('todo-1')
+      ..str('t-1')
+      ..str('Ship binary RPCs')
+      ..str('Zero JSON DTOs')
+      ..u8(2)
+      ..u8(3)
+      ..i64(10)
+      ..optStr('n-1')
+      ..optStr('n-2')
+      ..u32(1)
+      ..u8(1)
+      ..str('crates/bistre-core/src/lib.rs')
+      ..optStr('lib.rs')
+      ..i64(1000)
+      ..i64(2000);
+    final todo = decodeTodoItemBin(todoWriter.takeBytes());
+    expect(todo.id, 'todo-1');
+    expect(todo.status, 'completed');
+    expect(todo.priority, 3);
+    expect(todo.proofLinks.single.kind, 'file');
+
+    final draftWriter = _BinWriter()
+      ..str('t-1')
+      ..str('Draft body')
+      ..i64(4242);
+    final draft = decodeDraftRecordBin(draftWriter.takeBytes());
+    expect(draft.threadId, 't-1');
+    expect(draft.text, 'Draft body');
+    expect(draft.updatedAtMs, 4242);
+  });
 }

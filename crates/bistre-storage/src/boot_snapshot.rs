@@ -401,6 +401,7 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
                 })?;
             }
             harden_sqlite_sidecars(db_path);
+            crate::durability::run_writer_open_optimize(&conn);
             let (stale, cursor, _) = load_boot_meta_and_rebuild_fts(&mut conn)?;
             (stale, cursor, false, WriterBootState::DirtyReady)
         }
@@ -408,6 +409,9 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
             let skipped = !fast_sync && clean_shutdown;
             if !fast_sync && !clean_shutdown {
                 crate::durability::verify_db_integrity(&conn, db_path)?;
+            }
+            if !fast_sync {
+                crate::durability::run_writer_open_optimize(&conn);
             }
             let (stale, cursor, was_stale) = load_boot_meta_and_rebuild_fts(&mut conn)?;
             let writer_mode = if was_stale {

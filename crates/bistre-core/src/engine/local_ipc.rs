@@ -411,6 +411,26 @@ impl EngineClient for LocalIpcEngine {
         })
     }
 
+    fn send_live_voice_pcm_chunk(
+        &self,
+        session_id: String,
+        pcm_bytes: Vec<u8>,
+    ) -> BoxFuture<'_, BistreResult<()>> {
+        Box::pin(async move {
+            match self
+                .call_rpc_with_binary_or_failover::<_, ()>(
+                    BYTE_METHODS[3],
+                    &(&session_id,),
+                    Some(pcm_bytes.as_slice()),
+                )
+                .await?
+            {
+                Ok(()) => Ok(()),
+                Err(local) => local.send_live_voice_pcm_chunk(session_id, pcm_bytes).await,
+            }
+        })
+    }
+
     fn subscribe_events(&self) -> crate::EngineEventReceiver {
         crate::EngineEventReceiver::from_plain(self.events_tx.subscribe())
     }

@@ -12,13 +12,14 @@ use crate::http_types::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 
 use super::client::{HttpError, TransportConfig, TransportRequest, TransportResponse};
 use super::curl_ffi::{
-    CURL_HTTP_VERSION_1_1, CURL_WRITEFUNC_PAUSE, CURLOPT_CONNECTTIMEOUT_MS, CURLOPT_CUSTOMREQUEST,
-    CURLOPT_FOLLOWLOCATION, CURLOPT_HTTP_VERSION, CURLOPT_HTTPHEADER, CURLOPT_MAXAGE_CONN,
-    CURLOPT_NOBODY, CURLOPT_NOSIGNAL, CURLOPT_PROXY, CURLOPT_PROXYUSERPWD, CURLOPT_RESOLVE,
-    CURLOPT_SSL_VERIFYHOST, CURLOPT_SSL_VERIFYPEER, CURLOPT_SUPPRESS_CONNECT_HEADERS,
-    CURLOPT_TCP_KEEPALIVE, CURLOPT_TCP_KEEPIDLE, CURLOPT_TCP_KEEPINTVL, CURLOPT_TCP_NODELAY,
-    CURLOPT_URL, CurlLib, CurlTransferSink, MAX_RESPONSE_HEADER_BYTES, MAX_RESPONSE_HEADERS,
-    OwnedSlist, SafeEasy,
+    CURL_HTTP_VERSION_1_1, CURL_HTTP_VERSION_2TLS, CURL_WRITEFUNC_PAUSE, CURLOPT_CONNECTTIMEOUT_MS,
+    CURLOPT_CUSTOMREQUEST, CURLOPT_FOLLOWLOCATION, CURLOPT_HTTP_VERSION, CURLOPT_HTTPHEADER,
+    CURLOPT_MAXAGE_CONN, CURLOPT_NOBODY, CURLOPT_NOSIGNAL, CURLOPT_PROXY, CURLOPT_PROXYUSERPWD,
+    CURLOPT_RESOLVE, CURLOPT_SSL_VERIFYHOST, CURLOPT_SSL_VERIFYPEER,
+    CURLOPT_SUPPRESS_CONNECT_HEADERS, CURLOPT_TCP_KEEPALIVE, CURLOPT_TCP_KEEPIDLE,
+    CURLOPT_TCP_KEEPINTVL, CURLOPT_TCP_NODELAY, CURLOPT_URL, CurlLib, CurlTransferSink,
+    MAX_RESPONSE_HEADER_BYTES, MAX_RESPONSE_HEADERS, OwnedSlist, SafeEasy,
+    preferred_curl_http_version,
 };
 use super::transport_linux::{DriverCmd, send_cancel};
 
@@ -250,7 +251,8 @@ fn configure_easy(
         easy.setopt_slist(CURLOPT_RESOLVE, slist)
             .map_err(HttpError::msg)?;
     }
-    apply_easy_policy_opts(easy, cfg, ctx)?;
+    let is_https = req.url.scheme().eq_ignore_ascii_case("https");
+    apply_easy_policy_opts(easy, cfg, ctx, is_https)?;
     Ok((Some(headers_slist), resolve_slist))
 }
 
@@ -282,11 +284,23 @@ fn apply_easy_policy_opts(
     easy: &SafeEasy,
     cfg: &TransportConfig,
     ctx: &mut TransferCtx,
+    is_https: bool,
 ) -> Result<(), HttpError> {
     easy.setopt_long(CURLOPT_FOLLOWLOCATION, 0)
         .map_err(HttpError::msg)?;
-    easy.setopt_long(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1)
-        .map_err(HttpError::msg)?;
+    let preferred_ver = preferred_curl_http_version(is_https);
+    if let Err(err) = easy.setopt_long(CURLOPT_HTTP_VERSION, preferred_ver) {
+        if preferred_ver == CURL_HTTP_VERSION_2TLS {
+            tracing::debug!(
+                %err,
+                "libcurl HTTP/2 over TLS unavailable; falling back to HTTP/1.1"
+            );
+            easy.setopt_long(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1)
+                .map_err(HttpError::msg)?;
+        } else {
+            return Err(HttpError::msg(err));
+        }
+    }
     easy.setopt_long(CURLOPT_NOSIGNAL, 1)
         .map_err(HttpError::msg)?;
     easy.setopt_long(CURLOPT_SUPPRESS_CONNECT_HEADERS, 1)

@@ -38,7 +38,7 @@ type EngineFuture<'a, T> = BoxFuture<'a, BistreResult<T>>;
 /// Calls `$callback!` with every `EngineClient` method the daemon answers:
 /// `Wait Mutability Wire fn name(arg: Type, ...) -> Return;`, where `Wire` is:
 /// - `Bin`: 52 core typed binary RPCs dispatched exclusively via `bin_rpc`.
-/// - `BinExtra`: 42 secondary DTO binary RPCs dispatched via `bin_rpc_extra`
+/// - `BinExtra`: 47 secondary DTO binary RPCs dispatched via `bin_rpc_extra`
 ///   (`BinaryRpcPayload::RpcBytes`), excluded from JSON dispatch in shipped
 ///   non-`desktop-ipc` builds (`bistre-daemon`, Android `libbistre_ffi.so`) and
 ///   kept in JSON dispatch only when `feature = "desktop-ipc"` is enabled for
@@ -46,8 +46,8 @@ type EngineFuture<'a, T> = BoxFuture<'a, BistreResult<T>>;
 /// - `Json`: dispatched via `engine_rpc`.
 ///
 /// `subscribe_events` (a stream), `shutdown` (the app leaving, not the daemon
-/// stopping), and base64-byte methods (`synthesize_speech`, `get_checkpoint_blob`)
-/// are declared separately.
+/// stopping), and raw-byte methods (`synthesize_speech`, `get_checkpoint_blob`,
+/// `transcribe_dictation_audio`, `send_live_voice_pcm_chunk`) are declared separately.
 macro_rules! with_engine_rpc_table {
     ($callback:ident) => {
         $callback! {
@@ -88,7 +88,6 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating Json fn delete_storage_file(rel_path: String) -> bool;
             Work Mutating Json fn clean_unused_storage_files() -> u64;
             Work Mutating Json fn start_live_voice_session(provider_id: String, model_id: String, voice: String, system_prompt: String) -> String;
-            Reply Mutating Json fn send_live_voice_pcm_chunk(session_id: String, pcm_base64: String) -> ();
             Reply Mutating Json fn stop_live_voice_session(session_id: String) -> ();
             Work Mutating Json fn regenerate_reply(thread_id: String, user_node_id: String) -> String;
             Work Mutating Bin fn edit_user_node_and_stream(thread_id: String, node_id: String, new_content: String) -> NodeRecord;
@@ -124,7 +123,7 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent Json fn wallet_daily_spend_micros() -> MoneyMicros;
             Work Idempotent BinExtra fn search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage;
             Reply Idempotent Json fn thread_spend_micros(thread_id: String) -> MoneyMicros;
-            Reply Idempotent Json fn wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown;
+            Reply Idempotent BinExtra fn wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown;
             Work Idempotent Json fn export_wallet_ledger(since_unix_ms: i64, format: String) -> String;
             Work Idempotent BinExtra fn check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult;
             Work Mutating Json fn stage_update(expected_version: String) -> String;
@@ -134,7 +133,7 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating Json fn cancel_active_run(thread_id: String) -> bool;
             Reply Mutating Json fn retry_run_now(thread_id: String) -> bool;
             Reply Idempotent Bin fn list_nodes(thread_id: String) -> Vec<NodeRecord>;
-            Reply Mutating Json fn save_draft(thread_id: String, text: String) -> DraftRecord;
+            Reply Mutating BinExtra fn save_draft(thread_id: String, text: String) -> DraftRecord;
             Reply Idempotent Bin fn load_settings() -> AppSettings;
             Reply Idempotent BinExtra fn search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit>;
             Reply Idempotent BinExtra fn search_nodes_filtered(query: String, thread_id: Option<String>, limit: u32, filter: SearchNodesFilter) -> Vec<SearchHit>;
@@ -142,7 +141,7 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent Bin fn list_background_tasks(thread_id: Option<String>, limit: u32) -> Vec<BackgroundTaskRecord>;
             Reply Mutating Json fn kill_background_task(task_id: String) -> bool;
             Reply Idempotent Bin fn get_background_task_output(task_id: String) -> Option<BackgroundTaskRecord>;
-            Reply Idempotent Json fn list_run_steps(run_id: String) -> Vec<RunStepRecord>;
+            Reply Idempotent BinExtra fn list_run_steps(run_id: String) -> Vec<RunStepRecord>;
             Reply Mutating Bin fn enqueue_steering(thread_id: String, content: String, lane: SteeringLane, attachments: Vec<AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> SteeringMessage;
             Reply Idempotent Bin fn list_pending_steering(thread_id: String) -> Vec<SteeringMessage>;
             Reply Mutating Bin fn promote_steering(steering_id: String) -> Option<SteeringMessage>;
@@ -198,8 +197,8 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating BinExtra fn set_skill_enabled(slug: String, enabled: bool, thread_id: Option<String>) -> SkillStateEntry;
             Work Idempotent BinExtra fn resolve_context_mentions(thread_id: String, mentions: Vec<bistre_protocol::ContextMentionRequest>) -> bistre_protocol::ResolveContextResponse;
             Reply Idempotent Bin fn list_todos_for_branch(thread_id: String, head_node_id: Option<String>) -> Vec<bistre_protocol::TodoItemRecord>;
-            Reply Mutating Json fn create_todo(input: bistre_protocol::CreateTodoInput) -> bistre_protocol::TodoItemRecord;
-            Reply Mutating Json fn update_todo(id: String, patch: bistre_protocol::UpdateTodoPatch) -> bistre_protocol::TodoItemRecord;
+            Reply Mutating BinExtra fn create_todo(input: bistre_protocol::CreateTodoInput) -> bistre_protocol::TodoItemRecord;
+            Reply Mutating BinExtra fn update_todo(id: String, patch: bistre_protocol::UpdateTodoPatch) -> bistre_protocol::TodoItemRecord;
             Reply Mutating Json fn delete_todo(id: String) -> bool;
             Reply Idempotent BinExtra fn local_stt_status() -> bistre_protocol::LocalSttStatus;
             Work Mutating BinExtra fn local_stt_download_model(model_id: String) -> bistre_protocol::LocalSttStatus;
@@ -233,6 +232,11 @@ pub trait EngineClient:
     ) -> EngineFuture<'_, Vec<u8>>;
     fn get_checkpoint_blob(&self, checkpoint_id: String) -> EngineFuture<'_, Option<Vec<u8>>>;
     fn transcribe_dictation_audio(&self, wav_bytes: Vec<u8>) -> EngineFuture<'_, String>;
+    fn send_live_voice_pcm_chunk(
+        &self,
+        session_id: String,
+        pcm_bytes: Vec<u8>,
+    ) -> EngineFuture<'_, ()>;
     fn subscribe_events(&self) -> crate::EngineEventReceiver;
     fn shutdown(&self) -> EngineFuture<'_, ()>;
 }

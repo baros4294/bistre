@@ -240,6 +240,42 @@ void main() {
     expect(ctrl.media.liveVoiceLifecycle, isA<LiveVoiceIdle>());
   });
 
+  test(
+    'active live voice streams raw Uint8List PCM chunks without base64',
+    () async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<String>(
+          'startLiveVoiceSession',
+          (_) => Future<String>.value('sid-raw-pcm'),
+        );
+      final ctrl = await _bootController(gw);
+      addTearDown(ctrl.dispose);
+
+      void Function(Uint8List pcm16, double rmsLevel)? emitFrame;
+      debugDesktopStartMicCaptureOverride =
+          ({required onFrame, required onError}) async {
+            emitFrame = onFrame;
+            return true;
+          };
+      debugDesktopStopMicCaptureOverride = () async {};
+      debugDesktopStopPlaybackOverride = () async {};
+
+      await ctrl.voiceController.toggleLiveVoiceSession();
+      expect(ctrl.voiceController.liveVoiceSessionId, 'sid-raw-pcm');
+      expect(emitFrame, isNotNull);
+
+      final samplePcm = Uint8List.fromList(<int>[0x00, 0x40, 0xFF, 0x3F]);
+      emitFrame!(samplePcm, 0.42);
+
+      final pcmCalls = gw.callsTo('sendLiveVoicePcmChunk');
+      expect(pcmCalls, hasLength(1));
+      expect(pcmCalls.single.named['sessionId'], 'sid-raw-pcm');
+      expect(pcmCalls.single.named['pcmBytes'], samplePcm);
+
+      await ctrl.voiceController.stopLiveVoice();
+    },
+  );
+
   testWidgets('FloatingVoicePill hides on first frame after cancel', (
     tester,
   ) async {

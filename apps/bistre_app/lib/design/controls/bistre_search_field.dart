@@ -6,6 +6,8 @@ import '../../l10n/l10n_keys.g.dart';
 import '../overlays/hover_hint.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart'
+    show FolioCarvedWell, folioBorderColor, folioRecessedFill;
 import '../theme/bistre_theme.dart';
 import 'bistre_focus_ring.dart';
 import 'bistre_interactive.dart';
@@ -154,36 +156,38 @@ class BistreSearchField extends StatelessWidget {
     );
   }
 
-  Decoration _buildDecoration(BistreThemeData theme, bool focused) {
+  Widget _wrapWell(
+    BistreThemeData theme,
+    bool focused, {
+    required Widget child,
+  }) {
     if (flushHeader) {
-      final fill = theme.reducedEffects
-          ? theme.bgSurface
-          : theme.recessedSurfaceOn(
-              theme.bgElevated,
-              lightDepth: 0.04,
-              darkDepth: 0.24,
-            );
-      final bottomColor = focused
-          ? (theme.reducedEffects
-                ? theme.borderControl
-                : theme.accentBrass.withValues(
-                    alpha: theme.isDark ? 0.65 : 0.55,
-                  ))
-          : (showBottomDivider ?? true)
-          ? (theme.reducedEffects ? theme.borderControl : theme.borderHairline)
-          : theme.borderHairline.withValues(alpha: 0);
-      return BoxDecoration(
-        color: fill,
-        border: Border(bottom: BorderSide(color: bottomColor)),
+      return EaseDecoration(
+        key: wellKey,
+        decoration: BoxDecoration(
+          color: theme.bgElevated,
+          border: (showBottomDivider ?? true)
+              ? Border(
+                  bottom: BorderSide(
+                    color: focused && !theme.reducedEffects
+                        ? theme.accentBrass
+                        : theme.borderHairline,
+                  ),
+                )
+              : null,
+        ),
+        child: child,
       );
     }
-    final host = canvasBase ? theme.bgCanvas : theme.bgElevated;
+    final host = canvasBase ? theme.bgCanvas : theme.bgSurface;
     final fill = focused || theme.reducedEffects
         ? theme.bgElevated
-        : theme.recessedSurfaceOn(host, lightDepth: 0.04);
+        : (theme.isDark
+              ? theme.recessedSurfaceOn(host, darkDepth: 0.22)
+              : folioRecessedFill(theme, host: host));
     final border = focused
         ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
-        : (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
+        : folioBorderColor(theme);
     final focusShadow = focused
         ? <BoxShadow>[
             BoxShadow(
@@ -196,11 +200,14 @@ class BistreSearchField extends StatelessWidget {
             ),
           ]
         : null;
-    return bistreBox(
-      color: fill,
+    return FolioCarvedWell(
+      key: wellKey,
       radius: borderRadius ?? BistreRadius.control,
+      fill: fill,
       borderColor: border,
-      boxShadow: focusShadow,
+      outerShadows: focusShadow,
+      depth: focused ? 0.72 : 0.95,
+      child: child,
     );
   }
 
@@ -223,10 +230,16 @@ class BistreSearchField extends StatelessWidget {
         final focused = focusNode.hasFocus;
         final hasText = controller.text.isNotEmpty;
         final count = _resolveCounter(query);
+        final hasTrailing = trailing != null;
         final pad = flushHeader
             ? BistreSpacing.xy(16, 11)
-            : BistreSpacing.xy(compact ? 8 : 10, compact ? 5 : 6);
-        final iconSize = flushHeader ? 15.0 : (compact ? 12.0 : 14.0);
+            : BistreSpacing.steb(
+                compact ? 9 : 10,
+                compact ? 3 : 5,
+                hasTrailing ? (compact ? 4 : 6) : (compact ? 8 : 10),
+                compact ? 3 : 5,
+              );
+        final iconSize = flushHeader ? 15.0 : (compact ? 13.0 : 14.0);
         final box = Focus(
           canRequestFocus: false,
           skipTraversal: true,
@@ -241,9 +254,9 @@ class BistreSearchField extends StatelessWidget {
             }
             return KeyEventResult.ignored;
           },
-          child: EaseDecoration(
-            key: wellKey,
-            decoration: _buildDecoration(theme, focused),
+          child: _wrapWell(
+            theme,
+            focused,
             child: pad.pad(
               bistreRow([
                 BistreUiIcon.search.glyph(
@@ -271,17 +284,17 @@ class BistreSearchField extends StatelessWidget {
                   _counterWidget(theme, count),
                 ],
                 if (hasText) ...[
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 4),
                   _buildClearButton(theme, clearLabel),
                 ],
                 if (trailing case final extra?) ...[
                   if (showTrailingDivider) ...[
-                    const SizedBox(width: 8),
-                    const SizedBox(
-                      height: 16,
-                      child: FolioDivider(vertical: true),
+                    SizedBox(width: compact ? 6 : 8),
+                    SizedBox(
+                      height: compact ? 15 : 18,
+                      child: const FolioDivider(vertical: true),
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: compact ? 4 : 6),
                   ] else
                     const SizedBox(width: 4),
                   extra,

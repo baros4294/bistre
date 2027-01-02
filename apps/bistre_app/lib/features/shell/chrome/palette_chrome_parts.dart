@@ -57,17 +57,30 @@ class PaletteModalShell extends StatelessWidget {
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: onKeyEvent,
-          child: folioFiligreeFrame(
-            theme,
-            radius: BistreRadius.r16,
-            shadows: paletteElevatedShadows(theme),
-            child: FolioSurface(
-              key: surfaceKey,
-              tone: FolioTone.elevated,
-              borderColor: const Color(0x00000000),
-              padding: EdgeInsetsDirectional.zero,
-              borderRadius: BistreRadius.r16,
-              child: child,
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: theme.reducedEffects ? theme.bgElevated : null,
+              gradient: folioCardSurfaceGradient(
+                theme,
+                base: theme.isDark ? theme.bgElevated : theme.bgCanvas,
+              ),
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BistreRadius.sheet,
+                side: BorderSide(color: folioBorderColor(theme)),
+              ),
+              shadows: paletteElevatedShadows(theme),
+            ),
+            child: ClipRSuperellipse(
+              borderRadius: BistreRadius.sheet,
+              child: Folio3DBevelOverlay(
+                radius: BistreRadius.sheet,
+                superellipse: true,
+                child: folioTopRimOverlay(
+                  theme,
+                  inset: 20,
+                  child: KeyedSubtree(key: surfaceKey, child: child),
+                ),
+              ),
             ),
           ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
         ),

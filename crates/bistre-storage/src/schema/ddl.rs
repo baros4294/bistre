@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS dag_edges (
     CHECK (child_id != parent_id)
 );
 CREATE INDEX IF NOT EXISTS idx_dag_edges_parent ON dag_edges (thread_id, parent_id);
+CREATE INDEX IF NOT EXISTS idx_dag_edges_child_ord_parent ON dag_edges (thread_id, child_id, ord, parent_id);
 
 CREATE TABLE IF NOT EXISTS dag_refs (
     thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,

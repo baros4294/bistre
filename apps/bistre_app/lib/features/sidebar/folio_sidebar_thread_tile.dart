@@ -56,6 +56,7 @@ class ThreadListTile extends StatefulWidget {
     this.confirmBeforeDelete = false,
     this.onCancelDelete,
     this.reduceMotionOverride = false,
+    this.suppressActiveChrome = false,
     this.focusNode,
   });
 
@@ -69,7 +70,7 @@ class ThreadListTile extends StatefulWidget {
   final VoidCallback onRequestDelete;
   final VoidCallback? onCancelDelete, onToggleArchive;
   final VoidCallback? onToggleBulkSelect, onEnterSelectionMode;
-  final bool confirmBeforeDelete, reduceMotionOverride;
+  final bool confirmBeforeDelete, reduceMotionOverride, suppressActiveChrome;
   final FocusNode? focusNode;
 
   @override
@@ -258,15 +259,19 @@ class _ThreadListTileState extends State<ThreadListTile> {
                 theme.accentWax.withValues(alpha: theme.isDark ? 0.22 : 0.12),
                 theme.bgSurface,
               );
+        final showSelectedChrome =
+            widget.isSelected && !widget.suppressActiveChrome;
         final rowHighlighted = widget.isBulkSelected || widget.isSelected;
         final cardContent =
             BistreSpacing.steb(widget.isSelected ? 7 : 10, 6, 6, 6).pad(
               ConstrainedBox(
                 constraints: BoxConstraints(minHeight: rowMinHeight),
                 child: bistreRow([
-                  if (widget.isSelected && !widget.selectionMode) ...[
+                  if (showSelectedChrome && !widget.selectionMode) ...[
                     folioBookmarkBar(theme),
                     const SizedBox(width: 8),
+                  ] else if (widget.isSelected && !widget.selectionMode) ...[
+                    const SizedBox(width: 10.5),
                   ],
                   if (widget.selectionMode)
                     SidebarBulkCheckbox(
@@ -301,7 +306,8 @@ class _ThreadListTileState extends State<ThreadListTile> {
               ),
             );
         final card = EaseDecoration(
-          decoration: widget.isSelected
+          snap: widget.suppressActiveChrome,
+          decoration: showSelectedChrome
               ? folioActiveCardDecoration(
                   theme,
                   fill: widget.isBulkSelected ? bulkFill : activeFill,
@@ -309,13 +315,15 @@ class _ThreadListTileState extends State<ThreadListTile> {
               : BoxDecoration(
                   color: widget.isBulkSelected
                       ? bulkFill
-                      : (hovered ? theme.hoverTint : null),
+                      : (!widget.isSelected && hovered
+                            ? theme.hoverTint
+                            : null),
                   borderRadius: BistreRadius.card,
                   border: widget.isBulkSelected
                       ? Border.all(color: folioBorderColor(theme))
                       : null,
                 ),
-          child: widget.isSelected && !theme.reducedEffects
+          child: showSelectedChrome && !theme.reducedEffects
               ? ClipRRect(
                   borderRadius: BistreRadius.card,
                   child: Folio3DBevelOverlay(child: cardContent),

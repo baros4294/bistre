@@ -94,31 +94,48 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
               minApcaLc: 60.0,
             ),
           );
-    final pillBg = folioRecessedFill(theme, host: theme.bgCanvas);
+    final pillBg = theme.reducedEffects
+        ? theme.bgSurface
+        : (theme.isDark
+              ? theme.bgElevated
+              : BistreHsv.blendOver(
+                  theme.bgSurface.withValues(alpha: 0.45),
+                  theme.bgElevated,
+                ));
     return const EdgeInsetsDirectional.only(top: 8).pad(
       bistreColumn([
-        bistrePanel(
-          pillBg,
-          radius: BistreRadius.full,
-          border: folioBorderColor(theme),
-          child: EngravedButton(
-            key: const Key('inline_sources_toggle'),
-            label: label,
-            semanticsLabel: label,
-            expanded: _open,
-            compact: true,
-            borderless: true,
-            quiet: true,
-            icon: BistreUiIcon.globe,
-            iconSize: 12,
-            iconColor: iconInk,
-            trailing: VSyncDisclosureChevron(
-              open: _open,
-              size: 11,
-              color: _open ? theme.inkSecondary : theme.inkMuted,
-              reduceMotionOverride: widget.reduceMotionOverride,
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: theme.reducedEffects ? pillBg : null,
+            gradient: folioCardSurfaceGradient(theme, base: pillBg),
+            borderRadius: BistreRadius.control,
+            border: Border.all(color: folioBorderColor(theme)),
+            boxShadow: folioKeycapShadows(theme),
+          ),
+          child: ClipRRect(
+            borderRadius: BistreRadius.control,
+            child: Folio3DBevelOverlay(
+              radius: BistreRadius.control,
+              child: EngravedButton(
+                key: const Key('inline_sources_toggle'),
+                label: label,
+                semanticsLabel: label,
+                expanded: _open,
+                compact: true,
+                borderless: true,
+                quiet: true,
+                icon: BistreUiIcon.globe,
+                iconSize: 12,
+                iconColor: iconInk,
+                trailing: VSyncDisclosureChevron(
+                  open: _open,
+                  size: 11,
+                  color: _open ? theme.inkSecondary : theme.inkMuted,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                ),
+                onPressed: () => setState(() => _open = !_open),
+              ),
             ),
-            onPressed: () => setState(() => _open = !_open),
           ),
         ),
         DisclosureReveal(

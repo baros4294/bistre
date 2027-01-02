@@ -161,6 +161,15 @@ fn configure_sqlite_connection_with_sync(
     exec_batch(conn, &sql)
 }
 
+/// Runs SQLite's bounded connection-open optimizer (`PRAGMA optimize(0x10002)` = `65538`,
+/// written in decimal because bundled SQLite compiles with `-DSQLITE_OMIT_HEX_INTEGER`) outside
+/// any transaction so missing `sqlite_stat1` entries populate within SQLite's `analysis_limit`.
+pub(crate) fn run_writer_open_optimize(conn: &Connection) {
+    if let Err(err) = conn.execute_batch("PRAGMA optimize(65538);") {
+        tracing::warn!(error = %err, "writer open PRAGMA optimize(65538) skipped");
+    }
+}
+
 /// Applies the two `PragFlg_NeedSchema` writer PRAGMAs (`synchronous = FULL` and `cache_size`)
 /// deferred from clean-boot open so `StorageHandle::open` avoids synchronous `sqlite_master`
 /// parsing while still guaranteeing `synchronous = FULL` before the first write.
@@ -174,7 +183,9 @@ pub(crate) fn apply_deferred_writer_pragmas(conn: &Connection) -> BistreResult<(
     exec_batch(
         conn,
         &format!("PRAGMA synchronous = FULL; PRAGMA cache_size = {cache};"),
-    )
+    )?;
+    run_writer_open_optimize(conn);
+    Ok(())
 }
 
 /// Opens a writer connection without `SQLITE_OPEN_URI`, configures RW PRAGMAs, and sets statement cache.

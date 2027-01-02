@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -375,8 +374,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         builder: (_, box) {
           final wideLedger = (box.maxWidth - 24) >= 320 && scale < 1.5;
           final scrollFooter =
-              box.maxHeight < 380.0 * math.min(scale, 1.8) ||
-              _openFilterMenu.isNotEmpty;
+              box.maxHeight < 300.0 || _openFilterMenu.isNotEmpty;
           final slivers = <Widget>[
             SliverToBoxAdapter(child: top),
             if (_openFilterMenu.isEmpty)

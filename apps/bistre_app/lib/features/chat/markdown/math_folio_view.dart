@@ -161,92 +161,106 @@ class _MathDisplayPlateState extends State<_MathDisplayPlate> {
           gradient: theme.reducedEffects
               ? null
               : LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
                   colors: theme.isDark
                       ? const <Color>[
-                          Color(0xFF272018),
-                          Color(0xFF1E1813),
-                          Color(0xFF272018),
+                          Color(0xFF332920),
+                          Color(0xFF251E18),
+                          Color(0xFF1D1712),
                         ]
                       : const <Color>[
-                          Color(0xFFF0E4CE),
-                          Color(0xFFF9F3E7),
-                          Color(0xFFF0E4CE),
+                          Color(0xFFFFFCF5),
+                          Color(0xFFF7EFE0),
+                          Color(0xFFEDE0C9),
                         ],
-                  stops: const <double>[0.0, 0.5, 1.0],
+                  stops: const <double>[0.0, 0.45, 1.0],
                 ),
           borderRadius: BistreRadius.card,
           border: Border.all(color: hairline),
           boxShadow: folioCardShadows(theme),
         ),
-        child: ClipRRect(
-          borderRadius: const BorderRadius.all(
-            Radius.circular(BistreRadius.r10 - 1),
-          ),
-          child: Stack(
-            children: [
-              PositionedDirectional(
-                start: 0,
-                top: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.reducedEffects ? theme.accentWax : null,
-                      gradient: theme.reducedEffects
-                          ? null
-                          : satinBronzeGradient(theme),
-                    ),
-                    child: const SizedBox(width: 3.5),
-                  ),
-                ),
+        child: Padding(
+          padding: const EdgeInsets.all(1),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.all(
+              Radius.circular(BistreRadius.r10 - 1),
+            ),
+            child: Folio3DBevelOverlay(
+              radius: const BorderRadius.all(
+                Radius.circular(BistreRadius.r10 - 1),
               ),
-              LayoutBuilder(
-                builder: (_, constraints) {
-                  final minInnerWidth = constraints.maxWidth.isFinite
-                      ? math.max(0.0, constraints.maxWidth - 48.0)
-                      : 0.0;
-                  return Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: FocusableHorizontalScroller(
-                      fadeColor: widget.plateBg,
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 24,
-                        vertical: 18,
-                      ),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(minWidth: minInnerWidth),
-                        child: Center(child: widget.formula),
+              child: Stack(
+                children: [
+                  PositionedDirectional(
+                    start: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: theme.reducedEffects ? theme.accentWax : null,
+                          gradient: theme.reducedEffects
+                              ? null
+                              : satinBronzeGradient(theme),
+                        ),
+                        child: const SizedBox(width: 3.5),
                       ),
                     ),
-                  );
-                },
-              ),
-              PositionedDirectional(
-                top: 6,
-                end: 6,
-                child: SelectionContainer.disabled(
-                  child: RestAccessibleActions(
-                    visible: showCopy,
-                    collapseWhenHidden: false,
-                    reduceMotionOverride: widget.reduceMotionOverride,
-                    child: buildArtifactCopyButton(
-                      key: const Key('math_copy_latex'),
-                      theme: theme,
-                      ink: actionInk,
-                      phone: phone,
-                      semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
-                      copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                      onCopiedChanged: (v) {
-                        if (_copied != v && mounted) {
-                          setState(() => _copied = v);
-                        }
-                      },
-                      onCopy: () => widget.onCopyLatex(widget.latex),
+                  ),
+                  LayoutBuilder(
+                    builder: (_, constraints) {
+                      final minInnerWidth = constraints.maxWidth.isFinite
+                          ? math.max(0.0, constraints.maxWidth - 48.0)
+                          : 0.0;
+                      return Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: FocusableHorizontalScroller(
+                          fadeColor: widget.plateBg,
+                          padding: const EdgeInsetsDirectional.symmetric(
+                            horizontal: 24,
+                            vertical: 18,
+                          ),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minWidth: minInnerWidth,
+                            ),
+                            child: Center(child: widget.formula),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  PositionedDirectional(
+                    top: 6,
+                    end: 6,
+                    child: SelectionContainer.disabled(
+                      child: RestAccessibleActions(
+                        visible: showCopy,
+                        collapseWhenHidden: false,
+                        reduceMotionOverride: widget.reduceMotionOverride,
+                        child: buildArtifactCopyButton(
+                          key: const Key('math_copy_latex'),
+                          theme: theme,
+                          ink: actionInk,
+                          phone: phone,
+                          semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
+                          copiedSemanticsLabel: l10n.t(
+                            L10nKey.chatActionCopied,
+                          ),
+                          onCopiedChanged: (v) {
+                            if (_copied != v && mounted) {
+                              setState(() => _copied = v);
+                            }
+                          },
+                          onCopy: () => widget.onCopyLatex(widget.latex),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

@@ -658,23 +658,59 @@ class TodoProgressPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (!size.isFinite || size.isEmpty) return;
-    const ruleH = 2.5, radius = Radius.circular(ruleH * 0.5);
+    const ruleH = 5.5, radius = Radius.circular(ruleH * 0.5);
     final top = (size.height - ruleH) * 0.5;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(0, top, size.width, ruleH), radius),
-      Paint()..color = trackColor,
+    final trackRect = Rect.fromLTWH(0, top, size.width, ruleH);
+    final trackRRect = RRect.fromRectAndRadius(trackRect, radius);
+    canvas.drawRRect(trackRRect, Paint()..color = trackColor);
+    canvas.save();
+    canvas.clipRRect(trackRRect);
+    canvas.drawRect(
+      Rect.fromLTWH(0, top, size.width, 1.5),
+      Paint()..color = const Color(0x1E1A140F),
     );
     final frac =
         (from + (to - from) * BistreMotion.easeOut.transform(animation.value))
             .clamp(0.0, 1.0);
-    if (frac <= 0.0) return;
-    final fillW = math.min(size.width, math.max(ruleH * 2, size.width * frac));
+    if (frac > 0.0) {
+      final fillW = math.min(
+        size.width,
+        math.max(ruleH * 2, size.width * frac),
+      );
+      final fillRect = Rect.fromLTWH(
+        isRtl ? size.width - fillW : 0.0,
+        top,
+        fillW,
+        ruleH,
+      );
+      final fillRRect = RRect.fromRectAndRadius(fillRect, radius);
+      final lit = Color.lerp(color, const Color(0xFFFFF6E5), 0.24) ?? color;
+      final deep = Color.lerp(color, const Color(0xFF14100C), 0.20) ?? color;
+      canvas.drawRRect(
+        fillRRect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[lit, color, deep],
+            stops: const <double>[0.0, 0.45, 1.0],
+          ).createShader(fillRect),
+      );
+      canvas.drawLine(
+        Offset(fillRect.left + 2, top + 0.9),
+        Offset(fillRect.right - 2, top + 0.9),
+        Paint()
+          ..color = const Color(0x52FFFBF2)
+          ..strokeWidth = 0.85,
+      );
+    }
+    canvas.restore();
     canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(isRtl ? size.width - fillW : 0.0, top, fillW, ruleH),
-        radius,
-      ),
-      Paint()..color = color,
+      trackRRect.deflate(0.45),
+      Paint()
+        ..color = trackBorderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9,
     );
   }
 

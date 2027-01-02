@@ -151,6 +151,7 @@ Widget _buildSplitDiffRow(
                   kind: kind,
                   lineNumber: lineNumber,
                   gutterWidth: gutterWidth,
+                  rowExtent: rowExtent,
                 )
               : ColoredBox(
                   color: emptyFill,
@@ -190,13 +191,14 @@ Widget _buildDiffLineGutter(
   double gutterWidth,
 ) => SelectionContainer.disabled(
   child: DecoratedBox(
+    key: const ValueKey<String>('tool_diff_line_gutter'),
     decoration: BoxDecoration(
       color: pal.gutterBg,
       border: BorderDirectional(end: BorderSide(color: pal.dividerColor)),
     ),
     child: SizedBox(
       width: gutterWidth,
-      child: BistreSpacing.only(e: 7).pad(
+      child: BistreSpacing.only(s: 6, e: 7).pad(
         Text(
           '$lineNumber',
           textAlign: TextAlign.end,
@@ -225,7 +227,8 @@ Widget _buildDiffLineRow(
   required String line,
   required DiffLineKind kind,
   int? lineNumber,
-  double gutterWidth = 38.0,
+  double gutterWidth = 22.0,
+  double? rowExtent,
   bool unwrapped = false,
   bool focusedHunk = false,
   bool reduceMotion = false,
@@ -269,24 +272,30 @@ Widget _buildDiffLineRow(
 
   final startPad = lineNumber != null ? 8.0 : (pal.stripe != null ? 9.0 : 11.0);
   final codeCell = BistreSpacing.steb(startPad, 2, 10, 2).pad(textWidget);
-  final rowChild = bistreRow([
-    if (lineNumber != null)
-      _buildDiffLineGutter(theme, pal, codeStyle, lineNumber, gutterWidth),
-    codeCell.exp,
-    if (kind == DiffLineKind.hunk && onCopyHunk != null && hunkIndex != null)
-      BistreSpacing.only(e: 6).pad(
-        BistreCopyIconButton(
-          key: ValueKey<String>('diff_copy_hunk_$hunkIndex'),
-          size: 11,
-          dimension: 20,
-          color: pal.codeColor,
-          copiedColor: theme.statusOk,
-          semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-          copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-          onCopy: onCopyHunk,
+  final rowChild = bistreRow(
+    [
+      if (lineNumber != null)
+        _buildDiffLineGutter(theme, pal, codeStyle, lineNumber, gutterWidth),
+      codeCell.exp,
+      if (kind == DiffLineKind.hunk && onCopyHunk != null && hunkIndex != null)
+        BistreSpacing.only(e: 6).pad(
+          BistreCopyIconButton(
+            key: ValueKey<String>('diff_copy_hunk_$hunkIndex'),
+            size: 11,
+            dimension: 20,
+            color: pal.codeColor,
+            copiedColor: theme.statusOk,
+            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+            copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+            onCopy: onCopyHunk,
+          ),
         ),
-      ),
-  ], max: true);
+    ],
+    max: true,
+    crossAxisAlignment: rowExtent != null
+        ? CrossAxisAlignment.stretch
+        : CrossAxisAlignment.center,
+  );
 
   final startSide = pal.stripe != null
       ? BorderSide(color: pal.stripe!, width: pal.stripeWidth)
@@ -298,7 +307,10 @@ Widget _buildDiffLineRow(
         ? BorderDirectional(top: hSide, bottom: hSide, start: startSide)
         : (pal.stripe != null ? BorderDirectional(start: startSide) : null),
   );
-  return (kind == DiffLineKind.hunk && !reduceMotion)
+  final decorated = (kind == DiffLineKind.hunk && !reduceMotion)
       ? EaseDecoration(decoration: decoration, child: rowChild)
       : DecoratedBox(decoration: decoration, child: rowChild);
+  return rowExtent != null
+      ? SizedBox(height: rowExtent, child: decorated)
+      : decorated;
 }

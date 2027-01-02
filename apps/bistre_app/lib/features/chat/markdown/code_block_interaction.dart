@@ -13,13 +13,13 @@ import 'render_code_block_surface.dart' show RenderCodeBlockSurface;
 
 /// Shared geometry constants for [RenderCodeBlockSurface] body and gutter layout.
 abstract final class StreamingCodeMetrics {
-  static const double codeLUnwrapped = 14.0;
-  static const double codeRUnwrapped = 18.0;
-  static const double codeLWrapped = 16.0;
-  static const double codeRWrapped = 16.0;
+  static const double codeLUnwrapped = 10.0;
+  static const double codeRUnwrapped = 14.0;
+  static const double codeLWrapped = 10.0;
+  static const double codeRWrapped = 12.0;
   static const double codeV = 12.0;
-  static const double gutterPadL = 12.0;
-  static const double gutterPadR = 10.0;
+  static const double gutterPadL = 6.0;
+  static const double gutterPadR = 7.0;
   static const double gutterBorderW = 1.0;
 }
 

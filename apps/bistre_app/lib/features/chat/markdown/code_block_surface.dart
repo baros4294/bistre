@@ -411,29 +411,34 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface> {
         child: buildMarkdownCardFrame(
           theme,
           surfaceColor: surface,
-          children: <Widget>[
-            buildArtifactHeaderStrip(
-              theme,
-              sheetSurface: surface,
-              icon: codeLanguageIcon(_ctrl.language),
-              fullRadius: _folded,
-              label: InkText(
-                headerText,
-                role: InkTextRole.sectionEyebrow,
-                color: theme.reducedEffects
-                    ? theme.inkPrimary
-                    : theme.inkSecondary,
-                singleLine: true,
-                tabularFigures: true,
+          header: buildArtifactHeaderStrip(
+            theme,
+            sheetSurface: surface,
+            icon: codeLanguageIcon(_ctrl.language),
+            fullRadius: _folded,
+            label: InkText(
+              headerText,
+              role: InkTextRole.sectionEyebrow,
+              color: theme.reducedEffects
+                  ? theme.inkPrimary
+                  : theme.inkSecondary,
+              singleLine: true,
+              tabularFigures: true,
+            ),
+            actions: _buildHeaderActions(env, surface, wrap),
+          ),
+          body: DisclosureReveal(
+            open: !_folded,
+            reduceMotionOverride: env.reduceMotion,
+            child: bistreColumn([
+              const FolioDivider(),
+              buildArtifactCarvedBody(
+                theme,
+                surfaceColor: surface,
+                child: codeBody,
               ),
-              actions: _buildHeaderActions(env, surface, wrap),
-            ),
-            DisclosureReveal(
-              open: !_folded,
-              reduceMotionOverride: env.reduceMotion,
-              child: bistreColumn([const FolioDivider(), codeBody], max: true),
-            ),
-          ],
+            ], max: true),
+          ),
         ),
       ),
     );

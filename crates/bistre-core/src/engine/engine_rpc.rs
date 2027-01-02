@@ -32,21 +32,23 @@ pub use local_ipc::LocalIpcEngine;
 
 /// The methods written by hand on both sides, because their bytes travel via binary IPC frames.
 #[cfg(feature = "desktop-ipc")]
-pub(crate) const BYTE_METHODS: [&str; 3] = [
+pub(crate) const BYTE_METHODS: [&str; 4] = [
     "synthesize_speech",
     "get_checkpoint_blob",
     "transcribe_dictation_audio",
+    "send_live_voice_pcm_chunk",
 ];
 
 #[cfg(feature = "desktop-ipc")]
 macro_rules! rpc_method_names {
     ($($wait:ident $mutability:ident $wire:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
-        pub const ENGINE_RPC_METHODS: &[&str] = &[$(stringify!($name),)* BYTE_METHODS[0], BYTE_METHODS[1], BYTE_METHODS[2]];
+        pub const ENGINE_RPC_METHODS: &[&str] = &[$(stringify!($name),)* BYTE_METHODS[0], BYTE_METHODS[1], BYTE_METHODS[2], BYTE_METHODS[3]];
         pub const ENGINE_RPC_CLASSIFICATIONS: &[(&str, bistre_protocol::RpcWaitKind, bistre_protocol::RpcMutabilityKind)] = &[
             $((stringify!($name), bistre_protocol::RpcWaitKind::$wait, bistre_protocol::RpcMutabilityKind::$mutability),)*
             (BYTE_METHODS[0], bistre_protocol::RpcWaitKind::Work, bistre_protocol::RpcMutabilityKind::Mutating),
             (BYTE_METHODS[1], bistre_protocol::RpcWaitKind::Reply, bistre_protocol::RpcMutabilityKind::Idempotent),
             (BYTE_METHODS[2], bistre_protocol::RpcWaitKind::Work, bistre_protocol::RpcMutabilityKind::Mutating),
+            (BYTE_METHODS[3], bistre_protocol::RpcWaitKind::Reply, bistre_protocol::RpcMutabilityKind::Mutating),
         ];
     };
 }
@@ -163,15 +165,32 @@ fn finish_rpc<'a, T: Serialize + 'a>(
 pub async fn try_dispatch_binary_body_rpc(
     engine: &dyn EngineClient,
     method: &str,
+    params: &RawValue,
     binary_body: &mut Option<Vec<u8>>,
 ) -> Option<BistreResult<Box<RawValue>>> {
-    if method != "transcribe_dictation_audio" {
-        return None;
+    match method {
+        "transcribe_dictation_audio" => {
+            let Some(bytes) = binary_body.take() else {
+                return Some(Err(rpc_params_err()));
+            };
+            Some(finish_rpc(engine.transcribe_dictation_audio(bytes)).await)
+        }
+        "send_live_voice_pcm_chunk" => {
+            let items = match split_param_array_str(params.get(), 1) {
+                Ok(items) => items,
+                Err(err) => return Some(Err(err)),
+            };
+            let session_id: String = match parse_param_at(&items, 0) {
+                Ok(sid) => sid,
+                Err(err) => return Some(Err(err)),
+            };
+            let Some(bytes) = binary_body.take() else {
+                return Some(Err(rpc_params_err()));
+            };
+            Some(finish_rpc(engine.send_live_voice_pcm_chunk(session_id, bytes)).await)
+        }
+        _ => None,
     }
-    let Some(bytes) = binary_body.take() else {
-        return Some(Err(rpc_params_err()));
-    };
-    Some(finish_rpc(engine.transcribe_dictation_audio(bytes)).await)
 }
 
 pub async fn dispatch_engine_rpc(

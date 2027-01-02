@@ -159,11 +159,23 @@ class _PressFeedbackState extends State<PressFeedback>
     final target = _targetScale;
     if (_scaleCtrl == null && (target - 1.0).abs() < 1e-4) return;
     final ctrl = _ensureCtrl();
-    // Instant crisp press-down detent; spring-weighted release and hover settle.
+    // Immediate frame-0 tactile engagement with smooth ~35 ms critically damped detent settle.
     if (isPressChange && _effectivePressed) {
+      final start = ctrl.value + (target - ctrl.value) * 0.55;
       ctrl
         ..stop()
-        ..value = target;
+        ..value = start;
+      unawaited(
+        ctrl.animateWith(
+          CriticallyDampedSpringSimulation(
+            stiffness: 2400.0,
+            start: start,
+            end: target,
+            velocity: ctrl.velocity,
+            tolerance: const Tolerance(distance: 0.0005, velocity: 0.005),
+          ),
+        ),
+      );
       return;
     }
     final desc = isPressChange

@@ -62,7 +62,7 @@ impl InProcessEngine {
         self.list_threads_page(workspace_id: Option<String>, limit: usize, offset: usize) -> Vec<ThreadSummary> => off_worker(&self.storage, move |s| s.list_threads_page(workspace_id.as_deref(), limit, offset)).await;
         self.synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8> => self.synthesize_speech_inner(&provider_id, &model_id, &text, voice.as_deref()).await;
         self.start_live_voice_session(provider_id: String, model_id: String, voice: String, system_prompt: String) -> String => self.start_live_voice_session_inner(&provider_id, &model_id, voice, system_prompt).await;
-        self.send_live_voice_pcm_chunk(session_id: String, pcm_base64: String) -> () => self.live_voice().send_pcm_chunk(&session_id, pcm_base64);
+        self.send_live_voice_pcm_chunk(session_id: String, pcm_bytes: Vec<u8>) -> () => self.live_voice().send_pcm_chunk(&session_id, pcm_bytes);
         self.stop_live_voice_session(session_id: String) -> () => { if let Some(lv) = self.live_voice.get() { lv.stop_session(&session_id); } Ok(()) };
         self.delete_node(thread_id: String, node_id: String) -> () => off_worker(&self.storage, move |s| s.delete_node(thread_id, node_id)).await;
         self.wallet_daily_spend_micros() -> MoneyMicros => off_worker(&self.storage, |s| s.sum_wallet_spend_since_micros(utc_day_start_unix_ms())).await;
@@ -355,6 +355,7 @@ impl EngineClient for InProcessEngine {
         Work Mutating Bin fn synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8>;
         Reply Idempotent Bin fn get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>>;
         Work Mutating Json fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
+        Reply Mutating Json fn send_live_voice_pcm_chunk(session_id: String, pcm_bytes: Vec<u8>) -> ();
     }
 
     fn subscribe_events(&self) -> crate::EngineEventReceiver {

@@ -110,42 +110,75 @@ class StorageFootprintLedger extends StatelessWidget {
         : theme.borderHairline;
 
     return bistreColumn([
-      // Architectural proportion bar: flush hairline-bounded flat segments.
-      DecoratedBox(
+      // Sculpted carved instrument proportion gauge with beveled jewel segments.
+      FolioCarvedWell(
         key: const Key('storage_footprint_bar'),
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          border: Border.all(color: hairline),
-        ),
+        radius: BistreRadius.full,
+        fill: theme.reducedEffects
+            ? theme.bgSurface
+            : theme.recessedSurfaceOn(
+                theme.bgElevated,
+                lightDepth: 0.07,
+                darkDepth: 0.30,
+              ),
+        borderColor: hairline,
+        depth: 0.85,
         child: SizedBox(
-          height: 6,
+          height: 9,
           width: double.infinity,
-          child: activeSegments.isEmpty || total <= 0
-              ? const SizedBox.shrink()
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < activeSegments.length; i++) ...[
-                      if (i > 0)
-                        SizedBox(
-                          width: 1,
-                          child: ColoredBox(color: theme.bgCanvas),
-                        ),
-                      Expanded(
-                        flex: (activeSegments[i].$3 * 1000 ~/ total).clamp(
-                          1,
-                          1000,
-                        ),
-                        child: ColoredBox(
-                          key: ValueKey(
-                            'storage_bar_seg_${activeSegments[i].$1}',
+          child: Padding(
+            padding: const EdgeInsetsDirectional.all(1.0),
+            child: ClipRRect(
+              borderRadius: BistreRadius.full,
+              child: activeSegments.isEmpty || total <= 0
+                  ? const SizedBox.shrink()
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < activeSegments.length; i++) ...[
+                          if (i > 0)
+                            SizedBox(
+                              width: 1.5,
+                              child: ColoredBox(color: theme.bgCanvas),
+                            ),
+                          Expanded(
+                            flex: (activeSegments[i].$3 * 1000 ~/ total).clamp(
+                              1,
+                              1000,
+                            ),
+                            child: DecoratedBox(
+                              key: ValueKey(
+                                'storage_bar_seg_${activeSegments[i].$1}',
+                              ),
+                              decoration: theme.reducedEffects
+                                  ? BoxDecoration(color: activeSegments[i].$4)
+                                  : BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: <Color>[
+                                          Color.lerp(
+                                            activeSegments[i].$4,
+                                            const Color(0xFFFFFFFF),
+                                            0.26,
+                                          )!,
+                                          activeSegments[i].$4,
+                                          Color.lerp(
+                                            activeSegments[i].$4,
+                                            const Color(0xFF1D140C),
+                                            0.24,
+                                          )!,
+                                        ],
+                                        stops: const <double>[0.0, 0.45, 1.0],
+                                      ),
+                                    ),
+                            ),
                           ),
-                          color: activeSegments[i].$4,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+                        ],
+                      ],
+                    ),
+            ),
+          ),
         ),
       ),
       const SizedBox(height: 8),

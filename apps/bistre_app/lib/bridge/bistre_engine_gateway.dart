@@ -310,7 +310,7 @@ abstract interface class EngineMediaGateway {
   });
   Future<void> sendLiveVoicePcmChunk({
     required String sessionId,
-    required String pcmBase64,
+    required Uint8List pcmBytes,
   });
   Future<void> stopLiveVoiceSession(String sessionId);
   Future<String> transcribeDictationAudio(List<int> wavBytes);
